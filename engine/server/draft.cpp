@@ -267,8 +267,7 @@ bool Generator::draft(Stream& s, int cap, bool multi, int n_o, double e_o, bool 
     static const bool spec_off = tona::env::flag("TONA_SPEC_OFF");
     if (spec_off) return true;
     // A model without a drafter (Bolt) still drafts from the history: the verify pass is exact and needs no drafter
-    // state; only the thinking close stays off for it, as before
-    if (!has_drafter() && s.forcing) return true;
+    // state. The thinking close is fed like any other block, with or without a drafter
     if (sfx_min_ > 0 && !s.forcing) {
         s.sfx_idx.sync(backend_.tokens());
         s.from_sfx = s.sfx_idx.draft(s.last, std::min(s.nd, n_draft), s.sfx) >= sfx_min_ && !s.sfx.empty();

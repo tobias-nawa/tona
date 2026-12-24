@@ -17,16 +17,39 @@
 
 namespace tona::server {
 
+// One token of the thinking budget (the only copy of the rule): left counts the tokens still allowed inside <think>
+// (< 0: not inside), carry >= 0 waits for the model's own open token, -2 means armed. True: the budget ran out here
+static bool think_step(int& left, int& carry, int32_t token, int32_t open, int32_t end) {
+    if (left < 0) {
+        if (carry >= 0 && token == open) left = std::exchange(carry, -2);
+        return false;
+    }
+    if (token == end) {  // carry -2: waiting mode, the next block of the reply gets what is left
+        carry = carry == -2 ? left : -1, left = -1;
+        return false;
+    }
+    if (--left > 0) return false;
+    left = -1;
+    return true;
+}
+
 // Thinking budget: counts tokens inside <think>; when it runs out, the closing text follows as forced tokens
 void Generator::count_think(Stream& s, int32_t token) {
-    if (s.think_left < 0) {
-        if (s.think_carry >= 0 && token == think_open_) s.think_left = std::exchange(s.think_carry, -2);
-        return;
-    }
-    if (token == think_end_)  // carry -2: waiting mode, the next block of the reply gets what is left
-        s.think_carry = s.think_carry == -2 ? s.think_left : -1, s.think_left = -1;
-    else if (--s.think_left <= 0)
-        s.think_left = -1, s.forced.assign(think_force_.begin(), think_force_.end());
+    if (think_step(s.think_left, s.think_carry, token, think_open_, think_end_))
+        s.forced.assign(think_force_.begin(), think_force_.end());
+}
+
+// A block never runs past the budget: the first accepted draft that would use it up becomes `next` instead, so the
+// close starts at the same token as with one token per pass (with or without a drafter, TONA_DETERMINISTIC=1 gives the
+// same tokens). Its row was drawn exactly as a draft is accepted, so next = that draft stays an exact sample
+void Generator::cut_at_think_budget(Stream& s, int& a, int32_t& next) const {
+    if (s.forcing || (s.think_left < 0 && s.think_carry < 0)) return;
+    int left = s.think_left, carry = s.think_carry;
+    for (int i = 1; i <= a; i++)
+        if (think_step(left, carry, s.blk[static_cast<size_t>(i)], think_open_, think_end_)) {
+            next = s.blk[static_cast<size_t>(i)], a = i - 1;
+            return;
+        }
 }
 
 // The text mark (watermark/mark.h) replaces the distribution of the next token by its reweighted form; everything after
@@ -401,12 +424,15 @@ static void log_token_ids(const Stream& s, int a, int32_t next) {
 
 void Generator::post(Stream& s, const float* lg, double ms_fw) {
     int32_t next = 0;
-    const int a = accept_drafts(s, lg, next);
+    const int accepted = accept_drafts(s, lg, next);
+    int a = accepted;
+    cut_at_think_budget(s, a, next);
     const int drafted = (int)s.blk.size() - 1;
-    log_pass(s, a, ms_fw);
+    log_pass(s, accepted, ms_fw);
     if (s.wm)
         for (int i = 0; i <= a; i++) s.wm_base.advance(wm_tables_, s.blk[i]);
-    if (!s.from_sfx && !s.forcing) (dfl_ ? s.calib : s.mcal)[s.greedy ? 0 : 1].observe(s.raw_q.data(), drafted, a);
+    if (!s.from_sfx && !s.forcing)
+        (dfl_ ? s.calib : s.mcal)[s.greedy ? 0 : 1].observe(s.raw_q.data(), drafted, accepted);
     backend_.commit(a + 1);
     if (s.gate_on)
         s.gate.observe(a + 1,
@@ -414,7 +440,7 @@ void Generator::post(Stream& s, const float* lg, double ms_fw) {
     s.gate_on = false;
     s.prev_n = (int)s.blk.size(), s.prev_e = a + 1;
     log_token_ids(s, a, next);
-    update_block_size(s, a);
+    update_block_size(s, accepted);
     pending() = dfl_ ? a + 1 : 0;
     if (!s.forcing) passes_++, gen_tokens_ += a + 1, s.passes++, s.gen_tokens += a + 1;
     if (s.from_sfx) sfx_passes_++, sfx_tokens_ += a + 1, s.sfx_passes++, s.sfx_tokens += a + 1;

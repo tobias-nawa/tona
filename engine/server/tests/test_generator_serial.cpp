@@ -157,7 +157,7 @@ public:
     void draft(int, const float*, int) override {}
     const float* draft_logits() const override { return nullptr; }
     const float* draft_gate() const override { return nullptr; }
-    bool has_mtp() const override { return true; }
+    bool has_mtp() const override { return mtp; }
     const backend::PassCosts* pass_costs() const override { return &costs_; }
     backend::MtpPick mtp_fill(int32_t next) override {
         if (next < 0) return {};
@@ -179,6 +179,7 @@ public:
     int32_t mtp_token(size_t) const override { return -1; }
     bool kv_reserve(int64_t positions) override { return kv_room < 0 || positions <= kv_room; }
 
+    bool mtp = true;       // false: a model without a drafter
     int64_t kv_room = -1;  // < 0: the whole context, else the positions the KV can grow to
     const std::vector<std::vector<int>>& calls() const { return calls_; }
     const std::vector<int32_t>& passed() const { return passed_; }
@@ -297,11 +298,13 @@ struct ThinkRun {
     int widest = 0;
 };
 
-ThinkRun run_think(const std::string& gguf_path, const char* open, int budget, bool start_in_think, int max_tok) {
+ThinkRun run_think(const std::string& gguf_path, const char* open, int budget, bool start_in_think, int max_tok,
+                   bool mtp = true) {
     FakeModel m(gguf_path);
     Tokenizer tok(m.gguf());
     FakeChat chat(open, "u", "ug");
     FakeBackend be(false);
+    be.mtp = mtp;
     server::Generator gen(m, be, nullptr, tok, chat);
     ThinkRun r;
     be.use_slot(0);
@@ -333,18 +336,73 @@ void test_think_reserve(const std::string& gguf_path) {
     // Waiting for the model's own opening token: the 5 tokens after it are thinking, the close follows
     const ThinkRun cut = run_think(gguf_path, "i", 5, false, 120);
     EXPECT(std::equal(ref.emitted.begin(), ref.emitted.begin() + open + 6, cut.emitted.begin()));
-    const int forced = forced_at(cut.emitted);  // "u" then "g", at most one pass of drafts after the budget
-    EXPECT(forced >= open + 6 && forced <= open + 6 + 8 && forced_at(ref.emitted) < 0);
-    EXPECT(cut.widest > 1);
+    const int forced = forced_at(cut.emitted);  // "u" then "g", right after the budget
+    EXPECT(forced == open + 6 && forced_at(ref.emitted) < 0 && cut.widest > 1);
     // Without the model's own token the count starts at the first token (a prompt-opened block)
     const ThinkRun prompt = run_think(gguf_path, "", 5, true, 120);
-    EXPECT(forced_at(prompt.emitted) >= 5 && forced_at(prompt.emitted) <= 5 + 8);
+    EXPECT(forced_at(prompt.emitted) == 5);
     // A reply that ends before the model opens thinking is sent whole
     const ThinkRun brief = run_think(gguf_path, "i", 5, false, open);
     EXPECT(brief.emitted == std::vector<int32_t>(ref.emitted.begin(), ref.emitted.begin() + open));
+    // The close does not depend on a drafter: same tokens with and without one
+    EXPECT(run_think(gguf_path, "i", 5, false, 120, false).emitted == cut.emitted &&
+           run_think(gguf_path, "", 5, true, 120, false).emitted == prompt.emitted);
     // A block that closes by itself within the budget is not cut, and the next block gets what is left
     const ThinkRun roomy = run_think(gguf_path, "i", 1000, false, 120);
     EXPECT(roomy.emitted == ref.emitted);
+}
+
+// The close of the thinking budget is the same token sequence with a drafter, without one, and with one that switches
+// off in the middle of the close; a stop in the middle of it ends both at the same token; the log-probabilities count
+// every forced token once in each
+struct CloseRun {
+    std::vector<int32_t> emitted;
+    size_t logprobs = 0;
+    server::Stop why = server::Stop::length;
+};
+
+enum class Drafter { on, off, off_mid_close };
+
+CloseRun run_close(const std::string& gguf_path, Drafter mode, size_t stop_after) {
+    FakeModel m(gguf_path);
+    Tokenizer tok(m.gguf());
+    FakeChat chat("i", "u", "ugaaaa");
+    FakeBackend be(false);
+    be.mtp = mode == Drafter::on;
+    server::Generator gen(m, be, nullptr, tok, chat);
+    CloseRun r;
+    be.use_slot(0);
+    gen.prefill({1, 2});
+    server::Sampling smp;
+    smp.think_budget = 5, smp.logprobs = 0;
+    smp.logprob_sink = [&r](const server::TokenLogprob&) { r.logprobs++; };
+    auto st = gen.begin(
+        80,
+        [&](int32_t t) {
+            r.emitted.push_back(t);
+            if (mode == Drafter::off_mid_close && t == 20) be.mtp = false;  // the first token of the close
+            return r.emitted.size() < stop_after;
+        },
+        smp);
+    std::vector<server::Stream*> live{st.get()};
+    while (!st->done) gen.advance(live);
+    r.why = st->why;
+    return r;
+}
+
+void test_think_close_same_tokens(const std::string& gguf_path) {
+    const CloseRun on = run_close(gguf_path, Drafter::on, 1000);
+    for (const Drafter d : {Drafter::off, Drafter::off_mid_close}) {
+        const CloseRun r = run_close(gguf_path, d, 1000);
+        EXPECT(on.logprobs == on.emitted.size() && r.emitted == on.emitted && r.logprobs == on.logprobs &&
+               r.why == on.why);
+    }
+    EXPECT(forced_at(on.emitted) >= 0);
+    // The client leaves inside the close
+    const size_t cut = (size_t)forced_at(on.emitted) + 3;
+    const CloseRun a = run_close(gguf_path, Drafter::on, cut), b = run_close(gguf_path, Drafter::off, cut);
+    EXPECT(a.emitted.size() == cut && a.emitted == b.emitted && a.why == b.why && a.why == server::Stop::callback &&
+           a.logprobs == b.logprobs);
 }
 
 // A KV that cannot grow further ends the answer with the length reason between passes, after the same tokens as
@@ -435,6 +493,7 @@ int main() {
         test_serial_vs_shared(p.string());
         test_history_draft_has_no_virtual_ids(p.string());
         test_think_reserve(p.string());
+        test_think_close_same_tokens(p.string());
         test_kv_reserve(p.string());
         test_loop_guard_modes(p.string());
     });

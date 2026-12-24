@@ -74,7 +74,8 @@ std::string entry_id_of(const json& project, const std::string& text_part) {
 
 // Whether the project list holds a project with entries or a setting of its own
 bool listed(httplib::Client& cli, const httplib::Headers& hdr, const std::string& key) {
-    for (const auto& p : answer(cli.Get("/tona/v1/memory/projects", hdr), 200)["projects"])
+    const json list = answer(cli.Get("/tona/v1/memory/projects", hdr), 200);
+    for (const auto& p : list["projects"])
         if (p["key"] == key && p["entries"].get<int>() > 0) return true;
     return false;
 }

@@ -48,9 +48,29 @@ runs and are not claimed as a gain. The Coder is not in this table (not measured
 | Check | Result |
 |---|---|
 | Compile of Ornith, Coder, Qwen 4 | compiled on the farm (`394cb4d1`) |
-| MTP switch check (equal tokens, equal head picks, 0 stale) | failed on `394cb4d1` for Ornith and the Coder: the restore refused every snapshot with a head (fixed in `fccb2f7b`); no passing run yet |
-| Chat switch with the head, proven on a card | not yet: no card run of this path has passed before `fccb2f7b` |
+| MTP switch check (equal tokens, equal head picks, 0 stale) | failed on `394cb4d1` for Ornith and the Coder: the restore refused every snapshot with a head (fixed in `fccb2f7b`); passes on `d751bed6` for both, int8 and F16 rows: picks equal, 96 head passes with and without the switch, snapshot bytes equal |
+| Restart with the SSD cache, real Ornith with the head, build `aa663b23`, context 16,384 | stopped after turn 2 and started again on the same folder: 8,130 of 8,130 prompt tokens reused, from the SSD in 228 ms, the same 72 tokens as without the restart, 3.43 tokens per pass |
 | Stash bytes of one conversation, A / B | - |
+
+## The same check on AMD (HIP)
+
+RX 9060 XT, 16 GB; the head keeps F16 rows there. Before, a restored chat took every row of the head as computed, also
+the rows the head had not reached. Mini models, `TONA_DETERMINISTIC=1`, two chats, 105 prompt tokens, 24 tokens after the
+switch, the head up to date (lag 0) and 3 tokens behind (lag 3):
+
+| Build | Model | Lag | Picks | Rows not computed, stayed / restored | Snapshot bytes |
+|---|---|---|---|---|---|
+| old restore | Ornith, Coder | 0 | equal | 0 / 0 | equal |
+| old restore | Ornith, Coder | 3 | differ | 3 / 0 | differ |
+| `0a83a59e` | Ornith, Coder | 0 | equal | 0 / 0 | equal |
+| `0a83a59e` | Ornith, Coder | 3 | equal | 3 / 3 | equal |
+
+Restart, real Ornith Q4_K_M, build `0a83a59e`, one chat of 8,529 prompt tokens, context 32,768, greedy: the server is
+stopped after turn 1, started again on the same cache folder, and turn 2 follows. 8,529 tokens are reused, the snapshot
+comes back from the SSD in 59 ms. Turn 2 gives the same text as without the restart when both arms compute the same
+tokens after the restore point (83). In a first run the arm without the restart had also kept the 60 tokens of its last
+answer, which the restarted one computed again as a part of the prompt; there the two texts part after 84 characters.
+Decode and prefill passes are different kernels, and with the same recompute in both arms the difference is gone.
 
 ### Test conditions
 

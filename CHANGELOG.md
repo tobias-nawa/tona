@@ -143,7 +143,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   keeps the engine's reserve and a RAM limit keeps the engine's own bytes. On a 32 GB machine at the balanced setting the
   plan is 16.0 instead of 12.6 GB of pinned experts.
 - The page reader (OCR of PDFs) runs on the graphics card by default on AMD and NVIDIA cards; it borrows memory from the
-  chat model, makes room when a chat needs the card, and continues there afterwards.
+  chat model, makes room when a chat needs the card, and continues there afterwards. A page that arrives while the chat
+  model is loading waits for it instead of being read by the processor.
 
 ### Changed
 
@@ -211,6 +212,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 ### Fixed
 
+- The thinking limit now ends at the same token with and without a draft model. With one, it
+  could run up to 8 tokens over.
 - Ornith on NVIDIA cards no longer stops with a memory fault on a prompt longer than 16,384 tokens as its first request.
 - The setup page shows the graphics memory other programs use on NVIDIA cards instead of "in use: not known".
 - Radeon RX 7000 and PRO W7000/V710 cards: when the engine checks several predicted tokens in one step, the attention

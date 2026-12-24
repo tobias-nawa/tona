@@ -8,6 +8,7 @@
 #include <string>
 
 #include "base/env.h"
+#include "base/progress.h"
 #include "media/image/image_decode.h"
 #include "server/ocr/card_host.h"
 #include "server/ocr/mineru_reader.h"
@@ -92,6 +93,30 @@ json reading_json(const mineru::PageReading& r, int page) {
             {"height", r.height},  {"markdown", r.markdown}, {"blocks", std::move(blocks)}};
 }
 
+// Seconds left of the running load phase from its own rate (a lower bound: the phases after it are not counted); < 0
+// when no phase with a known total runs
+double load_remaining_ms() {
+    const auto phases = progress::phases();
+    for (auto it = phases.rbegin(); it != phases.rend(); ++it) {
+        if (it->t1 >= 0 || it->total <= 0 || it->done <= 0) continue;
+        const double elapsed = progress::now() - it->t0;
+        return elapsed * (it->total - it->done) / it->done * 1000.0;
+    }
+    return -1;
+}
+
+// A chat model loads in any slot of the pool
+LoadProbe pool_load_probe(ModelPool& pool) {
+    return [&pool] {
+        LoadInfo info;
+        for (const auto& slot : pool.all()) {
+            if (slot && slot->lifecycle && slot->lifecycle->state() == ModelState::Loading) info.loading = true;
+        }
+        if (info.loading) info.remaining_ms = load_remaining_ms();
+        return info;
+    };
+}
+
 void handle_ocr(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     OcrRequest q;
     if (!parse_request(req.body, q, res)) return;
@@ -128,8 +153,9 @@ void register_ocr_routes(ServerContext& ctx) {
         // The card comes from the engine of the chat model when one runs, else the reader takes what is free
         const OcrReaderFactory factory = [&ctx](const OcrFiles& files) {
             const auto slot = ctx.active();
-            return load_mineru_reader(files, slot && slot->engine ? make_engine_card_host(slot, reader_room())
-                                                                  : make_standalone_card_host(reader_room()));
+            const LoadProbe probe = pool_load_probe(ctx.pool);
+            return load_mineru_reader(files, slot ? make_engine_card_host(slot, reader_room(), probe, &ctx.ocr_stop)
+                                                  : make_standalone_card_host(reader_room(), probe, &ctx.ocr_stop));
         };
         ctx.ocr = std::make_shared<OcrService>(std::move(cfg), factory);
     }
