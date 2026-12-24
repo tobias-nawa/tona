@@ -124,7 +124,7 @@ void KolibriSeqState::unstash(const KolibriSeqLayout& sl, const backend::HostSna
     if (!snap_fits(sl, in)) throw std::runtime_error("CUDA kolibri1: unstash snapshot does not match slot");
     cuda_check(cudaMemcpyAsync(state_saved.raw(), in.state.data(), in.state.size(), cudaMemcpyHostToDevice, st),
                "kolibri unstash state");
-    kv_planes_write(kv_planes(sl), static_cast<size_t>(in.pos), in.kv_data(), st);
+    kv_planes_write(kv_planes(sl), static_cast<size_t>(in.pos), in.kv_data(), st, in.kv_view != nullptr);
     snap_pos = in.pos;
     snap_tokens = in.tokens;
     has_saved = true;

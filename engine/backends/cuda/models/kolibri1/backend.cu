@@ -7,6 +7,7 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/kolibri1/kernels_sparse.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/kolibri1/runner.h"
@@ -54,7 +55,7 @@ static_assert(kolibri::kKolibriShapeMaxCells == static_cast<uint32_t>(kolibri::k
 class KolibriCudaBackend final : public backend::Backend {
 public:
     KolibriCudaBackend(const Kolibri1Model& m, const backend::CreateOptions& o)
-        : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        : dev_(init_device_for_kv()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) kolibri_unsupported("the DFlash drafter");
         if (o.mtp) kolibri_unsupported("an external MTP head");
         kolibri::kolibri_check_shapes(m.hp());

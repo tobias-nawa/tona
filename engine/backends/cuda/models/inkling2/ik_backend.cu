@@ -143,7 +143,7 @@ int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wa
 class IkCudaBackend final : public backend::Backend {
 public:
     IkCudaBackend(const Inkling2LoopModel& m, const backend::CreateOptions& o)
-        : dev_(init_device()),
+        : dev_(init_device_for_kv()),
           h_(m.hp()),
           use_drafter_(ik_enable_drafter(m, dev_, o.max_ctx, o.drafter != nullptr)),
           drafter_skipped_(o.drafter != nullptr && !use_drafter_),
@@ -372,7 +372,7 @@ public:
         if (!snap_fits(s)) throw std::runtime_error("CUDA inkling2_loop: incompatible snapshot");
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
         ik_import_saved(*fw_, dr_.get(), s.state.data(), st);
-        kv_planes_write(kv_planes(), (size_t)s.pos, s.kv_data(), st);
+        kv_planes_write(kv_planes(), (size_t)s.pos, s.kv_data(), st, s.kv_view != nullptr);
         fw_->restore();
         if (dr_) dr_->restore(st);
         tokens_ = snap_tokens_ = s.tokens;

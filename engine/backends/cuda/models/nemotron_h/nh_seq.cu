@@ -137,7 +137,7 @@ void unstash_nh_seq(NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& 
                    "nh unstash state");
         copy_nh_recurrent(s.saved, s.live, st);
     }
-    kv_planes_write(nh_kv_planes(s, layout), static_cast<size_t>(in.pos), in.kv_data(), st);
+    kv_planes_write(nh_kv_planes(s, layout), static_cast<size_t>(in.pos), in.kv_data(), st, in.kv_view != nullptr);
     cuda_check(cudaStreamSynchronize(st), "nh unstash sync");
     s.pos = in.pos;
     s.tokens = in.tokens;
