@@ -168,9 +168,9 @@ void Pass::add_rms_norm(Dispatch& d, const Buf& a, T w, const Buf& y, int nb) {
 void Pass::swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n) {
     if (n % 4 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("swiglu_v4", {g, u}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("swiglu_v4", {g, u}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("swiglu", {g, u}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("swiglu", {g, u}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 

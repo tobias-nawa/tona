@@ -172,9 +172,9 @@ void Pass::scaled(Dispatch& d, T scale, const Buf& y, uint32_t n) {
     if (!scale) return;
     if (n % 4 == 0 && y.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("mul_scalar_v4", {y, w_.vec(scale)}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("mul_scalar_v4", {y, w_.vec(scale)}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("mul_scalar", {y, w_.vec(scale)}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("mul_scalar", {y, w_.vec(scale)}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
@@ -207,13 +207,13 @@ void Pass::flush_add(Dispatch& d, int nb) {
     } else if (p == PendingAdd::AddYSo) {
         const uint32_t n4 = n / 4;
         if (n % 4 == 0)
-            d.run("add2_rows_v4", {R_, y_, so_}, n4, n1(ceil_div(n4, 256)), n1(256));
+            d.run("add2_rows_v4", {R_, y_, so_}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
         else
             add(d, y_, so_, n), add(d, R_, y_, n);
     } else if (p == PendingAdd::AddYScaled) {
         const uint32_t n4 = n / 4;
         if (n % 4 == 0)
-            d.run("add_scaled_rows_v4", {R_, y_, w_.vec(pending_scale_)}, n4, n1(ceil_div(n4, 256)), n1(256));
+            d.run("add_scaled_rows_v4", {R_, y_, w_.vec(pending_scale_)}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
         else
             scaled(d, pending_scale_, y_, n), add(d, R_, y_, n);
     }
@@ -222,27 +222,27 @@ void Pass::flush_add(Dispatch& d, int nb) {
 void Pass::add(Dispatch& d, const Buf& to, const Buf& from, uint32_t n) {
     if (n % 4 == 0 && to.off % 16 == 0 && from.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("add_rows_v4", {to, from}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("add_rows_v4", {to, from}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("add_rows", {to, from}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("add_rows", {to, from}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
 void Pass::relu_sq(Dispatch& d, const Buf& x, uint32_t n) {
     if (n % 4 == 0 && x.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("relu_sq_v4", {x}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("relu_sq_v4", {x}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("relu_sq", {x}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("relu_sq", {x}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
 void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
     if (n % 4 == 0 && src.off % 16 == 0 && dst.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("copy_f32_v4", {src, dst}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("copy_f32_v4", {src, dst}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("copy_f32", {src, dst}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 

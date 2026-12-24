@@ -112,6 +112,7 @@ private:
     void attn_inputs(Dispatch& d, const Inkling2Layer& L, const Inkling2Visit& v, int nb);
     void attn_step(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, const Inkling2Visit& v);
     void attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, uint32_t slot);
+    void attend_slice(Dispatch& d, const Inkling2Layer& L, int kvi, const Buf& rb, bool tiled_pf, const Slice& s);
     void moe(Dispatch& d, const MoeWeights& w, int nb);
     void softcap(Dispatch& d, const Buf& src, const Buf& dst, int nb);
     void write_tau(int64_t pos, int nb, int row0 = 0);

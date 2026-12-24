@@ -141,14 +141,14 @@ void LiLiCorrPass::scorer_layer(Dispatch& d, const ScorerLayer& L) {
     d.run(hd == 128 ? "lc_attn_128" : "lc_attn_gen", {qkv_, w_.vec(attn_bias_), ctx_}, ap, MTLSizeMake(N, nh, 1),
           n1(32));
     linear(d, L.out_proj, ctx_, tmp_, N);
-    d.run("add_rows", {x_, tmp_}, (uint32_t)(N * H), n1(ceil_div((uint64_t)N * H, 256)), n1(256));
+    d.run("add_rows", {x_, tmp_}, u32((uint32_t)(N * H)), n1(ceil_div((uint64_t)N * H, 256)), n1(256));
 
     rms(d, x_, h_norm_, L.ffn_norm, N);
     linear(d, L.ffn_up, h_norm_, mid_, N);
     const uint32_t nmid = (uint32_t)(N * p_.mlp_hidden);
     d.run("silu_scale", {mid_}, ScaleParams{nmid, 1.0f}, n1(ceil_div(nmid, 256)), n1(256));
     linear(d, L.ffn_down, mid_, tmp_, N);
-    d.run("add_rows", {x_, tmp_}, (uint32_t)(N * H), n1(ceil_div((uint64_t)N * H, 256)), n1(256));
+    d.run("add_rows", {x_, tmp_}, u32((uint32_t)(N * H)), n1(ceil_div((uint64_t)N * H, 256)), n1(256));
 }
 
 void LiLiCorrPass::score_lattice(Dispatch& d) {

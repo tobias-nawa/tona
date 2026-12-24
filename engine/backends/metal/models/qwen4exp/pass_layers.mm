@@ -35,18 +35,18 @@ TokSlot token_slot(const PassIn& in, SeqState& st, int t) {
 void Pass::swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n) {
     if (n % 4 == 0 && g.off % 16 == 0 && u.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("swiglu_v4", {g, u}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("swiglu_v4", {g, u}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("swiglu", {g, u}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("swiglu", {g, u}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
 void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
     if (n % 4 == 0 && src.off % 16 == 0 && dst.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("copy_f32_v4", {src, dst}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("copy_f32_v4", {src, dst}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("copy_f32", {src, dst}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
@@ -185,9 +185,9 @@ void Pass::kv_store(Dispatch& d, int i, SeqState& st, int64_t pos, int row0, int
         return;
     }
     const uint32_t n4 = n / 4;  // row is a multiple of 4 (head_dim 256)
-    d.run("f32_to_f16_v4", {s_.k_tmp.at((uint64_t)row0 * row * 4), st.kv_k[i].at((uint64_t)pos * row * 2)}, n4,
+    d.run("f32_to_f16_v4", {s_.k_tmp.at((uint64_t)row0 * row * 4), st.kv_k[i].at((uint64_t)pos * row * 2)}, u32(n4),
           n1(ceil_div(n4, 256)), n1(256));
-    d.run("f32_to_f16_v4", {s_.v_tmp.at((uint64_t)row0 * row * 4), st.kv_v[i].at((uint64_t)pos * row * 2)}, n4,
+    d.run("f32_to_f16_v4", {s_.v_tmp.at((uint64_t)row0 * row * 4), st.kv_v[i].at((uint64_t)pos * row * 2)}, u32(n4),
           n1(ceil_div(n4, 256)), n1(256));
 }
 

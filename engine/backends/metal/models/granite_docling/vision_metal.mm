@@ -322,9 +322,9 @@ void VisionForward::encode_connector(Dispatch& d, const TileGrid& g) {
     d.run("gd_vit_pixel_shuffle", {norm_buf_, shuf_buf_}, GdVitShuffleParams{g.gh, g.gw, v_.d, g.scale},
           n1(ceil_div(static_cast<uint64_t>(n_tokens) * merged_d, 256)), n1(256));
     gemm(d, {shuf_buf_, path.proj_w, Buf{}, proj_buf_, n_tokens, 0});
-    d.run("gd_vit_add_inplace", {proj_buf_, pos2d_buf_}, out_elems, n1(ceil_div(out_elems, 256)), n1(256));
+    d.run("gd_vit_add_inplace", {proj_buf_, pos2d_buf_}, u32(out_elems), n1(ceil_div(out_elems, 256)), n1(256));
     layer_norm(d, {proj_buf_, conn_ln_mid_w_, conn_ln_mid_b_, proj_buf_, n_tokens, v_.out_d, 1e-5f});
-    d.run("gd_vit_gelu_exact_inplace", {proj_buf_}, out_elems, n1(ceil_div(out_elems, 256)), n1(256));
+    d.run("gd_vit_gelu_exact_inplace", {proj_buf_}, u32(out_elems), n1(ceil_div(out_elems, 256)), n1(256));
     gemm(d, {proj_buf_, conn_mlp_fc2_w_, Buf{}, out_buf_, n_tokens, 0});
     layer_norm(d, {out_buf_, conn_ln_out_w_, conn_ln_out_b_, out_buf_, n_tokens, v_.out_d, 1e-5f});
 
@@ -358,7 +358,7 @@ GraniteDoclingVisionOutput VisionForward::encode(const VisionTileInput& in) {
         Dispatch d{enc, dev_};
         gemm(d, {patch_in_, patch_w_, patch_b_, hidden_, n_patches, 0});
         const uint32_t patch_elems = n_patches * v_.d;
-        d.run("gd_vit_add_inplace", {hidden_, native_pos ? pos_embd_dev_ : pos_tmp_}, patch_elems,
+        d.run("gd_vit_add_inplace", {hidden_, native_pos ? pos_embd_dev_ : pos_tmp_}, u32(patch_elems),
               n1(ceil_div(patch_elems, 256)), n1(256));
         for (uint32_t l = 0; l < v_.n_layer; ++l) {
             encode_vit_layer(d, l, n_patches);

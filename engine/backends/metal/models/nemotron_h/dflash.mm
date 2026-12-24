@@ -207,7 +207,7 @@ void DFlashPass::mv(Dispatch& d, const DfMat& m, const Buf& x, const Buf& y, int
     metal::mv(d, c, mat, x, y, nb);
     if (m.scale) {
         const uint32_t n = mat.rows * (uint32_t)nb;
-        d.run("mul_scalar", {y, w_.vec(m.scale)}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("mul_scalar", {y, w_.vec(m.scale)}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
@@ -236,7 +236,7 @@ void DFlashPass::inject(id<MTLComputeCommandEncoder> enc, DFlashSlot& slot, cons
         rms(d, g_inj_, g_inj_, enc_norm_, n);
         for (int t = std::max(0, g_first - t0); t < n; t++) {
             const uint64_t dst_row = (uint64_t)((in.p0 + t0 + t) % g_ring_rows_);
-            d.run("copy_f32", {g_inj_.at((uint64_t)t * d_ * 4), slot.g_ring.at(dst_row * d_ * 4)}, (uint32_t)d_,
+            d.run("copy_f32", {g_inj_.at((uint64_t)t * d_ * 4), slot.g_ring.at(dst_row * d_ * 4)}, u32((uint32_t)d_),
                   n1(ceil_div(d_, 256)), n1(256));
         }
         const Buf cs_t = cs_inj_.at((uint64_t)t0 * hd_ * 4);
@@ -286,7 +286,7 @@ void DFlashPass::layer_ffn(Dispatch& d, const Layer& L, int nb) {
     mv(d, {L.gate, L.gate_scale}, dh2_, dfg_, nb);
     mv(d, {L.up, L.up_scale}, dh2_, dfu_, nb);
     const uint32_t nff = (uint32_t)(nb * ff_);
-    d.run("swiglu", {dfg_, dfu_}, nff, n1(ceil_div(nff, 256)), n1(256));
+    d.run("swiglu", {dfg_, dfu_}, u32(nff), n1(ceil_div(nff, 256)), n1(256));
     mv(d, {L.down, L.down_scale}, dfg_, da_, nb);
     conv(d, da_, dx_, {L.ffn_conv_base, 1, 1, nb});
 }

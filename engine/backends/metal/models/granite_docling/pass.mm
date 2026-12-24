@@ -95,6 +95,24 @@ void Pass::write_positions(int64_t pos, int nb, int row0) {
     }
 }
 
+// Text and image rows of one pass: each row from the vocabulary or from the vision tower, both scaled on the host
+void Pass::fill_mixed_embeddings(const PassIn& in) {
+    const uint32_t dim = h_.d;
+    const TensorInfo& te = *m_.tok_embd();
+    for (int t = 0; t < in.nb; ++t) {
+        float* dst = R_.f32() + static_cast<size_t>(t) * dim;
+        if (backend::is_virtual_token(in.tokens[t])) {
+            const float* row = backend::image_row(in.image_rows, in.tokens[t]);
+            for (uint32_t i = 0; i < dim; ++i) dst[i] = row[i] * sc_.embedding;
+        } else {
+            if (in.tokens[t] < 0 || in.tokens[t] >= static_cast<int32_t>(h_.vocab))
+                throw std::runtime_error("Metal (granite_docling): token outside vocabulary");
+            dequantize_rows(te.type, te.data, in.tokens[t], 1, dim, dst);
+            for (uint32_t i = 0; i < dim; ++i) dst[i] *= sc_.embedding;
+        }
+    }
+}
+
 void Pass::fill_embeddings(Dispatch& d, const PassIn& in) {
     const uint32_t dim = h_.d;
     if (in.host_emb != nullptr) {
@@ -104,19 +122,7 @@ void Pass::fill_embeddings(Dispatch& d, const PassIn& in) {
         return;
     }
     if (has_virtual_tokens(in.tokens, in.nb)) {
-        const TensorInfo& te = *m_.tok_embd();
-        for (int t = 0; t < in.nb; ++t) {
-            float* dst = R_.f32() + static_cast<size_t>(t) * dim;
-            if (backend::is_virtual_token(in.tokens[t])) {
-                const float* row = backend::image_row(in.image_rows, in.tokens[t]);
-                for (uint32_t i = 0; i < dim; ++i) dst[i] = row[i] * sc_.embedding;
-            } else {
-                if (in.tokens[t] < 0 || in.tokens[t] >= static_cast<int32_t>(h_.vocab))
-                    throw std::runtime_error("Metal (granite_docling): token outside vocabulary");
-                dequantize_rows(te.type, te.data, in.tokens[t], 1, dim, dst);
-                for (uint32_t i = 0; i < dim; ++i) dst[i] *= sc_.embedding;
-            }
-        }
+        fill_mixed_embeddings(in);
         return;
     }
     for (int t = 0; t < in.nb; ++t) {
@@ -221,9 +227,9 @@ void Pass::add_scaled_rms_norm(Dispatch& d, const Buf& a, T w, const Buf& y, int
 void Pass::swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n) {
     if (n % 4 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("swiglu_v4", {g, u}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("swiglu_v4", {g, u}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("swiglu", {g, u}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("swiglu", {g, u}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
