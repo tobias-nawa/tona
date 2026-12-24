@@ -6,6 +6,7 @@
 // never switches back and forth.
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -27,6 +28,10 @@ public:
     // `bytes` of device memory for the reader's parts. base set: a range lent by the engine. base null and bytes > 0:
     // nothing is lent and the reader allocates for itself within the reserve. bytes == 0: refused.
     virtual GpuArena lend(size_t bytes) = 0;
+    // The most `lend` can give now (0: none, or not known), for the log line of a refusal
+    virtual size_t lendable() const { return 0; }
+    // Turns true when a chat wants the card: a long call (the image tower) stops between its layers. Null: none.
+    virtual const std::atomic<bool>* yield_flag() const { return nullptr; }
 };
 
 class GpuHost {
@@ -40,9 +45,14 @@ public:
     virtual bool wait_free(std::chrono::milliseconds max) = 0;
 };
 
-// Builds the parts in a range of the given placement, and tells how many bytes that range must have
-using PartsMaker = std::function<GpuParts(const GpuArena&, GpuPlacement)>;
-using BytesFor = std::function<size_t(GpuPlacement)>;
+// What a range holds: where the tower weights sit and how many sequences the text cache is sized for
+struct ReaderShape {
+    GpuPlacement placement = GpuPlacement::Resident;
+    int seqs = 1;
+};
+// Builds the parts in a range of the given shape, and tells how many bytes that range must have
+using PartsMaker = std::function<GpuParts(const GpuArena&, const ReaderShape&)>;
+using BytesFor = std::function<size_t(const ReaderShape&)>;
 
 // The engine for a reader whose parts live in memory lent by `host`: they are built on first use and rebuilt after the
 // host took the range back. Every call that finds the card busy moves the page to the CPU path; begin_page() clears

@@ -4,6 +4,7 @@
 // output to the HTTP threads piece by piece
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -61,6 +62,12 @@ public:
     void on_chat_waiting(std::function<void()> drop);
     // Blocks up to `max` until no chat runs or waits; true: none does
     bool wait_no_chat(std::chrono::milliseconds max);
+    // True from the moment a chat request is submitted until the card calls are served again with no chat there: a
+    // call of the page reader that runs long (the image tower) stops between its layers when it turns true
+    const std::atomic<bool>* chat_flag() const { return &chat_flag_; }
+    // The borrower keeps device memory between two calls (engine thread, inside a call): the idle housekeeping, whose
+    // passes the loan forbids, waits for it
+    void set_card_loaned(bool on) { card_loaned_ = on; }
 
 private:
     // A running request: up to seqs() at once, each in its own slot; output piece by piece
@@ -169,6 +176,8 @@ private:
     std::deque<std::shared_ptr<Job>> q_;
     std::vector<std::shared_ptr<Job>> cur_;  // running or parked right now (under mu_)
     struct CardCall;
+    std::atomic<bool> chat_flag_{false};
+    bool card_loaned_ = false;                           // engine thread
     std::vector<std::shared_ptr<CardCall>> card_calls_;  // under mu_
     std::function<void()> chat_waiting_hook_;            // under mu_
     struct ForgetReq;

@@ -29,6 +29,7 @@ struct CreateOptions {
     std::string profile_path;          // optional expert profile path; falls back to TONA_EXPERT_PROFILE when empty
     int64_t vision_vram_bytes = 0;     // VRAM the image encoder of the server holds beside the model (0: no tower)
     int64_t vision_lend_bytes = 0;     // of it, what a backend may lend per image from memory it owns (lend_scratch)
+    int64_t reader_lend_bytes = 0;     // what the page reader may ask lend_scratch for between passes (0: it does not)
 };
 
 }  // namespace tona::backend

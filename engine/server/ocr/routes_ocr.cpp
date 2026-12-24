@@ -128,8 +128,8 @@ void register_ocr_routes(ServerContext& ctx) {
         // The card comes from the engine of the chat model when one runs, else the reader takes what is free
         const OcrReaderFactory factory = [&ctx](const OcrFiles& files) {
             const auto slot = ctx.active();
-            return load_mineru_reader(
-                files, slot && slot->engine ? make_engine_card_host(slot) : make_standalone_card_host(reader_room()));
+            return load_mineru_reader(files, slot && slot->engine ? make_engine_card_host(slot, reader_room())
+                                                                  : make_standalone_card_host(reader_room()));
         };
         ctx.ocr = std::make_shared<OcrService>(std::move(cfg), factory);
     }

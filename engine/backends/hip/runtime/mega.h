@@ -61,7 +61,7 @@ struct MegaOptions {
     bool release_maps = false;         // after the upload remove the model file mappings nobody reads again
     std::string profile_path;          // optional expert profile path (falls back to TONA_EXPERT_PROFILE)
     int64_t vision_vram_bytes = 0;     // VRAM of the image encoder, kept out of the expert slots
-    int64_t vision_lend_bytes = 0;     // of it, the part the borrowed slots of the last layers hold per image
+    int64_t vision_lend_bytes = 0, reader_lend_bytes = 0;  // borrowed slots: per image, the reader's range
 };
 
 class Mega final : public backend::Backend,
@@ -86,6 +86,7 @@ public:
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr) override;
     void* lend_scratch(size_t bytes) override;  // prefill/lend.cpp
     void return_scratch() override;
+    size_t lend_capacity() const override;
     int prefill_chunk() const override { return pf_chunk_; }
     bool supports_prefill_layer_yield() const override;
     void set_prefill_yield(const backend::PrefillYield& y) override { pf_yield_ = y; }
@@ -473,8 +474,7 @@ private:
     size_t prefill_arena_bytes(int chunk) const;
     int64_t pf_max_in() const;    // widest input of the dense weights in the prefill (multiple of 64)
     int64_t pf_max_rows() const;  // most rows of the dense weights in the prefill
-    // Borrowed slot ranges: layers whose slots the prefill occupies, with their saved cache
-    // Layered prefill possible: all experts pinned (otherwise the prefill would have to read from the NVMe)
+    // Borrowed slot ranges (the prefill's pool, with the saved cache); layered prefill needs all experts pinned
     bool pf_layered_ok() const;
     uint32_t pf_loan_layers() const;
     size_t pf_loan_cap() const;

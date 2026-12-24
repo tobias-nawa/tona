@@ -457,6 +457,7 @@ void Engine::init_idle_recal() {
 bool Engine::recal_active() const { return recal_ && recal_->enabled(); }
 
 void Engine::run_idle_housekeeping() {
+    if (card_loaned_) return;  // the passes of both would meet the loan of the page reader
     if (poll_idle_) {
         try {
             poll_idle_ = gen_.idle_tick();
