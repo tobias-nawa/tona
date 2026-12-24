@@ -7,9 +7,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -77,8 +79,51 @@ Read read_with(tona::mineru::BlockReader& reader, const tona::mineru::Rgb& page)
     return r;
 }
 
+// Where the CPU reading of a page is kept (TONA_PAGES_CACHE), so that it runs outside the queue of the card
+struct Cache {
+    fs::path dir;
+    Read load(const std::string& id) const {
+        Read r;
+        r.text = slurp(dir / (id + ".cpu.txt"));
+        r.seconds = std::stod(slurp(dir / (id + ".cpu.s")));
+        return r;
+    }
+    void save(const std::string& id, const Read& r) const {
+        std::ofstream(dir / (id + ".cpu.txt"), std::ios::binary) << r.text;
+        std::ofstream(dir / (id + ".cpu.s")) << r.seconds;
+    }
+};
+
+struct Totals {
+    size_t chars = 0, cpu_err = 0, gpu_err = 0, between = 0;
+    double cpu_s = 0, gpu_s = 0;
+};
+
+double percent(size_t part, size_t whole) { return 100.0 * static_cast<double>(part) / std::max<size_t>(1, whole); }
+
+tona::mineru::Rgb load_page(const fs::path& file) {
+    const std::string bytes = slurp(file);
+    auto img = tona::vision::decode_image(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), {});
+    return {img.w, img.h, std::move(img.rgb)};
+}
+
+void report(const std::string& id, const std::string& truth, const Read& a, const Read& b, Totals& t) {
+    const std::string ca = squeeze(a.text), cb = squeeze(b.text);
+    const size_t ea = edit_distance(ca, truth), eb = edit_distance(cb, truth), ab = edit_distance(ca, cb);
+    std::printf(
+        "%s: %zu true characters; cpu %zu wrong (%.2f%%) %.1f s; gpu %zu wrong (%.2f%%) %.1f s; "
+        "cpu and gpu differ in %zu\n",
+        id.c_str(), truth.size(), ea, percent(ea, truth.size()), a.seconds, eb, percent(eb, truth.size()), b.seconds,
+        ab);
+    t.chars += truth.size(), t.cpu_err += ea, t.gpu_err += eb, t.between += ab, t.cpu_s += a.seconds;
+    t.gpu_s += b.seconds;
+    std::fflush(stdout);
+}
+
 }  // namespace
 
+// TONA_PAGES_ONLY=cpu reads with the CPU path and keeps the text in TONA_PAGES_CACHE; =gpu reads with the card and
+// takes the CPU text from there; unset does both in one run
 int main(int argc, char** argv) {
     if (argc < 4) {
         std::fprintf(stderr, "usage: tona-reader-pages <model dir> <page dir> <id>...\n");
@@ -86,35 +131,37 @@ int main(int argc, char** argv) {
     }
     try {
         const fs::path dir = argv[1], pages = argv[2];
+        const char* only_env = std::getenv("TONA_PAGES_ONLY");
+        const char* cache_env = std::getenv("TONA_PAGES_CACHE");
+        const std::string only = only_env ? only_env : "";
+        const Cache cache{cache_env ? cache_env : ""};
         const tona::server::OcrFiles files{(dir / tona::server::kOcrTextFile).string(),
                                            (dir / tona::server::kOcrProjectorFile).string()};
-        auto cpu = tona::server::load_mineru_reader(files);  // no backend registered yet: the CPU path
-        tona::backend::register_builtin();
-        auto gpu = tona::server::load_mineru_reader(files);
-        size_t chars = 0, cpu_err = 0, gpu_err = 0, between = 0;
-        double cpu_s = 0, gpu_s = 0;
+        std::unique_ptr<tona::mineru::BlockReader> cpu, gpu;
+        if (only != "gpu") cpu = tona::server::load_mineru_reader(files);  // no backend registered yet: the CPU path
+        if (only != "cpu") {
+            tona::backend::register_builtin();
+            gpu = tona::server::load_mineru_reader(files);
+        }
+        Totals t;
         for (int i = 3; i < argc; ++i) {
             const std::string id = argv[i];
-            const std::string bytes = slurp(pages / (id + ".png"));
-            auto img = tona::vision::decode_image(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), {});
-            const tona::mineru::Rgb page{img.w, img.h, std::move(img.rgb)};
+            const tona::mineru::Rgb page = load_page(pages / (id + ".png"));
             const std::string truth =
                 squeeze(nlohmann::json::parse(slurp(pages / (id + ".json")))["text"].get<std::string>());
-            const Read a = read_with(*cpu, page), b = read_with(*gpu, page);
-            const std::string ca = squeeze(a.text), cb = squeeze(b.text);
-            const size_t ea = edit_distance(ca, truth), eb = edit_distance(cb, truth), ab = edit_distance(ca, cb);
-            std::printf(
-                "%s: %zu true characters; cpu %zu wrong (%.2f%%) %.1f s; gpu %zu wrong (%.2f%%) %.1f s; "
-                "cpu and gpu differ in %zu\n",
-                id.c_str(), truth.size(), ea, 100.0 * ea / std::max<size_t>(1, truth.size()), a.seconds, eb,
-                100.0 * eb / std::max<size_t>(1, truth.size()), b.seconds, ab);
-            chars += truth.size(), cpu_err += ea, gpu_err += eb, between += ab, cpu_s += a.seconds, gpu_s += b.seconds;
-            std::fflush(stdout);
+            const Read a = cpu ? read_with(*cpu, page) : cache.load(id);
+            if (only == "cpu") {
+                cache.save(id, a);
+                std::printf("%s: cpu %.1f s\n", id.c_str(), a.seconds);
+                continue;
+            }
+            if (!cache.dir.empty() && cpu) cache.save(id, a);
+            report(id, truth, a, read_with(*gpu, page), t);
         }
+        if (only == "cpu") return 0;
         std::printf(
             "total: %zu characters; cpu %.2f%% wrong, %.1f s; gpu %.2f%% wrong, %.1f s; cpu and gpu differ in %zu\n",
-            chars, 100.0 * cpu_err / std::max<size_t>(1, chars), cpu_s, 100.0 * gpu_err / std::max<size_t>(1, chars),
-            gpu_s, between);
+            t.chars, percent(t.cpu_err, t.chars), t.cpu_s, percent(t.gpu_err, t.chars), t.gpu_s, t.between);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
