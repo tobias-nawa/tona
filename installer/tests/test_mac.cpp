@@ -24,6 +24,7 @@
 #include "core/report.h"
 #include "core/room.h"
 #include "core/setup/kv_plan.h"
+#include "core/setup/unified_second_chat.h"
 #include "testing/test_support.h"
 #include "update/tests/update_testkit.h"
 
@@ -172,7 +173,9 @@ void test_auto_context() {
                 const int ctx = m->auto_context(s);
                 // the engine's plan where the weights stay in the GPU (exact positions), else steps of the grain
                 EXPECT(ctx == in::kContextFloor || (ctx > 0 && ctx <= in::context_steps().back()));
-                EXPECT(ctx <= prev_seq_ctx);
+                // more agents never give more, except where the rule stops reserving for them and they take turns
+                // (Ornith and Bolt: core/memory/unified_second_chat.h): the lone chat then keeps the whole pool
+                EXPECT(ctx <= prev_seq_ctx || in::unified_stepped_model(model));
                 prev_seq_ctx = ctx;
                 if (ctx > in::kContextFloor) {
                     const double room_gb = std::min(s.vram_gb, s.ram_gb) * 1e9;

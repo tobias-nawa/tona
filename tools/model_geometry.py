@@ -259,6 +259,20 @@ def drafter_terms(mtp: dict | None) -> tuple[int, int, int]:
     return len(kv["dflash.target_layers"]), u32(kv, "dflash.embedding_length"), sum(t["bytes"] for t in mtp["tensors"])
 
 
+def drafter_ring_terms(mtp: dict | None) -> list[int]:
+    """Layers, KV heads, head width, window and block size of the drafter: what its ring per conversation holds."""
+    if not mtp:
+        return [0] * 5
+    kv = mtp["kv"]
+    return [
+        u32(kv, "dflash.block_count"),
+        u32(kv, "dflash.attention.head_count_kv"),
+        u32(kv, "dflash.attention.key_length"),
+        int(kv.get("dflash.attention.sliding_window", 0)),
+        u32(kv, "dflash.block_size"),
+    ]
+
+
 def nemotron_entry(model_id: str, m: dict, mtp: dict | None) -> tuple[str, str]:
     kv, p = m["kv"], "nemotron_h_moe."
     n = u32(kv, p + "block_count")
@@ -301,6 +315,7 @@ def nemotron_entry(model_id: str, m: dict, mtp: dict | None) -> tuple[str, str]:
         u32(kv, p + "expert_shared_feed_forward_length"),
         u32(kv, p + "expert_count"),
         *drafter_terms(mtp)[:2],
+        *drafter_ring_terms(mtp),
     ]
     drafter = drafter_terms(mtp)[2]
     w = [dense, emb, experts, experts // max(total_experts, 1), lm_head, per_token, drafter]
@@ -375,6 +390,11 @@ ARRAY_STRUCTS = {
             "n_expert_max",
             "drafter_taps",
             "drafter_d",
+            "drafter_layers",
+            "drafter_n_kv",
+            "drafter_head_dim",
+            "drafter_swa",
+            "drafter_block",
         ],
         ["dense", "embedding", "experts", "expert_bytes", "dense_lm_head", "experts_per_token", "drafter_tensors"],
         ["kind", "n_kv", "n_expert", "n_used", "expert_ff"],

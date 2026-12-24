@@ -443,9 +443,9 @@ int kv_card_context(const std::string& model, const std::string& drafter, double
 int kv_unified_context(const Settings& s, double resident_gb) {
     if (engine_plans(s.model))
         return static_cast<int>(std::min<int64_t>(kv_engine_ctx("metal", s, kTopContext), kTopContext));
-    // The other models have no planner of their own on the Mac: the weights the model keeps resident and the cache
-    // come out of the one pool, as the Mac's "auto" context counts them, but without its floor: where not even the
-    // first position fits, the model does not start
+    // Ornith and Bolt: the engine's start plan (a full cache, the step and state of each further agent); the others
+    // have no planner on the Mac and share the pool with the weights, with no floor
+    if (const auto p = unified_second_chat_plan(s, resident_gb, kTopContext)) return static_cast<int>(p->ctx);
     if (kvrows::model_of(s.model).id != s.model) return kContextFloor;  // no cache row: an audio or document model
     const double pos = kv_bytes_per_pos("metal", s.model, s.drafter) * std::max(1, s.seqs);  // every agent's cache
     const double left = (unified_room_gb(s) - resident_gb) * GB;

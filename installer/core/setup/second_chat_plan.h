@@ -10,13 +10,15 @@
 #include "core/plan.h"
 #include "core/setup/ornith_plan.h"
 #include "core/setup/q4_rule.h"  // cache_rule_ctx: the setup includes this one header for the rules
+#include "core/setup/unified_second_chat.h"
 
 namespace tona::install {
 
 // "with N agents: two chats at the same time" or "... take turns", the engine's case at its start for the card and the
 // agents of the setup; on HIP the engine has no refusal, a further chat starts at once and grows out of the free
 // memory; empty for one agent and for a model the engine plans without the rule
-std::string second_chat_note(const std::string& backend, const Settings& s);
+// `resident_gb`: on a Mac the weights and buffers held before the cache (metal_resident_gb), 0 where not known
+std::string second_chat_note(const std::string& backend, const Settings& s, double resident_gb = 0);
 
 // True where the engine's start counts one full cache for the first conversation and only what a further one commits
 // when it starts: the first step on CUDA (choose_seq_step), the state on HIP Mega (slot table). False where every agent

@@ -107,10 +107,10 @@ metal = "no: the context comes from the trial builds of auto_ctx.h; no cell is t
 
 [features.second_chat_plan]
 title = "Plans count a second conversation by its first KV step and state, never out of the first one's context"
-shared = ["core/memory/second_chat.h", "core/memory/seq_kv_terms.h"]
+shared = ["core/memory/second_chat.h", "core/memory/seq_kv_terms.h", "core/memory/unified_second_chat.h"]
 hip = "no: the plan counts one conversation; a further chat grows its cache at run time out of what is free (mega_kv_dyn.cpp) (#1638)"
 cuda = "yes: backends/cuda/kv_plan.h :: choose_seq_step"
-metal = "no: the plan counts one conversation; further slots are allocated at load (#1638)"
+metal = "yes: core/memory/unified_second_chat.h :: plan_unified_second_chat"
 
 [features.cache_block_loan]
 title = "The conversation cache is one block that a page reader may borrow; the live rows wait in RAM and return to the same addresses"
