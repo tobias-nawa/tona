@@ -82,4 +82,17 @@ inline backend::CachePlacement ornith_place(const OrnithCacheInput& in) {
     return backend::place_cache(detail::ornith_rule(), detail::ornith_model(in), in.limits.max_ctx);
 }
 
+// At a start: where the cells lie and, with the context on auto, how far it goes. The context asked for by number stays
+// as it is. A setting that names the placement (TONA_KV_SPLIT, TONA_KV_VRAM_GB) wins and the rule stays out. `in` holds
+// the card, the format and the rates as the engine measured them; the answer goes into `lim` and `opt`. Returns false
+// when the rule did not decide (setting, or the start does not fit either way: the planner then says why).
+inline bool ornith_apply(const OrnithCacheInput& in, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
+    if (opt.mode != KvSplitMode::kAuto || opt.vram_gb >= 0.0) return false;
+    const backend::CachePlacement c = ctx_auto ? ornith_choose(in) : ornith_place(in);
+    if (c.slots <= 0) return false;
+    if (ctx_auto) lim.max_ctx = c.ctx;
+    opt.hot_cells = c.hot;
+    return true;
+}
+
 }  // namespace tona::cuda
