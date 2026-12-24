@@ -11,30 +11,52 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "core/memory/budget.h"
 #include "core/memory/priority.h"
 
 namespace tona::backend {
 
 inline constexpr double kHostFloorGb = 4.5;  // research/measurements/2026-10-27-ram-limit.md (CUDA host headroom)
 
+// What Tona holds in RAM besides the pinned experts, under the TONA_RAM_GB cap (MemoryMax of the service): slack of the
+// process, the stash of saved conversations and the page cache next to the pins (PLE rows, reloading). The page cache
+// floor is 3 GB when all experts are pinned (a limit of ~31.6 GB for 25.2 GB pinned ran well, below it faults wait for
+// the cgroup; research/measurements/2026-10-27-ram-limit.md) and 1.5 GB for a partial pin, where the tiers keep the
+// rest in the page cache anyway (research/measurements/2026-11-15-expert-tiers.md).
+inline double host_own_bytes(bool partial_pin) {
+    return (RAM_SLACK_GB + PROMPT_MIN_GB + (partial_pin ? TIERED_CACHE_MIN_GB : CACHE_MIN_GB)) * 1e9;
+}
+
+// Bytes the pinned experts (and the cold KV cells) may take: the free RAM less what must stay free for other programs
+// (`leave`), and, with a cap (> 0), the cap less what Tona holds besides them (`own`). Both promises at once: R stays
+// free, and Tona's total stays under the cap. Never falls when the free RAM or the cap grows.
+inline double host_pin_budget(double free_bytes, double cap_bytes, double leave, double own) {
+    double room = free_bytes - leave;
+    if (cap_bytes > 0.0) room = std::min(room, cap_bytes - own);
+    return std::max(0.0, room);
+}
+
 struct HostRoom {
     int64_t leave_reserve = 1;  // bytes the host experts may take while R stays free (at least 1: 0 means unchecked)
     int64_t leave_floor = 1;    // bytes they may take while only the floor stays free
 };
 
-inline HostRoom host_room(double free_ram_bytes, double total_ram_bytes, Priority prio) {
+// `cap_bytes` is the TONA_RAM_GB cap (0: none). Inkling reads its host experts in place, so all of them are pinned.
+inline HostRoom host_room(double free_bytes, double cap_bytes, double total_ram_bytes, Priority prio) {
     const double total_gb = total_ram_bytes / 1e9;
     const double reserve = effective_ram_reserve_gb(prio, total_gb) * 1e9;
     const double floor = std::min(reserve, kHostFloorGb * 1e9);
-    const auto room = [&](double leave) { return static_cast<int64_t>(std::max(1.0, free_ram_bytes - leave)); };
+    const double own = host_own_bytes(false);
+    const auto room = [&](double leave) {
+        return static_cast<int64_t>(std::max(1.0, host_pin_budget(free_bytes, cap_bytes, leave, own)));
+    };
     return {room(reserve), room(floor)};
 }
 
-// The room from the free RAM of the moment, capped by TONA_RAM_GB, for this machine and the user's priority
+// The room from the free RAM of the moment, for this machine, the user's priority and TONA_RAM_GB
 inline HostRoom host_room_now(double free_ram_bytes) {
     const double cap_gb = ram_limit_gb();
-    return host_room(cap_gb > 0.0 ? std::min(free_ram_bytes, cap_gb * 1e9) : free_ram_bytes, total_ram_bytes(),
-                     priority());
+    return host_room(free_ram_bytes, cap_gb > 0.0 ? cap_gb * 1e9 : 0.0, total_ram_bytes(), priority());
 }
 
 // The one warning line of a start that leaves the floor but not the reserve

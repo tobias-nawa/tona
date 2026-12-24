@@ -15,6 +15,8 @@
 namespace {
 
 using namespace tona::inkling;
+using tona::backend::host_own_bytes;
+using tona::backend::host_pin_budget;
 using tona::backend::host_room;
 using tona::backend::Priority;
 constexpr double GB = 1e9;
@@ -45,14 +47,34 @@ VramBudget budget(double card_gb, int64_t wanted) {
 }
 
 void test_room() {
-    const auto r = host_room(30 * GB, 64 * GB, Priority::Balanced);  // R = 8 GB
+    const auto r = host_room(30 * GB, 0, 64 * GB, Priority::Balanced);  // R = 8 GB
     EXPECT(r.leave_reserve == 22'000'000'000);
-    EXPECT(r.leave_floor == 25'500'000'000);                           // the floor is 4.5 GB
-    const auto low_ram = host_room(10 * GB, 16 * GB, Priority::Work);  // R = 3.2 GB: below the floor, one limit only
+    EXPECT(r.leave_floor == 25'500'000'000);                              // the floor is 4.5 GB
+    const auto low_ram = host_room(10 * GB, 0, 16 * GB, Priority::Work);  // R = 3.2 GB: below the floor, one limit only
     EXPECT(low_ram.leave_reserve == low_ram.leave_floor);
-    EXPECT(host_room(1 * GB, 16 * GB, Priority::Work).leave_reserve == 1);  // never 0 (0 means unchecked)
-    EXPECT(host_room(40 * GB, 32 * GB, Priority::Work).leave_reserve <
-           host_room(40 * GB, 32 * GB, Priority::Tona).leave_reserve);
+    EXPECT(host_room(1 * GB, 0, 16 * GB, Priority::Work).leave_reserve == 1);  // never 0 (0 means unchecked)
+    EXPECT(host_room(40 * GB, 0, 32 * GB, Priority::Work).leave_reserve <
+           host_room(40 * GB, 0, 32 * GB, Priority::Tona).leave_reserve);
+}
+
+// Both promises of host_pin_budget at once, and it never falls when the free RAM or the cap grows
+void test_pin_budget_promises() {
+    double last_free = 0;
+    for (double free_gb = 0; free_gb <= 60; free_gb += 0.5) {
+        for (double cap_gb : {0.0, 8.0, 19.0, 40.0}) {
+            const double leave = 8 * 1e9, own = host_own_bytes(false);
+            const double b = host_pin_budget(free_gb * 1e9, cap_gb * 1e9, leave, own);
+            EXPECT(b <= std::max(0.0, free_gb * 1e9 - leave));               // R stays free
+            if (cap_gb > 0) EXPECT(b + own <= std::max(own, cap_gb * 1e9));  // Tona's total stays under the cap
+            if (cap_gb == 40.0) {
+                EXPECT(b >= last_free);
+                last_free = b;
+            }
+            EXPECT(host_pin_budget(free_gb * 1e9 + 1e9, cap_gb * 1e9, leave, own) >= b);
+            if (cap_gb > 0) EXPECT(host_pin_budget(free_gb * 1e9, cap_gb * 1e9 + 1e9, leave, own) >= b);
+        }
+    }
+    EXPECT(host_own_bytes(true) < host_own_bytes(false));  // a partial pin keeps the smaller page cache floor
 }
 
 void test_enough_ram_keeps_the_plan() {
@@ -60,7 +82,7 @@ void test_enough_ram_keeps_the_plan() {
         VramBudget before = budget(card, 65536);
         before.free_host_ram = 40ll << 30;  // the old start: a room that is never short
         VramBudget after = before;
-        const auto room = host_room(50 * GB, 64 * GB, Priority::Balanced);
+        const auto room = host_room(50 * GB, 0, 64 * GB, Priority::Balanced);
         after.free_host_ram = room.leave_reserve, after.floor_host_ram = room.leave_floor;
         const VramPlan a = plan_vram(before), b = plan_vram(after);
         EXPECT(a.max_ctx == b.max_ctx);
@@ -145,6 +167,7 @@ void test_largest_context_on_the_grain() {
 int main() {
     return tona::test::guard("host_room", [] {
         test_room();
+        test_pin_budget_promises();
         test_enough_ram_keeps_the_plan();
         test_three_outcomes();
         test_largest_context_on_the_grain();

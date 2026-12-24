@@ -17,7 +17,7 @@ inline double machine_ram_gb(const Settings& s) { return s.ram_total_gb > 0 ? s.
 
 inline backend::HostRoom host_room_of(const Settings& s) {
     constexpr double GB = 1e9;
-    return backend::host_room(s.ram_gb * GB, machine_ram_gb(s) * GB, backend::priority_of(s.priority));
+    return backend::host_room(s.ram_gb * GB, s.ram_gb * GB, machine_ram_gb(s) * GB, backend::priority_of(s.priority));
 }
 
 // A note (a warning) when the engine would start Inkling on this machine only with its warning line, or not at all,
