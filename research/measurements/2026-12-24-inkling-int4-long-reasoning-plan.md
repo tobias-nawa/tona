@@ -263,3 +263,17 @@ orderly if the share of quoted values in the document is 1.0 (or within one numb
 50 words; then int8 is not needed and the question is closed. If int4 misquotes or loops, int8 answers the same two questions
 the same way, and int4 counts as worse only if it misquotes or loops where int8 does not. Two questions cannot show a small
 difference; the paired likelihood is the measure of that.
+
+## Plan for the Lookback agent run (P21), written before the run
+
+Question: does Lookback keep the rules an agent was given at the start of a long task, once the context window is exceeded?
+
+Size: 9 tasks and 18 rule checks per session (tag and type hints on every function). Both agents (Claude Code and pi) are pooled: 3 pairs per agent at a 130% window (12 sessions), 1 pair per agent at 100% (4 sessions), then project memory (PM1). About 200 minutes. Three pairs of one agent cannot show a one-task difference (standard error about 1 task), so rules kept is the measure and tasks solved only counts if it collapses.
+
+Two results, stated in advance:
+- Lookback helps: on keeps more rules than off in the pooled 130% pairs, one-sided sign test over the pairs that differ (ties are dropped). Needs all 6 pairs; no early stop for a gain.
+- Lookback does no harm: rules kept in off but lost in on at most 2 of 108, seconds on/off at most 1.10, no turn with a nonzero exit code, `head_changes_without_batch` 0.
+
+Tie check: if the first pair keeps 18 of 18 in both arms, the run shows no gain, only no harm. Stop, then make the task harder before any further pair (rules given once at the very start, more tasks between, window really exceeded). Also check that the off arm compacted (`compactions` above 0 in `session.jsonl`) and lost its first messages; if it did not, the window was not exceeded and the pair does not count.
+
+Stop rule: stop only for harm (two pairs with on more than 25% slower, a rule lost in on and kept in off, a turn with a nonzero exit code) or a hung session (turn limit 1,200 s, killed by pid, counted as lost). Read the pair table after each pair.
