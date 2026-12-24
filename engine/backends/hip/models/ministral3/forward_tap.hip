@@ -42,7 +42,8 @@ void Forward::tap_wide(bool layer_end, int n) {
 }
 
 void Forward::fault_fp8_row(uint32_t l, int n, int row_len) {
-    if (fp8_fault_.layer != (int)l || fp8_fault_.row >= n) return;
+    // Without FP8 (RDNA3 and older) the row buffers do not exist: nothing to fault
+    if (!fp8_on_ || fp8_fault_.layer != (int)l || fp8_fault_.row >= n) return;
     HIPCHECK(hipStreamSynchronize(st_));
     if (fp8_fault_.skip) {
         HIPCHECK(hipMemset(x8_ + (size_t)fp8_fault_.row * row_len, 0, (size_t)row_len));

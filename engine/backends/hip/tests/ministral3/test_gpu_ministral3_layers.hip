@@ -161,7 +161,15 @@ std::vector<double> run_wide(const tona::Mistral3Model& m, const std::vector<int
 // E4M3 format (3 mantissa bits, 2^-3 of the value; measured 3.2e-2 to 5.2e-2), and a fault of the card's own FP8 rows
 // exceeds it: the scale of one FP8 input row of the attention projections doubled, and one row that was not converted
 // (zero)
-int fp8_path_check(const tona::Mistral3Model& m, const std::vector<int32_t>& seq) {
+int fp8_path_check(const tona::Mistral3Model& m, const std::vector<int32_t>& seq, bool& skipped) {
+    {
+        tona::gpu::ministral3::Forward probe(m, (int64_t)seq.size() + 8);
+        if (!probe.fp8_active()) {
+            std::printf("wide pass, fp8: SKIPPED, this card has no FP8 path (nothing was checked)\n");
+            skipped = true;
+            return 0;
+        }
+    }
     const double bound = std::ldexp(1.0, -3);
     int fails = 0;
     const std::vector<double> clean = run_wide(m, seq, 1, -1);
@@ -185,9 +193,9 @@ int fp8_path_check(const tona::Mistral3Model& m, const std::vector<int32_t>& seq
 int run_all(int argc, char** argv);
 
 // An exception that nothing catches ends the program with no word (0xC0000409 on Windows, and the lines printed so far
-// stay in the buffer of a redirected stdout): lines come out as they are printed, and the reason is said
+// stay in the buffer of a redirected stdout): each print comes out at once, and the reason is said
 int main(int argc, char** argv) {
-    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    std::setvbuf(stdout, nullptr, _IONBF, 0);  // _IOLBF with size 0 is an invalid argument of the Windows runtime
     try {
         return run_all(argc, argv);
     } catch (const std::exception& e) {
@@ -236,7 +244,9 @@ int run_all(int argc, char** argv) {
             fails += !fp8 && !caught;
         }
     }
-    fails += fp8_path_check(m, seq);
-    std::printf(fails ? "FAILED: %d\n" : "all passed\n", fails);
+    bool fp8_skipped = false;
+    fails += fp8_path_check(m, seq, fp8_skipped);
+    if (fp8_skipped) std::printf("NOT RUN: the FP8 section\n");
+    std::printf(fails ? "FAILED: %d\n" : "all passed (without the FP8 section)\n", fails);
     return fails != 0;
 }
