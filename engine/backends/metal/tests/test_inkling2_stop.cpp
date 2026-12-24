@@ -104,15 +104,15 @@ void check_resume(tona::backend::Backend& be, const Ref& r, int64_t pos, const t
     be.commit(1);
 }
 
-// Questions of a stoppable chunk: one at its start, one before each buffer (the first waits for the copy), one at its
-// end; chunk 2 starts after the nv + 2 of chunk 1. Without room only the starts ask, so each stop lands at a boundary.
-int first_of_chunk2(const Ref& r) { return r.nv + 3; }
+// Questions of a stoppable chunk: one at its start, one before each buffer (the first waits for the copy); chunk 2
+// starts after the nv + 1 of chunk 1. Without room only the starts ask, so each stop lands at a boundary.
+int first_of_chunk2(const Ref& r) { return r.nv + 2; }
 
 void check_inside(tona::backend::Backend& be, const Ref& r, bool room) {
     int asks = 0;
     EXPECT(stopped_at(be, r.seq, 1 << 30, &asks) == kPrompt);
     printf("  room %d: %d questions over the whole prompt\n", room, asks);
-    EXPECT(asks == (room ? kPrompt / kChunk * (r.nv + 2) : kPrompt / kChunk));
+    EXPECT(asks == (room ? kPrompt / kChunk * (r.nv + 1) : kPrompt / kChunk));
     for (const int b : {1, 5, r.nv - 1}) {
         const int64_t pos = stopped_at(be, r.seq, first_of_chunk2(r) + 1 + b);
         printf("  room %d: stop before buffer %d of chunk 2 at position %lld\n", room, b + 1, (long long)pos);
@@ -137,7 +137,7 @@ void check_restore_point(tona::backend::Backend& be, const Ref& r) {
     EXPECT(same(back, r.at[1]));
 }
 
-// After the last buffer the chunk is whole
+// A stop asked after the last buffer comes at the next chunk's start: the chunk is whole
 void check_after_last(tona::backend::Backend& be, const Ref& r) {
     const int64_t pos = stopped_at(be, r.seq, first_of_chunk2(r) + 1 + r.nv);
     printf("  stop after the last buffer of chunk 2 at position %lld\n", (long long)pos);

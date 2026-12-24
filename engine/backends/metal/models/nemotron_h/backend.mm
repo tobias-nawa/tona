@@ -11,6 +11,7 @@
 #include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/nemotron_h/runner.h"
+#include "backends/metal/pool_check.h"
 #include "backends/metal/switches.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -75,6 +76,7 @@ public:
         info_.kv_bytes =
             run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * run_.layout().kv_row() + 2 * run_.dring_bytes());
         info_.kv_format = run_.layout().kv_format;
+        refuse_if_pool_short("Bolt", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize);
     }
 
     backend::Info info() const override { return info_; }

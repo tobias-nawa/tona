@@ -49,6 +49,7 @@ public:
     int slot() const { return cur_; }
     void use(int s);
     int chunk() const { return chunk_; }
+    bool kv_int8() const { return pass_.kv_int8(); }
     const Slot& cur() const { return *slots_[cur_]; }
     const Slot& at(int s) const { return *slots_[s]; }
     const Layout& layout() const { return layout_; }
@@ -58,7 +59,7 @@ private:
     void check_idle(const char* what) const;
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits);
     void run_batch(const int* slots, const int* n, int k, const int32_t* tok);
-    void by_layer(State& st, const PassIn& in);
+    bool by_layer(State& st, const PassIn& in);  // false: the stop came between two buffers
     void prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total);
     void nll_of(const int32_t* next, int t0, int n, float* out);
 

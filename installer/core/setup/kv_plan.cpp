@@ -22,6 +22,7 @@
 #include "core/model_memory.h"
 #include "core/pcie_rate.h"
 #include "core/setup/inkling_geometry.h"
+#include "core/setup/ministral_geometry.h"
 #include "models/context_floors.h"
 #include "models/inkling/host_read_price.h"
 #include "models/inkling/host_ring_plan.h"
@@ -217,13 +218,34 @@ static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve,
     return tona::cuda::plan_ik_vram(cuda_budget(s, card, reserve, wanted, kv_row, pass)).max_ctx;
 }
 
+namespace {
+
+// Ministral on the Mac: the largest context whose start, counted as the backend's check counts it
+// (models/ministral3/vram_geometry.h), holds the pool less the engine's reserve
+int64_t ministral_metal_ctx(const Settings& s, int64_t pool, int64_t wanted) {
+    const int chunk = tona::metal::metal_prefill_chunk(static_cast<uint64_t>(s.vram_gb * GB));
+    const auto row = static_cast<int64_t>(kv_bytes_per_pos("metal", s.model, s.drafter));
+    const ministral3::MetalLoad load{kMinistralShape, kMinistralWeightBytes, chunk, row, std::max(1, s.seqs), true};
+    return ministral3::metal_planned_ctx(load, pool, static_cast<int64_t>(engine_reserve_gb(s) * GB), wanted, 1);
+}
+
+// Ministral: on the Mac its shared formula, elsewhere what the weights and the reserve leave
+int64_t other_engine_ctx(const std::string& backend, const Settings& s, int64_t card, int64_t wanted) {
+    if (backend == "metal" && s.model == "ministral-3-14b") return ministral_metal_ctx(s, card, wanted);
+    const ModelMemoryProfile& mem = model_memory_of(s);
+    return std::min<int64_t>(
+        wanted, std::max<int64_t>(0, (card - static_cast<int64_t>((mem.vram_base_gb + engine_reserve_gb(s)) * GB)) /
+                                         static_cast<int64_t>(kv_bytes_per_pos(backend, s.model, s.drafter))));
+}
+
+}  // namespace
+
 // The context the engine's own planner gives for a request of `wanted` positions; 0 where the engine does not start.
 // Inkling: models/inkling/vram_plan.h on HIP and backends/cuda/models/inkling2/ik_vram_plan.h on CUDA, fed as the
 // backends feed them: the card as the cap, the engine's reserve floor, dense and expert bytes of the file, the buffers
 // by the shared functions (models/inkling/vram_geometry.h), the drafter as the backend counts it, and the cache row of
-// the main model. Ministral: the engine keeps what the weights leave, down to the position.
+// the main model. Ministral: other_engine_ctx.
 int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes, int cuda_pass) {
-    const ModelMemoryProfile& mem = model_memory_of(s);
     const kvrows::BackendRow& row = row_of(backend, s.model);
     // Unified memory: the weights, the cache and every other buffer share one pool, the smaller of what the GPU may
     // hold (the working set) and the RAM limit (the machine less the engine's reserve). Nothing is kept apart for a
@@ -231,10 +253,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
     const bool unified = backend == "metal";
     const int64_t card =
         static_cast<int64_t>((unified && s.ram_gb > 0 ? std::min(s.vram_gb, s.ram_gb) : s.vram_gb) * GB);
-    if (s.model != "inkling-2-mini-iq3_s")
-        return std::min<int64_t>(
-            wanted, std::max<int64_t>(0, (card - static_cast<int64_t>((mem.vram_base_gb + engine_reserve_gb(s)) * GB)) /
-                                             static_cast<int64_t>(kv_bytes_per_pos(backend, s.model, s.drafter))));
+    if (s.model != "inkling-2-mini-iq3_s") return other_engine_ctx(backend, s, card, wanted);
     const InklingFiles& f = kInklingFiles;
     const bool drafter = !(s.drafter == "none" || s.drafter.empty());
     const auto reserve = unified ? int64_t{0} : static_cast<int64_t>(engine_reserve_gb(s) * GB);
