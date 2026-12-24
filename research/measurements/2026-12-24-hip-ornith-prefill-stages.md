@@ -371,3 +371,69 @@ What would reopen it:
 - a gain on the K/V^T operand reads that does not cost registers (reading each fragment once for two waves is not possible in
   the LDS; a direct global-to-register path for V^T would remove the LDS reads, measured bound 9.2% for V^T).
 Not reopened by: stride or padding of the LDS tiles, the transposed stores, double-buffered staging (2026-11-19).
+
+## Matrix products of the prefill: TFLOPS per part and the cause (analysis, no kernel change)
+
+Plan (before the runs): FLOP from the tensor shapes and the stage times above, against the 80 TFLOPS of a sustained GEMM
+(48 TFLOPS is 0.6 of the sustained ceiling, `research/2026-11-20-lever-audit.md`); a part at 70 or more is done. For parts
+clearly below, one ablation of the production Q4_K expert kernel (`bench/micro/gemm_ablate.hip`, a copy of `q4k_run<128>`
+that is bit-identical to `k_gemm_q4k<128>`, checked by comparing the output). Shapes of one launch: 64 experts of 960 tokens
+(the group size of 30,720 tokens times 8 experts over 256 experts is 960 tokens per expert), random Q4_K weights. Stop when the
+cause is named or when the possible gain on the whole pass is under 2%. Tooling: `gemm_q_shapes.hip` (production `gemm_q`),
+`gemm_ablate.hip`; two processes per run, 20 repetitions, median.
+
+FLOP per part and layer from the shapes (d = 2048, expert ff = 512, 8 experts per token, DeltaNet outputs 8,192 + 4,096 + 4 x 32):
+
+| Part (stage timer) | Layers | TFLOP at 32K / 128K | ms at 32K / 128K | TFLOPS at 32K / 128K |
+|---|---|---|---|---|
+| Expert gate and up (`2 x 2 x d x ff x 8` per token) | 40 | 44.4 / 175.8 | 985 / 3,771 | 45.1 / 46.6 |
+| Expert down (`2 x ff x d x 8` per token) | 40 | 22.2 / 87.9 | 619 / 2,346 | 35.8 / 37.5 |
+| DeltaNet input projections (`2 x d x 12,416` per token) | 30 | 50.4 / 199.8 | 1,058 / 3,865 | 47.7 / 51.7 |
+
+All three are below 70. The stage times include the dequantizing work of the kernel, so the rate is an effective one.
+
+Production `gemm_q` alone (`gemm_q_shapes`, 64 experts, two processes agree within 0.2% in all rows but one at 0.8%):
+gate/up Q4_K 37.1 TFLOPS at 960 tokens and 32.6 at 240; down Q4_K 30.7 and 28.3; down Q6_K 31.1 and 28.8. The same order
+as the stage rates (the pass has warm weights and varying token counts per expert).
+
+Ablation (`gemm_ablate`, 960 tokens per expert; ms, TFLOPS; two processes, first / second):
+
+| Variant | gate/up 512 x 2048 | down 2048 x 512 |
+|---|---|---|
+| Kernel as it is (output identical to `k_gemm_q4k<128>`) | 3.13 / 3.44 ms (41.2 / 37.5) | 3.71 / 4.09 ms (34.8 / 31.5) |
+| Fragments from registers (no LDS reads) | 2.11 / 2.24 (61.1 / 57.5) | 2.87 / 3.10 (44.9 / 41.6) |
+| No weight unpack in the loop | 2.20 / 2.32 (58.6 / 55.7) | 3.34 / 3.55 (38.6 / 36.3) |
+| No X store to the LDS in the loop | 2.50 / 2.59 (51.5 / 49.8) | 3.54 / 3.91 (36.4 / 33.0) |
+| No global loads in the loop | 2.15 / 2.22 (59.8 / 58.1) | 3.23 / 3.55 (40.0 / 36.3) |
+| No unpack, no X store | 1.77 / 1.82 (72.7 / 70.9) | 2.95 / 3.26 (43.7 / 39.6) |
+| No unpack, no X store, no global loads | 1.71 / 1.74 (75.2 / 73.9) | 2.97 / 3.08 (43.5 / 41.9) |
+| Only the WMMA loop (no reads, unpack, stores, loads) | 1.55 / 1.56 (83.3 / 82.4) | 2.65 / 2.53 (48.6 / 51.0) |
+| No tile store (accumulators kept alive) | 2.08 / 2.08 (62.1 / 62.0) | 2.78 / 2.77 (46.3 / 46.5) |
+| Only the WMMA loop and no tile store | 1.35 / 1.35 (95.6 / 95.7) | 1.74 / 1.74 (73.9 / 74.2) |
+
+Cause, gate/up (reaches 82 to 96 TFLOPS in the WMMA loop alone, so the loop is not the limit): the staging in the loop. Taking
+out unpack, X store and global loads together removes 1.42 of the 1.58 ms distance to the WMMA-only time (90%, inside the
+planned 10%); the single LDS buffer with two barriers per 64-wide K step keeps unpack and X store from overlapping the WMMA of
+the same workgroup, and only the two workgroups per CU overlap each other. In addition the tile store of the f32 output costs
+1.32 ms of 3.40 (39%; 126 MB written, then read again by the SwiGLU stage).
+
+Cause, down (WMMA-only 48.6 to 51.0 TFLOPS): K is only 512 (8 steps of 64), so a tile pays its prologue and its 64 KB f32
+store for few FLOP. The f32 output is 503 MB for 64 experts, 1.76 ms at the measured 285.8 GB/s write rate; removing the store
+removes 1.30 ms of 4.08 (32%) and WMMA-only without store reaches 74 TFLOPS. Down is bound by the output write, the next
+stage reads it again (combine).
+
+Rerun with the committed form of `gemm_ablate.hip` (refactored for the size gates, two processes): gate/up 3.34 / 3.39 ms as
+it is, 1.57 ms WMMA-only, 2.04 ms without the tile store, 1.35 ms WMMA-only without the store (one of the two processes gave
+2.29 ms for that one row, an outlier against five other runs of 1.35); down 4.01 / 4.02 ms, 2.51 ms, 2.69 / 2.71 ms, 1.73 /
+1.74 ms. The other rows agree with the table within 3%. The conclusions are unchanged.
+
+Gain on the whole pass, bit-exact proposal (one): fuse the SwiGLU into the gate/up epilogue. One tile computes the gate rows
+and the up rows of the same 64 ff columns (same K order per output, so the f32 sums are unchanged), applies the same SwiGLU
+function to them and stores f16 A16 only: the f32 G and U writes (8 bytes per token, expert and column) become 2 bytes and
+the separate SwiGLU stage (reads 8, writes 2 bytes) disappears. Arithmetic: 75% of the 39% store share of 985 ms is 290 ms,
+plus the SwiGLU stage 170 ms at 32K = 460 ms of 7,650 ms = 6.0%; at 128K 0.29 x 3,771 + 680 = 1,770 ms of 52,300 ms = 3.4%.
+Tolerance plus or minus 3 points (the benchmark rates are 10 to 20% below the stage rates). Bit exactness is expected and must
+be proven with `TONA_DETERMINISTIC=1` goldens and the bit gate. Not proposed: f16 outputs for down (changes numbers) and
+atomics in the combine (order of sums). The DeltaNet input projections use the same kernel (47.7 / 51.7 TFLOPS); their
+share of the staging cause was not separated here (outputs are 4 bytes per 4,096 FLOP, so the store is not their limit).
+Not built.
