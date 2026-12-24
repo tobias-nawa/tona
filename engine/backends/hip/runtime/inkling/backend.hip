@@ -22,6 +22,7 @@
 #include "base/env.h"
 #include "core/experts/pick_order.h"
 #include "core/memory/budget.h"
+#include "core/memory/host_leave.h"
 #include "core/memory/priority.h"
 #include "core/memory/start_terms.h"
 #include "core/memory/vram_reserve.h"
@@ -96,9 +97,8 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     const int64_t drf = drafter ? (int64_t)DSpark::fixed_bytes(*drafter) +
                                       (int64_t)(DSpark::kTargets * (size_t)Forward::kChunk + 1) * (int64_t)m.hp().d * 4
                                 : 0;
-    double host_ram = backend::free_ram_bytes();
-    if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
-    const int64_t free_host = tona::inkling::free_host_bytes_after_headroom(host_ram);
+    const backend::HostRoom host_room = backend::host_room_now(backend::free_ram_bytes());
+    const int64_t free_host = host_room.leave_reserve;
     const int64_t fixed_1024 = Forward::fixed_bytes(m, Forward::kChunk);
     // The drafter's cache of its global layer grows with the context like the main cache: it is charged per planned
     // position (a card that plans less than was asked for does not pay for the positions it does not allocate)
@@ -120,6 +120,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
                                      Forward::layer_expert_weight_bytes(m)};
     // the share of the VRAM that the cache may take is counted on the main cache row (the drafter row follows it)
     budget.cap_bytes_per_pos = Forward::bytes_per_position(m);
+    budget.floor_host_ram = host_room.leave_floor;
     // "auto" (set by the setup) takes the context of the loss-share formula; a number the user set always wins
     // the part the probe above cannot see (Windows): the constant until a start has measured it, then the measure
     budget.runtime_bytes = outside > 0 ? 0 : tona::backend::kHipLateRuntimeBytes;
@@ -128,6 +129,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     budget.cold_share = tona::inkling::expert_pick_order(m).cold_share;
     budget.decode_loss = decode_loss_of(m, budget, total_w - exp_w);
     out.vram = tona::inkling::plan_vram(budget);
+    backend::warn_host_short("inkling", out.vram.host_short_bytes);
     if (budget.decode_loss && out.vram.offload())
         std::fprintf(stderr, "inkling plan: predicted decode loss %.2f %% against every expert resident\n",
                      100.0 * budget.decode_loss(out.vram.vram_experts));

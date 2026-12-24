@@ -67,14 +67,5 @@ inline constexpr double kHipCopyLinkShare = 55.7 / 63.015;
 // the loss cap does not change with the card's bytes.
 // TODO(#1636): find the allocation that the plan does not count and replace this term.
 inline constexpr int64_t kCudaPlanShortfallBytes = 32ll << 20;
-// Host RAM left to the system when experts are mapped from the file
-inline constexpr int64_t kHostHeadroomBytes = 1024ll << 20;
-
-// Host bytes that experts may use: the free RAM less the headroom, at least 1
-inline constexpr int64_t free_host_bytes_after_headroom(double host_ram_bytes) {
-    return host_ram_bytes > static_cast<double>(kHostHeadroomBytes)
-               ? static_cast<int64_t>(host_ram_bytes) - kHostHeadroomBytes
-               : 1;
-}
 
 }  // namespace tona::inkling

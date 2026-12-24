@@ -13,6 +13,7 @@
 #include "backends/cuda/lru_cache.h"
 #include "backends/cuda/prefill_scratch.h"
 #include "core/backend_types.h"
+#include "core/memory/host_leave.h"
 #include "core/memory/seq_kv_terms.h"
 #include "core/memory/vram_reserve.h"
 #include "models/kv_int8.h"
@@ -283,7 +284,7 @@ inline backend::PassCosts cuda_pass_costs_qwen35(bool offload, double bw_gbps = 
 // Host RAM kept unpinned for page cache, prompt stashing, and desktop apps: scales continuously with machine RAM and
 // TONA_PRIORITY (stash_reserve_gb_for) above the 4.5 GB floor (research/measurements/2026-10-27-ram-limit.md).
 inline size_t cuda_host_headroom_bytes(size_t total_ram_bytes, backend::Priority prio) {
-    constexpr size_t kMinHeadroom = 4500ull * 1000 * 1000;
+    constexpr auto kMinHeadroom = static_cast<size_t>(backend::kHostFloorGb * 1e9);  // the floor Inkling's start shares
     if (total_ram_bytes == 0) return kMinHeadroom;
     const double res_gb = backend::stash_reserve_gb_for(prio, static_cast<double>(total_ram_bytes) / 1e9);
     return std::max(kMinHeadroom, res_gb > 0.0 ? static_cast<size_t>(res_gb * 1e9) : size_t{0});
