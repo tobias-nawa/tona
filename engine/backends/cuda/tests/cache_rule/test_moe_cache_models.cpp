@@ -36,10 +36,27 @@ OffloadLimits limits_of(int card_mib, int seqs, int64_t ctx) {
 // Made up: 40 % of the picks miss with a quarter of the experts, a line to none with all of them
 tona::MissCurve curve_of(int n_expert) { return {{n_expert / 4, 0.40}, {n_expert / 2, 0.15}}; }
 
-void expect_sane(const tona::backend::CachePlacement& c, const tona::backend::CachePlacement& p, int64_t asked) {
+void expect_sane(const tona::backend::CachePlacement& c, const tona::backend::CachePlacement& p, int64_t asked,
+                 bool head_needs_room = false) {
     EXPECT(c.ctx <= asked);
     EXPECT(p.ctx == asked || p.slots == 0);
-    EXPECT(c.slots > 0 || c.ctx == 0);
+}
+
+// The loss limit: what a chat at the base context takes on the same card and request, whole cache, the same head. A
+// placement the rule hands out must stay within kContextLossShare of it (a context at or below the base is the base).
+template <class Choice>
+void expect_limit(const Choice& choice_at, int64_t asked, const tona::backend::CachePlacement& c) {
+    const auto base = place_placement(choice_at(tona::kSmallestOfferedCtx));
+    // slots 0: the start does not fit at the base either (a card too small, or a requested head that does not fit); the
+    // planner then says why
+    EXPECT(c.slots > 0 || base.slots <= 0);
+    if (base.slots <= 0 || c.slots <= 0 || c.ctx <= tona::kSmallestOfferedCtx) return;
+    const bool ok = c.short_ms <= base.short_ms / (1.0 - tona::kContextLossShare) * (1.0 + 1e-9);
+    if (!ok)
+        std::printf("  LIMIT BROKEN: %lld cells %d slots %.2f ms, base %d slots %.2f ms\n",
+                    static_cast<long long>(c.ctx), c.slots, c.short_ms, base.slots, base.short_ms);
+    EXPECT(ok);
+    (void)asked;
 }
 
 // What q4_mtp_weight_bytes (qwen4exp/q4_weights.cu) counts: every tensor of the head but the shared embedding and
@@ -60,23 +77,33 @@ void test_qwen4exp(const char* path) {
     const char* mtp_path = std::getenv("TONA_TEST_QWEN4_MTP_GGUF");
     const size_t mtp_bytes = mtp_path ? mtp_weight_bytes(mtp_path, m.hp()) : 0;
     if (!mtp_path) std::puts("qwen4exp: TONA_TEST_QWEN4_MTP_GGUF not set, the head is not counted");
-    for (const int card : {12000, 15850, 24000}) {
+    for (int card = 6000; card <= 32000; card += 2000) {
         for (const int seqs : {1, 2}) {
-            Q4CacheInput i;
-            i.weights = &wp, i.hp = &m.hp(), i.layout = &sl;
-            i.shape = {
-                static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
-            i.mtp_weight_bytes = mtp_bytes;
-            i.limits = limits_of(card, seqs, 262144);
-            i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert), sl.kv_row(), 448e9, 10e9, 8e9);
-            i.curve = curve_of(static_cast<int>(m.hp().n_expert));
-            const auto c = choose_placement(q4_choice(i));
-            const auto p = place_placement(q4_choice(i));
-            std::printf(
-                "qwen4exp card %d MiB, %d agent(s): auto %lld (hot %lld, %d slots), by number %lld (%d slots)\n", card,
-                seqs, static_cast<long long>(c.ctx), static_cast<long long>(c.hot), c.slots,
-                static_cast<long long>(p.ctx), p.slots);
-            expect_sane(c, p, 262144);
+            for (const bool head : {true, false}) {
+                Q4CacheInput i;
+                i.weights = &wp, i.hp = &m.hp(), i.layout = &sl;
+                i.shape = {
+                    static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
+                i.mtp_weight_bytes = mtp_bytes;
+                i.limits = limits_of(card, seqs, 262144);
+                i.limits.enable_mtp = head;
+                i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert), sl.kv_row(), 448e9, 10e9, 8e9);
+                i.curve = curve_of(static_cast<int>(m.hp().n_expert));
+                const auto c = choose_placement(q4_choice(i));
+                const auto p = place_placement(q4_choice(i));
+                std::printf(
+                    "qwen4exp card %d MiB, %d agent(s): auto %lld (hot %lld, %d slots), by number %lld (%d slots)\n",
+                    card, seqs, static_cast<long long>(c.ctx), static_cast<long long>(c.hot), c.slots,
+                    static_cast<long long>(p.ctx), p.slots);
+                expect_sane(c, p, 262144);
+                expect_limit(
+                    [&](int64_t ctx) {
+                        Q4CacheInput j = i;
+                        j.limits.max_ctx = ctx;
+                        return q4_choice(j);
+                    },
+                    262144, c);
+            }
         }
     }
 }
@@ -87,7 +114,7 @@ void test_nemotron_h(const char* path) {
     const NhSeqLayout sl = compute_nh_seq_layout(m.hp(), m.layers(), true);
     int used = 0;
     for (const auto& l : m.layers()) used = std::max<int>(used, static_cast<int>(l.n_used));
-    for (const int card : {12000, 15850, 24000}) {
+    for (int card = 6000; card <= 32000; card += 2000) {
         for (const int seqs : {1, 2}) {
             NhCacheInput i;
             i.weights = &wp, i.hp = &m.hp(), i.layers = &m.layers(), i.layout = &sl;
@@ -102,6 +129,13 @@ void test_nemotron_h(const char* path) {
                 card, seqs, static_cast<long long>(c.ctx), static_cast<long long>(c.hot), c.slots,
                 static_cast<long long>(p.ctx), p.slots);
             expect_sane(c, p, 262144);
+            expect_limit(
+                [&](int64_t ctx) {
+                    NhCacheInput j = i;
+                    j.limits.max_ctx = ctx;
+                    return nh_choice(j);
+                },
+                262144, c);
         }
     }
 }

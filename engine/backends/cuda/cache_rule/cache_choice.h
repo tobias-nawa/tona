@@ -27,6 +27,7 @@ struct CachePlanView {
     int64_t max_ctx = 0;
     int slots_per_layer = 0;
     int64_t kv_hot = 0;
+    bool head_dropped = false;  // the head was asked for (enable_mtp, head bytes) and the plan left it out
 };
 
 struct CacheChoiceInput {
@@ -34,7 +35,10 @@ struct CacheChoiceInput {
     KvPlanOptions options;  // the format; hot_cells is the rule's own output
     backend::StepPrice price;
     std::function<CachePlanView(const OffloadLimits&, const KvPlanOptions&)>
-        plan;                    // the model's planner, with the split
+        plan;  // the model's planner, with the split
+    // The reserve as the engine takes it at a given free memory (it is adaptive, plan.h cuda_startup_reserve); empty:
+    // limits.reserve_vram at any free memory
+    std::function<size_t(size_t free_vram)> reserve_at;
     size_t slot_step_bytes = 0;  // the bytes of one expert slot in every layer: the unit by which the placement changes
 };
 
@@ -51,11 +55,11 @@ inline backend::CacheModel cache_model(const CacheChoiceInput& in) {
     };
     backend::SlotsFn slots = [plan_at](int64_t ctx, int64_t hot) {
         const CachePlanView p = plan_at(ctx, hot, false);
-        return p.dense_fits && p.max_ctx >= ctx ? p.slots_per_layer : 0;
+        return p.dense_fits && !p.head_dropped && p.max_ctx >= ctx ? p.slots_per_layer : 0;
     };
     backend::HotFn hot_of = [plan_at](int64_t ctx) {
         const CachePlanView p = plan_at(ctx, 0, true);
-        return p.dense_fits ? std::min(p.kv_hot, p.max_ctx) : int64_t{0};
+        return p.dense_fits && !p.head_dropped ? std::min(p.kv_hot, p.max_ctx) : int64_t{0};
     };
     return {in.price, std::move(slots), std::move(hot_of)};
 }
@@ -64,28 +68,56 @@ inline backend::CacheRule cache_rule() { return {kSmallestOfferedCtx, kContextLo
 
 }  // namespace detail
 
-// The context the request lowers to and the cells that stay in VRAM, for a context left on auto. A larger card never
-// gets less than a smaller one: the loss is measured against the base context of the card at hand, and a card with more
-// slots at the base is stricter, so the plans of the smaller cards (in steps of an eighth of an expert slot of all
-// layers, the unit by which the placement changes) are tried too and the largest context wins. Their placements fit the
-// larger card, which only has more slots left.
+// The context the request lowers to and the cells that stay in VRAM, for a context left on auto. The loss is measured
+// on the card at hand with its own plan: a short chat at the base context with the cache whole is the base, so a card
+// with more slots at the base is stricter and the result is not monotone in the memory. A plan that drops a requested
+// head is no plan.
 inline backend::CachePlacement choose_placement(const CacheChoiceInput& in) {
-    constexpr int kStepsPerSlot = 8;
-    const size_t step = std::max<size_t>(1, in.slot_step_bytes / kStepsPerSlot);
-    backend::CachePlacement best =
-        backend::choose_cache(detail::cache_rule(), detail::cache_model(in), in.limits.max_ctx);
-    CacheChoiceInput smaller = in;
-    while (smaller.limits.free_vram > smaller.limits.reserve_vram + step) {
-        smaller.limits.free_vram -= step;
-        const backend::CachePlacement c =
-            backend::choose_cache(detail::cache_rule(), detail::cache_model(smaller), in.limits.max_ctx);
-        if (c.slots <= 0) break;
-        if (c.ctx > best.ctx) best = c;
+    return backend::choose_cache(detail::cache_rule(), detail::cache_model(in), in.limits.max_ctx);
+}
+
+// What the rule gives at the lowest, over the free memory between in.limits.free_vram and `free_hi` (a setup knows the
+// free memory only within a range). The rule is not monotone: the context rises with the memory until the slots of a
+// chat at the base context grow by one, which makes the limit stricter and lowers it. The lowest values therefore lie
+// at both ends and just after each of these steps; they are found by walking the memory in the bytes of one expert
+// slot of all layers (the unit by which the slots change) and halving down to the byte where the base slots change.
+inline backend::CachePlacement lowest_placement(const CacheChoiceInput& in, size_t free_hi) {
+    const size_t unit = std::max<size_t>(1, in.slot_step_bytes);
+    const int64_t base = std::min(detail::cache_rule().base_ctx, in.limits.max_ctx);
+    const auto with_free = [&](size_t free_vram) {
+        CacheChoiceInput at = in;
+        at.limits.free_vram = free_vram;
+        if (in.reserve_at) at.limits.reserve_vram = in.reserve_at(free_vram);
+        return at;
+    };
+    const auto base_slots = [&](size_t free_vram) {
+        return detail::cache_model(with_free(free_vram)).slots(base, base);
+    };
+    const auto at_free = [&](size_t free_vram) { return choose_placement(with_free(free_vram)); };
+    const size_t lo = in.limits.free_vram, hi = std::max(lo, free_hi);
+    backend::CachePlacement low = at_free(lo);
+    const auto take = [&](size_t f) {
+        const backend::CachePlacement c = at_free(f);
+        if (c.ctx < low.ctx) low = c;
+    };
+    take(hi);
+    int prev_slots = base_slots(lo);
+    size_t prev = lo;
+    for (size_t f = lo; f < hi;) {
+        f = std::min(hi, f + unit);
+        const int n = base_slots(f);
+        if (n != prev_slots) {
+            size_t a = prev, b = f;  // the base slots change in (a, b]
+            while (b - a > 1) {
+                const size_t mid = a + (b - a) / 2;
+                (base_slots(mid) == prev_slots ? a : b) = mid;
+            }
+            take(b);
+            prev_slots = n;
+        }
+        prev = f;
     }
-    // A smaller card's placement is priced on the card at hand: its own slots and speed, not the smaller card's
-    const backend::CacheModel at_hand = detail::cache_model(in);
-    return backend::detail::price_of(detail::cache_rule(), at_hand.price, best.ctx, best.hot,
-                                     at_hand.slots(best.ctx, best.hot));
+    return low;
 }
 
 // The placement of a context that was asked for by number

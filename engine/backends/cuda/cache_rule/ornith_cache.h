@@ -36,7 +36,8 @@ inline CacheChoiceInput ornith_choice(const OrnithCacheInput& in) {
     c.limits = in.limits, c.options = in.options, c.price = step_price(in.step, in.curve);
     c.plan = [&in](const OffloadLimits& lim, const KvPlanOptions& opt) {
         const OffloadPlan p = plan_offload_vram_split(*in.weights, *in.hp, *in.layout, lim, opt);
-        return CachePlanView{p.dense_fits, p.max_ctx, p.slots_per_layer, p.kv_hot};
+        const bool dropped = lim.enable_mtp && in.weights->mtp > 0 && in.hp->n_mtp > 0 && !p.mtp_enabled;
+        return CachePlanView{p.dense_fits, p.max_ctx, p.slots_per_layer, p.kv_hot, dropped};
     };
     c.slot_step_bytes = in.weights->expert_bytes * in.hp->n_layer;
     return c;

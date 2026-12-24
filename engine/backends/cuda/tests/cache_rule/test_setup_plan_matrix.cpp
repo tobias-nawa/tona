@@ -79,6 +79,7 @@ in::Settings setup_of(const std::string& backend, const std::string& model, doub
     in::Settings s;
     s.backend = backend, s.model = model;
     s.vram_gb = std::floor((card_gb * kMemoryOfCard - 1.0) * 10) / 10;
+    s.vram_total_gb = card_gb * kMemoryOfCard;
     s.ram_gb = 58, s.seqs = seqs;
     s.drafter = model == kOrnith ? "mtp" : "dflash";
     s.seqs = in::fit_agents(backend, s, seqs);
@@ -411,10 +412,23 @@ void test_ornith_rule_setup_not_above_engine() {
                     eng.limits.free_vram, static_cast<size_t>(card * static_cast<double>(kGiB)), false, false);
                 eng.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, measured_gbs * 1e9, measured_gbs * 1e9);
                 eng.curve = curve;
-                const auto pick = ornith_choose(eng);
-                std::printf("card %g agents %d link %g: setup %lld engine %lld (vram %.1f)\n", card, agents,
-                            measured_gbs, (long long)shown, (long long)pick.ctx, s.vram_gb);
-                EXPECT(in::kv_shown_ctx(s, static_cast<int>(shown)) <= pick.ctx);  // the setup shows it rounded down
+                const size_t whole = eng.limits.free_vram;
+                const size_t step = eng.weights->expert_bytes * eng.hp->n_layer / 4;  // finer than the setup's steps
+                // the free memory is known within a range; the engine gets any value in it
+                eng.limits.free_vram =
+                    static_cast<size_t>(std::max(0.0, s.vram_gb * 1e9 - tona::backend::kCudaContextBytes));
+                int64_t lowest = 1 << 30;
+                for (size_t f = eng.limits.free_vram; f <= whole; f += step) {
+                    OrnithCacheInput at = eng;
+                    at.limits.free_vram = f;
+                    at.limits.reserve_vram =
+                        cuda_startup_reserve_bytes(f, static_cast<size_t>(card * kGiB), false, false);
+                    const auto pick = ornith_choose(at);
+                    lowest = std::min<int64_t>(lowest, pick.ctx);
+                    EXPECT(in::kv_shown_ctx(s, static_cast<int>(shown)) <= pick.ctx);  // shown rounded down, never more
+                }
+                std::printf("card %g agents %d link %g: setup %lld, lowest engine pick %lld (vram %.1f)\n", card,
+                            agents, measured_gbs, (long long)shown, (long long)lowest, s.vram_gb);
             }
             EXPECT(shown <= 262144);
         }
