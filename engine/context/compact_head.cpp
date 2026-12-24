@@ -289,8 +289,7 @@ std::string live_part(const Recalled& r) {
     return r.live.empty() ? std::string() : r.text.substr(std::min(r.settled_chars, r.text.size()));
 }
 
-// A text the user pasted (a tool can fetch its own output again, the user's text only comes back from here) that is too
-// long to come back whole
+// A text the user pasted (only this section can bring it back again) that is too long to return whole
 bool holds_long_user_text(const RecallCand& c, size_t cap, const TokenCounter& count) {
     for (size_t i = 0; i < c.n; i++) {
         if (c.first[i].role == "user" && exceeds_room(&c.first[i], 1, cap, count)) return true;
@@ -323,7 +322,6 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
     const size_t cap = std::max<size_t>(budget / p.recall_sections, 1);
     const auto cands = recall_candidates(snap, msgs, cut);
     std::vector<const std::vector<std::string>*> docs;
-    docs.reserve(cands.size());
     for (const auto& c : cands) docs.push_back(c.terms);
     std::vector<std::vector<std::string>> requests;
     RecallOptions ro = recall_options(p);
@@ -332,15 +330,17 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
         ro.requests = &requests;
     }
     const std::string request = current_request(msgs);
-    const auto hits = recall_hits(docs, request, p.recall_cover, 2, ro);
+    auto hits = recall_hits(docs, request, p.recall_cover, 2, ro);
+    std::vector<bool> is_long;
+    for (const auto& c : cands) is_long.push_back(holds_long_user_text(c, cap, count));
+    add_spread_hits(hits, docs, is_long, request, p, ro);
     size_t added = 0;
     std::string live_text;
     size_t live_tokens = 0;
     for (size_t at = 0; at < hits.size(); at++) {
         if (added >= p.recall_sections || rec.tokens + live_tokens >= budget) break;
         const RecallCand& c = cands[hits[at].cand];
-        // The room left is shared by the sections still to come: one long section may use all of it, the first of three
-        // gets a third
+        // The room left is shared by the sections still to come: one long section may use all of it, three get a third
         const size_t to_come = std::min<size_t>(p.recall_sections - added, hits.size() - at);
         const size_t free_room = (budget - rec.tokens - live_tokens) / std::max<size_t>(to_come, 1);
         const RecallPart part = recall_part(c, {request, free_room, cap}, sup_anchors, p, ro, count);

@@ -34,7 +34,7 @@ void check_stops(const std::string& path) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr, "usage: test_bolt_stop MINI_BOLT.gguf\n");
         return 2;
@@ -45,4 +45,8 @@ int main(int argc, char** argv) {
     tona::metal::register_backend();
     const std::string path = argv[1];
     return tona::test::run("bolt_stop", [&] { check_stops(path); });
+}
+
+int main(int argc, char** argv) {
+    return tona::test::guard("bolt_stop", [&] { return run(argc, argv); });
 }
