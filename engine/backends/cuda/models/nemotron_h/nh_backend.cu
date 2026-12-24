@@ -39,11 +39,6 @@ namespace {
     throw std::runtime_error(std::string("CUDA nemotron_h_moe: ") + what + " is not supported");
 }
 
-// 192 MiB: the estimate carries slack and the base reserve already holds a cushion; with the full estimate the 24 GB
-// card fell from all 496 expert slots to 240 although the drafter fits
-// (research/measurements/2026-11-29-cuda-lilicorr-3090ti.md)
-constexpr size_t kDrafterSlack = 192ull << 20;
-
 int nh_seqs_from_env() { return static_cast<int>(std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX)); }
 
 OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, size_t extra_reserve) {
@@ -118,7 +113,7 @@ public:
         const NhSeqLayout sl = compute_nh_seq_layout(m.hp(), m.layers(), kv_opt.int8);
         const bool kv_int8 = sl.kv_int8();
         const size_t est = o.drafter ? NhDrafter::estimate_bytes(*o.drafter) : 0;
-        const size_t dr_res = est > kDrafterSlack ? est - kDrafterSlack : 0;
+        const size_t dr_res = nh_drafter_reserve(est);
         OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);

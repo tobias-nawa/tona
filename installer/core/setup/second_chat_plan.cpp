@@ -9,6 +9,7 @@
 
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/kolibri1/plan.h"
+#include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "core/memory/second_chat.h"
@@ -120,6 +121,11 @@ BoltShape bolt_shape(const BoltFile& f) {
     return b;
 }
 
+// What the engine's start reserves for the LiLiCorr drafter in every plan (nh_backend.cu dr_res)
+size_t bolt_drafter_reserve(const BoltFile& f) {
+    return tona::cuda::nh_drafter_reserve(tona::cuda::nh_drafter_estimate(f.w[6], f.u[13], f.u[14]));
+}
+
 std::string bolt_note(const Settings& s, const BoltFile& f) {
     using namespace tona::cuda;
     const BoltShape b = bolt_shape(f);
@@ -133,6 +139,7 @@ std::string bolt_note(const Settings& s, const BoltFile& f) {
             shape, l, opt, [&](const OffloadLimits& x) { return plan_nh_offload_vram(b.wp, b.hp, b.layers, sl, x); });
     };
     OffloadLimits lim = limits_of(s);
+    if (s.drafter == "dflash") lim.reserve_vram += bolt_drafter_reserve(f);
     return note_of(s, choose_seq_step(lim, plan, nullptr, kContextLossShare, false));
 }
 

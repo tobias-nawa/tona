@@ -55,9 +55,9 @@ struct BoltFile {
     const char* id;
     const char* file;
     const char* sha256;
-    uint32_t u[13];  // n_layer d vocab n_head head_dim ssm_inner ssm_heads ssm_state ssm_groups ssm_conv latent
-                     // shexp_ff n_expert_max
-    uint64_t w[6];   // dense embedding experts expert_bytes dense_lm_head experts_per_token
+    uint32_t u[15];  // n_layer d vocab n_head head_dim ssm_inner ssm_heads ssm_state ssm_groups ssm_conv latent
+                     // shexp_ff n_expert_max drafter_taps drafter_d
+    uint64_t w[7];   // dense embedding experts expert_bytes dense_lm_head experts_per_token drafter_tensors
     const uint32_t* kind;
     const uint32_t* n_kv;
     const uint32_t* n_expert;
@@ -71,8 +71,8 @@ inline constexpr BoltFile kBoltFiles[] = {
     {"nemotron-bolt-74b-a9b-24gb",
      "NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf",
      "93ddb70e4c4a7d48d9e8edfa26d504741b38a7673b403ac74f42eea40334f0b3",
-     {88, 4096, 131072, 32, 128, 8192, 128, 128, 8, 4, 1024, 5376, 496},
-     {4387178816, 570425344, 17052794880, 1233564, 570425344, 436727808},
+     {88, 4096, 131072, 32, 128, 8192, 128, 128, 8, 4, 1024, 5376, 496, 6, 4096},
+     {4387178816, 570425344, 17052794880, 1233564, 570425344, 436727808, 990359308},
      kBolt_nemotron_bolt_74b_a9b_24gb_kind,
      kBolt_nemotron_bolt_74b_a9b_24gb_n_kv,
      kBolt_nemotron_bolt_74b_a9b_24gb_n_expert,
