@@ -165,7 +165,7 @@ public:
         if (images && !batched)
             throw std::runtime_error("CUDA backend: a prompt with images needs the batched prefill");
         if (batched && (n >= min_pf || images))
-            prefill_batched(tokens, n, nll, images);
+            prefill_batched(tokens, n, nll);
         else
             prefill_by_passes(tokens, n, nll);
         sync_stats();
@@ -249,15 +249,14 @@ public:
     int32_t mtp_token(size_t r) const override { return run_->mtp_token(r); }
 
 private:
-    void prefill_batched(const int32_t* tokens, int n, std::vector<float>* nll, bool images) {
+    void prefill_batched(const int32_t* tokens, int n, std::vector<float>* nll) {
         const int s = run_->slot();
         if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA backend: context length exceeded");
         run_->ensure_kv_capacity(s, run_->cur_mut().pos + n);
         if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
         run_->invalidate_pass_window(s);
-        // No MTP rows for a context with an image: its virtual ids have no embedding row for the head
-        MtpEngine* mtp = (images || run_->cur().has_image) ? nullptr : run_->mtp_engine();
-        pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), mtp, &prefill_abort(), image_rows_},
+        pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine(), &prefill_abort(),
+                  image_rows_},
                  run_->stream());
         sync_kv_pool();
     }

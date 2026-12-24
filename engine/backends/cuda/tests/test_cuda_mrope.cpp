@@ -5,6 +5,7 @@
 #include <array>
 
 #include "backends/cuda/kernels/mrope.h"
+#include "core/image_rows.h"
 #include "testing/test_support.h"
 
 int main() {
@@ -22,5 +23,11 @@ int main() {
         // Text carries one position on all three axes: the same angles as the plain RoPE
         const std::array<int32_t, 3> text = {55, 55, 55};
         for (int pair = 0; pair < 32; ++pair) EXPECT(mrope_pair_pos(pair, text.data(), 0) == 55);
+        // The MTP head embeds row 0 for an image row and the id itself for text, so the draft after an image reads the
+        // row of the text token that follows it
+        using tona::backend::kVirtualIdBase;
+        using tona::backend::table_id;
+        EXPECT(table_id(kVirtualIdBase) == 0 && table_id(kVirtualIdBase + 7) == 0);
+        EXPECT(table_id(0) == 0 && table_id(151645) == 151645 && table_id(kVirtualIdBase - 1) == kVirtualIdBase - 1);
     });
 }
