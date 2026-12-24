@@ -11,7 +11,7 @@ namespace m3 = tona::cuda::ministral3;
 
 namespace {
 
-constexpr size_t kMiB = 1024 * 1024;
+constexpr size_t kMiB = size_t{1024} * 1024;
 
 tona::Mistral3Hparams shapes_14b() {
     tona::Mistral3Hparams h;
@@ -22,10 +22,10 @@ tona::Mistral3Hparams shapes_14b() {
 void test_buffers_by_hand() {
     const tona::Mistral3Hparams h = shapes_14b();
     const m3::M3Work w = m3::m3_work(h, {1024, false, 16});
-    EXPECT(w.bytes[m3::kBufX] == 1024u * 5120 * 4 && w.bytes[m3::kBufXn] == w.bytes[m3::kBufX]);
-    EXPECT(w.bytes[m3::kBufQ] == 1024u * 4096 * 4 && w.bytes[m3::kBufAttnO] == w.bytes[m3::kBufQ]);
-    EXPECT(w.bytes[m3::kBufK] == 1024u * 1024 * 4 && w.bytes[m3::kBufV] == w.bytes[m3::kBufK]);
-    EXPECT(w.bytes[m3::kBufG] == 1024u * 16384 * 4 && w.bytes[m3::kBufAct] == w.bytes[m3::kBufG]);
+    EXPECT(w.bytes[m3::kBufX] == size_t{1024} * 5120 * 4 && w.bytes[m3::kBufXn] == w.bytes[m3::kBufX]);
+    EXPECT(w.bytes[m3::kBufQ] == size_t{1024} * 4096 * 4 && w.bytes[m3::kBufAttnO] == w.bytes[m3::kBufQ]);
+    EXPECT(w.bytes[m3::kBufK] == size_t{1024} * 1024 * 4 && w.bytes[m3::kBufV] == w.bytes[m3::kBufK]);
+    EXPECT(w.bytes[m3::kBufG] == size_t{1024} * 16384 * 4 && w.bytes[m3::kBufAct] == w.bytes[m3::kBufG]);
     EXPECT(w.bytes[m3::kBufWScratch] == size_t{16384} * 5120 * 2);  // F16 weights of the largest matrix
     EXPECT(w.bytes[m3::kBufX8] == 0 && w.bytes[m3::kBufWScale] == 0);
     // x, xn 40 + q, attn_o 32 + k, v 8 + g, u, act 192 + logits 4 + x16 32 + w_scratch 160 + the small ones
@@ -37,7 +37,7 @@ void test_fp8_swaps_the_weight_scratch_for_the_activation_copies() {
     const m3::M3Work f16 = m3::m3_work(h, {1024, false, 16});
     const m3::M3Work f8 = m3::m3_work(h, {1024, true, 16});
     EXPECT(f8.bytes[m3::kBufWScratch] * 2 == f16.bytes[m3::kBufWScratch]);
-    EXPECT(f8.bytes[m3::kBufX8] == 1024u * 16384 && f8.bytes[m3::kBufXScale] == 1024u * 4);
+    EXPECT(f8.bytes[m3::kBufX8] == size_t{1024} * 16384 && f8.bytes[m3::kBufXScale] == size_t{1024} * 4);
     EXPECT(f8.total() >= 405 * kMiB && f8.total() <= 410 * kMiB);
     tona::Mistral3Hparams odd = h;
     odd.d = 5100;  // not a multiple of 32: fp8 is not applied, as in Forward
