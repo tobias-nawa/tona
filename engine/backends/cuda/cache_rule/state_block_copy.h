@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "backends/cuda/cuda.h"
+#include "backends/cuda/device.h"
 #include "core/memory/state_block.h"
 #include "core/scratch_loan.h"
 

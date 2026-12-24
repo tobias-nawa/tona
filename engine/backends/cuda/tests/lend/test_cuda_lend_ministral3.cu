@@ -26,6 +26,8 @@ constexpr int kAt = 40;
 
 using Logits = std::vector<std::vector<float>>;
 
+int run_two_chats(tona::backend::Backend& bk, size_t V);
+
 void loan_with_pattern(tona::backend::Backend& b) {
     void* p = b.lend_scratch(b.lend_capacity());
     EXPECT(p != nullptr);
