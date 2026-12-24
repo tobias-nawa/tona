@@ -15,6 +15,7 @@
 #include "backends/cuda/models/nemotron_h/nh_seq.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
 #include "backends/cuda/prefill.h"
+#include "core/image_rows.h"
 
 namespace tona::cuda {
 
@@ -33,6 +34,7 @@ struct NhPrefillRunReq {
     NhOffloadEngine* offload = nullptr;
     const NhPrefillTaps* taps = nullptr;
     const std::function<bool()>* stop = nullptr;  // Backend::prefill_abort(), asked at each chunk boundary
+    const backend::ImageRows* rows = nullptr;     // rows of the images in the prompt, or null (Bolt has no RoPE)
 };
 
 class NhPrefillEngine {
@@ -110,6 +112,9 @@ private:
     void build_buckets(int moe_idx, int n_tok, NhOffloadEngine* offload, std::vector<std::pair<int, int>>& vram_exps,
                        std::vector<int>& host_exps, cudaStream_t st);
     void run_moe_layer(uint32_t l, int n_tok, NhOffloadEngine* offload, cudaStream_t st);
+    // The embeddings of the chunk [off, off + nt) in m_.R; an image row replaces the table row of a virtual id
+    void check_prompt_ids(const NhPrefillRunReq& req) const;
+    void embed_chunk(const NhPrefillRunReq& req, int off, int nt, cudaStream_t st);
     void tap_features(const NhPrefillTaps& t, uint32_t l, int nt, int64_t pos0, cudaStream_t st);
     void compute_chunk_nll(int n_tok, int global_off, int total_n, const int32_t* all_toks, std::vector<float>& nll,
                            cudaStream_t st);
@@ -126,6 +131,7 @@ private:
     bool own_moe_ = true;
     DevBuf pool_;
     Workspace m_{};
+    std::vector<int32_t> host_toks_;
     size_t stage_exp_stride_ = 0;
     size_t stage_down_off_ = 0;
     PinnedBuf h_exp_ids_, h_exp_w_, h_all_idx_, h_all_w_;
