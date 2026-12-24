@@ -86,6 +86,9 @@ public:
         return true;
     }
 
+    // Read-only form of reserve for any slot, running or cold: would it get the rows for `need` positions?
+    bool fits(int slot, int64_t need) const { return regions_.fits(slot, std::min(need, total_)); }
+
     // The device buffers hold the state of the running slot. `import` false: the caller overwrites the state at once.
     void ensure_loaded(bool import = true) {
         if (loaded_ == cur_) return;
