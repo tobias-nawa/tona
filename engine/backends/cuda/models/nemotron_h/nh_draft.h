@@ -68,6 +68,8 @@ private:
     DevMat upload_mat(const TensorInfo& t, uint64_t want_k, uint64_t want_out_rows);
     DevBuf upload_f32(const TensorInfo& t, std::initializer_list<uint64_t> want_dims);
     void load_layers(const Gguf& g, size_t n_layer);
+    uint8_t* arena_take(size_t bytes);
+    void alloc_arena(const Gguf& g, size_t n_layer);
     void alloc_buffers();
     void quant(const float* x, int k, int nb);
     void mv(const DevMat& m, const float* x, float* y, int nb, bool quantize = true);
@@ -101,6 +103,10 @@ private:
     std::vector<CudaGraphExec> g_inj_;
     CudaGraphExec g_blk_;
     size_t bytes_ = 0, ring_bytes_ = 0;
+    DevBuf arena_;  // the weights and the K/V rings of the layers in one allocation (the driver pads each cudaMalloc)
+    uint8_t* arena_cur_ = nullptr;
+    size_t arena_rem_ = 0;
+    int arena_misses_ = 0;  // buffers that did not fit the sized arena and were allocated alone
     ref::LiLiCorrLattice lat_;
     bool have_lat_ = false;
     bool stage_prof_ = false;  // TONA_DRAFT_PROF=2: ungraphed block with events between the stages
