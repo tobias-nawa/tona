@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -135,8 +136,11 @@ int compare(const float* be, const std::vector<float>& ref, size_t vocab, int32_
     }
     const int tb = argmax(be, n), tr = argmax(ref.data(), n);
     const double rel = max_diff / std::max(max_ref, 1e-30);
+    const std::string flip = tb == tr ? ""
+                                      : std::format("  <-- differs (CPU margin {:.3f}, backend margin {:.3f})",
+                                                    ref[tr] - ref[tb], be[tb] - be[tr]);
     std::fprintf(stderr, "  step %d (token %d): max |d| %.4f (relative %.2e), top-1 backend %d CPU %d%s\n", t.steps,
-                 token, max_diff, rel, tb, tr, tb == tr ? "" : "  <-- differs");
+                 token, max_diff, rel, tb, tr, flip.c_str());
     t.steps++;
     t.same_top1 += tb == tr;
     // A flip moves the gap between two logits by at most twice the noise of one logit
