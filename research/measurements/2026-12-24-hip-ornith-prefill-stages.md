@@ -316,3 +316,58 @@ Open (not tried): why V^T reads cost more than K reads at equal bytes. Candidate
 (row stride 80 bytes against 528 for K), the position after the softmax chain, the interaction with the transposed
 b16 staging stores. A bank-conflict count (rocprofiler counters) or a variant with another V^T row stride would
 separate them.
+
+## Final form of `attn_opt.hip` and the two follow-up tests
+
+Rerun with the final form of the file (two processes, ms; VGPRs in the compiler report: NPRE 0 248, 2 248, 4 256, 8 256 with
+11 spilled; the change of the signature moved the allocation, the earlier form had 254, 255, 256 with 4 spilled, 256 with 13):
+
+| NPRE | 32K | 128K | Bits |
+|---|---|---|---|
+| 0 | 189.56, 189.80 | 186.96, 186.84 | reference |
+| 2 | 190.66, 190.53 (+0.6%) | 188.03, 187.61 (+0.5%) | identical |
+| 4 | 190.63, 190.57 (+0.5%) | 187.75, 187.72 (+0.5%) | identical |
+| 8 | 207.72, 207.52 (+9.6%) | 204.70, 204.59 (+9.5%) | identical |
+
+The result of the first form stands: no count is faster.
+
+Bank arithmetic and measurement for the V^T reads (`lds_wmma.hip`, stride sweep, 8 waves, one 16-byte read per WMMA, lane l
+reads row l%16 and the 16 bytes at column (l/16) x 8 halves, like both fragment reads): the rate depends on the row stride
+in dwords mod 32. Stride 0 mod 32: 14.5 TFLOPS (8-way conflict); 16 mod 32: 29; 8 mod 32: 54.5 to 55; 24 mod 32: 56 to 57; 4,
+12, 20, 28 mod 32: 56 to 63 (best 61 to 63). K (132 dwords, 4 mod 32): 57.6; V^T (20 dwords, 20 mod 32): 49.3 at this size and
+61 at 168 halves; dense 16 bytes per lane without row pattern: 72 to 92. So the row pattern costs about 25% against a
+dense read and V^T sits in a slightly worse class than K, but the paper arithmetic (eight lanes without overlap) hides that
+the hardware groups the lanes differently.
+
+Variant with strides in the better class (`attn_stride.hip`: K 264 or 280 halves, V^T 88 halves = 44 dwords, LDS 62 KB, 254
+VGPRs, 0 spilled; two processes, ms):
+
+| K stride, V^T stride | 32K | 128K | Bits |
+|---|---|---|---|
+| 264, 40 (kernel) | 189.48 | 186.64, 186.91 | reference |
+| 264, 88 | 189.02, 189.55 | 186.82, 187.01 | identical |
+| 280, 88 | 189.56, 189.48 | 186.83, 187.11 | identical |
+
+(The first 32K value of the first process, 200.8 ms, was a clock ramp and is not used.) No gain: the bank class of the
+fragment reads is not what limits the kernel.
+
+Transposed stores (`attn_ablate`, bit 256: one V^T store per item instead of eight, same global loads and conversion):
+194.9 and 195.0 ms at 32K, 195.3 and 195.0 ms at 128K, against 191.7 to 192.3 for the full kernel (+1.6%, the sum of
+eight values costs VALU); with the V^T operand also from registers 178.0 to 179.0 ms against 174.2 to 174.6 without the
+stores' sum. The eight 2-byte stores are therefore not what makes the V^T reads expensive.
+
+## Drop record
+
+Dropped: reading V^T fragments before the softmax (NPRE 2, 4, 8), the stride change of K and V^T for the fragment reads, and
+the single V^T store. Gain measured: none (0.5 to 0.7% slower for NPRE 2 and 4, 9.5% slower for 8, strides within 0.1%,
+store variant 1.6% slower), bits identical in all of them. Cause measured: the kernel runs at 254 of 256 VGPRs, so a
+fragment held across the softmax costs spills, and the LDS access cost of the fragment reads does not depend on the stride
+class that the sweep separates (the sweep itself does: 14 to 63 TFLOPS in isolation, but the kernel is not limited by it).
+What would reopen it:
+- another compiler or a different instruction schedule that keeps the allocation under about 230 VGPRs (the final form of
+  the file allocated 248 for the same source), which leaves room for 4 or more prefetched fragments;
+- an architecture or mode with more than 256 VGPRs per wave (for example dynamic VGPR allocation, not tested here): it makes
+  a second row tile per wave possible (half the fragment reads, measured bound 5.5%) and deeper prefetch;
+- a gain on the K/V^T operand reads that does not cost registers (reading each fragment once for two waves is not possible in
+  the LDS; a direct global-to-register path for V^T would remove the LDS reads, measured bound 9.2% for V^T).
+Not reopened by: stride or padding of the LDS tiles, the transposed stores, double-buffered staging (2026-11-19).

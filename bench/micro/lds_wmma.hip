@@ -24,7 +24,7 @@ static void ck(hipError_t e, int line) {
 constexpr int NCH = 8, ROWS = 64, LQ = 264, ITERS = 4096;
 
 // MODE 0: A from registers; 1: A from the LDS per WMMA; 2: A from the LDS, same address in all lanes
-template <int MODE, int R, int WAVES>
+template <int MODE, int R, int WAVES, int STR>
 __global__ void __launch_bounds__(WAVES * 32) k(float* out, const _Float16* in) {
     __shared__ __attribute__((aligned(16))) _Float16 lds[ROWS * LQ];
     for (int i = threadIdx.x; i < ROWS * LQ; i += WAVES * 32) lds[i] = in[i % 1024];
@@ -44,7 +44,9 @@ __global__ void __launch_bounds__(WAVES * 32) k(float* out, const _Float16* in) 
                 a = areg[g];
             else {
                 const int row = (MODE == 2) ? 0 : (r16 + 16 * ((it + g + w) & 3));
-                a = *reinterpret_cast<const half8*>(&lds[row * LQ + 16 * ((it + g) & 15) + ((MODE == 2) ? 0 : kh)]);
+                a = (MODE == 3) ? *reinterpret_cast<const half8*>(&lds[lane * 8 + 256 * ((it + g) & 7)])
+                                : *reinterpret_cast<const half8*>(
+                                      &lds[row * STR + 16 * ((it + g) & 1) + ((MODE == 2) ? 0 : kh)]);
             }
 #pragma unroll
             for (int r = 0; r < R; r++)
@@ -57,14 +59,14 @@ __global__ void __launch_bounds__(WAVES * 32) k(float* out, const _Float16* in) 
     out[blockIdx.x * WAVES * 32 + threadIdx.x] = s;
 }
 
-template <int MODE, int R, int WAVES>
+template <int MODE, int R, int WAVES, int STR = LQ>
 void run(const char* name, float* out, const _Float16* in, int blocks, int reps) {
     hipEvent_t e0, e1;
     CK(hipEventCreate(&e0)), CK(hipEventCreate(&e1));
     std::vector<float> ms;
     for (int r = 0; r <= reps; r++) {
         CK(hipEventRecord(e0));
-        k<MODE, R, WAVES><<<blocks, WAVES * 32>>>(out, in);
+        k<MODE, R, WAVES, STR><<<blocks, WAVES * 32>>>(out, in);
         CK(hipEventRecord(e1)), CK(hipEventSynchronize(e1));
         float t = 0;
         CK(hipEventElapsedTime(&t, e0, e1));
@@ -86,13 +88,11 @@ int main(int argc, char** argv) {
     CK(hipMalloc(&in, 2048)), CK(hipMalloc(&out, 1 << 22));
     CK(hipMemcpy(in, h.data(), 2048, hipMemcpyHostToDevice));
     const int blocks = 32 * 8;
-    run<0, 1, 16>("A from registers (8 chains)", out, in, blocks, reps);
-    run<1, 1, 16>("A from LDS, 1 ds_read_b128 per WMMA (R=1)", out, in, blocks, reps);
-    run<1, 2, 16>("A from LDS, 1 read per 2 WMMAs (R=2)", out, in, blocks, reps);
-    run<1, 4, 16>("A from LDS, 1 read per 4 WMMAs (R=4)", out, in, blocks, reps);
-    run<2, 1, 16>("A from LDS, one address for all lanes (R=1)", out, in, blocks, reps);
-    run<0, 1, 8>("A from registers (8 chains)", out, in, blocks, reps);
-    run<1, 1, 8>("A from LDS, 1 ds_read_b128 per WMMA (R=1)", out, in, blocks, reps);
-    run<1, 2, 8>("A from LDS, 1 read per 2 WMMAs (R=2)", out, in, blocks, reps);
+    run<1, 1, 8, 264>("LDS R=1, row stride 528 B (the K reads)", out, in, blocks, reps);
+    run<1, 1, 8, 40>("LDS R=1, row stride 80 B (the V^T reads)", out, in, blocks, reps);
+    run<3, 1, 8>("LDS R=1, dense 16 B per lane (no row pattern)", out, in, blocks, reps);
+    run<1, 1, 16, 264>("LDS R=1, row stride 528 B (the K reads)", out, in, blocks, reps);
+    run<1, 1, 16, 40>("LDS R=1, row stride 80 B (the V^T reads)", out, in, blocks, reps);
+    run<3, 1, 16>("LDS R=1, dense 16 B per lane (no row pattern)", out, in, blocks, reps);
     return 0;
 }

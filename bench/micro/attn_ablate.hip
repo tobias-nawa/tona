@@ -4,7 +4,8 @@
 // give wrong results by design, only the time counts. ABL bits: 1 no softmax (scores go to P), 2 no K/V staging after
 // the first chunk (barriers kept), 4 K and V^T operands from registers instead of the LDS, 8 no partial-sum adds of the
 // score (one chain instead of 8), 32 every second K and V^T fragment from registers (half
-// the LDS read bytes), 64 K operand from registers only, 128 V^T operand from registers only. Usage: attn_ablate [reps]
+// the LDS read bytes), 64 K operand from registers only, 128 V^T operand from registers only, 256 one V^T store per
+// item. Usage: attn_ablate [reps]
 #include <hip/hip_runtime.h>
 
 #include <algorithm>
@@ -70,6 +71,47 @@ __device__ __forceinline__ void abl_accumulate(fw::State<HD>& s, const _Float16*
     }
 }
 
+// fw::stage with the V^T stores of an item reduced from eight 2-byte stores to one (ABL bit 256): the global loads and
+// the conversion stay, only the transposed stores go
+template <int HD, int CCB, int THREADS>
+__device__ __forceinline__ void stage_one_vstore(const fa::KvHead k, _Float16* Ks, _Float16* Vt, int64_t c0, int cn) {
+    using G = fw::Geo<HD, CCB>;
+    constexpr int GROUPS = HD / 8, ITEMS = CCB * GROUPS;
+#pragma unroll
+    for (int i = 0; i < ITEMS / THREADS; i++) {
+        const int it = threadIdx.x + i * THREADS;
+        const int cc = it % CCB, gq = it / CCB;
+        fa::half8 kh8 = {}, vh8 = {};
+        if (cc < cn) {
+            const uint8_t* r = fa::kv_row_at(k, c0 + cc);
+            const int8_t* kc = (const int8_t*)r + (int64_t)k.kvh * 2 * HD + gq * 8;
+            const float* sc = (const float*)(r + (int64_t)k.nkv * 2 * HD) + k.kvh * 2 * (HD / 32);
+            const float ks = sc[gq / 4], vs = sc[HD / 32 + gq / 4];
+            const uint2 k8 = *reinterpret_cast<const uint2*>(kc);
+            const uint2 v8 = *reinterpret_cast<const uint2*>(kc + HD);
+            const int8_t* kb = (const int8_t*)&k8;
+            const int8_t* vb = (const int8_t*)&v8;
+#pragma unroll
+            for (int j = 0; j < 8; j++) kh8[j] = (_Float16)((float)kb[j] * ks), vh8[j] = (_Float16)((float)vb[j] * vs);
+        }
+        *reinterpret_cast<fa::half8*>(&Ks[cc * G::LQ + gq * 8]) = kh8;
+        _Float16 sum = 0;
+#pragma unroll
+        for (int j = 0; j < 8; j++) sum += vh8[j];
+        Vt[(gq * 8) * G::VS + cc] = sum;
+    }
+}
+
+// The staging of one chunk for the variants: normal, one V^T store per item (bit 256), none after the first chunk (bit
+// 2)
+template <int ABL, int HD, int CCB, int THREADS>
+__device__ __forceinline__ void stage_abl(const fa::KvHead k, _Float16* Ks, _Float16* Vt, int64_t c0, int cn) {
+    if (ABL & 256)
+        stage_one_vstore<HD, CCB, THREADS>(k, Ks, Vt, c0, cn);
+    else if (!(ABL & 2) || c0 == 0)
+        fw::stage<HD, CCB, THREADS>(k, Ks, Vt, c0, cn);
+}
+
 template <int ABL, int HD, int G, int W, int CCB>
 __global__ void __launch_bounds__(W * 32) k_abl(FattnPrefillArgs a) {
     constexpr int TT = 16 / G, THREADS = W * 32;
@@ -91,7 +133,7 @@ __global__ void __launch_bounds__(W * 32) k_abl(FattnPrefillArgs a) {
     for (int64_t c0 = 0; c0 < n_keys; c0 += CCB) {
         const int cn = (int)std::min<int64_t>(CCB, n_keys - c0);
         lds_sync();
-        if (!(ABL & 2) || c0 == 0) fw::stage<HD, CCB, THREADS>(kv, Ks, Vt, c0, cn);
+        stage_abl<ABL, HD, CCB, THREADS>(kv, Ks, Vt, c0, cn);
         lds_sync();
 #pragma unroll
         for (int sub = 0; sub < CCB / 16; sub++) {
@@ -171,6 +213,8 @@ int main(int argc, char** argv) {
         {"K operand from registers only (V^T from LDS)", run<64>},
         {"V^T operand from registers only (K from LDS)", run<128>},
         {"LDS bytes halved, no staging", run<34>},
+        {"V^T stores: one per item instead of eight", run<256>},
+        {"V^T stores: one per item, V^T operand from registers", run<384>},
     };
     for (const auto& sh : shapes) {
         const int64_t keys_total = sh.pos0 + sh.tokens;
