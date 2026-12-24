@@ -16,7 +16,9 @@ using tona::build_platform;
 using tona::KvPlatform;
 
 inline constexpr tona::kv8::StateFormat kKvDefaultHip = tona::kv8::StateFormat::Int4;
-inline constexpr tona::kv8::StateFormat kKvDefaultCuda = tona::kv8::StateFormat::Int8;
+// CUDA: int4 since research/measurements/2026-12-24-cuda-inkling-int4-default.md (RTX 5060 Ti 16 GB: short chat decode
+// -0.7 %, fill of 84K +0.9 %, decode at 84K depth -7.4 %, context +58 %; the 10% rule counts the short chat)
+inline constexpr tona::kv8::StateFormat kKvDefaultCuda = tona::kv8::StateFormat::Int4;
 inline constexpr tona::kv8::StateFormat kKvDefaultMetal = tona::kv8::StateFormat::Int4;
 inline constexpr tona::kv8::StateFormat kKvDefaultCpu = tona::kv8::StateFormat::Int8;
 
