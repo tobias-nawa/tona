@@ -59,8 +59,7 @@ void test_recommendation(const Module& m) {
     expect(sb.ram_gb == 58 && ss.ram_gb == 26, "RAM limit: installed minus the engine reserve, rounded down");
     expect(sb.vram_gb > 15.4 && sb.vram_gb < 15.6 && !sb.vram_limit, "VRAM: what is free, no limit written");
     expect(sb.ctx_auto && ss.ctx_auto, "the context is auto by default");
-    // the recommended model (Inkling) keeps its cache in graphics memory and runs one conversation
-    // (core/setup/kv_plan.h)
+    // the recommended model (Inkling) keeps its cache in graphics memory and runs one conversation (kv_plan.h)
     expect(sb.ctx == plan_kv_context("hip", sb) && ss.ctx >= kContextFloor, "auto: the plan of the model's cache row");
     expect(sb.seqs == kv_max_agents("hip", sb.model) && ss.seqs == sb.seqs, "agents as the model runs");
     Settings coder = sb;
@@ -68,33 +67,34 @@ void test_recommendation(const Module& m) {
     expect(coder.ctx == 262144, "Coder (cache in RAM): 256K at 64 GB");
 }
 
-// "auto" keeps the experts pinned first (RAM limit above 31.6 GB), then takes the largest context for all agents
+// "auto" keeps the experts pinned first (limit above pin_all_gb), then takes the largest context for all agents
 void test_auto_context(const Module& m) {
     Settings s = m.recommend(ref_pc(66));
     s.model = CODER;
-    for (double ram : {58.0, 40.0, 38.0, 34.0, 33.0, 32.0, 27.0}) {
+    const double pin = model_memory_of(s).pin_all_gb();
+    for (double ram : {pin + 26, pin + 8, pin + 6, pin + 2, pin + 1, pin, pin - 3}) {
         s.ram_gb = ram, s.seqs = 2, s.ctx_auto = true;
         resolve_context(&m, s);
         const double kv = s.ctx * kv_bytes_per_pos("hip", CODER, s.drafter) * s.seqs / 1e9;
-        expect(ram < 31.6 || s.ctx == kContextFloor || ram - kv >= 31.6, "auto keeps the experts pinned");
+        expect(ram < pin || s.ctx == kContextFloor || ram - kv >= pin, "auto keeps the experts pinned");
     }
-    const double pin = model_memory_of(s).pin_all_gb();
     const double row = kv_bytes_per_pos("hip", CODER, s.drafter);
     auto expected = [&](double ram, int agents) {
         const int fit = static_cast<int>((ram - pin) * 1e9 / (row * agents)) / kContextGrain * kContextGrain;
         return std::clamp(fit, kContextFloor, 262144);
     };
+    const double probe = pin + 6.4;  // room for the experts, not for 256K x 2
     for (int agents : {1, 2, 4})
-        s.ram_gb = 38, s.seqs = agents, resolve_context(&m, s),
-        expect(s.ctx == expected(38, agents), "38 GB: the largest context with the experts pinned");
-    s.ram_gb = 27, resolve_context(&m, s);
+        s.ram_gb = probe, s.seqs = agents, resolve_context(&m, s),
+        expect(s.ctx == expected(probe, agents), "the largest context with the experts pinned");
+    s.ram_gb = pin - 3, resolve_context(&m, s);
     expect(s.ctx == kContextFloor, "below the pin limit: the floor");
-    s.ctx_auto = false, s.ctx = 262144, s.ram_gb = 38, s.seqs = 2, resolve_context(&m, s);
+    s.ctx_auto = false, s.ctx = 262144, s.ram_gb = probe, s.seqs = 2, resolve_context(&m, s);
     expect(s.ctx == 262144, "a fixed size stays");
     const Hardware h = ref_pc(66);
-    expect(m.estimate(h, s, CODER).pinned == false, "a fixed 256K x 2 at 38 GB does not pin the experts");
+    expect(m.estimate(h, s, CODER).pinned == false, "a fixed 256K x 2 does not pin the experts");
     s.ctx_auto = true, resolve_context(&m, s);
-    expect(m.estimate(h, s, CODER).pinned, "auto at 38 GB pins them");
+    expect(m.estimate(h, s, CODER).pinned, "auto pins them");
     expect(mid(m.estimate(h, s, CODER).decode) > 0, "the speed range follows");
     expect(context_text(131072) == "128K" && parse_context("128K") == 131072 && parse_context("64k") == 65536 &&
                parse_context("auto") == 0 && parse_context("12") == 0 && parse_context("K") == 0,

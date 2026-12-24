@@ -101,7 +101,7 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
 - **32 GB RAM:** experts stay in the file; the CPU computes them from the page cache or NVMe. Dense weights are dropped from
   the page cache after upload (`TONA_KEEP_CACHE=1` keeps them).
 - **Limits (`engine/core/memory/budget.h`):** `TONA_RAM_GB` is the engine's whole RAM including page cache (the service sets
-  `MemoryMax` to it). All experts are pinned if 4.5 GB remain (from about 31.6 GB). With an expert profile
+  `MemoryMax` to it). All experts are pinned if 4.5 GB remain (from about 30 GB for the Coder, less for models with fewer experts). With an expert profile
   (`TONA_EXPERT_PROFILE`, shipped in `toolchain/profiles/`) and at least 70% of experts fitting (`TONA_TIERS`), the most
   used are pinned by one ranking over all layers with 1.5 GB of page cache beside them: at the 26 GB class decode +40 to
   +100%, prefill +70 to +90% ([measurement](../research/measurements/2026-11-15-expert-tiers.md)). Below 70% nothing is
