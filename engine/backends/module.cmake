@@ -47,6 +47,11 @@ tona_unit_test(setup_plan_matrix
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_setup_plan_matrix.cpp ${TONA_KV_PLAN_SOURCES}
     LIBS tona_backend tona_model)
 target_include_directories(test_setup_plan_matrix PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
+tona_unit_test(kv_cold_stage SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_kv_cold_stage.cpp LIBS tona_backend)
+tona_unit_test(cold_stage_plan
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_cold_stage_plan.cpp ${TONA_KV_PLAN_SOURCES}
+    LIBS tona_backend tona_model)
+target_include_directories(test_cold_stage_plan PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
 tona_unit_test(second_chat_setup
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_second_chat_setup.cpp ${TONA_KV_PLAN_SOURCES}
     LIBS tona_backend tona_model)

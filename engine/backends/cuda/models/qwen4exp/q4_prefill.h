@@ -21,6 +21,7 @@
 #include "backends/cuda/models/qwen4exp/q4_seq.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/prefill/kv_cold_stage.h"
 #include "backends/cuda/prefill_tap.h"
 #include "base/env.h"
 #include "core/prefill_yield.h"
@@ -43,6 +44,9 @@ inline int q4_stage_batch() {
 struct Q4PfPlan {
     int depth = 0, experts = 0;
     int sweep = 1;  // chunks per sweep: the layers run over all of them, one copy of a layer's experts serves them
+    // Scratch for the cold KV cells of one layer during the prefill (kv_cold_stage.h); 0 cells: reads them over PCIe
+    int64_t stage_cells = 0;
+    size_t stage_k_one = 0, stage_v_one = 0;  // bytes of one cell of one layer in the K and the V tensor
 };
 
 // State that lives from a chunk's attention half to its expert half: with two lanes the attention half of the next
@@ -122,6 +126,8 @@ struct Q4PfMem {
     int32_t* all_idx = nullptr;
     float* all_w = nullptr;
     uint8_t* stage_raw[2] = {nullptr, nullptr};
+    uint8_t* stage_k = nullptr;  // the cold cells of the layer being run, as in the host buffer (cell - hot)
+    uint8_t* stage_v = nullptr;
 };
 
 class Q4PrefillEngine {
@@ -171,6 +177,19 @@ private:
     void sweep_layer(const Q4PrefillReq& req, uint32_t l, bool pipe, cudaStream_t st);
     void tap_sweep_layer(uint32_t l, cudaStream_t st);
     void sweep_attn(const Q4PrefillReq& req, uint32_t l, int c, cudaStream_t st);
+    // The cold KV cells of a QSA layer in the scratch for the length of the layer (q4_prefill_stage.cu)
+    size_t bump_stage(uint8_t* base, size_t off);
+    void stage_begin(Q4SeqState& seq, uint32_t qsa_idx, cudaStream_t st);
+    void stage_end(Q4SeqState& seq, uint32_t qsa_idx, cudaStream_t st);
+    void stage_barrier(cudaStream_t st);
+    template <class... A>
+    void bind_stage(A&... args) const {
+        if (!stage_active_) return;
+        ((args.kv_k_cold = reinterpret_cast<__half*>(m_.stage_k),
+          args.kv_v_cold = reinterpret_cast<__half*>(m_.stage_v)),
+         ...);
+    }
+    void log_stage_choice() const;
     void moe_chunk(const Q4PrefillReq& req, uint32_t l, int c, cudaStream_t st);
     void debug_hash(uint32_t l, int c, int nt, cudaStream_t st);
     size_t sweep_chunks() const { return static_cast<size_t>(std::max(1, ring_plan_.sweep)); }
@@ -214,6 +233,9 @@ private:
     int max_cells_ = 0;
     bool flash_tc_ = true;
     bool borrowed_ = false;
+    ColdStager stager_;
+    bool stage_active_ = false;  // the layer being run reads and writes the scratch
+    bool stage_short_logged_ = false;
     GroupedExperts gx_;
     bool own_moe_ = true;
     CudaStream copy_stream_;
