@@ -286,6 +286,28 @@ inline void nh_resolve_borrow_chunk(const NemotronHparams& h, uint32_t max_nkv, 
     }
 }
 
+// The scratch for the cold KV cells (prefill/kv_cold_stage.h) is one more term of the pool the borrowed tail layers
+// hold, else off (the start says by how much it did not fit: stage_wanted_bytes). The largest layer sets the cell size.
+inline void nh_take_cold_stage(const NhSeqLayout& sl, const OffloadLimits& lim, NhOffloadPlan& out) {
+    OffloadPlan& p = out.base;
+    size_t k = 0, v = 0;
+    for (size_t i = 0; i < sl.kv_k_cell.size(); ++i) {
+        k = std::max(k, sl.kv_k_cell[i]);
+        v = std::max(v, sl.kv_v_cell[i]);
+    }
+    p.stage_cells = cold_stage_cells(lim.max_ctx, lim.kv_hot);
+    p.stage_wanted_bytes = p.stage_cells > 0 ? static_cast<size_t>(p.stage_cells) * (k + v) + 512 : 0;
+    if (p.stage_wanted_bytes == 0 || !p.borrow_prefill_scratch) return;
+    OffloadPlan trial = p;
+    trial.prefill_pool_bytes += p.stage_wanted_bytes;
+    trial.borrow_prefill_scratch = false;
+    trial.borrow_layers = 0;
+    nh_try_borrow(out.moe, trial);
+    if (!trial.borrow_prefill_scratch) return;
+    trial.stage_wanted_bytes = 0;
+    p = trial;
+}
+
 inline OffloadPlan& base_of(NhOffloadPlan& p) { return p.base; }
 
 inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHparams& h,
@@ -296,10 +318,11 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     p.n_expert = static_cast<int>(h.n_expert_max);
     const uint32_t max_nkv = nh_collect_moe_plans(layers, out);
 
-    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const size_t n_seq = 1 + static_cast<size_t>(lim.count().extra());
     const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);  // the cells beyond kv_hot are in pinned RAM
     const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row_bytes);
+        n_seq * 3 * sl.recurrent +
+        static_cast<size_t>(std::max<int64_t>(1, backend::counted_cells(lim.count(), vram_cells))) * sl.kv_row_bytes;
     p.kv_hot = lim.kv_hot;
     p.max_ctx = lim.max_ctx;
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
@@ -314,7 +337,7 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
         return out;
     }
 
-    plan_host_tier(wp, lim, p);
+    plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
     const size_t base_fixed = emb_vram + wp.dense + state_kv + (160ull * 1024 * 1024);
     p.prefill_scratch_bytes = 0;
@@ -327,6 +350,8 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     // Borrowing overwrites tail expert VRAM during chunked prefill and relies on the offload engine to evict and
     // refill those slots; never borrow when all experts are resident (offload_ is absent).
     nh_resolve_borrow_chunk(h, max_nkv, lim, out);
+    nh_take_cold_stage(sl, lim, out);
+    if (p.stage_wanted_bytes > 0) p.stage_cells = 0;
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
         p.prefill_scratch_bytes = p.prefill_pool_bytes;
         p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes;

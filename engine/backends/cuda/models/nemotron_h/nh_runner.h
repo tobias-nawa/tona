@@ -12,6 +12,7 @@
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
 #include "backends/cuda/plan.h"
 #include "core/backend.h"
+#include "core/memory/slot_life.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 
 namespace tona::cuda {
@@ -51,10 +52,15 @@ public:
     NhOffloadEngine* offload_engine() { return offload_.get(); }
     cudaStream_t stream() const { return stream_.get(); }
     NhSeqState& cur_mut() { return slots_[cur_slot_]; }
+    bool ensure_kv_capacity(int slot, int64_t needed_pos);  // true: reallocated (the graphs of the slot are reset)
+    bool kv_reserve(int64_t positions);                     // between passes: false when the memory is not there
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }
+    // use_slot allocates the storage of a slot that holds none yet; deactivate_slot gives it back (slot 0 stays)
     void use_slot(int s);
+    bool slot_active(int s) const { return life_.active(s); }
+    bool deactivate_slot(int s);
     const NhSeqState& cur() const { return slots_[cur_slot_]; }
     const NhSeqState& at(int s) const { return slots_[s]; }
     const NhSeqLayout& layout() const { return layout_; }
@@ -64,12 +70,17 @@ public:
         for (const NhSeqState& s : slots_) n += kv_cold_total(s.kv_k_cold, s.kv_v_cold);
         return n;
     }
-    size_t allocated_bytes() const { return alloc_bytes_; }
+    size_t allocated_bytes() const { return alloc_bytes_ + life_.total_held_bytes(); }
     int64_t router_nans() const { return nan_rows_; }
     bool nan_reported() const { return nan_reported_; }
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
+    size_t slot_bytes(int s) const;
+    void invalidate_slot_graphs(int s);
+    size_t alloc_slot_storage(int s);
+    void free_slot_storage(int s);
+    bool any_pending_pass() const;
     void tap_features(uint32_t l, int nb);
     void launch_norm_q8(const float* norm_w, int nb, cudaStream_t st);
     void encode_mamba(int slot_idx, uint32_t l, uint32_t m_idx, int nb);
@@ -142,6 +153,7 @@ private:
     float* feat_ = nullptr;
     std::vector<int64_t> tap_layers_;
     int cur_slot_ = 0;
+    backend::SlotLife life_;  // slots 1.. hold no storage until a conversation uses them
     size_t alloc_bytes_ = 0;
     int64_t nan_rows_ = 0;
     bool nan_reported_ = false;

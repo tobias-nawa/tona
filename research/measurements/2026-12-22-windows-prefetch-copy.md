@@ -113,6 +113,18 @@ Upper bound, from the runs above (decode, `TONA_PREFETCH=8` against off):
 
 Probe, to rebuild it: a HIP program that starts a kernel which spins on `wall_clock64()` for a fixed count of ticks (and stops earlier when a host flag asks it to; 100 ticks of milliseconds is about 200 ms of wall time on the V710), waits through a host-coherent flag until the kernel has started, then submits the copy (a `hipMemcpyAsync` of 2 MiB from `hipHostMalloc` mapped memory on a second non-blocking stream, or a 16-block copy kernel) and records with `hipEventQuery` when the copy completes against when the kernel ends. Variants: one block, half and full grid; null or non-blocking stream for the spin kernel; the environment variables of the table. For A, the same kernel with workgroups 1.. waiting for a host flag and then copying a pinned buffer to device memory with a release fence and a system-scope counter, checked byte for byte afterwards. For B, print `isLargeBar` and the managed-memory attributes of `hipDeviceProp_t`, allocate with `hipMalloc` and `hipExtMallocWithFlags` (fine-grained, uncached, contiguous), read `hipPointerGetAttributes().hostPointer`, and write through it only inside `__try`. Neither A nor B was run.
 
+### Stream priorities (2026-12-24, Radeon PRO V710, same driver)
+
+Untried variant of the probe: the spin kernel (200 ms, one block) on a stream of the lowest priority (1), the 2 MiB copy
+on a stream of the highest priority (-1), against the same pair on two ordinary non-blocking streams. Three trials each.
+
+| Variant | Copy done after the submit (ms) | Kernel total (ms) | Copy completes while the kernel runs? |
+|---|---|---|---|
+| ordinary non-blocking streams | 368, 378, 363 | 398 to 404 | no, 0 of 3 |
+| low-priority kernel stream, high-priority copy stream | 369, 378, 374 | 399 to 406 | no, 0 of 3 |
+
+Stream priority changes nothing: the copy still completes only when the kernel has ended. The drop stays.
+
 ## Decision
 
 Keep the expert prefetch off on Windows HIP (the default of #1315). It cannot overlap with the polling kernel on the Radeon PRO V710 under driver 32.0.31019.6049, and with the yield shortened it still loses 70% of the decode. The comment in `setup_cpu_mode()` names the measured cause. `TONA_PREFETCH` stays as an override. Other Windows GPUs (RX 7700/7800 XT, RX 9060 XT, RX 9070, native instead of virtual functions) were not measured; the probe can be run on them to see whether a copy overlaps there (the same spin-kernel and copy test, no engine needed).

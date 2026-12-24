@@ -12,6 +12,7 @@
 #include "backends/cuda/kernels/flash_attn_tc.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
+#include "backends/cuda/kernels/scan/dn_prefill.h"
 #include "backends/cuda/prefill.h"
 #include "backends/cuda/q35_shape_check.h"
 #include "backends/cuda/token_check.h"
@@ -39,10 +40,12 @@ void maybe_flush_wddm_chunk(bool has_watchdog, bool has_nll, bool has_more, cuda
 }  // namespace
 
 PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk_size, cudaStream_t st,
-                             bool has_watchdog)
+                             bool has_watchdog, const ColdStageSpec& stage)
     : w_(w), h_(h), chunk_size_(chunk_size), has_watchdog_(has_watchdog) {
     (void)st;
+    stage_.set(stage);
     q35_check_shapes(h_);
+    tap_.open(static_cast<int>(h_.n_layer), static_cast<int>(h_.d));
     kern::upload_quant_tables();
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
     moe_tc_ = (env::integer("TONA_CUDA_MOE_TC", 1) != 0);
@@ -87,6 +90,16 @@ PrefillEngine::~PrefillEngine() {
     }
 }
 
+// The cold KV cells of the layer being run (kv_cold_stage.h) live from before the layer to after it, whatever phase is
+// on, so they sit outside the phases
+size_t PrefillEngine::bump_stage(uint8_t* base, size_t off) {
+    if (!stage_.configured()) return off;
+    uint8_t* k = bump<uint8_t>(base, off, stage_.spec().k_bytes());
+    uint8_t* v = stage_.spec().v_one > 0 ? bump<uint8_t>(base, off, stage_.spec().v_bytes()) : nullptr;
+    stage_.place(k, v);
+    return off;
+}
+
 size_t PrefillEngine::bind_workspace(uint8_t* base) {
     const size_t T = static_cast<size_t>(chunk_size_);
     const size_t d = h_.d;
@@ -111,6 +124,8 @@ size_t PrefillEngine::bind_workspace(uint8_t* base) {
     m_.xn_f16 = bump<__half>(base, off, T * d * sizeof(__half));
     m_.w_f16 = bump<__half>(base, off, max_w * sizeof(__half));
     m_.a_f16 = bump<__half>(base, off, T * max_in * sizeof(__half));
+
+    off = bump_stage(base, off);
 
     const size_t ph0 = off;
     size_t dn_off = ph0;
@@ -157,8 +172,18 @@ void PrefillEngine::alloc_buffers() {
         stage_down_off_ = stage_up_off_ + align256(max_u);
         stage_exp_stride_ = stage_down_off_ + align256(max_d);
     }
-    const size_t pool_bytes = bind_workspace(nullptr);
+    size_t pool_bytes = bind_workspace(nullptr);
     alloc_bytes_ = 0;
+    const bool arena_fits = !w_.resident() && w_.borrow_arena() && w_.borrow_arena_bytes() >= pool_bytes;
+    if (stage_.configured() && !arena_fits) {
+        // The scratch is the loan's: never a separate allocation the plan did not count
+        std::fprintf(stderr,
+                     "CUDA qwen35moe: cold KV staging for the prefill is off: the pool with it (%.0f MiB) does not fit "
+                     "the loan\n",
+                     static_cast<double>(pool_bytes) / 1048576.0);
+        stage_.drop();
+        pool_bytes = bind_workspace(nullptr);
+    }
     if (!w_.resident() && w_.borrow_arena() && w_.borrow_arena_bytes() >= pool_bytes) {
         borrowed_ = true;
         bind_workspace(w_.borrow_arena());
@@ -169,6 +194,7 @@ void PrefillEngine::alloc_buffers() {
         bind_workspace(pool_buf_.as<uint8_t>());
     }
     early_init(pool_bytes);
+    stage_.log_choice();
     const size_t max_assign = static_cast<size_t>(chunk_size_) * h_.n_expert_used;
     h_exp_ids_.alloc(max_assign * sizeof(int));
     h_exp_w_.alloc(max_assign * sizeof(float));
@@ -247,7 +273,7 @@ void PrefillEngine::run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_id
                            n_tok,
                            h_.rms_eps};
     if (h_.dn_head_dim == 128) {
-        kern::k_deltanet_prefill_128_fast<<<dim3(vh, 8), 128, 0, st>>>(dna);
+        kern::launch_dn_prefill(dna, dn_out, static_cast<size_t>(n_tok) * (ch - vd), st);
         kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(
             {dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh, 128, h_.rms_eps, false});
     } else {
@@ -300,9 +326,10 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
                           w_.rope_mscale(),
                           h_.rms_eps};
     pa.axes = cur_axes_;
-    bind_kv_cold(seq, attn_idx, pa);
+    bind_cold(seq, attn_idx, pa);
     kern::k_attn_prep_q<<<dim3(nh, n_tok), 256, 0, st>>>(pa);
     kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
+    tap_fault_queries(m_.at_q, n_tok * nh * hd, st);
 
     prof_.mark(st, "at_prep");
     float* attn_out = m_.at_qfull;  // at_qfull is dead after k_attn_prep_q
@@ -316,7 +343,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
                                   hd,
                                   static_cast<int>(pos0),
                                   n_tok};
-        bind_kv_cold(seq, attn_idx, afa);
+        bind_cold(seq, attn_idx, afa);
         if (flash_tc_) {
             kern::launch_gqa_prefill_tc_256(afa, st);
         } else {
@@ -334,7 +361,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
                                 nkv,
                                 hd,
                                 n_tok};
-        bind_kv_cold(seq, attn_idx, da);
+        bind_cold(seq, attn_idx, da);
         kern::k_gqa_gen<<<dim3(nh, n_tok), 32, 0, st>>>(da);
     }
 
@@ -353,14 +380,50 @@ void PrefillEngine::attn_out_proj(const DevAttn& at, float* attn_out, int n_tok,
     prof_.mark(st, "at_gate_o");
 }
 
+// One layer of a chunk: attention or DeltaNet mixer, then the MoE block
+void PrefillEngine::run_layer(const PrefillReq& req, uint32_t l, int nt, int64_t pos0, cudaStream_t st) {
+    SeqState& seq = *req.seq;
+    const int d = static_cast<int>(h_.d);
+    kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].attn_norm.as<float>(), m_.xn_f16, nullptr, d,
+                                               h_.rms_eps);
+    prof_.mark(st, "norm");
+    if (w_.layers()[l].kind == Qwen35LayerKind::DeltaNet) {
+        run_deltanet_layer(seq, l, dn_idx_map_[l], nt, st);
+    } else {
+        run_attn_layer(seq, l, attn_idx_map_[l], nt, pos0, st);
+    }
+    kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].post_attn_norm.as<float>(), m_.xn_f16, m_.xn_f32, d,
+                                               h_.rms_eps);
+    prof_.mark(st, "norm");
+    run_moe_layer(l, nt, req.offload, st);
+}
+
+// The layers of one chunk; an attention layer reads and writes its cold KV cells in the scratch (kv_cold_stage.h)
+void PrefillEngine::run_chunk_layers(const PrefillReq& req, backend::PrefillYieldState& ys, int nt, int64_t pos0,
+                                     cudaStream_t st) {
+    SeqState& seq = *req.seq;
+    const int d = static_cast<int>(h_.d);
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        const bool attn = w_.layers()[l].kind != Qwen35LayerKind::DeltaNet;
+        if (attn) stage_.begin(seq, attn_idx_map_[l], pos0, nt, st);
+        run_layer(req, l, nt, pos0, st);
+        if (attn) stage_.end(seq, attn_idx_map_[l], st);
+        tap_layer_rows(tap_, static_cast<int>(l), {pos0, nt, d, m_.H}, st);
+        yield_after_layer(req, ys, st, l, nt);
+    }
+}
+
 void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
     if (req.n <= 0) return;
     SeqState& seq = *req.seq;
     if (seq.pending_nb != 0) throw std::logic_error("CUDA prefill: uncommitted pass");
     check_prompt_ids(req);
     if (req.rows && std::any_of(req.tokens, req.tokens + req.n, backend::is_virtual_token)) seq.has_image = true;
+    // The head's KV grows in steps of its own; run_mtp_kv_batch writes the cells of every chunk
+    if (req.mtp) req.mtp->ensure_kv(req.slot, seq.pos + req.n, st);
     early_begin(req);
-    const int d = static_cast<int>(h_.d);
+    stage_.reset(st);
+    backend::PrefillYieldState ys = req.yield ? backend::make_yield_state(*req.yield) : backend::PrefillYieldState{};
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
 
     for (int off = 0; off < req.n; off += chunk_size_) {
@@ -370,28 +433,18 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         early_after_ = std::min(chunk_size_, req.n - off - nt);
         prof_.begin_pass(st);
         embed_chunk(req, off, nt, pos0, st);
-        for (uint32_t l = 0; l < h_.n_layer; ++l) {
-            kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].attn_norm.as<float>(), m_.xn_f16, nullptr,
-                                                       d, h_.rms_eps);
-            prof_.mark(st, "norm");
-            if (w_.layers()[l].kind == Qwen35LayerKind::DeltaNet) {
-                run_deltanet_layer(seq, l, dn_idx_map_[l], nt, st);
-            } else {
-                run_attn_layer(seq, l, attn_idx_map_[l], nt, pos0, st);
-            }
-            kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].post_attn_norm.as<float>(), m_.xn_f16,
-                                                       m_.xn_f32, d, h_.rms_eps);
-            prof_.mark(st, "norm");
-            run_moe_layer(l, nt, req.offload, st);
-        }
+        run_chunk_layers(req, ys, nt, pos0, st);
         if (req.mtp) run_mtp_kv_batch(req.slot, nt, pos0, *req.mtp, st);
         if (req.nll) compute_chunk_nll(nt, off, req.n, req.tokens, *req.nll, st);
         maybe_flush_wddm_chunk(has_watchdog_, req.nll != nullptr, off + nt < req.n, st);
         prof_.end_pass(st, nt);
+        stage_.barrier(st);  // every cold cell of the chunk is in the host buffer before the position moves on
         for (int i = 0; i < nt; ++i) seq.tokens.push_back(req.tokens[off + i]);
         seq.pos += nt;
+        yield_after_chunk(req, ys, st, off + nt < req.n);
     }
     cur_axes_ = nullptr;
+    tap_.done();
     if (req.rows && !req.rows->rope.empty()) seq.rope_delta = backend::rope_delta_after(req.rows->rope, seq.pos);
     cuda_check(cudaStreamSynchronize(st), "pf finish");
     prof_.report(("n=" + std::to_string(req.n)).c_str());

@@ -32,6 +32,7 @@
 #include "backends/hip/runtime/mega_prefill_types.h"
 #include "backends/hip/runtime/mega_seq.h"
 #include "backends/hip/runtime/mega_types.h"
+#include "backends/hip/runtime/pin/mega_pin_tier.h"
 #include "base/env.h"
 #include "base/io/uring.h"
 #include "core/backend.h"
@@ -60,6 +61,7 @@ struct MegaOptions {
     bool release_maps = false;         // after the upload remove the model file mappings nobody reads again
     std::string profile_path;          // optional expert profile path (falls back to TONA_EXPERT_PROFILE)
     int64_t vision_vram_bytes = 0;     // VRAM of the image encoder, kept out of the expert slots
+    int64_t vision_lend_bytes = 0, reader_lend_bytes = 0;  // borrowed slots: per image, the reader's range
 };
 
 class Mega final : public backend::Backend,
@@ -78,23 +80,23 @@ public:
     // commit(m), 1 <= m <= nb: the first m tokens count, pos() advances by m.
     const float* forward(const int32_t* tokens, int nb) override;
     void commit(int m) override;
-    // one token: forward + commit(1)
-    const std::vector<float>& step(int32_t token);
+    const std::vector<float>& step(int32_t token);  // one token: forward + commit(1)
     // Prefill: n tokens from pos() in chunks of prefill_chunk() tokens with kernels of their own (GEMM on WMMA instead
-    // of matvecs, experts from VRAM or pinned RAM); nll (optional): -log p(tokens[i + 1]) per token i < n - 1.
+    // of matvecs, experts from VRAM or pinned RAM); nll (optional): -log p(tokens[i + 1]) per token i < n - 1
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr) override;
+    void* lend_scratch(size_t bytes) override;  // prefill/lend.cpp
+    void return_scratch() override;
+    size_t lend_capacity() const override;
     int prefill_chunk() const override { return pf_chunk_; }
     bool supports_prefill_layer_yield() const override;
+    double prefill_pause_ms() const override;
     void set_prefill_yield(const backend::PrefillYield& y) override { pf_yield_ = y; }
     // last prefill: chunk size and group (tokens per layer-major sweep, 0: chunk by chunk)
     int prefill_last_chunk() const { return pf_last_chunk_; }
     int prefill_last_group() const { return pf_last_group_; }
-    // back to position 0 (clear the states; the expert cache stays)
-    void reset() override;
-    // After an abort (exception from forward/draft): wait for the kernel, clear the states, clean up the cache
-    void recover() override;
-    // A restore point in VRAM: states (DeltaNet, convolutions, open commits) and position. KV cache and drafter need no
-    // copy, they are written per position. Only between passes (after commit).
+    void reset() override;    // to position 0, states cleared, the expert cache stays
+    void recover() override;  // after an abort: wait for the kernel, clear the states, clean up the cache
+    // A restore point in VRAM: states and position (KV cache and drafter are written per position); between passes only
     void save_state() override;
     void load_state() override;
     bool has_state() const override { return snap_valid_; }
@@ -159,6 +161,8 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int s) const override;
     void use_slot(int s) override;
     bool deactivate_slot(int s) override;
+    // Between passes: the KV grows to `positions` or stays as it was (core/memory/kv_dynamic.h kv_try_reserve)
+    bool kv_reserve(int64_t positions) override;
     // One pass over several slots: slot slots[k] with n[k] tokens (tok one after the other, at most BMAX together),
     // logits [sum n][vocab] in this order, valid until the next pass. Afterwards use_slot + commit per slot. Matvecs,
     // MoE and head see all rows; steps with state run per slot (program of several sequences).
@@ -177,7 +181,6 @@ public:
     size_t kv_bytes() const { return kv_bytes_; }
     bool kv_host() const { return kv_host_; }
     int slots() const { return slots_; }
-    size_t pinned_bytes() const { return pin_bytes_; }
     bool take_park_request() override { return std::exchange(park_request_, false); }
     bool vram_tick() override;  // gpu/mega_vram.cpp: the elastic pool follows the free VRAM (TONA_VRAM_GOVERNOR)
     // Occupancy per HIP: at most this many blocks at once; LDS per block, VGPRs (the larger of the two kernels)
@@ -200,6 +203,7 @@ private:
     friend class ProgramDump;
     friend class ProgramUploader;
     friend class ExpertSelect;
+    friend class PinTier;     // mega_pin_tier.cpp
     friend class PrefillRun;  // prefill_*.cpp: the prefill driver reads weights, caches and buffers
     // --- allocation and uploads (mega_alloc.cpp)
     const void* upload(const TensorInfo& t);
@@ -314,8 +318,7 @@ private:
     void expand_program(SeqExpand& e);
     void publish_x_program(const std::vector<MegaOp>& ops, MegaOp*& host, void*& dev);
     void swap_seq(SeqHost& h);
-    // OEA (TONA_OEA_K0, default 7, 0: off): see ExpertSelect; TONA_OEA_ALL=1 also in passes of one sequence (measuring
-    // mode)
+    // OEA (TONA_OEA_K0, default 7, 0: off): see ExpertSelect; TONA_OEA_ALL=1 also in single passes
     int oea_k0_ = (int)env::integer("TONA_OEA_K0", 7);
     bool oea_all_ = env::flag("TONA_OEA_ALL");
 
@@ -457,6 +460,7 @@ private:
     bool kv_host_ = false;  // in pinned RAM instead of VRAM (with kv_split_: from some cell on)
     KvSplit kv_split_;      // by position, when planned (kv_place.h)
     size_t pin_bytes_ = 0;
+    PinTier pin_tier_;  // gives pinned layers back under RAM pressure
     // Cost per expert for the planner (us): CPU (calibrated at start, falls back to 60 us; adapts under load and below
     // base, not with TONA_DETERMINISTIC, TONA_PLAN, TONA_CPU_ADAPT=0), GPU direct from RAM (30 us on PCIe 5.0 x16,
     // scaled to link via gpu/pcie_link.h; 2026-12-06-cpu-cost-calibrate.md), hit in VRAM.
@@ -470,8 +474,7 @@ private:
     size_t prefill_arena_bytes(int chunk) const;
     int64_t pf_max_in() const;    // widest input of the dense weights in the prefill (multiple of 64)
     int64_t pf_max_rows() const;  // most rows of the dense weights in the prefill
-    // Borrowed slot ranges: layers whose slots the prefill occupies, with their saved cache
-    // Layered prefill possible: all experts pinned (otherwise the prefill would have to read from the NVMe)
+    // Borrowed slot ranges (the prefill's pool, with the saved cache); layered prefill needs all experts pinned
     bool pf_layered_ok() const;
     uint32_t pf_loan_layers() const;
     size_t pf_loan_cap() const;

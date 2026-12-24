@@ -1,6 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <array>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -14,6 +16,8 @@
 #include "backends/hip/platform/vram_sysfs.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/kv_regions.h"
+#include "core/memory/kv_rows.h"
 #include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
@@ -31,11 +35,17 @@ int64_t fit_context(const Mistral3Model& m, int64_t wanted) {
         free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
     const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), total);
     const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, free_b, 0);
-    const int64_t scratch = (int64_t)Forward::scratch_bytes(m.hp(), 512, true);
+    const int64_t scratch = (int64_t)Forward::scratch_bytes(m.hp(), (int)tona::ministral3::kHipPlanChunk, true);
     const int64_t fixed = (int64_t)Forward::weight_bytes(m) + scratch + reserve;
     const int64_t avail = free_vram - fixed;
     const int64_t row = (int64_t)Forward::kv_row_bytes(m.hp());
     const int64_t fit = avail > 0 ? avail / row : 0;
+    std::fprintf(
+        stderr,
+        "ministral3: %.0f MiB free after the runtime, reserve %.0f MiB, weights %.0f MiB, work buffers %.0f MiB, "
+        "%lld B per position: %lld positions fit\n",
+        (double)free_vram / 1048576.0, (double)reserve / 1048576.0, (double)Forward::weight_bytes(m) / 1048576.0,
+        (double)scratch / 1048576.0, (long long)row, (long long)fit);
     if (fit < 256) {
         backend::MemoryRefusal r;
         r.model = "Ministral 3";
@@ -50,11 +60,25 @@ int64_t fit_context(const Mistral3Model& m, int64_t wanted) {
     return wanted > 0 ? std::min(wanted, cap) : cap;
 }
 
+// Two conversations share the one KV buffer of the layers (core/memory/kv_regions.h): each owns a run of rows, the
+// first from row 0, the second in the free end. A switch moves no rows. Position p of a conversation is row row0 + p,
+// the kernels get the plane pointers shifted by row0, and a pass that would cross the border throws before it writes.
 class Mistral3HipBackend final : public backend::Backend {
+    // What one conversation holds besides its rows
+    struct Slot {
+        std::vector<int32_t> tokens, pending, snap_tokens;
+        bool has_saved = false;
+    };
+
 public:
     Mistral3HipBackend(const Mistral3Model& m, int64_t max_ctx)
-        : h_(m.hp()), max_ctx_(fit_context(m, max_ctx)), fw_(std::make_unique<Forward>(m, max_ctx_)) {
+        : h_(m.hp()),
+          max_ctx_(fit_context(m, max_ctx)),
+          fw_(std::make_unique<Forward>(m, max_ctx_)),
+          regions_(max_ctx_) {
         logits_.resize((size_t)backend::BMAX * h_.vocab);
+        multi_.resize((size_t)backend::BMAX * kSlots * h_.vocab);
+        GuardedCopy::get();  // its pinned bounce ring and copy threads start here, not under memory pressure
         info_.name = hip_arch_name();
         info_.vram_bytes = fw_->vram_bytes();
         info_.kv_bytes = (size_t)max_ctx_ * fw_->kv_row_bytes();
@@ -64,42 +88,81 @@ public:
 
     backend::Info info() const override { return info_; }
     bool needs_warm_up() const override { return true; }
+    // The backend can hold two conversations (regions of one cache, kv_regions.h); the engine runs as many as the table
+    // the installer offers agents from says (kvrows::engine_slots), so a row of one keeps the proven single-slot path
+    static constexpr int kSlots = 2;
+    int seqs() const override {
+        return std::min(kSlots, kvrows::engine_slots("ministral-3-14b", kvrows::Backend::Hip));
+    }
+    int slot() const override { return cur_; }
+    bool slot_active(int s) const override { return s == cur_ || regions_.find(s) != nullptr; }
+    void use_slot(int s) override {
+        if (s < 0 || s >= kSlots) throw std::out_of_range("HIP mistral3: no such slot");
+        cur_ = s;
+        bind();
+    }
+    bool deactivate_slot(int s) override {
+        if (s < 0 || s >= kSlots) return false;
+        regions_.release(s);
+        slots_[s] = Slot{};
+        if (s == cur_) bind(), fw_->set_pos(0);
+        return true;
+    }
     const backend::Stats& stats() const override { return stats_; }
+
+    // Room for `positions` rows in the current conversation, between passes. False: the rows after its region belong to
+    // the other conversation (kv_blocker() names it), or the buffer is too small.
+    bool kv_reserve(int64_t positions) override {
+        blocker_ = -1;
+        return reserve_rows(std::min(positions, max_ctx_));
+    }
+    int kv_blocker() const override { return blocker_; }
 
     const float* forward(const int32_t* tokens, int nb) override {
         if (nb < 1 || nb > backend::BMAX) throw std::logic_error("HIP mistral3: pass width out of range");
         if (pos() + nb > max_ctx_) throw std::runtime_error("HIP mistral3: context length exceeded");
-        if (!pending_.empty()) {
-            fw_->set_pos(static_cast<int64_t>(tokens_.size()));
-            pending_.clear();
+        if (!sl().pending.empty()) {
+            fw_->set_pos(static_cast<int64_t>(sl().tokens.size()));
+            sl().pending.clear();
         }
+        if (!reserve_rows(pos() + nb)) throw std::runtime_error("HIP mistral3: no KV rows left for this pass");
         fw_->run(tokens, nb, nb, logits_.data());
-        pending_.assign(tokens, tokens + nb);
+        sl().pending.assign(tokens, tokens + nb);
         stats_.launches += nb;
         return logits_.data();
     }
 
+    // Each slot in its own pass, one after the other; the logits of all rows in the order of the slots
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
-        if (k != 1 || slots[0] != 0) throw std::logic_error("HIP mistral3: one sequence only");
-        return forward(tok, n[0]);
+        if (k < 1 || k > kSlots) throw std::logic_error("HIP mistral3: forward over no or too many slots");
+        size_t row = 0;
+        for (int i = 0; i < k; i++) {
+            use_slot(slots[i]);
+            const float* lg = forward(tok, n[i]);
+            std::copy(lg, lg + (size_t)n[i] * h_.vocab, multi_.begin() + (ptrdiff_t)(row * h_.vocab));
+            tok += n[i], row += (size_t)n[i];
+        }
+        return multi_.data();
     }
 
     void commit(int m) override {
-        const int nb = (int)pending_.size();
+        const int nb = (int)sl().pending.size();
         if (m < 1 || m > nb) throw std::logic_error("HIP mistral3: commit out of range");
         if (m < nb) fw_->set_pos(pos() + m);
-        tokens_.insert(tokens_.end(), pending_.begin(), pending_.begin() + m);
-        pending_.clear();
+        sl().tokens.insert(sl().tokens.end(), sl().pending.begin(), sl().pending.begin() + m);
+        sl().pending.clear();
+        regions_.note_used(cur_, pos());
     }
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("HIP mistral3: context length exceeded");
         if (nll) backend::check_prompt_ids(tokens, n, h_.vocab, false, "HIP mistral3 prefill");
-        if (!pending_.empty()) {
-            fw_->set_pos(static_cast<int64_t>(tokens_.size()));
-            pending_.clear();
+        if (!sl().pending.empty()) {
+            fw_->set_pos(static_cast<int64_t>(sl().tokens.size()));
+            sl().pending.clear();
         }
+        if (!reserve_rows(pos() + n)) throw std::runtime_error("HIP mistral3: no KV rows left for this prompt");
         if (nll) nll->assign((size_t)n - 1, 0.0f);
         const int chunk = nll ? 64 : fw_->prefill_chunk();
         std::vector<float> buf;
@@ -112,68 +175,71 @@ public:
                 (*nll)[(size_t)i + (size_t)t] =
                     (float)backend::neg_log_p(buf.data() + (size_t)t * h_.vocab, h_.vocab, tokens[i + t + 1]);
             }
-            tokens_.insert(tokens_.end(), tokens + i, tokens + i + c);
+            sl().tokens.insert(sl().tokens.end(), tokens + i, tokens + i + c);
+            regions_.note_used(cur_, pos());
         }
     }
 
     int prefill_chunk() const override { return fw_->prefill_chunk(); }
 
     void reset() override {
-        (*fw_).reset();
-        tokens_.clear();
-        pending_.clear();
-        has_saved_ = false;
-        snap_tokens_.clear();
+        regions_.release(cur_);
+        sl() = Slot{};
+        bind();
+        fw_->reset();
     }
-    int64_t pos() const override { return (int64_t)tokens_.size(); }
+    int64_t pos() const override { return (int64_t)sl().tokens.size(); }
     int64_t max_ctx() const override { return max_ctx_; }
-    const std::vector<int32_t>& tokens() const override { return tokens_; }
+    const std::vector<int32_t>& tokens() const override { return sl().tokens; }
 
     void save_state() override {
-        if (!pending_.empty()) throw std::logic_error("HIP mistral3: save_state with uncommitted pass");
-        has_saved_ = true;
-        snap_tokens_ = tokens_;
+        if (!sl().pending.empty()) throw std::logic_error("HIP mistral3: save_state with uncommitted pass");
+        sl().has_saved = true;
+        sl().snap_tokens = sl().tokens;
     }
     void load_state() override {
-        if (!has_saved_) throw std::logic_error("HIP mistral3: load_state without save_state");
-        tokens_ = snap_tokens_;
-        fw_->set_pos((int64_t)tokens_.size());
-        pending_.clear();
+        if (!sl().has_saved) throw std::logic_error("HIP mistral3: load_state without save_state");
+        sl().tokens = sl().snap_tokens;
+        fw_->set_pos((int64_t)sl().tokens.size());
+        sl().pending.clear();
+        regions_.note_used(cur_, pos());
     }
-    bool has_state() const override { return has_saved_; }
-    const std::vector<int32_t>& snap_tokens() const override { return snap_tokens_; }
-    const std::vector<int32_t>& snap_tokens_of(int) const override { return snap_tokens_; }
+    bool has_state() const override { return sl().has_saved; }
+    const std::vector<int32_t>& snap_tokens() const override { return sl().snap_tokens; }
+    const std::vector<int32_t>& snap_tokens_of(int s) const override { return slots_[(size_t)s].snap_tokens; }
 
     void stash(backend::HostSnap& s) const override {
-        if (!has_saved_) throw std::logic_error("HIP mistral3: stash without save_state");
-        s.pos = (int64_t)snap_tokens_.size();
-        s.tokens = snap_tokens_;
+        if (!sl().has_saved) throw std::logic_error("HIP mistral3: stash without save_state");
+        s.pos = (int64_t)sl().snap_tokens.size();
+        s.tokens = sl().snap_tokens;
         s.state.clear();
         s.kv.resize((size_t)s.pos * fw_->kv_row_bytes());
-        fw_->export_kv(s.kv.data(), s.pos);
+        fw_->export_kv(s.kv.data(), s.pos, [&s] { s = backend::HostSnap{}; });
         s.dring.clear();
         s.pool.clear();
     }
     bool stash_in_pieces() const override { return true; }
     std::vector<size_t> stash_plane_bytes() const override { return fw_->kv_plane_bytes(); }
     void stash_head(backend::HostSnap& s) const override {
-        if (!has_saved_) throw std::logic_error("HIP mistral3: stash without save_state");
-        s.pos = (int64_t)snap_tokens_.size();
-        s.tokens = snap_tokens_;
+        if (!sl().has_saved) throw std::logic_error("HIP mistral3: stash without save_state");
+        s.pos = (int64_t)sl().snap_tokens.size();
+        s.tokens = sl().snap_tokens;
         s.state.clear(), s.kv.clear(), s.dring.clear(), s.pool.clear();
     }
     const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
         fw_->export_kv_rows(plane, row0, rows, scratch);
         return scratch;
     }
-    size_t stash_bytes() const override { return has_saved_ ? snap_tokens_.size() * fw_->kv_row_bytes() : 0; }
+    size_t stash_bytes() const override { return sl().has_saved ? sl().snap_tokens.size() * fw_->kv_row_bytes() : 0; }
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("HIP mistral3: incompatible snapshot");
+        if (!reserve_rows(s.pos)) throw std::runtime_error("HIP mistral3: no KV rows left for the conversation");
         fw_->import_kv(s.kv_data(), s.pos);
-        tokens_ = snap_tokens_ = s.tokens;
+        sl().tokens = sl().snap_tokens = s.tokens;
         fw_->set_pos(s.pos);
-        has_saved_ = true;
-        pending_.clear();
+        sl().has_saved = true;
+        sl().pending.clear();
+        regions_.note_used(cur_, s.pos);
     }
     bool snap_fits(const backend::HostSnap& s) const override {
         return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos && s.state.empty() &&
@@ -182,12 +248,47 @@ public:
     size_t kv_row_bytes() const override { return fw_->kv_row_bytes(); }
 
 private:
+    Slot& sl() { return slots_[(size_t)cur_]; }
+    const Slot& sl() const { return slots_[(size_t)cur_]; }
+
+    // The kernels work in the rows of the current conversation: its region if it has one, else the whole buffer (it
+    // has no rows then; the first pass places it)
+    void bind() {
+        if (const backend::KvSeg* r = regions_.find(cur_))
+            fw_->set_region(r->row0, r->rows);
+        else
+            fw_->set_region(0, max_ctx_);
+        fw_->set_pos(pos() + (int64_t)sl().pending.size());  // a pass that is not committed has run
+    }
+
+    // The current conversation has the rows for `need` positions: its region is placed, grown into a free neighbor or
+    // moved down to a free start. Not while the other conversation holds the rows after it (blocker_ names it).
+    bool reserve_rows(int64_t need) {
+        if (!regions_.find(cur_) && !regions_.place(cur_)) return blocked_by_other();
+        for (;;) {
+            const backend::KvGrow g = regions_.grow(cur_, need);
+            if (g.kind == backend::KvGrow::Ok) break;
+            if (g.kind == backend::KvGrow::Evict) return blocker_ = g.victim, false;
+            if (g.kind == backend::KvGrow::Full) return false;
+            fw_->move_rows(g.move.from, g.move.to, g.move.rows);
+        }
+        bind();
+        return true;
+    }
+    bool blocked_by_other() {
+        for (int s = 0; s < kSlots; s++)
+            if (s != cur_ && regions_.find(s)) blocker_ = s;
+        return false;
+    }
+
     const Mistral3Hparams& h_;
     int64_t max_ctx_ = 0;
     std::unique_ptr<Forward> fw_;
-    std::vector<float> logits_;
-    std::vector<int32_t> tokens_, pending_, snap_tokens_;
-    bool has_saved_ = false;
+    backend::KvRegions regions_;
+    std::vector<float> logits_, multi_;
+    std::array<Slot, kSlots> slots_;
+    int cur_ = 0;
+    int blocker_ = -1;
     backend::Info info_;
     backend::Stats stats_;
 };

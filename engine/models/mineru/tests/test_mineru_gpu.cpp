@@ -47,18 +47,53 @@ void test_plan(const Pair& pair) {
     const VisionWeights vw = bind_vision(gv, vh);
     const ReaderLimits lim = reader_limits(th, vh);
     EXPECT(lim.max_patches == kMaxPixels / (vh.patch * vh.patch));
-    EXPECT(lim.max_rows == th.n_ctx / 2 && lim.kv_tokens == 2 * th.n_ctx);
+    EXPECT(th.n_ctx <= kTextMaxVisible);  // a page never sees more positions than the attention kernel holds
+    EXPECT(lim.max_rows == th.n_ctx / 4 && lim.kv_tokens == 2 * th.n_ctx);
     const ReaderBytes b = reader_bytes(th, tw, vh, vw, lim);
     EXPECT(b.tower_weights > 0 && b.tower_layer > 0 && b.tower_layer * vh.n_layer <= b.tower_weights);
     EXPECT(b.text_weights > 0 &&
            b.text_kv == static_cast<int64_t>(lim.kv_tokens) * th.n_layer * 2 * th.n_head_kv * th.head_dim * 2);
     EXPECT(b.tower_work > static_cast<int64_t>(lim.max_patches) * vh.n_embd * 4);
-    EXPECT(b.resident() > b.streamed());
+    // streaming holds two layers: it saves memory only from three layers on (the synthetic tower has two)
+    EXPECT(b.tower_fixed > 0 && (vh.n_layer > 2 ? b.resident() > b.streamed() : b.resident() == b.streamed()));
     EXPECT(choose_placement(b, b.resident()) == GpuPlacement::Resident);
-    EXPECT(choose_placement(b, b.resident() - 1) == GpuPlacement::Streamed);
-    EXPECT(choose_placement(b, b.streamed()) == GpuPlacement::Streamed);
+    if (b.resident() > b.streamed()) {
+        EXPECT(choose_placement(b, b.resident() - 1) == GpuPlacement::Streamed);
+        EXPECT(choose_placement(b, b.streamed()) == GpuPlacement::Streamed);
+    }
     EXPECT(choose_placement(b, b.streamed() - 1) == GpuPlacement::None);
     EXPECT(choose_placement(b, 0) == GpuPlacement::None);
+}
+
+// What the oracle computes for the patch embedding (its linear over the frame of every temporal kernel, summed)
+// against the first frame times the merged kernel, on the rows of the image: the 4D kernel is read as rows of
+// 14 * 14 * 3 weights, not as rows of its first dimension
+void check_merged_kernel(const PreparedImage& img, const std::vector<float>& first, const std::vector<float>& merged,
+                         const VisionHparams& vh, const VisionWeights& vw) {
+    const int64_t n = static_cast<int64_t>(img.grid_h) * img.grid_w, plane = vh.patch * vh.patch;
+    const int64_t cols = 3 * plane, e = vh.n_embd;
+    std::vector<float> want(static_cast<size_t>(n * e), 0.0f), part(want.size()), frame(static_cast<size_t>(n * cols));
+    for (int t = 0; t < vh.temporal; ++t) {
+        for (int64_t p = 0; p < n; ++p) {
+            for (int c = 0; c < 3; ++c) {
+                std::copy_n(img.pixels.data() + p * 3 * vh.temporal * plane + (c * vh.temporal + t) * plane, plane,
+                            frame.data() + p * cols + c * plane);
+            }
+        }
+        ref::linear(frame.data(), n, *vw.patch_embd[static_cast<size_t>(t)], nullptr, part.data(), 1);
+        for (size_t i = 0; i < want.size(); ++i) want[i] += part[i];
+    }
+    double num = 0, den = 0;
+    for (int64_t p = 0; p < n; ++p) {
+        for (int64_t o = 0; o < e; ++o) {
+            double acc = 0;
+            for (int64_t c = 0; c < cols; ++c) acc += double(first[p * cols + c]) * merged[o * cols + c];
+            const double d = acc - want[p * e + o];
+            num += d * d;
+            den += double(want[p * e + o]) * want[p * e + o];
+        }
+    }
+    EXPECT(std::sqrt(num / den) < 1e-5);
 }
 
 void test_inputs(const Pair& pair) {
@@ -83,12 +118,7 @@ void test_inputs(const Pair& pair) {
     EXPECT(frames_equal);
     const std::vector<float> merged = merged_patch_weights(vw, vh);
     EXPECT(static_cast<int64_t>(merged.size()) == vh.n_embd * 3 * plane);
-    std::vector<float> w0(3 * plane), w1(3 * plane);
-    ref::expand_row(*vw.patch_embd[0], 5, w0.data());
-    ref::expand_row(*vw.patch_embd[1], 5, w1.data());
-    bool sum_ok = true;
-    for (int64_t c = 0; c < 3 * plane; ++c) sum_ok = sum_ok && merged[5 * 3 * plane + c] == w0[c] + w1[c];
-    EXPECT(sum_ok);
+    check_merged_kernel(img, first, merged, vh, vw);
     const RotaryTables rot = vision_rotary_tables(img.grid_h, img.grid_w, vh);
     EXPECT(rot.cos.size() == static_cast<size_t>(n) * vh.head_dim / 2 && rot.cos.size() == rot.sin.size());
     EXPECT(rot.cos[0] == 1.0f && rot.sin[0] == 0.0f);

@@ -12,6 +12,7 @@
 #include "gguf/tokenizer.h"
 #include "models/mineru/fast_ops.h"
 #include "models/mineru/generate.h"
+#include "models/mineru/gpu_host.h"
 #include "models/mineru/gpu_reader.h"
 #include "models/mineru/hparams.h"
 #include "models/mineru/mineru_model.h"
@@ -56,6 +57,8 @@ public:
             return run_generate(context(), req);
         } catch (const GpuFailed& e) {
             drop_gpu(e);
+        } catch (const GpuYielded&) {
+            // the card went back to a chat: the page reads on the CPU from here to its end
         }
         return run_generate(context(), req);
     }
@@ -64,15 +67,18 @@ public:
             return run_generate_many(context(), reqs);
         } catch (const GpuFailed& e) {
             drop_gpu(e);
+        } catch (const GpuYielded&) {
         }
         return run_generate_many(context(), reqs);
     }
     int batch_size() const override { return engine_->max_seqs(); }
+    void begin_page() override { engine_->begin_page(); }
 
 private:
     void offer_gpu(const GpuOffer& offer) {
         const ReaderLimits limits = reader_limits(text_hp_, vision_hp_);
         const ReaderBytes need = reader_bytes(text_hp_, text_w_, vision_hp_, vision_w_, limits);
+        if (offer.host && offer.build && offer.bytes) return offer_leased(offer, limits);
         const GpuPlacement placement = choose_placement(need, offer.available);
         if (placement == GpuPlacement::None || !offer.build) return;
         try {
@@ -82,6 +88,22 @@ private:
         } catch (const std::exception& e) {
             std::fprintf(stderr, "MinerU: no GPU path (%s), reading on the CPU\n", e.what());
         }
+    }
+    // The memory comes from the engine that owns the card, per use; nothing is allocated here
+    void offer_leased(const GpuOffer& offer, const ReaderLimits& limits) {
+        const auto at = [this, limits](const ReaderShape& shape, const GpuArena& arena) {
+            ReaderLimits l = limits;
+            l.max_seqs = shape.seqs;
+            // one full context at least, two when all planned sequences run
+            l.kv_tokens = std::max(limits.kv_tokens / 2, limits.kv_tokens * shape.seqs / limits.max_seqs);
+            return ReaderBuild{&text_hp_, &text_w_, &vision_hp_, &vision_w_, l, shape.placement, arena};
+        };
+        const auto build = [at, offer](const GpuArena& arena, const ReaderShape& shape) {
+            return offer.build(at(shape, arena));
+        };
+        const auto bytes = [at, offer](const ReaderShape& shape) { return offer.bytes(at(shape, {})); };
+        LeasedPlan plan{build, bytes, limits.max_seqs, static_cast<size_t>(text_hp_.n_vocab)};
+        engine_ = make_leased_engine(std::move(engine_), offer.host, std::move(plan), vision_hp_);
     }
     void drop_gpu(const GpuFailed& e) {
         std::fprintf(stderr, "MinerU: the GPU path failed (%s), reading on the CPU\n", e.what());

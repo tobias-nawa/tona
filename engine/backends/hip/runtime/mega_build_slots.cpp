@@ -16,6 +16,7 @@
 #include "base/env.h"
 #include "core/memory/budget.h"
 #include "core/memory/vram_reserve.h"
+#include "core/options.h"
 
 static inline bool has_sub(std::string_view s, std::string_view sub) {
     // NOLINTNEXTLINE(readability-container-contains): HIP compiles as C++20 on WIN32
@@ -89,18 +90,35 @@ void ProgramBuilder::size_slots() {
         // later slot activation or VMM growth cannot OOM or eat into the desktop reserve
         const int64_t cold_vram = env::flag("TONA_VRAM_GOVERNOR") ? 0 : (int64_t)g_.deferred_vram_bytes();
         // The workspace is not allocated yet but belongs to the VRAM that is spoken for
-        // The image encoder allocates beside the model, so its weights and the workspace of one image are spoken for
-        // too
-        int64_t avail = vm.free - reserve - pad - (int64_t)g_.pf_arena_bytes_ - cold_vram - g_.vision_vram_bytes_;
-        if (backend::vram_limit_gb() >= 0)  // limit TONA_VRAM_GB minus what is already in use
-            avail = std::min(avail, (int64_t)(backend::vram_limit_gb() * 1e9) - (int64_t)g_.vram_ - pad - cold_vram);
-        g_.slots_ = (int)std::clamp<int64_t>(avail / (int64_t)per_layer_bytes_, 0, g_.experts_.max_experts());
+        // The image encoder allocates beside the model, so what it holds between images is spoken for; the part it
+        // takes per image comes from the slots of the last layers (Mega::lend_scratch) where they hold it
+        const auto slots_for = [&](int64_t vision) {
+            int64_t avail = vm.free - reserve - pad - (int64_t)g_.pf_arena_bytes_ - cold_vram - vision;
+            if (backend::vram_limit_gb() >= 0)  // limit TONA_VRAM_GB minus what is already in use
+                avail =
+                    std::min(avail, (int64_t)(backend::vram_limit_gb() * 1e9) - (int64_t)g_.vram_ - pad - cold_vram);
+            return (int)std::clamp<int64_t>(avail / (int64_t)per_layer_bytes_, 0, g_.experts_.max_experts());
+        };
+        const int64_t lend = g_.vision_lend_bytes_, total = g_.vision_vram_bytes_;
+        // The slots of the last pf_loan_layers() layers, which the loan takes from the back
+        const auto arena_for = [&](int slots) {
+            int64_t per_slot = 0;
+            const size_t L = g_.cache_.size(), k = std::min<size_t>(g_.pf_loan_layers(), L);
+            for (size_t l = L - k; l < L; l++) per_slot += g_.cache_[l].slot_bytes;
+            return per_slot * slots;
+        };
+        g_.slots_ = slots_for(total - lend);
+        if (lend > 0 && backend::vision_kept_free(total, lend, arena_for(g_.slots_)) == total)
+            g_.slots_ = slots_for(total);  // the last layers cannot hold it: keep the whole tower free
+        else
+            g_.loan_.allow((size_t)lend);
         if (g_.slots_ < (int)h_.n_expert_used)
             throw std::runtime_error(
                 std::format("gpu::Mega: VRAM only fits {} expert slots (minimum {}; in use "
                             "{:.2f} GB, limit TONA_VRAM_GB {:.1f})",
                             g_.slots_, h_.n_expert_used, g_.vram_ / 1e9, backend::vram_limit_gb()));
     }
+    g_.loan_.allow_extra((size_t)g_.reader_lend_bytes_);
     if (env::text("TONA_VRAM_LOG"))
         std::fprintf(stderr,
                      "VRAM: weights and buffers %.2f GB (of which prefill workspace %.0f MB), restore point %.0f MB, "

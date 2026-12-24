@@ -9,6 +9,7 @@
 #include <cuda_runtime.h>
 
 #include <cstdint>
+#include <map>
 #include <vector>
 
 #include "backends/cuda/device.h"
@@ -59,6 +60,16 @@ public:
     void run(const int32_t* tokens, int n, int n_logits, float* logits_out);
     // The cache as planes of the saved conversation (kv_pieces.h): K then V of every layer, or one int8 row per layer
     std::vector<KvPlane> kv_planes() const;
+    // The rows of the one KV buffer this conversation owns: [row0, row0 + rows) of every layer
+    // (core/memory/kv_regions.h). Position p lives in row row0 + p; a pass that would end beyond `rows` throws before
+    // it writes anything, because the rows after the region belong to another conversation. The default is the whole
+    // buffer.
+    void set_region(int64_t row0, int64_t rows);
+    int64_t region_row0() const { return row0_; }
+    int64_t region_rows() const { return region_rows_; }
+    // Copies `rows` rows of every layer from row `from` down to row `to` (to < from) inside the buffer
+    void move_rows(int64_t from, int64_t to, int64_t rows);
+
     void export_kv(uint8_t* dst, int64_t n_pos) const;
     void import_kv(const uint8_t* src, int64_t n_pos, bool mapped = false);
     void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const;
@@ -91,7 +102,15 @@ private:
     size_t vram_bytes_ = 0;
     bool wide_types_ok_ = false;
     cudaStream_t st_ = nullptr;
-    cudaGraphExec_t dec_graph_ = nullptr;
+    std::map<int64_t, cudaGraphExec_t> dec_graphs_;  // by region start: the graph holds the cache pointers
+    int64_t row0_ = 0, region_rows_ = 0;
+    size_t kv8_row_bytes_ = 0;
+    // The cache pointers of the current region
+    __half* kc(uint32_t l) const { return kc_[l] + static_cast<size_t>(row0_) * h_.n_head_kv * h_.head_dim; }
+    __half* vc(uint32_t l) const { return vc_[l] + static_cast<size_t>(row0_) * h_.n_head_kv * h_.head_dim; }
+    uint8_t* kv8_at(uint32_t l) const {
+        return kv8_ ? kv8_layer(l) + static_cast<size_t>(row0_) * kv8_row_bytes_ : nullptr;
+    }
 
     DevBuf weight_arena_;
     DevBuf kv_arena_;

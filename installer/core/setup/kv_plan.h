@@ -34,8 +34,10 @@ int plan_kv_context(const std::string& backend, const Settings& s);
 //
 // `row_bytes` replaces the cache row of the table when it is not 0 (a format that the engine does not ship yet).
 // `cuda_pass` 0: the pass the engine chooses (1,024 when the card keeps every expert at it, else 512)
+// `host_short`: set to the bytes of free RAM that a start with the engine's warning would lack of the reserve. Where
+// that is not 0 the setup counts the model as not fitting (0 is returned), the RAM is the reason.
 int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes = 0,
-                      int cuda_pass = 0);
+                      int cuda_pass = 0, int64_t* host_short = nullptr);
 
 // The context per agent the engine will give for s.ctx on the card (what the setup shows as "about 93K"); s.ctx where
 // the card does not limit it

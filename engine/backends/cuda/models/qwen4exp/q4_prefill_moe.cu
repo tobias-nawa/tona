@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
 
 #include "backends/cuda/gemm/moe_tc_weights.h"
 #include "backends/cuda/kernels/ops.h"
@@ -352,6 +353,9 @@ void Q4PrefillEngine::run_mtp_kv_batch(int slot, const int32_t* toks, int n_tok,
         gemm_mat(qsa.k, m_.mixed16, mtp_k, sub, st);
         gemm_mat(qsa.v, m_.mixed16, mtp_v, sub, st);
 
+        mtp.ensure_kv(slot, pos0 + t0 + sub, st);
+        if (mtp.slot_kv_cap(slot) < pos0 + t0 + sub)
+            throw std::logic_error("CUDA qwen4exp prefill: the MTP head's KV is too small for the batch");
         kern::StepParams sp{};
         sp.pos = static_cast<int32_t>(pos0 + t0);
         sp.nb = sub;

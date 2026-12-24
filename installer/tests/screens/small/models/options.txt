@@ -2,6 +2,7 @@ Set up tona                                                    tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────
 Options (defaults pre-selected, Esc to return)
 
+One chat answers at a time; more chats take turns and wait in RAM.
 ▸ Context per agent   (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
   Room                ( ) work first  (•) balanced  ( ) tona first
   Directory           ~/root/models  500.0 GB free
@@ -16,7 +17,6 @@ auto picks the largest context that keeps experts pinned in RAM. This is the
 context with the programs that are open now; the engine fits it again at every
 start.
 Press e for more engine tuning (RAM, VRAM, drafter, effort).
-
 
 
 

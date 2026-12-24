@@ -127,6 +127,7 @@ struct IkAttnArgs {
     int n_split = kIkSplits;       // key splits per head; the passes of up to 8 tokens keep kIkSplits (bit-identity)
     const uint8_t* kv8 = nullptr;  // the quantized cache of a global visit instead of kc and vc (kv_int8.h), no ring
     tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;
+    bool kv8_ahead = true;  // tensor-core pass: load the int8 tiles into registers ahead of the products (test switch)
 };
 
 __device__ inline float ik_bias(const IkAttnArgs& a, const float* r, int64_t dist) {

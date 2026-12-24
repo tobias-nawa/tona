@@ -13,6 +13,7 @@
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/plan.h"
 #include "core/backend.h"
+#include "core/memory/slot_life.h"
 #include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::cuda {
@@ -66,19 +67,29 @@ public:
     cudaStream_t stream() const { return stream_.get(); }
     Q4SeqState& cur_mut() { return slots_[cur_slot_]; }
     void invalidate_pass_window(int slot);
+    bool ensure_kv_capacity(int slot, int64_t needed_pos);  // true: reallocated (the graphs of the slot are reset)
+    bool kv_reserve(int64_t positions);                     // between passes: false when the memory is not there
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }
+    // use_slot allocates the storage of a slot that holds none yet; deactivate_slot gives it back (slot 0 stays)
     void use_slot(int s);
+    bool slot_active(int s) const { return life_.active(s); }
+    bool deactivate_slot(int s);
     const Q4SeqState& cur() const { return slots_[cur_slot_]; }
     const Q4SeqState& at(int s) const { return slots_[s]; }
     const Q4SeqLayout& layout() const { return layout_; }
-    size_t allocated_bytes() const { return alloc_bytes_; }
+    size_t allocated_bytes() const { return alloc_bytes_ + life_.total_held_bytes(); }
     int64_t router_nans() const { return nan_rows_; }
     bool nan_reported() const { return nan_reported_; }
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
+    size_t slot_bytes(int s) const;
+    void invalidate_slot_graphs(int s);
+    size_t alloc_slot_storage(int s);
+    void free_slot_storage(int s);
+    bool any_pending_pass() const;
     static void ensure_quant_tables();
     void encode_gr(const DevGR& gr, float* inj_out, int nb);
     void encode_ple(int slot_idx, int nb);
@@ -134,6 +145,7 @@ private:
     PinnedBuf h_ple_, h_logits_, h_nan_;
     WatchdogTracker watchdog_;
     int cur_slot_ = 0;
+    backend::SlotLife life_;  // slots 1.. hold no storage until a conversation uses them
     size_t alloc_bytes_ = 0;
     int64_t nan_rows_ = 0;
     bool nan_reported_ = false;

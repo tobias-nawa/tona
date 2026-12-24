@@ -25,6 +25,10 @@ int main() {
         const int64_t n = 20;  // 5 rows of the language model are 20 patches
         EXPECT(res.workspace == n * (6 * E + F) * 4 + n * 8 + 5 * proj * 4);
         EXPECT(res.total() == res.weights + res.params + res.workspace);
+        // Streamed: everything but the F32 parameters can be lent for one image, a resident tower holds its matrices
+        EXPECT(!res.lendable && res.lent() == 0 && res.held() == res.total());
+        EXPECT(str.lendable && str.held() == str.params);
+        EXPECT(str.lent() >= str.weights + str.workspace && str.lent() - str.weights - str.workspace <= 16 * 256);
         EXPECT(tower_vram(m, 0, true).workspace == 0);
         EXPECT(tower_vram(m, 10, true).workspace == 2 * res.workspace);
     });

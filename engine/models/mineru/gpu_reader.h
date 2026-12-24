@@ -44,7 +44,8 @@ ReaderLimits reader_limits(const TextHparams& text, const VisionHparams& vision)
 // Device bytes of the reader, by part. Weights are the stored tensors (F16 tower, Q8_0 text); the tower of the F16 file
 // is used as stored. Work areas are activations, per image of max_patches patches and per pass of max_rows rows.
 struct ReaderBytes {
-    int64_t tower_weights = 0;  // all layers, the patch embedding and the merger
+    int64_t tower_weights = 0;  // all layers
+    int64_t tower_fixed = 0;    // the patch embedding and the merger, on the card in both placements
     int64_t tower_layer = 0;    // the largest layer: the staging buffer of the streamed placement
     int64_t tower_params = 0;   // biases and norms (F32), always on the card
     int64_t tower_work = 0;
@@ -52,9 +53,11 @@ struct ReaderBytes {
     int64_t text_kv = 0;
     int64_t text_work = 0;
 
-    int64_t resident() const { return tower_weights + tower_params + tower_work + text_weights + text_kv + text_work; }
+    int64_t resident() const {
+        return tower_weights + tower_fixed + tower_params + tower_work + text_weights + text_kv + text_work;
+    }
     int64_t streamed() const {
-        return 2 * tower_layer + tower_params + tower_work + text_weights + text_kv + text_work;
+        return 2 * tower_layer + tower_fixed + tower_params + tower_work + text_weights + text_kv + text_work;
     }
 };
 ReaderBytes reader_bytes(const TextHparams& text, const TextWeights& tw, const VisionHparams& vision,
@@ -65,6 +68,10 @@ GpuPlacement choose_placement(const ReaderBytes& need, int64_t available);
 
 // Device memory the reader may use. A backend that allocates for itself gets base == nullptr; memory lent by the engine
 // that owns the card is a range the reader carves its buffers from and gives back untouched.
+// Positions one row of the text model may see on the card: k_text_attention keeps one F32 score per position in the
+// local memory of the work group (64 KB on RDNA, 48 KB of it for the scores), the rest holds its fixed arrays
+constexpr int kTextMaxVisible = 48 * 1024 / 4;
+
 struct GpuArena {
     void* base = nullptr;
     size_t bytes = 0;
@@ -93,6 +100,9 @@ public:
     // Rows for the language model of all images in order, [sum of n / merge^2, proj_dim]; empty when `cancel` stopped
     // it. The attention of an image never sees the patches of another. Throws GpuFailed.
     virtual std::vector<float> encode(const std::vector<TowerImage>& images, const std::atomic<bool>* cancel) = 0;
+    // A second flag that stops encode() between two layers like `cancel` (a chat that wants the card); the pointer
+    // stays valid for the following encode() calls. Null clears it. A tower without it just runs to its end.
+    virtual void set_yield(const std::atomic<bool>* /*yield*/) {}
 };
 
 class GpuText {
@@ -127,6 +137,8 @@ struct GpuOffer {
     int64_t available = 0;
     GpuArena arena;
     std::function<GpuParts(const ReaderBuild&)> build;
+    std::function<size_t(const ReaderBuild&)> bytes;  // the arena the builder needs for the placement of the build
+    std::shared_ptr<class GpuHost> host;  // set: the memory is lent per use (gpu_host.h) and `arena` is not used
 };
 
 // The CPU engine for everything the parts do not take (embedding rows always), the parts for the rest.

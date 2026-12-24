@@ -23,6 +23,7 @@ void Q4PrefillEngine::run(const Q4PrefillReq& req, cudaStream_t st) {
     Q4SeqState& seq = *req.seq;
     if (seq.pending_nb != 0) throw std::logic_error("CUDA q4 prefill: uncommitted pass");
     seq.has_image |= check_prompt_ids(req);
+    stage_.reset(st);
     if (req.offload) {
         if (borrowed_) {
             req.offload->evict_tail_layers(w_.borrow_layers());
@@ -45,13 +46,16 @@ void Q4PrefillEngine::run(const Q4PrefillReq& req, cudaStream_t st) {
             if (active) self->ring_end(st, false);
         }
     } ring_guard{this, st};
+    backend::PrefillYieldState ys = req.yield ? backend::make_yield_state(*req.yield) : backend::PrefillYieldState{};
     const int per = static_cast<int>(sweep_chunks()) * chunk_size_;
     for (int s0 = 0; s0 < req.n; s0 += per) {
         // Inside a sweep the tokens are ahead of seq.pos, so the boundary between sweeps is the consistent one
         stop_prefill_if_asked(req.stop, st, "q4 pf abort sync");
-        run_sweep(req, s0, st);
+        run_sweep(req, s0, ys, st);
+        yield_after_sweep(req, ys, s0 + per < req.n, st);
     }
     ring_guard.end();
+    tap_.done();
     cur_axes_ = cur_pool_axes_ = nullptr;
     if (req.rows && !req.rows->rope.empty()) seq.rope_delta = backend::rope_delta_after(req.rows->rope, seq.pos);
 }
@@ -107,7 +111,7 @@ void Q4PrefillEngine::upload_sweep_axes(const Q4PrefillReq& req, cudaStream_t st
         "q4 pf pool axes");
 }
 
-void Q4PrefillEngine::run_sweep(const Q4PrefillReq& req, int s0, cudaStream_t st) {
+void Q4PrefillEngine::run_sweep(const Q4PrefillReq& req, int s0, backend::PrefillYieldState& ys, cudaStream_t st) {
     Q4SeqState& seq = *req.seq;
     const int d = static_cast<int>(h_.d);
     const int hc = static_cast<int>(h_.n_hc);
@@ -135,8 +139,12 @@ void Q4PrefillEngine::run_sweep(const Q4PrefillReq& req, int s0, cudaStream_t st
     }
     sweep_end_step_ = step_ + h_.n_layer - 1;
     const bool pipe = pipelined_ && sw_.n_chunks > 1 && !env::integer("TONA_PF_DEBUG_SEQ", 0);
-    for (uint32_t l = 0; l < h_.n_layer; ++l, ++step_) sweep_layer(req, l, pipe, st);
+    for (uint32_t l = 0; l < h_.n_layer; ++l, ++step_) {
+        sweep_layer(req, l, pipe, st);
+        yield_after_layer(req, ys, l, st);
+    }
     bind_lane(-1);
+    stage_.barrier(st);  // every cold cell this sweep wrote is in the host buffer before the position moves on
     for (int c = 0; c < sw_.n_chunks; ++c) {
         if (sw_.ple_done[static_cast<size_t>(c)]) continue;
         const int nt = std::min(T, sw_.span - c * T);
@@ -150,6 +158,8 @@ void Q4PrefillEngine::run_sweep(const Q4PrefillReq& req, int s0, cudaStream_t st
 // layer whose host experts exceed a ring buffer stages them once for all chunks (moe_tail)
 void Q4PrefillEngine::sweep_layer(const Q4PrefillReq& req, uint32_t l, bool pipe, cudaStream_t st) {
     ring_step(st);
+    const bool staged_layer = w_.layers()[l].is_qsa;
+    if (staged_layer) stage_.begin(*req.seq, qsa_idx_map_[l], sw_.base_pos, sw_.span, st);
     const bool tail = pipe && (!ring_on_ || ring_.oversize(l)) && !env::integer("TONA_CUDA_PF_NOTAIL", 0);
     if (tail) tail_prefetch(l, req.offload);
     for (int c = 0; c < sw_.n_chunks; ++c) {
@@ -165,6 +175,19 @@ void Q4PrefillEngine::sweep_layer(const Q4PrefillReq& req, uint32_t l, bool pipe
         moe_tail(req, l, st);
     else if (pipe)
         moe_chunk(req, l, sw_.n_chunks - 1, st);
+    tap_sweep_layer(l, st);
+    if (staged_layer) stage_.end(*req.seq, qsa_idx_map_[l], st);
+}
+
+// TONA_TAP_OUT (test): after layer l every chunk of the sweep holds its final residual streams in its slice of R0
+void Q4PrefillEngine::tap_sweep_layer(uint32_t l, cudaStream_t st) {
+    if (!tap_.on()) return;
+    const int width = static_cast<int>(h_.n_hc * h_.d);
+    for (int c = 0; c < sw_.n_chunks; ++c) {
+        const int nt = std::min(chunk_size_, sw_.span - c * chunk_size_);
+        tap_layer_rows(tap_, static_cast<int>(l),
+                       {sw_.base_pos + static_cast<int64_t>(c) * chunk_size_, nt, width, m_.R0 + c * sw_.r_stride}, st);
+    }
 }
 
 // Chunk c of a sweep, layer l: the attention half and the routing

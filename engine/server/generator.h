@@ -3,17 +3,14 @@
 // Generation for the server: megakernel with speculation (greedy or sampled), prompt in passes of 4 tokens.
 // Reuse across requests:
 // - if the new prompt continues the accepted tokens, generation continues there;
-// - otherwise the checkpoint from the end of the previous prompt is loaded if the new prompt starts with it (agents
-//   resend the whole history, and the answer is often tokenized differently the second time);
+// - otherwise the checkpoint of the previous prompt's end when the new prompt starts with it (agents resend history);
 // - otherwise a conversation stashed in RAM whose prompt end the new prompt continues; the running conversation is
 //   stashed first. Up to TONA_PROMPT_SLOTS conversations (default 16 including the running one; usually bounded by
-//   TONA_PROMPT_RAM_GB). Eviction takes what was never fetched again first, then the longest unused (after Marconi,
-//   arXiv 2411.19379);
+//   TONA_PROMPT_RAM_GB). Eviction: never fetched again first, then the longest unused (Marconi 2411.19379);
 // - otherwise from scratch (the running conversation is stashed).
 // Intermediate checkpoint: if at least 4,096 tokens would have to be computed before the start of the last message, a
 // checkpoint is stashed there. With TONA_PROMPT_CACHE=<dir> checkpoints also go to the SSD and survive a restart
-// (TONA_PROMPT_CACHE_GB, default 16; the oldest drop out). Meant for requests with a long fixed start and a changing
-// end: Claude Code's auto-mode reviewer sends ~30K tokens of rules, then the growing action log in one message.
+// (TONA_PROMPT_CACHE_GB, default 16; the oldest drop out).
 #pragma once
 
 #include <algorithm>
@@ -28,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -55,6 +53,9 @@
 #include "server/sample/logit_shaping.h"
 #include "server/sampling.h"
 #include "server/scheduler/pass_cost_model.h"
+#include "server/scheduler/prefill_info.h"
+#include "server/scheduler/slot_availability.h"
+#include "server/scheduler/turn_length.h"
 #include "server/schema/json_schema.h"
 #include "server/signals/loop_guard.h"
 #include "server/suffix.h"
@@ -62,24 +63,6 @@
 
 namespace tona::server {
 struct PrefillSession;
-enum class Stop { eos, length, callback, loop };  // loop: ended by the loop guard, sent as length
-
-struct PrefillInfo {
-    size_t reused = 0;    // tokens that were not recomputed
-    size_t computed = 0;  // freshly computed tokens
-    size_t ckpt = 0;      // position of the checkpoint created by this request (0: none)
-    size_t done = 0;      // warm-up: prompt tokens the state covers (all unless a real request interrupted it)
-    double seconds = 0;
-    double swap_ms = 0;     // fetching the conversation (new one: stashing the old one)
-    double keep_ms = 0;     // saving the conversation that left the slot, to the SSD when the RAM stash refused it
-    double disk_ms = 0;     // checkpoint read from the SSD (0: not)
-    int slot = 0;           // 0: running conversation, 1: fetched from RAM, -1: new
-    bool replayed = false;  // the fetch computed the conversation again (backend_.unstash_replays())
-    bool tail = false;      // the last checkpoint of this request is the one before the fixed end of the prompt
-    bool mapped = false;    // the SSD checkpoint was copied into the slot from its file: swap_ms is that copy
-    bool aborted = false;   // warm-up: interrupted at a slice boundary
-};
-
 // A running generation of one conversation: state between passes, so that several conversations can run in one pass
 // (Generator::advance). The fields belong to the generator.
 struct Stream {
@@ -175,10 +158,19 @@ public:
     void advance(const std::vector<Stream*>& live);
     // Pick and activate a free slot with the longest matching start (the request is in chat.next first)
     void select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy);
+    // Between passes: the slot whose rows keep the stream's next block from fitting (backend::Backend::kv_blocker),
+    // else -1 (it fits, or nothing can make room)
+    int room_blocker(Stream& s);
+    // An idle conversation (no stream) gives its rows up; its prefix stays in the stash where that fits
+    void drop_idle(int slot);
+    bool reserve_after_blocker(int64_t need, int slot, const std::vector<int>& busy);
     // Park a stream between passes (state to RAM or SSD, slot released; false: it stays), and resume it on a free slot
     bool park_stream(Stream& s, ParkedSnap& out);
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
-    int seqs() const { return backend_.seqs(); }
+    // Time of the last parks and resumes (the turn of a conversation follows it, scheduler/turn_length.h)
+    const SwitchMeter& switch_meter() const { return switch_meter_; }
+    SwitchMeter& switch_meter() { return switch_meter_; }
+    int seqs() const { return avail_.usable(backend_.seqs()); }  // slots with storage or able to get it
     void use_slot(int s) { backend_.use_slot(s); }
     void restore_slot(int slot) noexcept;              // for scope guards: use_slot can throw, a destructor must not
     bool idle_tick() { return backend_.vram_tick(); }  // engine thread, no request running
@@ -308,10 +300,10 @@ private:
         size_t done;
         bool logits;
     };
-    // The n tokens like split_run (run_split.h) says: prefill, then passes of 4 tokens through forward writing the
-    // drafter context along. final = false: a checkpoint inside the prompt, no forward token
+    // The n tokens as split_run (run_split.h) says: prefill, then 4-token passes; final = false: a checkpoint
     RunResult run_prompt(const int32_t* ids, size_t n, bool final = true, bool force = false);
     size_t prefill_slices(const int32_t* ids, size_t m);
+    void hand_over(double window_ms);
     size_t warm_cut(const std::vector<int32_t>& prompt) const;
     void store_warm(PrefillInfo& info, bool logits);
     Source find_source(const std::vector<int32_t>& prompt) const;
@@ -442,11 +434,12 @@ private:
     std::vector<backend::ImageTag> want_images_;                   // images of the prompt being prefilled
     std::vector<backend::ImageTag> slot_images_[backend::SMAX];    // images among the tokens of each slot
     std::vector<int32_t> stops_;                                   // end tokens
-    watermark::GateTables wm_tables_;        // reasoning, tool call and code fence tokens of the vocabulary
-    schema::VocabIndex schema_vocab_;        // lazily built on first constrained response_format request
-    std::vector<int32_t> think_force_;       // closing text when the thinking budget is reached, ends with </think>
-    std::vector<int32_t> ephemeral_suffix_;  // trailing generation-prompt tokens stripped on follow-up turns
-    uint64_t slot_used_[backend::SMAX] = {};
+    watermark::GateTables wm_tables_;         // reasoning, tool call and code fence tokens of the vocabulary
+    schema::VocabIndex schema_vocab_;         // lazily built on first constrained response_format request
+    std::vector<int32_t> think_force_;        // closing text when the thinking budget is reached, ends with </think>
+    std::vector<int32_t> ephemeral_suffix_;   // trailing generation-prompt tokens stripped on follow-up turns
+    uint64_t slot_used_[backend::SMAX] = {};  // use clock per slot
+    SlotAvailability avail_;                  // slots whose storage could not be made are out until the server is idle
     int64_t probe_ = 0;
     // Acceptance probabilities of the drafts, calibrated online (TONA_DRAFT_CALIB=0: raw). One per mode, because with
     // sampling a draft is accepted only with p(d) instead of always when it is the argmax: [0] greedy, [1] sampling
@@ -495,6 +488,7 @@ private:
     std::atomic<bool> halting_{false};                                // set from the thread that stops the engine
     bool transient_skip_logged_ = false, stash_skip_logged_ = false;  // each reason is logged once
     bool aborted_ = false;
+    SwitchMeter switch_meter_;
     bool serial_multi_ = false;  // forward_multi runs one pass per slot (PassCosts::serial_multi)
 };
 

@@ -357,13 +357,17 @@ void Engine::admit_interleaved_prefills() {
             prefilling_slots_.push_back(sess.slot);
             prefills_.push_back({std::move(jp), std::move(sess)});
         } catch (const std::exception& e) {
-            fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
-            if (!jp->prompt.empty() && static_cast<int64_t>(jp->prompt.size()) < gen_.max_ctx())
-                recover_admit_failure(gen_, busy);
-            jp->error = e.what();
-            close(*jp);
+            admit_failed(*jp, e, busy);
         }
     }
+}
+
+// begin_prefill threw: a slot without memory means the request waits, else it ends with the error
+void Engine::admit_failed(Job& j, const std::exception& e, const std::vector<int>& busy) {
+    if (dynamic_cast<const SlotUnavailable*>(&e)) return requeue_job(j);
+    fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
+    if (!j.prompt.empty() && static_cast<int64_t>(j.prompt.size()) < gen_.max_ctx()) recover_admit_failure(gen_, busy);
+    j.error = e.what(), close(j);
 }
 
 bool Engine::maybe_rotate_prefill(size_t idx) {

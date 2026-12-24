@@ -46,7 +46,7 @@ set(TONA_GPU_CPP_SOURCES
     runtime/mega_seq.cpp runtime/mega_init.cpp
     platform/cu_mask.cpp platform/pcie_link.cpp platform/gtt.cpp
     runtime/mega_build_ops.cpp runtime/mega_build_bufs.cpp runtime/mega_build_slots.cpp
-    runtime/mega_extra.cpp runtime/mega_elastic.cpp runtime/mega_vram.cpp
+    runtime/mega_extra.cpp runtime/mega_elastic.cpp runtime/mega_vram.cpp runtime/prefill/lend.cpp
     models/qwen4exp/layer.cpp models/qwen4exp/moe.cpp
     models/qwen4exp/mtp.cpp models/qwen4exp/mtp_dyn.cpp
     runtime/mega_mtp_dyn.cpp models/qwen4exp/draft.cpp
@@ -55,7 +55,7 @@ set(TONA_GPU_CPP_SOURCES
     models/qwen35moe/moe.cpp models/qwen35moe/mtp.cpp
     models/qwen4exp/residual.cpp runtime/mega_upload.cpp
     runtime/mega_select.cpp runtime/mega_select_cpu.cpp
-    runtime/mega_experts.cpp runtime/mega_prefetch.cpp
+    runtime/mega_experts.cpp runtime/pin/mega_pin_tier.cpp runtime/mega_prefetch.cpp
     runtime/mega_serve.cpp runtime/mega_tap.cpp
     runtime/evict_counter.cpp runtime/mega_abort.cpp
     models/qwen4exp/mega_mtp.cpp runtime/mega_state.cpp
@@ -80,13 +80,17 @@ add_library(tona_gpu STATIC
     runtime/inkling/dspark_kernels.hip runtime/inkling/dspark.hip
     runtime/inkling/moe_kernels.hip runtime/inkling/moe.hip
     runtime/inkling/weights.hip runtime/inkling/forward.hip runtime/inkling/forward_fit.hip runtime/inkling/pick_counts.hip runtime/inkling/read_counts.hip runtime/inkling/decode.hip
-    runtime/inkling/expert_mv.hip runtime/inkling/visit.hip runtime/inkling/backend.hip runtime/inkling/card_rates.hip
+    runtime/inkling/expert_mv.hip runtime/inkling/visit.hip runtime/inkling/backend.hip runtime/inkling/state_copy.hip
+    runtime/inkling/region.hip runtime/inkling/card_rates.hip
     models/ministral3/kernels.hip models/ministral3/decode_kernels.hip
     models/ministral3/prefill_fattn.hip models/ministral3/forward.hip models/ministral3/forward_kv.hip models/ministral3/forward_tap.hip models/ministral3/backend.hip
     models/granite_docling/kernels.hip models/granite_docling/decode_kernels.hip
     models/granite_docling/prefill_fattn.hip models/granite_docling/vision_hip.hip
     models/granite_docling/forward.hip models/granite_docling/forward_vision.hip
     models/granite_docling/backend.hip
+    models/mineru/tower.hip
+    models/mineru/text.hip
+    models/mineru/reader.cpp
     models/inkling/gemm_dequant_inkling.hip models/inkling/gemm_q_inkling.hip
     models/nemotron_h/gemm_dequant_bolt.hip models/nemotron_h/gemm_q_bolt.hip
     models/qwen4exp/prefill_hc.hip kernels/prefill_res.hip
@@ -224,6 +228,16 @@ target_link_libraries(test_gpu_vision PRIVATE tona_vision_hip)
 add_test(NAME gpu_vision COMMAND test_gpu_vision)
 set_tests_properties(gpu_vision PROPERTIES LABELS gpu)
 
+tona_hip_exe(test_gpu_mineru_tower tools/test_mineru_tower.hip)
+target_include_directories(test_gpu_mineru_tower PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_mineru_tower PRIVATE tona_gpu tona_mineru_models tona_cpu tona_model)
+add_test(NAME gpu_mineru_tower COMMAND test_gpu_mineru_tower)
+tona_hip_exe(test_gpu_mineru_text tools/test_mineru_text.hip)
+target_include_directories(test_gpu_mineru_text PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_mineru_text PRIVATE tona_gpu tona_mineru_models tona_cpu tona_model)
+add_test(NAME gpu_mineru_text COMMAND test_gpu_mineru_text)
+set_tests_properties(gpu_mineru_text PROPERTIES LABELS gpu)
+set_tests_properties(gpu_mineru_tower PROPERTIES LABELS gpu)
 tona_hip_exe(test_gpu_granite_docling tests/test_gpu_granite_docling.hip)
 target_include_directories(test_gpu_granite_docling PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_gpu_granite_docling PRIVATE tona_gpu tona_cpu tona_model)
@@ -275,6 +289,10 @@ tona_hip_exe(test_gpu_wmma_rows tests/wmma/test_gpu_wmma_rows.hip)
 target_include_directories(test_gpu_wmma_rows PRIVATE ${PROJECT_SOURCE_DIR})
 add_test(NAME gpu_wmma_rows COMMAND test_gpu_wmma_rows)
 set_tests_properties(gpu_wmma_rows PROPERTIES LABELS gpu)
+tona_hip_exe(test_gpu_fattn_stages tests/wmma/test_gpu_fattn_stages.hip)
+target_include_directories(test_gpu_fattn_stages PRIVATE ${PROJECT_SOURCE_DIR})
+add_test(NAME gpu_fattn_stages COMMAND test_gpu_fattn_stages)
+set_tests_properties(gpu_fattn_stages PROPERTIES LABELS gpu)
 tona_hip_exe(test_gpu_attn_wmma tests/test_gpu_attn_wmma.hip)
 target_include_directories(test_gpu_attn_wmma PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
 target_link_libraries(test_gpu_attn_wmma PRIVATE tona_gpu)
@@ -347,6 +365,21 @@ target_include_directories(test_gpu_ministral3_widths PRIVATE ${PROJECT_SOURCE_D
 target_link_libraries(test_gpu_ministral3_widths PRIVATE tona_gpu tona_cpu tona_model)
 add_test(NAME gpu_ministral3_widths COMMAND test_gpu_ministral3_widths)
 set_tests_properties(gpu_ministral3_widths PROPERTIES LABELS gpu)
+
+tona_hip_exe(test_gpu_ministral3_slots tests/ministral3/test_gpu_ministral3_slots.cpp)
+target_include_directories(test_gpu_ministral3_slots PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_ministral3_slots PRIVATE tona_gpu tona_cpu tona_model)
+add_test(NAME gpu_ministral3_slots COMMAND test_gpu_ministral3_slots)
+set_tests_properties(gpu_ministral3_slots PROPERTIES LABELS gpu)
+tona_hip_exe(test_gpu_inkling_slots tests/test_gpu_inkling_slots.cpp)
+set_source_files_properties(tests/test_gpu_inkling_slots.cpp PROPERTIES LANGUAGE HIP)
+target_include_directories(test_gpu_inkling_slots PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_inkling_slots PRIVATE tona_gpu tona_cpu tona_model)
+if(EXISTS ${PROJECT_SOURCE_DIR}/work/models/mini-inkling/mini-inkling.gguf)
+    add_test(NAME gpu_inkling_slots
+             COMMAND test_gpu_inkling_slots ${PROJECT_SOURCE_DIR}/work/models/mini-inkling/mini-inkling.gguf)
+    set_tests_properties(gpu_inkling_slots PROPERTIES LABELS "gpu;model")
+endif()
 
 tona_hip_exe(test_gpu_ministral3_layers tests/ministral3/test_gpu_ministral3_layers.hip)
 target_include_directories(test_gpu_ministral3_layers PRIVATE ${PROJECT_SOURCE_DIR})

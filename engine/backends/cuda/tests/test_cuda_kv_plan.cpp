@@ -6,6 +6,7 @@
 
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
+#include "backends/cuda/tests/plan_lone_chat.h"
 #include "backends/cuda/vram_audit.h"
 #include "testing/test_support.h"
 
@@ -92,7 +93,8 @@ void test_context_that_did_not_fit_gets_a_head() {
     OffloadLimits tight = lim;
     tight.free_ram_bytes = 12 * kGiB;
     const OffloadPlan q = plan_offload_vram_split(wp, hp, sl, tight);
-    EXPECT(q.dense_fits && !q.pin_experts);
+    EXPECT(q.dense_fits && q.pin_expert_bytes < wp.experts);
+    EXPECT(q.pin_expert_bytes + q.kv_pinned_bytes <= tight.free_ram_bytes);
 }
 
 void test_ram_cuts_the_context_not_the_run() {
@@ -133,8 +135,35 @@ void test_two_sequences_share_the_budget() {
     const OffloadPlan one = plan_offload_vram_split(wp, hp, sl, lim);
     lim.seqs = 2;
     const OffloadPlan two = plan_offload_vram_split(wp, hp, sl, lim);
-    EXPECT(one.dense_fits && two.dense_fits && two.kv_hot < one.kv_hot);
-    EXPECT(two.kv_pinned_bytes > one.kv_pinned_bytes);  // both sequences keep the full context
+    // The second conversation counts its state and first step, not a second full cache (core/memory/seq_kv_terms.h):
+    // the first keeps its hot head and its pinned cells whole, and the slots lose only the extra state
+    EXPECT(one.dense_fits && two.dense_fits && two.kv_hot == one.kv_hot);
+    EXPECT(two.kv_pinned_bytes == one.kv_pinned_bytes);
+    EXPECT(two.max_ctx == one.max_ctx && two.slots_per_layer <= one.slots_per_layer);
+}
+
+// The first conversation never gets less context or KV head than alone, and loses expert slots only to the second
+// one's state and first step, on every card from 8 to 24 GB
+void test_second_conversation_costs_the_first_nothing_but_its_state() {
+    const Qwen35Hparams hp = ornith_hp();
+    const SeqLayout sl = compute_seq_layout(hp);
+    const WeightPlan wp = ornith_wp();
+    const size_t slot_bytes = wp.expert_bytes * 40;  // one slot index in the 40 layers of one matrix set
+    const size_t extra = 3 * sl.recurrent + static_cast<size_t>(tona::backend::kv_step_init(262144)) * sl.kv_row() +
+                         estimate_mtp_vram(wp, hp, sl, 2, 262144) - estimate_mtp_vram(wp, hp, sl, 1, 262144);
+    for (const size_t gib : {8, 12, 16, 24}) {
+        OffloadLimits lim = card(gib, 262144);
+        const OffloadPlan one = plan_offload_vram_split(wp, hp, sl, lim);
+        lim.seqs = 2;
+        const OffloadPlan two = plan_offload_vram_split(wp, hp, sl, lim);
+        EXPECT(one.dense_fits && two.dense_fits);
+        EXPECT(two.max_ctx == one.max_ctx && two.kv_hot == one.kv_hot);
+        EXPECT(two.slots_per_layer <= one.slots_per_layer);
+        EXPECT(static_cast<size_t>(one.slots_per_layer - two.slots_per_layer) <= extra / slot_bytes + 1);
+        lim.seqs = 1;
+        test_lone::expect_lone_chat_keeps(
+            lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(wp, hp, sl, l); });
+    }
 }
 
 // Bolt: 8 attention layers of 2 KV heads of 128, one buffer of 8,192 bytes per cell and sequence
@@ -186,6 +215,11 @@ void test_bolt_split() {
     const NhOffloadPlan p = plan_kv_split<NhOffloadPlan>(shape, lim, {}, plan);
     EXPECT(p.base.dense_fits && p.base.kv_hot > 0 && p.base.kv_hot < 262144 && p.base.max_ctx == 262144);
     EXPECT(p.base.kv_pinned_bytes == sl.kv_row_bytes * static_cast<size_t>(262144 - p.base.kv_hot));
+    // The prefill scratch for the cold cells is in the loan's pool or off, never half
+    EXPECT(!(p.base.stage_cells > 0 && p.base.stage_wanted_bytes > 0));
+    EXPECT(p.base.stage_cells == 0 ||
+           (p.base.borrow_prefill_scratch && p.base.prefill_pool_bytes >= static_cast<size_t>(p.base.stage_cells) *
+                                                                              sl.kv_row_bytes / sl.kv_k_cell.size()));
 
     lim = card(24, 16384);  // fits whole: the plan is the old one
     const NhOffloadPlan whole = plan(lim), same = plan_kv_split<NhOffloadPlan>(shape, lim, {}, plan);
@@ -258,6 +292,7 @@ int main() {
         test_ram_cuts_the_context_not_the_run();
         test_always_and_override();
         test_two_sequences_share_the_budget();
+        test_second_conversation_costs_the_first_nothing_but_its_state();
         test_bolt_split();
         test_int8_rows();
         test_vram_audit_line();

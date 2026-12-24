@@ -52,6 +52,40 @@ The automaton wrote the keys of every response format answer in alphabetical ord
 schema with `reasoning` before `answer` made the model answer first. Fixed with a host test that was red before
 (`engine/server/tests/schema/test_json_schema_order.cpp`).
 
+## Status of every item of #1640
+
+One line each: built (commit) or not built with its reason and source. Counts of this section were taken on 2026-12-24
+over the same 10 recorded sessions (6,996 user turns).
+
+| Item | Status |
+|---|---|
+| Loop and stall detection, retry from a checkpoint | detection built, `TONA_LOOP_GUARD` (`2026-12-22-loop-guard-offline.md`); the retry is not built: no recorded reply of ours loops, so a retry has nothing to act on in the data |
+| Tool calls held to the schema | not built: replay above, 89 of 123 recorded calls pass the mask, 2 left after the app fix |
+| Paths limited to existing files | not built: needs the same frame mask; the replay checks argument types, not whether a path exists, so no count exists |
+| Edit drafting that resumes after an inserted span | not built: `2026-12-22-history-draft-resume-offline.md` |
+| Work in idle time: project digest and warm-up | not built: the summaries of Lookback already use idle time; a digest has no measured error to remove (no count shows a model re-reading for lack of it beyond the 1.22% repeat reads above) |
+| Thinking length by difficulty, signal for guessing, injected instructions, draft model for a repository, new model on accepted tasks, steering, adapters, document to adapter, contrastive guidance | not built: each needs a trained probe, a second model or training, see #1643 |
+| Candidates with rollback | not built: arithmetic above |
+| Parse and resample of a failing edit | not built: 1.63% failing edits |
+| Compiler feedback while writing | not built: it runs in the client, the engine has no compiler to call; no count here |
+| `logprobs` in the API | built: 513a05a3, streamed in 05d30356 |
+| Expert placement from use | already in the engine |
+| Early exit | not built: `2026-11-15-self-spec-layer-skip.md` |
+| Stop when the answer is stable | not built: no signal in the engine that tells it apart from a finished answer |
+| Memory over a day of agent traffic | not measured: the 30-minute soak on the mini model did not finish because the CPU backend needed 100 to 150 s per 117-token prompt on a busy machine (load 47 to 53) |
+| Greedy output with and without speculation | not measured as a rate: the golden compare with the MTP and the dflash drafter checks the tokens against the recorded ones (`docs/contribute/verification.md`) |
+| `tona doctor` against fixed references | built: 23549bbb (`--answers`, 5 checks) |
+| Session state after a restart | already there: SSD checkpoints and the end-of-turn head checkpoint (`2026-12-24-head-checkpoint-rule.md`, `docs/use/environment.md`) |
+| Context use, speed, ignored fields | built: 187a2dd2 (context use and speed under each answer); ignored fields were already named by the `X-Tona-Ignored-Fields` header |
+| Offline mode the user can verify | not measured fully: a start in a network namespace without an interface made 0 `connect()` calls in 3 minutes; the first chat request did not finish on the busy machine |
+| Digest of unchanged files | not built: 1.22% |
+| Idle review of a diff, watched folders, quiet and power schedule | not built: no change a count could decide |
+| Rules from repeated corrections | not built: 66 of 6,996 user turns look like a correction (0.9%), 0 of them repeat in another session (word overlap 0.5 or more) |
+| Continue a cloud session locally | not built: names one client |
+| Answer receipt | not built: no whole request repeats |
+| 4-bit keys beyond Inkling | not built: no model beyond Inkling offers 4-bit rows (`2026-12-22-kv4-probe-plan.md`) |
+| Restore stalls | not measured: needs a first-token timing after a restore on each backend |
+
 ## Not tested here, needs a trained probe or a second model (#1643)
 
 Each is one sentence; none can be decided by a count on this machine.

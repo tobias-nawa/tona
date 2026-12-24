@@ -43,6 +43,9 @@ public:
     virtual int prefill_chunk() const { return 0; }
     // True when the backend honors set_prefill_yield() inside prefill() at layer or group boundaries.
     virtual bool supports_prefill_layer_yield() const { return false; }
+    // Longest stall of the other conversations this backend promises while it yields inside a prefill (ms, 0: it
+    // yields by the slice budget alone). The hook of set_prefill_yield() then shortens the slice to it
+    virtual double prefill_pause_ms() const { return 0; }
     virtual void set_prefill_yield(const PrefillYield&) {}
     // Stop predicate for the next prefill() calls (empty: none). Called on the prefill thread only, up to once per
     // layer, so it must be cheap and must not block; when it returns true the backend stops at its next safe boundary,
@@ -61,6 +64,19 @@ public:
         (void)rows;
         return false;
     }
+    // Device memory for the image encoder for the time of one encode, `bytes` long, from an arena the backend owns
+    // anyway (the borrowed expert slots of the prefill); the slots in it are dropped and refill by misses. Null: none
+    // (the default), and the encoder allocates for itself. Only on the engine thread, when no pass runs and no prefill
+    // is in progress, a yielded one included (it still holds the arena as its pool): a backend throws std::logic_error
+    // when called otherwise or while an earlier loan is open. Every loan ends with return_scratch().
+    virtual void* lend_scratch(size_t bytes) {
+        (void)bytes;
+        return nullptr;
+    }
+    virtual void return_scratch() {}
+    // The most lend_scratch can hand out now (0: nothing, or not known); for the log line of a caller that asked for
+    // more than that
+    virtual size_t lend_capacity() const { return 0; }
     // Between passes, from the engine thread: housekeeping of the backend (the VRAM governor). True: call again every
     // 250 ms while idle; false: nothing to do ever (the default)
     virtual bool vram_tick() { return false; }
@@ -72,6 +88,17 @@ public:
     // does; positions past max_ctx() count as max_ctx(). False: they do not fit and the conversation is unchanged.
     // Default: the whole context is held from the load, nothing to allocate.
     virtual bool kv_reserve(int64_t positions) { return (void)positions, true; }
+    // After a kv_reserve that failed: the slot whose rows are in the way (it holds the memory the current slot needs),
+    // else -1. The caller may park that slot if no stream runs on it and ask again (server/generator.cpp)
+    virtual int kv_blocker() const { return -1; }
+    // The slots share one set of device state that use_slot swaps through the host on the first pass of another slot
+    // (the recurrent state of Inkling: about 0.1 s). The server then runs one slot at a time in turns instead of one
+    // pass per slot, and does not interleave a prefill with the decode of another conversation.
+    virtual bool slot_state_swap() const { return false; }
+    // Makes the state of the current slot resident now instead of at its next pass, so a swap can be timed
+    virtual void load_slot() {}
+    // Test only: the next swap of a conversation's state into the device fails once (backends with slot_state_swap)
+    virtual void inject_swap_fault() {}
     virtual void reset() = 0;            // back to position 0
     virtual void recover() { reset(); }  // after an error in a pass: make the state usable again
     virtual int64_t pos() const = 0;

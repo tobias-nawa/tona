@@ -21,7 +21,10 @@
 #include "backends/cuda/models/qwen4exp/q4_seq.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/prefill/kv_cold_stage_run.h"
+#include "backends/cuda/prefill_tap.h"
 #include "base/env.h"
+#include "core/prefill_yield.h"
 #include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::cuda {
@@ -41,6 +44,9 @@ inline int q4_stage_batch() {
 struct Q4PfPlan {
     int depth = 0, experts = 0;
     int sweep = 1;  // chunks per sweep: the layers run over all of them, one copy of a layer's experts serves them
+    // Scratch for the cold KV cells of one layer during the prefill (kv_cold_stage.h); 0 cells: reads them over PCIe
+    int64_t stage_cells = 0;
+    size_t stage_k_one = 0, stage_v_one = 0;  // bytes of one cell of one layer in the K and the V tensor
 };
 
 // State that lives from a chunk's attention half to its expert half: with two lanes the attention half of the next
@@ -76,8 +82,9 @@ struct Q4PrefillReq {
     std::vector<float>* nll = nullptr;
     Q4OffloadEngine* offload = nullptr;
     Q4MtpEngine* mtp = nullptr;
-    const std::function<bool()>* stop = nullptr;  // Backend::prefill_abort(), asked between sweeps
-    const backend::ImageRows* rows = nullptr;     // rows and M-RoPE positions of the images in the prompt, or null
+    const std::function<bool()>* stop = nullptr;   // Backend::prefill_abort(), asked between sweeps
+    const backend::ImageRows* rows = nullptr;      // rows and M-RoPE positions of the images in the prompt, or null
+    const backend::PrefillYield* yield = nullptr;  // the others' turn between layers (null: none)
 };
 
 struct Q4PfMem {
@@ -137,6 +144,7 @@ public:
     void run(const Q4PrefillReq& req, cudaStream_t st);
 
 private:
+    backend::PrefillTapSink tap_;  // TONA_TAP_OUT (test): the residual streams after each layer of the prefill
     size_t bind_workspace(uint8_t* base);
     void alloc_buffers();
     void gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
@@ -165,11 +173,24 @@ private:
     void run_staged_tail(const DevMoe& moe, const HostLayerExps& he, const std::vector<int>& host_union, size_t start,
                          cudaStream_t st);
     void sweep_layer(const Q4PrefillReq& req, uint32_t l, bool pipe, cudaStream_t st);
+    void tap_sweep_layer(uint32_t l, cudaStream_t st);
     void sweep_attn(const Q4PrefillReq& req, uint32_t l, int c, cudaStream_t st);
+    // The cold KV cells of a QSA layer in the scratch for the length of the layer (q4_prefill_stage.cu)
+    size_t bump_stage(uint8_t* base, size_t off);
     void moe_chunk(const Q4PrefillReq& req, uint32_t l, int c, cudaStream_t st);
     void debug_hash(uint32_t l, int c, int nt, cudaStream_t st);
     size_t sweep_chunks() const { return static_cast<size_t>(std::max(1, ring_plan_.sweep)); }
-    void run_sweep(const Q4PrefillReq& req, int s0, cudaStream_t st);
+    void run_sweep(const Q4PrefillReq& req, int s0, backend::PrefillYieldState& ys, cudaStream_t st);
+    // q4_prefill_yield.cu: the others' turn between two layers of a sweep, or between two sweeps
+    struct YieldKeep;
+    void yield_after_layer(const Q4PrefillReq& req, backend::PrefillYieldState& ys, uint32_t l, cudaStream_t st);
+    void yield_after_sweep(const Q4PrefillReq& req, backend::PrefillYieldState& ys, bool more, cudaStream_t st);
+    void yield_to_others(const Q4PrefillReq& req, backend::PrefillYieldState& ys, bool live, size_t next_step,
+                         cudaStream_t st);
+    void park_for_others(YieldKeep& keep, bool live, cudaStream_t st);
+    void take_back(const Q4PrefillReq& req, YieldKeep& keep, bool live, size_t next_step, cudaStream_t st);
+    std::vector<std::vector<int>> ring_lists(const Q4OffloadEngine* offload) const;
+    size_t ring_steps(const Q4PrefillReq& req) const;
     void sweep_tail(const Q4PrefillReq& req, int s0, int n_chunks, int64_t base_pos, cudaStream_t st);
     size_t ring_bytes() const;
     size_t bind_ring(uint8_t* base, size_t end);
@@ -199,6 +220,7 @@ private:
     int max_cells_ = 0;
     bool flash_tc_ = true;
     bool borrowed_ = false;
+    ColdStageRun stage_;  // the cold KV cells of the QSA layer being run, on the card (kv_cold_stage_run.h)
     GroupedExperts gx_;
     bool own_moe_ = true;
     CudaStream copy_stream_;
@@ -215,7 +237,8 @@ private:
         size_t r_stride = 0;
         std::vector<char> ple_done;
     } sw_;
-    PinnedBuf h_toks_;  // tokens of a sweep, read by the kernels from mapped memory
+    PinnedBuf yield_save_;  // the residual streams of the sweep while the others run
+    PinnedBuf h_toks_;      // tokens of a sweep, read by the kernels from mapped memory
     // Images in the prompt: the M-RoPE axes of the tokens of a sweep and the (t, h, w) of the first member of the pool
     // block that each token completes, [span][3] each, allocated at the first image prompt. cur_* are those of the
     // chunk being run (null: plain positions)

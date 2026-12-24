@@ -84,7 +84,8 @@ struct Job {
 std::deque<std::shared_ptr<Job>>::iterator next_job(std::deque<std::shared_ptr<Job>>& q, bool busy);
 
 // Next waiting non-warm job eligible to enter a free slot at a prefill slice boundary: cancelled jobs, requests that
-// outrank both the prefilling job and every active stream, or jobs whose new tokens satisfy short_enough.
+// outrank both the prefilling job and every active stream, or jobs whose new tokens satisfy short_enough. A job with
+// images is never taken here.
 std::deque<std::shared_ptr<Job>>::iterator next_slice_job(std::deque<std::shared_ptr<Job>>& q, int prefilling_prio,
                                                           int best_act_prio,
                                                           const std::function<bool(const Job&)>& short_enough);

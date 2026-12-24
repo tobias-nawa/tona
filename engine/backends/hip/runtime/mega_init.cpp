@@ -116,6 +116,8 @@ Mega::Mega(const ModelBase& m, MegaOptions opt)
         mtp_ = opt.mtp;
         profile_path_ = std::move(opt.profile_path);
         vision_vram_bytes_ = opt.vision_vram_bytes;
+        vision_lend_bytes_ = opt.vision_lend_bytes;
+        reader_lend_bytes_ = opt.reader_lend_bytes;
         mtp_on_ = (opt.mtp != nullptr || m.mtp_source() == MtpSource::EmbeddedInModel) && !env::flag("TONA_NO_MTP");
         if (h_.ple_ngram) ple_table_ = moe_.ngram_input()->table();
         kernels_ = &kernels_of(m);

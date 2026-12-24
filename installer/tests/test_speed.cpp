@@ -413,8 +413,8 @@ void check_agent_monotonic(const in::Module& m, const in::Hardware& h, const std
         const in::Estimate e = m.estimate(h, s, model);
         EXPECT(e.per_agent.hi > 0 && e.per_agent.lo > 0);
         const double cur = mid(e.per_agent);
-        // a model that runs one conversation at once (core/memory/kv_rows.h) has the same rate for every agent count
-        if (prev > 0) EXPECT(m.limits_for(model).max_agents == 1 ? cur <= prev : cur < prev);
+        // beyond the conversations a model runs at once (core/memory/kv_rows.h) the rate stays the same
+        if (prev > 0) EXPECT(agents > m.limits_for(model).max_agents ? cur <= prev : cur < prev);
         prev = cur;
     }
 }

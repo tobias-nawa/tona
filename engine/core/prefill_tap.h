@@ -13,7 +13,10 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <vector>
+
+#include "base/env.h"
 
 namespace tona::backend {
 
@@ -52,6 +55,43 @@ private:
     };
     int n_layer_, d_;
     std::map<int64_t, Token> tokens_;
+};
+
+// The test fault of the prefill attention: TONA_TAP_FAULT_ATTN_SCALE multiplies the scale of every model's prefill
+// attention (the proof that the layer check sees a wrong scale). Honored only with the tap file, so that the variable
+// cannot change a serving run.
+inline float tap_attn_fault_scale() {
+    static const float f = env::text("TONA_TAP_OUT") ? (float)env::number("TONA_TAP_FAULT_ATTN_SCALE", 1.0) : 1.0f;
+    return f;
+}
+
+// The rows and the file of a backend whose prefill taps the layers: open() at construction (the reader of tona-check
+// opens the file after the backend exists), add() per layer and chunk, done() after the prefill. Off without the file.
+class PrefillTapSink {
+public:
+    PrefillTapSink() = default;
+    PrefillTapSink(const PrefillTapSink&) = delete;
+    PrefillTapSink& operator=(const PrefillTapSink&) = delete;
+    ~PrefillTapSink() {
+        if (fp_) std::fclose(fp_);
+    }
+
+    void open(int n_layer, int width, const char* path = env::text("TONA_TAP_OUT")) {
+        if (!path || fp_) return;
+        fp_ = std::fopen(path, "wb");
+        if (fp_) rows_ = std::make_unique<PrefillTapRows>(n_layer, width);
+    }
+    bool on() const { return fp_ != nullptr; }
+    void add(int layer, int64_t pos0, int n, const float* rows) {
+        if (on()) rows_->add(layer, pos0, n, rows);
+    }
+    void done() {
+        if (on()) rows_->write(fp_);
+    }
+
+private:
+    std::FILE* fp_ = nullptr;
+    std::unique_ptr<PrefillTapRows> rows_;
 };
 
 }  // namespace tona::backend

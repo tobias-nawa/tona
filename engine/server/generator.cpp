@@ -382,7 +382,7 @@ int Generator::choose_slot(const std::vector<int32_t>& prompt, const std::vector
         return !p.empty() && p.size() <= prompt.size() && std::equal(p.begin(), p.end(), prompt.begin()) ? p.size() : 0;
     };
     for (int s = 0; s < backend_.seqs(); s++) {
-        if (std::find(busy.begin(), busy.end(), s) != busy.end()) continue;
+        if (std::find(busy.begin(), busy.end(), s) != busy.end() || avail_.failed(s)) continue;
         size_t len = 0;
         bool empty = true;
         if (backend_.slot_active(s)) {
@@ -398,17 +398,46 @@ int Generator::choose_slot(const std::vector<int32_t>& prompt, const std::vector
 }
 
 void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
-    const int best = choose_slot(prompt, busy);
+    if (busy.empty()) avail_.retry_all();
+    int best = choose_slot(prompt, busy);
+    while (best >= 0 && !avail_.activate(backend_, best)) best = choose_slot(prompt, busy);
+    if (best < 0 && avail_.any_failed(backend_.seqs())) throw SlotUnavailable();
     if (best < 0) throw std::runtime_error("no free slot");
-    backend_.use_slot(best);
     slot_used_[best] = ++clock_;
     chat.adopt(best);
     // Before the request starts: the prompt and the first block must fit into the KV the backend can still allocate
     const int64_t need = (int64_t)prompt.size() + n_draft_max() + 1;
-    if (!backend_.kv_reserve(need))
+    if (!backend_.kv_reserve(need) && !reserve_after_blocker(need, best, busy))
         throw std::runtime_error(
             std::format("prompt of {} tokens: no memory left for the KV of {} positions (context {})", prompt.size(),
                         need, max_ctx_));
+}
+
+// The rows the prompt needs are held by the other conversation: an idle one is dropped, one that is answering makes the
+// request wait
+bool Generator::reserve_after_blocker(int64_t need, int slot, const std::vector<int>& busy) {
+    const int v = backend_.kv_blocker();
+    if (v < 0 || v == slot) return false;
+    if (std::find(busy.begin(), busy.end(), v) != busy.end())
+        throw RoomBusy(std::format("the rows for {} positions are held by the conversation on slot {}", need, v));
+    drop_idle(v);
+    backend_.use_slot(slot);
+    return backend_.kv_reserve(need);
+}
+
+int Generator::room_blocker(Stream& s) {
+    backend_.use_slot(s.slot);
+    if (backend_.kv_reserve(backend_.pos() + n_draft_max() + 1)) return -1;
+    return backend_.kv_blocker();
+}
+
+void Generator::drop_idle(int victim) {
+    backend_.use_slot(victim);
+    if (backend_.has_state() && backend_.pos() > 0) keep_current(), trim_stash();
+    slot_rewinds(victim);
+    if (!backend_.deactivate_slot(victim)) backend_.reset();
+    pending_[static_cast<size_t>(victim)] = 0;
+    snap_logits_[victim].clear();
 }
 
 void Generator::reset_pass_costs_for_recalibration(bool keep_current) {
