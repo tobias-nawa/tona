@@ -100,6 +100,39 @@ are common German compounds in form, but about 6 of 20 in set 4 and 6 of 24 in s
 (Jaetetrupp, Schubkarrenpool, Vogelscheuchenwettbewerb). Replacing them would not change the cause: no translation gives
 the asker's compound.
 
+## The question side: the model translates the key words of the question (dropped)
+
+Plan: when the plain search finds nothing, the loaded model writes the key words of the question in English (one short
+call, `tools/compaction/recall_query_words.py`), and the search runs again with them added to the question
+(`recall_bench.py --query-words`). The German question "Jaetetrupp" would give "weeding crew", which shares a word with
+"weed patrol". **PROOF:** at least 5 of 42 xlang_de requests found per class (the rule of the coordinator: fewer than 5 of
+21 is dropped), no false alarm. **NOT BIGGER:** set 4, Ornith, 6 sessions, 582 questions (all of them, to also see the other
+classes). **STOP:** one pass.
+
+Cost: 21.9 completion tokens and 0.47 s per question, 90 prompt tokens, a separate short call (no cached prompt shared with
+the chat).
+
+Set 4, 6 sessions, hit at 3, the words of the engine as the base:
+
+| Class | Base | With question words |
+|---|---|---|
+| xlang_de/ask, task (42 each) | 0, 0 | 0, 1 |
+| xlang_en/ask, task (18 each) | 9, 6 | 9, 6 |
+| same_de/ask, task (18 each) | 12, 0 | 14, 2 |
+| other/ask, task (42 each) | 0, 0 | 0, 0 |
+| role/ask, task (42 each) | 40, 23 | 40, 23 |
+| none/general, none/new (30 each) | 0, 0 | 0, 0 |
+
+Result: 1 of 84. The model translates the question's words correctly into words of its own ("Jaetetrupp" to "squad",
+"Schichtlaenge" to "shift length"), and the section's words are the ones of another author ("weed patrol", "stint"): the
+two sides need the same word for one thing, and neither side knows the other's choice. That is the bound of a lexical
+route in both directions. Same-language German questions gain 4 of 36 (the translation words reach a German statement that
+has English technical words); no false alarm. That gain is not a reason to build the call: it costs a model call on every
+request that finds nothing, for 11% of one class.
+
+Decision: no question-side call. Cross-language recall of a word that neither side shares stays at 0% on this bench; the
+embedding route (a second model) is outside the rules of this task. Closed for rc.9.
+
 ## Set 5 (French user, English statements and the reverse), plain search without words
 
 `bench/quality/recall-set5.json` holds 20 facts of a choir club (English statements, French statements and questions), same
