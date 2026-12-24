@@ -87,6 +87,7 @@ add_library(tona_gpu STATIC
     models/granite_docling/prefill_fattn.hip models/granite_docling/vision_hip.hip
     models/granite_docling/forward.hip models/granite_docling/forward_vision.hip
     models/granite_docling/backend.hip
+    models/mineru/tower.hip
     models/inkling/gemm_dequant_inkling.hip models/inkling/gemm_q_inkling.hip
     models/nemotron_h/gemm_dequant_bolt.hip models/nemotron_h/gemm_q_bolt.hip
     models/qwen4exp/prefill_hc.hip kernels/prefill_res.hip
@@ -224,6 +225,11 @@ target_link_libraries(test_gpu_vision PRIVATE tona_vision_hip)
 add_test(NAME gpu_vision COMMAND test_gpu_vision)
 set_tests_properties(gpu_vision PROPERTIES LABELS gpu)
 
+tona_hip_exe(test_gpu_mineru_tower tools/test_mineru_tower.hip)
+target_include_directories(test_gpu_mineru_tower PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_mineru_tower PRIVATE tona_gpu tona_mineru_models tona_cpu tona_model)
+add_test(NAME gpu_mineru_tower COMMAND test_gpu_mineru_tower)
+set_tests_properties(gpu_mineru_tower PROPERTIES LABELS gpu)
 tona_hip_exe(test_gpu_granite_docling tests/test_gpu_granite_docling.hip)
 target_include_directories(test_gpu_granite_docling PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_gpu_granite_docling PRIVATE tona_gpu tona_cpu tona_model)
