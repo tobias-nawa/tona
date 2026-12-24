@@ -123,7 +123,7 @@ public:
             rule_lim.enable_mtp;  // off where the start without the head is the faster one (cache_choice.h)
         const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
         const auto vp = plan_with_images(m, sl, kv_opt, lim, o, terms);
-        const OffloadPlan& op = vp.op;
+        OffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
         loan_.allow(vp.lend);
         note_lowered_ctx("CUDA qwen4exp", planned_ctx, lim.max_ctx, seqs);

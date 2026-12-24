@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <optional>
+#include <tuple>
 #include <utility>
 
 #include "backends/cuda/ctx_fit.h"
@@ -35,6 +37,8 @@ struct CacheChoiceInput {
     OffloadLimits limits;   // the card and the host as the planner sees them; max_ctx is the request
     KvPlanOptions options;  // the format; hot_cells is the rule's own output
     backend::StepPrice price;
+    // The price of the same start without its head (plain decode): `price` is the one with the head where there is one
+    std::optional<backend::StepPrice> price_without_head;
     std::function<CachePlanView(const OffloadLimits&, const KvPlanOptions&)>
         plan;  // the model's planner, with the split
     // The reserve as the engine takes it at a given free memory (it is adaptive, plan.h cuda_startup_reserve); empty:
@@ -96,6 +100,7 @@ struct HeadChoice {
 inline CacheChoiceInput without_head(const CacheChoiceInput& plain) {
     CacheChoiceInput off = plain;
     off.limits.enable_mtp = false;
+    if (plain.price_without_head) off.price = *plain.price_without_head;
     return off;
 }
 
@@ -128,11 +133,15 @@ inline HeadChoice choose_with_head(const CacheChoiceInput& on, const CacheChoice
 // free memory only within a range). The rule is not monotone: the context rises with the memory until the base start
 // gets faster (one more slot at the base context), which makes the limit stricter and lowers it. The lowest values
 // therefore lie at both ends and just after each of these steps; they are found by walking the memory in the bytes of
-// one expert slot of all layers (the unit by which the slots change) and halving down to the byte where the base
-// price changes. `choose(in)` gives a HeadChoice, `key(in)` the base price(s) that change at those steps.
+// an eighth of an expert slot of all layers (a slot is the unit by which the slots change) and halving down to the byte
+// where the base price changes. `choose(in)` gives a HeadChoice, `key(in)` the base price(s) that change at those
+// steps.
 template <class Choose, class Key>
 HeadChoice lowest_over_free(const CacheChoiceInput& in, size_t free_hi, Choose choose, Key key) {
-    const size_t unit = std::max<size_t>(1, in.slot_step_bytes);
+    // an eighth of a slot of all layers: the context also moves by a few percent inside one step of the slots (the
+    // grid of the head cells), so the walk is finer than the steps it bisects
+    constexpr size_t kStepsPerSlot = 8;
+    const size_t unit = std::max<size_t>(1, in.slot_step_bytes / kStepsPerSlot);
     const auto with_free = [&](size_t free_vram) {
         CacheChoiceInput at = in;
         at.limits.free_vram = free_vram;
@@ -178,7 +187,11 @@ inline backend::CachePlacement lowest_head_placement(const CacheChoiceInput& on,
                                                      HeadChoice* at_lowest = nullptr) {
     const HeadChoice low = lowest_over_free(
         on, free_hi, [](const CacheChoiceInput& at) { return choose_with_head(at, without_head(at), false); },
-        [](const CacheChoiceInput& at) { return std::make_pair(base_ms_of(at), base_ms_of(without_head(at))); });
+        [](const CacheChoiceInput& at) {
+            // the base of either variant, and which variant wins: the context drops where either changes
+            return std::make_tuple(base_ms_of(at), base_ms_of(without_head(at)),
+                                   choose_with_head(at, without_head(at), false).head);
+        });
     if (at_lowest != nullptr) *at_lowest = low;
     return low.placement;
 }

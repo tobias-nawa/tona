@@ -130,7 +130,7 @@ public:
         lim.max_ctx = rule_lim.max_ctx;
         const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
         const auto vp = plan_with_images(m, sl, kv_opt, lim, o, shape);
-        const NhOffloadPlan& op = vp.op;
+        NhOffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
         loan_.allow(vp.lend);
         note_lowered_ctx("CUDA nemotron_h_moe", planned_ctx, lim.max_ctx, seqs);

@@ -101,7 +101,15 @@ size_t mtp_weight_bytes(const char* path, const tona::Hparams& hp) {
 void expect_head_choice(const CacheChoiceInput& plain, int n_expert, int card, int seqs) {
     CacheChoiceInput on = plain;
     on.price = tona::backend::drafter_price(plain.price, n_expert, tona::kQwen4ExpDrafterGain);
-    const CacheChoiceInput off = without_head(plain);
+    on.price_without_head = plain.price;  // as q4_apply builds it
+    const CacheChoiceInput off = without_head(on);
+    EXPECT(off.price.step_ms(40) == plain.price.step_ms(40));  // the plain variant is priced plain, not with the head
+    if (card == 16000 && seqs == 1) {
+        // a head that yields 9 tokens a pass is far faster per token than the plain start with its extra slots
+        CacheChoiceInput fast = on;
+        fast.price = tona::backend::drafter_price(plain.price, n_expert, tona::DrafterGain{5, 9.0, 1.0, 80, "test"});
+        EXPECT(choose_with_head(fast, without_head(fast), false).head);
+    }
     const HeadChoice h = choose_with_head(on, off, false);
     const int64_t base = tona::kSmallestOfferedCtx;
     CacheChoiceInput b_on = on, b_off = off;
@@ -121,6 +129,7 @@ void expect_head_choice(const CacheChoiceInput& plain, int n_expert, int card, i
 void expect_lowest_head(const CacheChoiceInput& plain, int n_expert, int card) {
     CacheChoiceInput on = plain;
     on.price = tona::backend::drafter_price(plain.price, n_expert, tona::kQwen4ExpDrafterGain);
+    on.price_without_head = plain.price;
     const size_t hi = on.limits.free_vram, lo = hi - (size_t{1} << 30);  // a range of 1 GiB below the whole card
     on.limits.free_vram = lo;
     const auto low = lowest_head_placement(on, hi);
@@ -129,6 +138,9 @@ void expect_lowest_head(const CacheChoiceInput& plain, int n_expert, int card) {
         CacheChoiceInput at = on;
         at.limits.free_vram = lo + (hi - lo) / (kPoints - 1) * k;
         const auto c = choose_with_head(at, without_head(at), false);
+        if (c.placement.slots > 0 && low.slots > 0 && low.ctx > c.placement.ctx)
+            std::printf("  LOWEST BROKEN card %d point %d: lowest %lld, here %lld (head %d)\n", card, k,
+                        static_cast<long long>(low.ctx), static_cast<long long>(c.placement.ctx), c.head ? 1 : 0);
         if (c.placement.slots > 0 && low.slots > 0) EXPECT(low.ctx <= c.placement.ctx);
     }
     std::printf("lowest with head, card %d MiB: ctx %lld\n", card, static_cast<long long>(low.ctx));

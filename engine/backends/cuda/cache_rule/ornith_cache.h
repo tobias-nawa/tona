@@ -53,6 +53,7 @@ inline bool ornith_apply(const OrnithCacheInput& in, bool ctx_auto, OffloadLimit
     if (!in.limits.enable_mtp || in.weights->mtp == 0 || in.hp->n_mtp == 0)
         return apply_cache_choice(c, ctx_auto, lim, opt);
     // The head as one more variant of the rule (cache_choice.h apply_head_choice)
+    c.price_without_head = c.price;
     c.price = backend::drafter_price(c.price, static_cast<int>(in.hp->n_expert), kQwen35MoeDrafterGain);
     return apply_head_choice(c, ctx_auto, lim, opt);
 }

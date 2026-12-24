@@ -46,6 +46,7 @@ inline CacheChoiceInput q4_choice(const Q4CacheInput& in) {
 inline bool q4_apply(const Q4CacheInput& in, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
     CacheChoiceInput c = q4_choice(in);
     if (!in.limits.enable_mtp || in.mtp_weight_bytes == 0) return apply_cache_choice(c, ctx_auto, lim, opt);
+    c.price_without_head = c.price;
     c.price = backend::drafter_price(c.price, static_cast<int>(in.hp->n_expert), kQwen4ExpDrafterGain);
     return apply_head_choice(c, ctx_auto, lim, opt);
 }
