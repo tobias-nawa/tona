@@ -93,3 +93,18 @@ def test_the_real_tree_matches_its_table_and_the_doc():
     root = Path(__file__).resolve().parents[2]
     assert gate.check(root) == []
     assert (root / gate.DOC).read_text(encoding="utf-8") == gate.render(root), "run backend_abilities.py --write"
+
+
+def test_an_override_that_only_refuses_the_call_counts_as_no(tmp_path):
+    stub = IMPL.replace(
+        "int seqs() const override { return 2; }", 'bool has_mtp() const override { unsupported("MTP"); }'
+    )
+    yes_cell = TABLE.replace('"cuda/fast" = "yes"', '"cuda/fast" = "no: #1638"').replace(
+        '[abilities.has_mtp]\n"cuda/fast" = "no: #1638"', '[abilities.has_mtp]\n"cuda/fast" = "yes"'
+    )
+    problems = gate.check(tree(tmp_path, impl=stub, table=yes_cell))
+    assert len(problems) == 1 and "says yes but the class has no override of has_mtp" in problems[0]
+    assert (
+        gate.check(tree(tmp_path, impl=stub, table=TABLE.replace('"cuda/fast" = "yes"', '"cuda/fast" = "no: #1638"')))
+        == []
+    )

@@ -45,7 +45,7 @@ backend use the same class.
 | `dring_bytes` | yes | no | yes | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `kv_row_bytes` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `set_draft_anchor` | no | no | yes | no | no | no | yes | no | no | no | no | no | no | yes | no | no | no | no | no |
-| `draft` | yes | no | yes | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
+| `draft` | no | no | yes | yes | no | no | yes | no | no | yes | no | no | no | yes | no | no | yes | no | no |
 | `draft_logits` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `draft_gate` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `draft_hidden` | no | no | no | yes | no | no | no | no | no | yes | no | no | no | no | no | no | yes | no | no |
@@ -53,9 +53,9 @@ backend use the same class.
 | `draft_lilicorr_result` | no | no | yes | yes | no | no | yes | no | no | yes | no | no | no | yes | no | no | yes | no | no |
 | `has_mtp` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `pass_costs` | no | no | yes | yes | no | no | yes | yes | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
-| `mtp_fill` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
-| `mtp_step` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
-| `mtp_step_multi` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
+| `mtp_fill` | no | no | no | yes | no | no | no | no | no | no | yes | yes | no | no | no | no | no | yes | yes |
+| `mtp_step` | no | no | no | yes | no | no | no | no | no | no | yes | yes | no | no | no | no | no | yes | yes |
+| `mtp_step_multi` | no | no | no | yes | no | no | no | no | no | no | yes | yes | no | no | no | no | no | yes | yes |
 | `mtp_keep_logits` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `mtp_logits` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `mtp_rows` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
@@ -91,6 +91,7 @@ backend use the same class.
 - `state_bytes`, #1638: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `dring_bytes`, #1638: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `set_draft_anchor`, #1638: cpu, hip/granite_docling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `draft`, the class refuses it (throws not supported): cpu, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
 - `draft`, #1638: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `draft_logits`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `draft_gate`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
@@ -99,8 +100,11 @@ backend use the same class.
 - `draft_lilicorr_result`, #1638: cpu, hip/granite_docling, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
 - `has_mtp`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `pass_costs`, #1638: cpu, hip/granite_docling, hip/ministral3, cuda/granite_docling, cuda/ministral3, metal/granite_docling
+- `mtp_fill`, the class refuses it (throws not supported): cpu, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h
 - `mtp_fill`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `mtp_step`, the class refuses it (throws not supported): cpu, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h
 - `mtp_step`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `mtp_step_multi`, the class refuses it (throws not supported): cpu, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h
 - `mtp_step_multi`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `mtp_keep_logits`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `mtp_logits`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
