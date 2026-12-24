@@ -119,6 +119,13 @@ else()
     target_compile_options(tona_backend_cuda PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror>)
 endif()
 
+# One page through the page reader on the CPU path and on the card: text comparison and stage times; needs the GPU and
+# the reader's model files
+add_executable(tona-reader-cuda tools/tona_reader_cuda.cu)
+target_include_directories(tona-reader-cuda PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona-reader-cuda PRIVATE tona_backend_cuda)
+set_target_properties(tona-reader-cuda PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+
 # Time of the decode attention over split count, context and width (the data of the split model)
 add_executable(tona-attn-sweep tools/attn_sweep.cu)
 target_link_libraries(tona-attn-sweep PRIVATE tona_backend_cuda)
