@@ -67,6 +67,13 @@ bool CudaPagePool::supported(int device) {
            v != 0;
 }
 
+size_t CudaPagePool::granule_of(int device) {
+    size_t g = 0;
+    if (!supported(device)) return 0;
+    const CUmemAllocationProp prop = prop_of(device);
+    return driver().granularity(&g, &prop, CU_MEM_ALLOC_GRANULARITY_MINIMUM) == CUDA_SUCCESS ? g : 0;
+}
+
 bool CudaPagePool::init(int device, int pages) {
     if (books_ != nullptr || pages < 0 || !supported(device)) return false;
     const Driver& d = driver();

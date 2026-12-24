@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/memory/page_split.h"
+#include "core/memory/slot_record.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -71,10 +72,20 @@ void test_split_of_a_real_layer_count() {
     EXPECT(split_pages(10, 40, 1700 * 1024, 2 * kMiB, 8).pages.empty());  // too few pages for the minimum
 }
 
+void test_slot_record() {
+    const SlotRecord r = make_slot_record(1000, 1000, 1500, 16);
+    EXPECT(r.offset[0] == 0 && r.offset[1] == 1008 && r.offset[2] == 2016 && r.stride == 3520);
+    for (const size_t o : r.offset) EXPECT(o % 16 == 0);
+    EXPECT(r.stride % 16 == 0 && r.stride >= r.bytes[0] + r.bytes[1] + r.bytes[2]);
+    const SlotRecord a = make_slot_record(1024, 1024, 2048, 16);  // already aligned: no padding
+    EXPECT(a.stride == 4096 && a.offset[2] == 2048);
+}
+
 }  // namespace
 
 int main() {
     test_split_against_the_best();
     test_split_of_a_real_layer_count();
+    test_slot_record();
     return tona::test::finish("page_split");
 }

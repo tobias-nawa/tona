@@ -25,6 +25,8 @@ public:
 
     // True where this card and driver map pages (virtual memory management attribute) and the entry points exist
     static bool supported(int device);
+    // The granule of this card: pages, offsets and sizes are multiples of it (0: not supported)
+    static size_t granule_of(int device);
 
     // Query the granule, create `pages` handles. False (nothing held) when the card has no room or no support.
     bool init(int device, int pages);
@@ -35,6 +37,7 @@ public:
     int add_range(int max_pages);
     uint8_t* base(int range) const { return reinterpret_cast<uint8_t*>(bases_[static_cast<size_t>(range)]); }
     tona::backend::PagePool& books() { return *books_; }
+    const tona::backend::PagePool& books_const() const { return *books_; }
 
     // Run the calls in order; `done` is how many were made. False at the first call that failed, with `done` set.
     bool apply(const std::vector<tona::backend::PageOp>& ops, size_t& done);

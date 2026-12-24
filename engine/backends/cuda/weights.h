@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "backends/cuda/cache_rule/lend_block.h"
@@ -12,6 +13,7 @@
 #include "backends/cuda/expert_seed.h"
 #include "backends/cuda/pin/host_exps_tier.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/vmm/slot_pool.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::cuda {
@@ -104,6 +106,7 @@ public:
     // The profile's most picked experts start in the slots (empty without a profile: index order)
     const ExpertSeed& expert_seed() const { return seed_; }
     bool resident() const { return resident_; }
+    const SlotPool* slot_pool() const { return slot_pool_.get(); }
     uint8_t* borrow_arena() const { return borrow_arena_.as<uint8_t>(); }
     // The part of the block the prefill borrows; a loan may take the whole block (lend_arena_bytes)
     size_t borrow_arena_bytes() const { return block_.prefill_bytes; }
@@ -119,6 +122,10 @@ private:
     void alloc_weight_arena(const Qwen35MoeModel& m, const OffloadPlan& plan);
     DevMat upload_mat(const TensorInfo& t);
     DevMat upload_mat_mapped(const TensorInfo& t);
+    // Expert slots on pages of the pool (weights_pool.cu): the layers before `layers` get a range each
+    void upload_layer_exps(const Qwen35MoeModel& m, uint32_t l, uint32_t borrow_first, DevLayer& dl, bool pinned);
+    bool start_slot_pool(const Qwen35MoeModel& m, const OffloadPlan& plan, uint32_t layers);
+    void upload_exps_pool(const MoeWeights& src, DevMoe& dst, size_t layer);
     DevMat upload_exps_arena(const TensorInfo& t, int slots, size_t layer);
     DevMat upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst, size_t layer);
     DevBuf upload_f32(const TensorInfo& t);
@@ -146,7 +153,9 @@ private:
     size_t pinned_bytes_ = 0;
     bool experts_pinned_ = false;
     int slots_per_layer_ = 0;
-    std::vector<int> layer_slots_;  // per layer; empty: slots_per_layer_ in every layer
+    std::unique_ptr<SlotPool> slot_pool_;  // the slots of the layers before the borrowed block, when pages move
+    uint32_t slot_pool_layers_ = 0;        // layers 0 .. n-1 have a range in the pool
+    std::vector<int> layer_slots_;         // per layer; empty: slots_per_layer_ in every layer
     ExpertSeed seed_;
     HostExpsTier tier_;
     int borrow_layers_ = 0;

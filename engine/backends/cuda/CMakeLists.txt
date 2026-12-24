@@ -14,7 +14,9 @@ find_package(CUDAToolkit 12.6 REQUIRED)
 add_library(tona_backend_cuda STATIC
     host_read.cu
     weights.cu
+    vmm/weights_pool.cu
     vmm/page_pool.cu
+    vmm/slot_pool.cu
     seq.cu
     offload.cu
     mtp.cu
