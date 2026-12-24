@@ -27,6 +27,7 @@
 #include "backends/cuda/models/inkling2/ik_host_ring.h"
 #include "backends/cuda/models/inkling2/ik_prof.h"
 #include "core/backend.h"
+#include "core/memory/state_block.h"
 #include "models/inkling/host_ring_split.h"
 #include "models/ref/ref_ops.h"
 
@@ -159,6 +160,8 @@ struct IkForward::Impl {
     std::vector<DevBuf*> state_bufs();  // histories of every slot, then the rings of the local ones, in slot order
     std::vector<DevBuf*> hist_bufs();
     std::vector<IkSlot*> global_slots();
+    void
+    carve_kv();  // the global caches of all visits from one block of kv_rows positions each (kv_state names its parts)
     // The experts that stay in host memory, through a device ring in the wide passes (ik_host_ring.cu)
     size_t host_expert_bytes(uint32_t layer) const;
     void ring_begin_pass();
@@ -221,6 +224,8 @@ struct IkForward::Impl {
         expert_order;  // which experts of a layer stay in VRAM: the most picked first (index order: none)
     std::unordered_map<std::string, DevBuf> scratch_;
     std::vector<IkSlot> slots;
+    DevBuf kv_block;  // the global caches of all visits, one section each; what the page reader may borrow
+    tona::backend::StateBlock kv_state{0};
     std::vector<DevBuf> blocks, bank;  // the residual block states and the bank of the loop messages
     int n_blocks = 0, n_bank = 0, prelude_blocks = 0;
     // One main stream plus three side streams for K/V/gate; once the first token has allocated every buffer, a token

@@ -48,9 +48,11 @@ size_t KolibriWeights::measure_arena(const Kolibri1Model& m) const {
             n += align256(s.moe.router->bytes) + align256(f32_bytes(*s.moe.router_bias));
             n +=
                 align256(s.moe.shexp_gate->bytes) + align256(s.moe.shexp_up->bytes) + align256(s.moe.shexp_down->bytes);
-            n += exp_slice_bytes(*s.moe.gate_exps, slots);
-            n += exp_slice_bytes(*s.moe.up_exps, slots);
-            n += exp_slice_bytes(*s.moe.down_exps, slots);
+            if (!in_block(l)) {
+                n += exp_slice_bytes(*s.moe.gate_exps, slots);
+                n += exp_slice_bytes(*s.moe.up_exps, slots);
+                n += exp_slice_bytes(*s.moe.down_exps, slots);
+            }
         } else {
             n += align256(s.dense_gate->bytes) + align256(s.dense_up->bytes) + align256(s.dense_down->bytes);
         }
@@ -86,7 +88,7 @@ void KolibriWeights::upload_f32(const TensorInfo& t, size_t& off, DevBuf& out) {
     off += align256(n * sizeof(float));
 }
 
-void KolibriWeights::upload_exps(const TensorInfo& t, int slots, size_t& off, DevMat& out) {
+void KolibriWeights::upload_exps(const TensorInfo& t, int slots, uint8_t* base, size_t& off, DevMat& out) {
     require_data(t);
     out.type = t.type;
     out.k = t.dims[0];
@@ -96,7 +98,7 @@ void KolibriWeights::upload_exps(const TensorInfo& t, int slots, size_t& off, De
     out.row_bytes = out.exp_bytes / t.dims[1];
     const size_t alloc_b = static_cast<size_t>(slots) * static_cast<size_t>(out.exp_bytes);
     if (alloc_b == 0) return;
-    uint8_t* dst = arena_.as<uint8_t>() + off;
+    uint8_t* dst = base + off;
     out.buf.bind(dst, alloc_b);
     cuda_memcpy_h2d(dst, t.data, alloc_b, stage_buf_, "kolibri exps h2d");
     off += align256(alloc_b);
@@ -131,9 +133,16 @@ void KolibriWeights::upload_layer(const Kolibri1Model& m, uint32_t l, size_t& of
         upload_mat(*s.moe.shexp_gate, off, d.moe.shexp_gate);
         upload_mat(*s.moe.shexp_up, off, d.moe.shexp_up);
         upload_mat(*s.moe.shexp_down, off, d.moe.shexp_down);
-        upload_exps(*s.moe.gate_exps, slots, off, d.moe.gate_exps);
-        upload_exps(*s.moe.up_exps, slots, off, d.moe.up_exps);
-        upload_exps(*s.moe.down_exps, slots, off, d.moe.down_exps);
+        uint8_t* base = arena_.as<uint8_t>();
+        size_t exp_off = off;
+        if (in_block(l)) {  // the slots of this layer lie in the lendable block, in the order gate, up, down
+            base = borrow_arena_.as<uint8_t>();
+            exp_off = block_.offset_of(static_cast<int>(l));
+        }
+        upload_exps(*s.moe.gate_exps, slots, base, exp_off, d.moe.gate_exps);
+        upload_exps(*s.moe.up_exps, slots, base, exp_off, d.moe.up_exps);
+        upload_exps(*s.moe.down_exps, slots, base, exp_off, d.moe.down_exps);
+        if (!in_block(l)) off = exp_off;
     } else {
         upload_mat(*s.dense_gate, off, d.dense_gate);
         upload_mat(*s.dense_up, off, d.dense_up);
@@ -228,11 +237,32 @@ void KolibriWeights::setup_host_experts(const Kolibri1Model& m) {
 
 void KolibriWeights::ram_tick(bool idle, bool copies_idle) { tier_.tick(idle, copies_idle); }
 
+// The block of the lendable slots (cache_rule/lend_block.h): no prefill borrows from this model, so it holds only the
+// layers a loan needs, counted from the last. Each layer keeps its slot count, so nothing changes at rest.
+void KolibriWeights::plan_lend_block(const Kolibri1Model& m) {
+    if (plan_.base.lend_bytes == 0 || plan_.base.resident || plan_.base.slots_per_layer <= 0) return;
+    const Kolibri1Hparams& h = m.hp();
+    const int slots = plan_.base.slots_per_layer;
+    std::vector<size_t> unit(h.n_layer, 0);
+    for (uint32_t l = 0; l < h.n_layer; ++l) {
+        if (!h.is_moe(l)) continue;
+        const MoeWeights& s = m.layers()[l].moe;
+        unit[l] = exp_slice_bytes(*s.gate_exps, slots) + exp_slice_bytes(*s.up_exps, slots) +
+                  exp_slice_bytes(*s.down_exps, slots);
+    }
+    block_ = ::tona::cuda::plan_lend_block(unit, 0, plan_.base.lend_bytes, static_cast<int>(h.n_layer));
+}
+
 KolibriWeights::KolibriWeights(const Kolibri1Model& m, const KolibriOffloadPlan& plan)
     : plan_(plan), layers_(m.hp().n_layer) {
+    plan_lend_block(m);
     const size_t arena_b = measure_arena(m);
     arena_.alloc(arena_b);
     vram_bytes_ = arena_b;
+    if (block_.total_bytes > 0) {
+        borrow_arena_.alloc(block_.total_bytes);
+        vram_bytes_ += block_.total_bytes;
+    }
     size_t off = 0;
     const TensorInfo& emb = *m.tok_embd();
     require_data(emb);

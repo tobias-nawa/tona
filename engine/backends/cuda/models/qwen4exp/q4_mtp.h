@@ -44,6 +44,8 @@ public:
 
     __half* slot_kv_k(int slot) { return slots_[slot].kv_k.as<__half>(); }
     __half* slot_kv_v(int slot) { return slots_[slot].kv_v.as<__half>(); }
+    // Cells the head's KV holds; a batched writer checks pos + n against it before it writes
+    int64_t slot_kv_cap(int slot) const { return slots_[slot].kv_cap; }
     float* slot_idx_raw(int slot) { return slots_[slot].idx_raw.as<float>(); }
     float* slot_idx_pool(int slot) { return slots_[slot].idx_pool.as<float>(); }
     int idx_raw_ring_cap() const { return idx_raw_ring_cap_; }

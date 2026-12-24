@@ -156,6 +156,14 @@ ctest --test-dir work/build/cuda -R cuda --output-on-failure
 - **Contiguous VRAM arenas (`DevBuf::bind`):** NVIDIA rounds small `cudaMalloc` allocations to 2 MiB slabs (~725 MiB
   lost across ~850 tensors on 48-layer `qwen4exp`). Pack layer weights into contiguous `weight_arena_` and tail-layer
   borrowable experts into `borrow_arena_`, binding non-owning `DevBuf` views into them.
+- **Memory lent to the page reader and the image encoder (`Backend::lend_scratch`):** Ornith, Coder and Bolt lend the
+  expert slots of their last layers (`cache_rule/lend_block.h`), as does Bienenelfe when its experts are offloaded. A
+  loan only costs the misses that refill the evicted layers. Ministral and Inkling lend their KV cache: one block holds
+  the cache (Inkling: the global layers only), the rows of every resident conversation go to host RAM and come back to
+  the same addresses (`core/memory/state_block.h`, every part of the block has a save rule, and a block with an
+  unlisted byte stops the start). Inkling's cache covers the 1.35 GB streamed reader from about 128K positions; with
+  less memory to lend the reader runs fewer sequences at once, then on the CPU, and logs the bytes it needed and the
+  bytes that could be lent. Without room in host RAM nothing is lent.
 - **Compile-time quant LUTs (`kernels/dequant_elem.h`, `kernels/dequant_q8.h`):** Keep quant LUTs as
   `__device__ constexpr DevTbl<T, N>`, never `static __device__` mutable arrays in shared headers
   (`CUDA_SEPARABLE_COMPILATION OFF` causes `__cudaRegisterVar` symbol collisions).

@@ -15,6 +15,9 @@
 namespace tona::cuda {
 
 void PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, MtpEngine& mtp, cudaStream_t st) {
+    // The head's KV grows in steps; a batch writes without the growth of the single passes, so the caller made room
+    if (mtp.slot_kv_cap(slot) < pos0 + n_tok)
+        throw std::logic_error("CUDA prefill: the MTP head's KV is too small for the batch");
     const DevMtp& dm = w_.mtp();
     const DevAttn& at = dm.layer.attn;
     const int d = static_cast<int>(h_.d);

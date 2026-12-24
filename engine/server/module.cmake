@@ -448,7 +448,7 @@ target_link_options(test_routes_ocr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 # Real model on recorded pages; skips itself without the GGUF files and the page images
 tona_unit_test(ocr_real_pages
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/ocr/tests/test_ocr_real_pages.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/ocr/mineru_reader.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/ocr/mineru_reader.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/ocr_service.cpp
                LIBS tona_mineru_pipeline tona_mineru_models tona_vision tona_cpu ${TONA_THREAD_LIB}
                ARGS ${PROJECT_SOURCE_DIR}/models/mineru/tests/data ${PROJECT_SOURCE_DIR}/../work/tmp/ocr-eval/pages
                     ${PROJECT_SOURCE_DIR}/../work/models/mineru-2.5-pro)

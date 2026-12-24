@@ -432,8 +432,7 @@ void test_ornith_rule_setup_not_above_engine() {
                     at.limits.reserve_vram =
                         cuda_startup_reserve_bytes(f, static_cast<size_t>(card * kGiB), false, false);
                     const CacheChoiceInput head = ornith_head_choice(at);
-                    const auto pick = ornith_has_head(at) ? choose_with_head(head, without_head(head), false).placement
-                                                          : ornith_choose(at);
+                    const auto pick = ornith_has_head(at) ? choose_head_placement(head).placement : ornith_choose(at);
                     lowest = std::min<int64_t>(lowest, pick.ctx);
                     EXPECT(in::kv_shown_ctx(s, static_cast<int>(shown)) <= pick.ctx);  // shown rounded down, never more
                 }

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "backends/cuda/kv_plane_widths.h"
+#include "core/memory/state_block.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_constants.h"
 #include "models/ref/ref.h"
@@ -69,6 +70,12 @@ public:
     size_t work_bytes() const;        // the scratch vectors, quantized inputs, work lists and FP8 copies held now
     size_t kv_bytes_held() const;
     void resize_kv(int64_t rows);
+    // The global caches of all visits lie in one block (what the page reader may borrow between passes); its rows
+    // below `rows` go to host RAM and come back to the same addresses. False: no room in host RAM, nothing was taken.
+    void* kv_block() const;
+    size_t kv_block_bytes() const;
+    bool save_kv_block(const std::vector<tona::backend::RowSpan>& live, std::vector<uint8_t>& host) const;
+    void restore_kv_block(const std::vector<tona::backend::RowSpan>& live, std::vector<uint8_t>& host);
 
     // The state of a sequence besides the global KV caches (convolution histories, rings of the local layers) and the
     // global caches by position. A save point lives on the device; export and import move it through the host.

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <tuple>
 
 namespace tona::backend {
 
@@ -31,6 +32,9 @@ struct CacheRule {
     int64_t base_ctx = 0;     // the context a short chat is compared at (models/context_floors.h kSmallestOfferedCtx)
     double loss_share = 0.0;  // decode share a short chat may lose for more context (kContextLossShare)
     int64_t grain = 256;      // contexts are tried in steps of this many positions
+    // The length an agent's chat starts at (kAgentPromptTokens): the placement is chosen by what a chat of this length
+    // costs, where the cold cells and the slots trade against each other. 0: the base context
+    int64_t agent_ctx = 0;
 };
 
 struct CachePlacement {
@@ -39,6 +43,7 @@ struct CachePlacement {
     int slots = 0;
     double short_ms = 0.0;  // a chat at the base context
     double full_ms = 0.0;   // a chat that fills the context
+    double agent_ms = 0.0;  // a chat at the agent's length (CacheRule::agent_ctx), at most the context
     bool whole() const { return hot >= ctx; }
 };
 
@@ -51,7 +56,13 @@ inline CachePlacement price_of(const CacheRule& r, const StepPrice& p, int64_t c
         return p.cold_cell_cap > 0.0 ? std::min(cold, p.cold_cell_cap) : cold;
     };
     const double step = p.step_ms(slots);
-    return {ctx, hot, slots, step + cold * cells_past(r.base_ctx), step + cold * cells_past(ctx)};
+    const int64_t agent = std::min(ctx, r.agent_ctx > 0 ? r.agent_ctx : r.base_ctx);
+    return {ctx,
+            hot,
+            slots,
+            step + cold * cells_past(r.base_ctx),
+            step + cold * cells_past(ctx),
+            step + cold * cells_past(agent)};
 }
 
 }  // namespace detail
@@ -64,6 +75,11 @@ struct CacheModel {
 };
 
 namespace detail {
+
+// The cheaper of two placements of one context: by a chat at the agent's length, then a short chat, then a full one
+inline bool cheaper(const CachePlacement& a, const CachePlacement& b) {
+    return std::tie(a.agent_ms, a.short_ms, a.full_ms) < std::tie(b.agent_ms, b.short_ms, b.full_ms);
+}
 
 // Both placements of one context, priced; slots 0: the start does not fit that way
 struct Pair {
@@ -79,9 +95,7 @@ inline Pair placements(const CacheRule& r, const CacheModel& m, int64_t ctx) {
         const int slots = m.slots(ctx, hot);
         if (slots <= 0) continue;
         const CachePlacement c = price_of(r, m.price, ctx, hot, slots);
-        if (p.split.slots <= 0 || c.short_ms < p.split.short_ms ||
-            (c.short_ms == p.split.short_ms && c.full_ms < p.split.full_ms))
-            p.split = c;
+        if (p.split.slots <= 0 || cheaper(c, p.split)) p.split = c;
     }
     return p;
 }
@@ -96,7 +110,7 @@ inline bool best_placement(const CacheRule& r, const CacheModel& m, double limit
     const bool w_ok = p.whole.slots > 0 && p.whole.short_ms <= limit && p.whole.full_ms <= full_limit;
     const bool s_ok = p.split.slots > 0 && p.split.short_ms <= limit && p.split.full_ms <= full_limit;
     if (!w_ok && !s_ok) return false;
-    out = (w_ok && (!s_ok || p.whole.short_ms <= p.split.short_ms)) ? p.whole : p.split;
+    out = (w_ok && (!s_ok || !cheaper(p.split, p.whole))) ? p.whole : p.split;
     return true;
 }
 

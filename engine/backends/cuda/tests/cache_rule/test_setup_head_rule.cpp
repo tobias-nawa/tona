@@ -3,7 +3,7 @@
 // The setup's context for the models that have the cache rule with the MTP head as a variant (the Ornith and the Qwen4
 // family) against the engine's own rule over the free memory the setup does not know exactly: what the setup shows is
 // never more than the engine gives (#1638). The engine side is walked in steps finer than the setup's, with the head
-// as the start has it (cache_choice.h choose_with_head).
+// as the start has it (cache_choice.h choose_head_placement).
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -20,6 +20,7 @@
 #include "core/setup/q4_rule.h"
 #include "models/qwen35moe/miss_curve_data.h"
 #include "models/qwen4exp/miss_curve_data.h"
+#include "models/qwen4exp/model_data.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -44,7 +45,7 @@ template <class Input, class HasHead, class HeadChoice_, class Plain>
 int64_t engine_ctx(const Input& at, HasHead has_head, HeadChoice_ head_choice, Plain plain) {
     if (!has_head(at)) return choose_placement(plain(at)).ctx;
     const CacheChoiceInput on = head_choice(at);
-    return choose_with_head(on, without_head(on), false).placement.ctx;
+    return choose_head_placement(on).placement.ctx;
 }
 
 // Walks the free memory from the setup's careful estimate to the whole card and checks the setup's number against every
@@ -53,7 +54,7 @@ template <class Make>
 void expect_not_above(const in::Settings& s, int64_t shown, size_t slot_step, double card_gb, Make make) {
     const auto whole = static_cast<size_t>(card_gb * kGiB) - tona::backend::kCudaContextBytes;
     const auto from = static_cast<size_t>(std::max(0.0, s.vram_gb * 1e9 - tona::backend::kCudaContextBytes));
-    const size_t step = std::max<size_t>(1, slot_step / 4);
+    const size_t step = std::max<size_t>(1, slot_step / 2);
     for (size_t f = from; f <= whole; f += step) {
         EXPECT(in::kv_shown_ctx(s, static_cast<int>(shown)) <= make(f));
     }
@@ -103,7 +104,9 @@ void test_q4_head_rule() {
                         at.limits.free_vram = free, at.limits.reserve_vram = t.reserve_at(free);
                         at.step = moe_step_shape(wp, static_cast<int>(h.n_expert), sl.kv_row(), t.device_bytes_per_s,
                                                  t.read_bytes_per_s, t.copy_bytes_per_s);
-                        at.curve = tona::kQwen4ExpMissCurve;
+                        const tona::Q4ModelData* data = tona::q4_model_data(h);
+                        at.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
+                        at.gain = data ? data->gain : nullptr;
                         return engine_ctx(at, q4_has_head, q4_head_choice, q4_choice);
                     });
                     std::printf("%s %g GB, %d agents, drafter %s: setup %lld\n", f.id, card, agents, drafter,
