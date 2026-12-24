@@ -19,8 +19,9 @@ namespace {
 // "NVIDIA RTX PRO 6000 ..." already starts with the vendor; the PCI ids are shown as far as they are known
 std::string gpu_line(const Gpu& g) {
     if (g.vendor == "Apple")
-        return std::format("GPU:     {} (shares the RAM), GPU working set {}\n", g.name,
-                           gb(static_cast<double>(g.vram_total)));
+        return std::format("GPU:     {} (shares the RAM), GPU working set {}{}\n", g.name,
+                           gb(static_cast<double>(g.vram_total)),
+                           g.vram_estimated ? " (estimated: 78% of the RAM)" : "");
     const std::string name = g.name.empty() ? "?" : g.name;
     const std::string who = name.starts_with(g.vendor) ? name : g.vendor + " " + name;
     const std::string ids = g.pci_device ? std::format(" [{:04x}:{:04x}]", g.pci_vendor, g.pci_device)
