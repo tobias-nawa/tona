@@ -133,6 +133,7 @@ public:
         OffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
         loan_.allow(vp.lend);
+        op.lend_bytes = vp.lend;  // the arena holds layers beyond the prefill part when the request needs them
         note_lowered_ctx("CUDA backend", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
@@ -220,10 +221,11 @@ public:
     // The arena the prefill borrows from the tail layers' expert slots: free for the image encoder between passes.
     // The cache of those layers is dropped (as at the start of a prefill) and refills by misses.
     void* lend_scratch(size_t bytes) override {
-        return loan_.lend(bytes, w_->borrow_arena(), w_->borrow_arena_bytes(), [&] {
+        return loan_.lend(bytes, w_->borrow_arena(), w_->lend_arena_bytes(), [&] {
             cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
+            const LendBlock& b = w_->lend_block();
             if (OffloadEngine* off = run_->offload_engine())
-                off->evict_layers(n_layer_ - w_->borrow_layers(), w_->borrow_layers());
+                off->evict_layers(b.evict_start(b.units_for(bytes)), b.units_for(bytes));
         });
     }
     void return_scratch() override { loan_.give_back(); }

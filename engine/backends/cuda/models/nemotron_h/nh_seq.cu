@@ -485,11 +485,15 @@ void NhOffloadEngine::finish_layer(int moe_idx, int nb, const LayerWorkPlan& pla
 
 void NhOffloadEngine::sync_copies() { copy_stream_.sync(); }
 
-void NhOffloadEngine::evict_tail_layers(int n_tail) {
+void NhOffloadEngine::evict_layers(int first, int count) {
     sync_copies();
     const int nm = static_cast<int>(caches_.size());
-    const int first = std::max(0, nm - n_tail);
-    for (int i = first; i < nm; ++i) caches_[i].invalidate_all();
+    for (int i = std::max(0, first); i < std::min(nm, first + count); ++i) caches_[i].invalidate_all();
+}
+
+void NhOffloadEngine::evict_tail_layers(int n_tail) {
+    const int nm = static_cast<int>(caches_.size());
+    evict_layers(std::max(0, nm - n_tail), n_tail);
 }
 
 }  // namespace tona::cuda

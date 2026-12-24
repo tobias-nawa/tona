@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/cuda/cache_rule/lend_block.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/expert_seed.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
@@ -71,7 +72,10 @@ public:
     bool experts_pinned() const { return pinned_any_; }
     void ram_tick(bool idle, bool copies_idle);  // pinned experts under RAM pressure (pin/host_exps_tier.h)
     void* borrow_ptr() const { return borrow_arena_.raw(); }
-    size_t borrow_bytes() const { return borrow_arena_.bytes(); }
+    // The part of the block the prefill borrows; a loan may take the whole block (lend_bytes)
+    size_t borrow_bytes() const { return block_.prefill_bytes; }
+    size_t lend_bytes() const { return borrow_arena_.bytes(); }
+    const LendBlock& lend_block() const { return block_; }
     int borrow_layers() const { return borrow_layers_; }
 
 private:
@@ -93,6 +97,7 @@ private:
     DevBuf weight_arena_;
     DevBuf borrow_arena_;
     int borrow_layers_ = 0;
+    LendBlock block_;  // the borrowed tail slots and the extra layers of a loan behind them
     DevMat tok_embd_;
     PinnedBuf tok_embd_host_;
     DevBuf output_norm_;
