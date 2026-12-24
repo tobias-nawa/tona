@@ -3,6 +3,7 @@
 #include "server/ocr/mineru_reader.h"
 
 #include "core/registry.h"
+#include "models/mineru/gpu_host.h"
 #include "models/mineru/gpu_reader.h"
 #include "models/mineru/mineru_model.h"
 #include "models/mineru/page_reader.h"
@@ -33,6 +34,7 @@ public:
         // A answer cut at the token limit is kept: the reference run does the same with its own limit
         return std::move(out.text);
     }
+    void begin_page() override { model_->begin_page(); }
     std::vector<std::string> read_many(const std::vector<Item>& items) override {
         std::vector<mineru::GenerateRequest> reqs;
         for (const Item& it : items) reqs.push_back(request(*it.image, it.prompt, it.max_new_tokens));
@@ -73,20 +75,27 @@ uint64_t kv_cache_bytes(const mineru::TextHparams& hp) {
 namespace {
 
 // What the card of the usable backend offers the reader now (null: no card, the CPU path)
-std::shared_ptr<const mineru::GpuOffer> gpu_offer() {
+std::shared_ptr<const mineru::GpuOffer> gpu_offer(std::shared_ptr<mineru::GpuHost> host) {
     const auto entry = backend::registry::pick_reader();
     if (!entry) return nullptr;
     auto offer = std::make_shared<mineru::GpuOffer>();
     offer->available = entry->available ? entry->available() : 0;
     offer->build = entry->build;
+    offer->bytes = entry->bytes;
+    offer->host = std::move(host);
     return offer;
 }
 
 }  // namespace
 
-std::unique_ptr<mineru::BlockReader> load_mineru_reader(const OcrFiles& files) {
+std::function<int64_t()> reader_room() {
+    const auto entry = backend::registry::pick_reader();
+    return entry ? entry->available : std::function<int64_t()>{};
+}
+
+std::unique_ptr<mineru::BlockReader> load_mineru_reader(const OcrFiles& files, std::shared_ptr<mineru::GpuHost> host) {
     mineru::LoadOptions opts;
-    opts.gpu = gpu_offer();
+    opts.gpu = gpu_offer(std::move(host));
     auto model = mineru::Model::load(files.text_gguf, files.mmproj_gguf, opts);  // checks both files first
     const Gguf text(files.text_gguf);
     return std::make_unique<ModelReader>(std::move(model), kv_cache_bytes(mineru::read_text_hparams(text)));

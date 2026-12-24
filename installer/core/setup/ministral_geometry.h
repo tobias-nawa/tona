@@ -14,5 +14,11 @@ namespace tona::install {
 
 inline constexpr int64_t kMinistralWeightBytes = 8231178240;
 inline constexpr ministral3::BufferShape kMinistralShape{5120, 32, 8, 128, 16384, 128, 40, 131072};
+// The token embedding is a Q4_K tensor (256 weights in 144 bytes: the format's block size) that the HIP engine keeps in
+// host memory, so the card holds the file's weights less these bytes (360 MiB against 7,490 MiB planned in the engine's
+// start line)
+inline constexpr int64_t kQ4KBlockWeights = 256, kQ4KBlockBytes = 144;
+inline constexpr int64_t kMinistralEmbeddingBytes =
+    kMinistralShape.vocab * kMinistralShape.d / kQ4KBlockWeights * kQ4KBlockBytes;
 
 }  // namespace tona::install

@@ -12,6 +12,7 @@
 #include "core/experts/inkling_mini_profile.h"
 #include "core/experts/pick_order.h"
 #include "core/flow.h"
+#include "core/memory/start_terms.h"
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/setup/inkling_geometry.h"
@@ -29,13 +30,14 @@ using namespace tona::test;
 namespace {
 
 // The shown context of an automatic setting is the engine's value rounded down to a step; the engine's plan for the
-// shown value is at least the shown value; a number of the user's own is shown unchanged. 8, 12, 16 and 24 GB cards,
-// both KV formats (int8 and int4 rows), both backends.
+// shown value is at least the shown value; a number of the user's own is shown unchanged. Cards of 6 to 24 GB in steps
+// of 0.5 GB (the loss rule is not monotone in one request, so a coarse grid hid two cases), both KV formats (int8 and
+// int4 rows), both backends.
 void test_shown_context_never_above_the_engine() {
     const std::string kInkling = "inkling-2-mini-iq3_s";
     const int step = static_cast<int>(tona::kContextDisplayStep);
     for (const char* backend : {"hip", "cuda"})
-        for (const double card : {8.0, 12.0, 16.0, 24.0})
+        for (double card = 6.0; card <= 24.0; card += 0.5)
             for (const int64_t row : {18432, 10240}) {
                 in::Settings s;
                 s.backend = backend, s.model = kInkling, s.seqs = 1, s.ram_gb = 58, s.ctx_auto = true;
@@ -81,7 +83,7 @@ void test_runtime_split_between_setup_and_engine() {
                                           tona::backend::inkling_mini_profile(), [](const std::string&) {})
             .cold_share;
     EXPECT(cold.size() == static_cast<size_t>(f.n_expert) + 1);
-    const int64_t probe = tona::inkling::kHipRuntimeBytes - tona::inkling::kHipLateRuntimeBytes;
+    const int64_t probe = tona::backend::kHipRuntimeBytes - tona::backend::kHipLateRuntimeBytes;
     for (const double card_gib : {8.0, 12.0, 16.0, 24.0}) {
         tona::inkling::VramBudget b;
         b.reserve = 1 << 30, b.non_expert_weights = f.dense_bytes, b.n_expert = f.n_expert, b.n_layer = f.n_layer;
@@ -93,8 +95,8 @@ void test_runtime_split_between_setup_and_engine() {
         b.decode_loss = tona::inkling::make_decode_loss(inkling_read_shape(), 315e9, 55.7e9, cold);
         const int64_t card = static_cast<int64_t>(card_gib * (1 << 30));
         tona::inkling::VramBudget setup = b, engine = b;
-        setup.free_vram = card, setup.runtime_bytes = tona::inkling::kHipRuntimeBytes;
-        engine.free_vram = card - probe, engine.runtime_bytes = tona::inkling::kHipLateRuntimeBytes;
+        setup.free_vram = card, setup.runtime_bytes = tona::backend::kHipRuntimeBytes;
+        engine.free_vram = card - probe, engine.runtime_bytes = tona::backend::kHipLateRuntimeBytes;
         EXPECT(tona::inkling::plan_vram(setup).max_ctx == tona::inkling::plan_vram(engine).max_ctx);
         EXPECT(tona::inkling::plan_vram(setup).max_ctx >= 2048);
     }
@@ -118,8 +120,9 @@ void test_lasting_choices_ignore_what_is_free() {
 }
 
 // The exact rule of "auto" (vram_plan.h plan_exact_context): the loss recomputed from the final allocation stays within
-// the limit (2.9 % of decode speed beyond the placement at the base context), for cards of 8, 12 and 16 GB, with a
-// table where a double count of the cold share would show (the coldest expert takes no picks at all) and without one.
+// the limit (kContextLossShare of decode speed beyond the placement at the base context), for cards of 8, 12 and 16 GB,
+// with a table where a double count of the cold share would show (the coldest expert takes no picks at all) and without
+// one.
 void test_auto_context_keeps_the_loss_within_the_limit() {
     const in::InklingFiles& f = in::kInklingFiles;
     const tona::inkling::HostReadShape shape = inkling_read_shape();
@@ -297,8 +300,12 @@ void test_shown_context_against_the_engines_starts() {
         double used_mib;
         int64_t given;
     };
-    // Inkling idle and beside a program holding 2 GiB; Ministral idle (15,848 MiB free, the engine gave 93,955)
-    for (const Start& st : {Start{"inkling-2-mini-iq3_s", 0.0, 145793}, Start{"inkling-2-mini-iq3_s", 2184.0, 75922},
+    // Inkling idle and beside a program holding 2 GiB (with the DFlash drafter the setup writes); Ministral idle
+    // (15,848 MiB free). The engine's starts of 2026-12-24 on the 16 GB card with the 10% rule. The setup plans with
+    // the start value of the link (10 GB/s mapped read), the engine measured 12.6 to 13.0, so the setup stays up to 5%
+    // below.
+    constexpr double kStartValueSlack = 0.95;
+    for (const Start& st : {Start{"inkling-2-mini-iq3_s", 0.0, 164597}, Start{"inkling-2-mini-iq3_s", 2184.0, 96868},
                             Start{"ministral-3-14b", 0.0, 93955}}) {
         in::Settings s;
         s.backend = "cuda", s.model = st.model, s.seqs = 1, s.ram_gb = 58, s.ctx_auto = true;
@@ -309,7 +316,7 @@ void test_shown_context_against_the_engines_starts() {
         s.vram_gb = s.vram_total_gb - s.vram_reserved_gb - s.vram_used_gb;
         const int64_t shown = in::kv_engine_ctx("cuda", s, 262144, 0, 0);
         EXPECT(shown <= st.given);
-        EXPECT(static_cast<double>(shown) >= 0.97 * static_cast<double>(st.given));
+        EXPECT(static_cast<double>(shown) >= kStartValueSlack * static_cast<double>(st.given));
         const in::Settings idle = in::idle_card(s);  // the reserved memory is not the card's to give, even when idle
         EXPECT(idle.vram_gb < s.vram_total_gb - s.vram_reserved_gb + 0.1);
     }

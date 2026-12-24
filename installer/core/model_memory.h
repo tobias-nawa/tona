@@ -22,12 +22,13 @@ inline constexpr double kProcessRamGb = 0.3;
 
 struct ModelMemoryProfile {
     const char* id;
-    double vram_base_gb;  // dense weights + scratch + prefill workspace + checkpoint
-    double vram_slot_gb;  // one expert slot across all MoE layers
-    double vram_seq_gb;   // extra VRAM per parallel conversation beyond the first
-    int min_slots;        // minimum expert slots (active experts per token)
-    double experts_gb;    // routed expert bytes of the file, the engine's all_expert_bytes (pinned together)
-    double ram_extra_gb;  // RAM of the model beyond the engine's common terms (below), or all of it without experts
+    double vram_base_gb;      // dense weights + scratch + prefill workspace + checkpoint
+    double vram_slot_gb;      // one expert slot across all MoE layers
+    double vram_seq_gb;       // extra VRAM per parallel conversation beyond the first
+    int min_slots;            // minimum expert slots (active experts per token)
+    double experts_gb;        // routed expert bytes of the file, the engine's all_expert_bytes (pinned together)
+    double ram_extra_gb;      // RAM of the model beyond the engine's common terms (below), or all of it without experts
+    double drafter_gb = 0.0;  // VRAM the start reserves for the --dflash drafter (Bolt: nh_draft_plan.h, tested)
 
     // What the engine keeps free beside pinned experts (core/memory/budget.h pin_budget_from_limit): headroom, the
     // minimum for stashed conversations and the page cache floor, taken from the engine's own definitions, plus the
@@ -54,7 +55,7 @@ inline constexpr ModelMemoryProfile kModelMemoryTable[] = {
     {"ornith-1.5-35b-a3b", 3.6, 0.068, 0.35, 8, 19.50, 0.0},
     // Qwen4 pinned all 18.12 GB of experts at a limit of 23.0 GB in a real start: no extra beyond the common terms
     {"qwen4-35b-a3b", 4.6, 0.068, 0.35, 8, 18.12, 0.0},
-    {"nemotron-bolt-74b-a9b-24gb", 5.8, 0.075, 0.40, 6, 17.05, 0.0},
+    {"nemotron-bolt-74b-a9b-24gb", 5.8, 0.075, 0.40, 6, 17.05, 0.0, 0.99},
     {"inkling-2-mini-iq3_s", 3.4, 0.055, 0.30, 8, 9.52, 0.0},
     {"bienenelfe-1.1-iq2_xs", 3.6, 0.045, 0.35, 6, 19.25, 0.0},
     {"bienenelfe-1.1-q4_k_m", 4.5, 0.085, 0.38, 6, 43.75, 0.0},
@@ -73,13 +74,22 @@ inline const ModelMemoryProfile& model_memory_of(std::string_view model_id) {
     return kDefaultModelMemory;
 }
 
-inline const ModelMemoryProfile& model_memory_of(const Settings& s) {
-    if (!s.model.empty()) return model_memory_of(s.model);
-    for (const std::string& id : s.models) {
-        for (const auto& p : kModelMemoryTable)
-            if (id == p.id) return p;
+// The profile of the settings' model; the drafter the engine reserves VRAM for counts into the base
+inline ModelMemoryProfile model_memory_of(const Settings& s) {
+    ModelMemoryProfile p = kDefaultModelMemory;
+    if (!s.model.empty()) {
+        p = model_memory_of(s.model);
+    } else {
+        for (const std::string& id : s.models) {
+            const ModelMemoryProfile& m = model_memory_of(id);
+            if (id == m.id) {
+                p = m;
+                break;
+            }
+        }
     }
-    return kDefaultModelMemory;
+    if (s.drafter == "dflash") p.vram_base_gb += p.drafter_gb;
+    return p;
 }
 
 }  // namespace tona::install

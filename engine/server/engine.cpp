@@ -246,7 +246,7 @@ void Engine::loop() {
         try {
             mark_recal_busy();
             poll_pressure(false);
-            gen_.park_idle_if_requested(busy_slots()), serve_forgets();
+            gen_.park_idle_if_requested(busy_slots()), serve_forgets(), serve_card_calls();
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Idle housekeeping failed: %s\n", hms().c_str(), e.what());
         }
@@ -408,6 +408,8 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
             const backend::ScopedPrefillAbort stop(gen_.backend(), [&j] { return j.cancel.load(); });
             j.info = prefill_with_images(j);
             return true;
+        } catch (const SlotUnavailable&) {
+            return requeue_job(j), false;
         } catch (const std::exception& e) {
             if (prefill_failed(j, e, guard.slot >= 0)) continue;
             return false;
@@ -488,6 +490,7 @@ void Engine::start_generation(std::shared_ptr<Job> jp) {
     a->resume_passes = 0;
     a->s0 = gen_.backend().stats();
     Act* ap = a.get();
+    if (j.smp.logprobs >= 0) j.smp.logprob_sink = [this, &j](const TokenLogprob& t) { log_token(j, t); };
     a->st = gen_.begin(max_tokens, [this, ap](int32_t t) { return on_token(*ap, t); }, j.smp, weight(j));
     act_.push_back(std::move(a));
 }

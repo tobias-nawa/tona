@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "context/ledger_guard.h"
+#include "context/memory/memory_thresholds.h"
 #include "context/rank.h"
 
 namespace tona::context {
@@ -59,9 +60,7 @@ std::vector<const MemoryEntry*> active_entries(const MemoryProject& p, bool alwa
 // pairs for Han, kana and Thai; words that start alike match), so a word in another form, or a request in Russian or
 // Japanese, finds an entry the same way it finds an earlier section. The entry is the query and the request the one
 // document: an entry is wanted when most of its words (by weight) are in what the user asks.
-// By design, not measured (research/2026-12-23-memory-thresholds.md).
-constexpr double kEntryCover = 0.30;
-constexpr size_t kEntryMinWords = 2;
+// The values: memory_thresholds.h.
 
 RecallOptions entry_recall_options() {
     RecallOptions o;
@@ -71,20 +70,30 @@ RecallOptions entry_recall_options() {
     return o;
 }
 
+}  // namespace
+
+EntryMatch entry_match(const std::string& entry_text, const std::string& request) {
+    EntryMatch m;
+    m.words = terms(entry_text, kRecallTerms).size();
+    std::vector<std::string> doc = terms(request, kRecallTerms);
+    std::sort(doc.begin(), doc.end());
+    doc.erase(std::unique(doc.begin(), doc.end()), doc.end());
+    const std::vector<const std::vector<std::string>*> docs = {&doc};
+    const auto hits = recall_hits(docs, entry_text, 0.0, 1, entry_recall_options());
+    if (!hits.empty()) m.cover = hits[0].cover, m.matched = hits[0].matched;
+    return m;
+}
+
+namespace {
+
 // Entries ranked for the request (best cover first); only those that share enough with it.
 std::vector<const MemoryEntry*> matching(const std::vector<const MemoryEntry*>& pool, const std::string& query) {
     std::vector<const MemoryEntry*> out;
     if (pool.empty() || query.empty()) return out;
-    const RecallOptions opts = entry_recall_options();
-    std::vector<std::string> request = terms(query, kRecallTerms);
-    std::sort(request.begin(), request.end());
-    request.erase(std::unique(request.begin(), request.end()), request.end());
-    const std::vector<const std::vector<std::string>*> docs = {&request};
     std::vector<std::pair<double, size_t>> scored;
     for (size_t i = 0; i < pool.size(); i++) {
-        const size_t words = terms(pool[i]->text, kRecallTerms).size();
-        const auto hits = recall_hits(docs, pool[i]->text, kEntryCover, 1, opts);
-        if (!hits.empty() && hits[0].matched >= std::min(kEntryMinWords, words)) scored.emplace_back(hits[0].cover, i);
+        const EntryMatch m = entry_match(pool[i]->text, query);
+        if (m.cover >= kEntryCover && m.matched >= std::min(kEntryMinWords, m.words)) scored.emplace_back(m.cover, i);
     }
     std::stable_sort(scored.begin(), scored.end(), [&](const auto& a, const auto& b) {
         return a.first != b.first ? a.first > b.first : pool[a.second]->id < pool[b.second]->id;

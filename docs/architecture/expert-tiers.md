@@ -8,7 +8,7 @@ come and go. **Estimate** and **unchecked** mark what is not measured.
 | Usage profile per model, global ranking, partial pinning from 70% of the expert bytes (`engine/core/experts/expert_tiers.h`, `budget.h`; `TONA_TIERS`, on by default) | built, measured (section 8) |
 | Pieces of 32 MB and the table `place[layer][expert]` (section 4) | not built |
 | Explicit cold reads with prediction lookahead (section 4) | not built; io_uring serves the PLE rows only (`engine/base/io/uring_pread.cpp`) |
-| RAM governor on the PC (section 5) | not built for the pinned tier; the state machine `engine/core/memory/ram_governor.h` exists with unit tests |
+| RAM governor on the PC (section 5) | built on HIP and CUDA (5b) in whole layers (`mega_pin_tier.cpp`, `TONA_RAM_GOVERNOR`, on); pieces of 32 MB and the balloon test are not |
 | VRAM give-back (section 5a) | built behind `TONA_VRAM_GOVERNOR` (off); chunked slots behind `TONA_SLOTS_CHUNKED` (off) |
 | Soft tier, no idle memory (section 5b) | design only |
 
@@ -86,7 +86,7 @@ hit rate: 75 to 88%. **Bound:** at the 32 GB class (about 18 GB pinned) at most 
   plan depends on the pinned set and is not bit-exact in production mode (`docs/backends/README.md`): check tokens with `TONA_PLAN` fixed
   and with the default plan.
 
-## 5. Dynamic rebalancing under memory pressure (design, not built for the pinned tier)
+## 5. Dynamic rebalancing under memory pressure (built on HIP in whole layers, pieces are design)
 
 Free RAM changes by many GB within minutes. Shrink the warm tier when other programs need RAM, grow it back when free, without
 aborts, fault storms or oscillation. Existing: `backend::free_ram_bytes()` (smallest room of `MemAvailable` and every cgroup up to
@@ -126,6 +126,22 @@ Test: a balloon process outside the server's cgroup grows at 100 MB/s, 1 GB/s an
 releases, repeats every 90 s for 10 minutes, during decode. Metrics: tok/s per 5 s window against no balloon, longest pass, yields,
 aborts (must be 0), `MemAvailable` minimum, evicted time (KFD counter), time to shrink and regrow, grow/shrink events per cycle (1
 and 1), tokens identical with `TONA_DETERMINISTIC=1`. Arms: no governor, governor.
+
+## 5b. CUDA: the pinned tier in pieces
+
+Built on the same governor (`TONA_RAM_GOVERNOR`, on; off with `TONA_DETERMINISTIC`). One piece is one layer's pinned experts
+(Ornith, Coder, Qwen4: three buffers per layer; Bolt and Kolibri 1: one buffer per MoE layer). Shared code: `core/memory/pin_pieces.h`
+(start set, order, take-back rule; test `test_pin_pieces`); CUDA code only allocates and frees (`backends/cuda/pin/`).
+
+- **Start.** With a profile and at least 70 % of the experts fitting the RAM budget, the most used layers are pinned and the rest
+  is read from the model file, as on HIP; otherwise all or none. The tier grows back only to the bytes it held at the start.
+- **Give back.** At most every 250 ms, in `forward_multi` (bounded to one governor step) and in the idle tick (all that is
+  missing), only when the compute and copy streams are idle. The host pointers of the layer name the model file before the
+  pinned buffer is freed, so no task names freed memory and the bytes read stay the same. Order: `give_back_order`.
+- **Take back.** Only in the idle tick, one layer per tick, the most used given-back layer first, after the governor's calm time.
+- **Cost.** `cudaFreeHost` and the reload of a layer (about 0.5 GB) are logged in ms per event. The CUDA documentation states no
+  figure for their cost, and a page-locked allocation is an implicit synchronization point between streams.
+- **Not covered.** The cold KV cache (`kv_cold.h`) is pinned too and has no file to fall back to.
 
 ## 5a. Giving VRAM back at run time (built behind `TONA_VRAM_GOVERNOR`, off by default)
 

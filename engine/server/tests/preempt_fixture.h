@@ -43,7 +43,8 @@ public:
     int chunk = 0;  // kernel chunk reported by prefill_chunk()
     bool fail_next_stash = false;
     bool fail_next_unstash = false;
-    bool park_request = false;  // what the real backend sets under Work priority and short VRAM
+    bool fail_activate = false;  // a cold slot cannot get its storage (cudaMalloc fails)
+    bool park_request = false;   // what the real backend sets under Work priority and short VRAM
 
     std::atomic<int> stash_calls{0};
     std::atomic<int> unstash_calls{0};
@@ -233,6 +234,7 @@ public:
 
     void use_slot(int s) override {
         if (s < 0 || s >= n_seqs_) throw std::runtime_error("mock bad slot");
+        if (fail_activate && !slots_[(size_t)s].active) throw std::runtime_error("mock: out of memory");
         cur_ = s;
         slots_[(size_t)s].active = true;
     }

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "backends/hip/kernels/prefill_order.h"
+#include "core/prefill_yield.h"
 
 namespace tona::gpu {
 
@@ -60,41 +61,7 @@ size_t pf_residual_save_bytes(int n_tokens, int chunk, int64_t hcd, int64_t nfea
     return total;
 }
 
-// Deadline and cadence state shared across the groups of one Mega::prefill call.
-struct PrefillYieldState {
-    double budget_ms = 0;
-    double slice_start_ms = 0;
-    bool has_callback = false;
-    bool fixed_window = false;
-    int test_every = 0;  // TONA_PF_YIELD_TEST_EVERY: force full save/return/restore every k layers (no callback)
-    int layers_since_yield = 0;
-    int yields = 0;
-    double overhead_ms = 0;
-
-    bool enabled() const { return (has_callback && budget_ms > 0) || test_every > 0; }
-
-    // True when the group should yield after completing layer `l` (of `nblocks`). Skips yielding right before a lone
-    // tail layer (which skips attention and MoE and finishes in a few ms, cheaper than returning loans).
-    bool should_yield_layer(double now_ms, uint32_t l, uint32_t nblocks, bool next_is_tail) const {
-        if (!enabled() || l + 1 >= nblocks) return false;
-        if (l + 2 == nblocks && next_is_tail) return false;
-        if (test_every > 0 && layers_since_yield + 1 >= test_every) return true;
-        return has_callback && budget_ms > 0 && (now_ms - slice_start_ms) >= budget_ms;
-    }
-
-    // Between groups no loan residual needs saving; yield whenever the slice deadline has expired.
-    bool should_yield_group(double now_ms) const {
-        return has_callback && budget_ms > 0 && (now_ms - slice_start_ms) >= budget_ms;
-    }
-
-    void note_layer() { layers_since_yield++; }
-
-    void note_yield(double resume_now_ms, double ovh_ms) {
-        slice_start_ms = resume_now_ms;
-        layers_since_yield = 0;
-        yields++;
-        overhead_ms += ovh_ms;
-    }
-};
+// The deadline and cadence state is shared with the other backends: core/prefill_yield.h
+using backend::PrefillYieldState;
 
 }  // namespace tona::gpu

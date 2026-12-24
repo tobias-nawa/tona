@@ -15,6 +15,9 @@
 #include "backends/cuda/models/nemotron_h/nh_seq.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/prefill_tap.h"
+#include "core/image_rows.h"
+#include "core/prefill_yield.h"
 
 namespace tona::cuda {
 
@@ -32,7 +35,9 @@ struct NhPrefillRunReq {
     std::vector<float>* nll = nullptr;
     NhOffloadEngine* offload = nullptr;
     const NhPrefillTaps* taps = nullptr;
-    const std::function<bool()>* stop = nullptr;  // Backend::prefill_abort(), asked at each chunk boundary
+    const std::function<bool()>* stop = nullptr;   // Backend::prefill_abort(), asked at each chunk boundary
+    const backend::ImageRows* rows = nullptr;      // rows of the images in the prompt, or null (Bolt has no RoPE)
+    const backend::PrefillYield* yield = nullptr;  // the others' turn between layers (null: none)
 };
 
 class NhPrefillEngine {
@@ -46,6 +51,7 @@ public:
     void run(const NhPrefillRunReq& req, cudaStream_t st);
 
 private:
+    backend::PrefillTapSink tap_;  // TONA_TAP_OUT (test): the residual after each block of the prefill
     struct RawMat {
         uint32_t type = 0;
         const uint8_t* ptr = nullptr;
@@ -90,9 +96,15 @@ private:
         uint8_t* stage_raw[2] = {nullptr, nullptr};
     };
 
+    // nh_prefill_yield.cu: the others' turn between two layers of a chunk, or between two chunks
+    void yield_after_layer(const NhPrefillRunReq& req, backend::PrefillYieldState& ys, uint32_t l, int nt,
+                           cudaStream_t st);
+    void yield_after_chunk(const NhPrefillRunReq& req, backend::PrefillYieldState& ys, bool more, cudaStream_t st);
+    void yield_to_others(const NhPrefillRunReq& req, backend::PrefillYieldState& ys, int live_tokens, cudaStream_t st);
     void bind_workspace(uint8_t* base, size_t cap);
     void gemm_raw(const RawMat& rm, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st);
     void gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st);
+    void run_block(const NhPrefillRunReq& req, uint32_t l, int nt, int64_t pos0, cudaStream_t st);
     void run_mamba_layer(NhSeqState& seq, uint32_t l, uint32_t m_idx, int n_tok, cudaStream_t st);
     void run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx, int n_tok, int64_t pos0, cudaStream_t st);
     struct ExpJob {
@@ -110,6 +122,9 @@ private:
     void build_buckets(int moe_idx, int n_tok, NhOffloadEngine* offload, std::vector<std::pair<int, int>>& vram_exps,
                        std::vector<int>& host_exps, cudaStream_t st);
     void run_moe_layer(uint32_t l, int n_tok, NhOffloadEngine* offload, cudaStream_t st);
+    // The embeddings of the chunk [off, off + nt) in m_.R; an image row replaces the table row of a virtual id
+    void check_prompt_ids(const NhPrefillRunReq& req) const;
+    void embed_chunk(const NhPrefillRunReq& req, int off, int nt, cudaStream_t st);
     void tap_features(const NhPrefillTaps& t, uint32_t l, int nt, int64_t pos0, cudaStream_t st);
     void compute_chunk_nll(int n_tok, int global_off, int total_n, const int32_t* all_toks, std::vector<float>& nll,
                            cudaStream_t st);
@@ -117,6 +132,7 @@ private:
     const NhWeights& w_;
     NemotronHparams h_;
     int chunk_size_ = 0;
+    StageTimer prof_;  // TONA_PREFILL_STAGES=1: GPU time per stage of a Bolt prefill chunk (prefill_stages.h)
     int64_t max_ctx_ = 0;
     uint32_t max_nkv_ = 1;
     bool borrow_ = false;
@@ -126,9 +142,11 @@ private:
     bool own_moe_ = true;
     DevBuf pool_;
     Workspace m_{};
+    std::vector<int32_t> host_toks_;
     size_t stage_exp_stride_ = 0;
     size_t stage_down_off_ = 0;
     PinnedBuf h_exp_ids_, h_exp_w_, h_all_idx_, h_all_w_;
+    PinnedBuf yield_save_;  // the residual of the chunk while the others run
     CudaStream copy_stream_;
     CudaStream moe_streams_[kExpertStreams];
     cudaEvent_t ev_moe_start_ = nullptr;

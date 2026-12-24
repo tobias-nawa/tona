@@ -27,6 +27,8 @@
 #include "core/setup/kv_head.h"
 #include "core/setup/ministral_cuda.h"
 #include "core/setup/ministral_geometry.h"
+#include "core/setup/ministral_hip.h"
+#include "core/setup/second_chat_plan.h"
 #include "models/context_floors.h"
 #include "models/inkling/host_read_price.h"
 #include "models/inkling/host_ring_plan.h"
@@ -50,8 +52,8 @@ const kvrows::BackendRow& row_of(const std::string& backend, const std::string& 
     return kvrows::row_for(kvrows::model_of(model), backend_of(backend));
 }
 
-// Graphics memory the cache of all agents may take: the card less the dense weights, the extra conversations' state
-// and the minimum of expert slots, and at most the model's share of the memory
+// Graphics memory the cache may take: the card less the dense weights, the extra agents' state, the minimum of expert
+// slots, at most the model's share; with a stepped cache the others grow later (core/memory/seq_kv_terms.h)
 double vram_allowance_gb(const kvrows::BackendRow& r, const Settings& s, int agents) {
     const ModelMemoryProfile& mem = model_memory_of(s);
     const double base = mem.vram_base_gb + std::max(0, agents - 1) * mem.vram_seq_gb;
@@ -68,10 +70,9 @@ bool engine_plans(const std::string& model) { return model == "inkling-2-mini-iq
 
 bool in_vram(const kvrows::BackendRow& r) { return r.placement == kvrows::Placement::Vram; }
 
-// Longest context per agent in tokens that the card holds for this many agents
 double vram_ctx_max(const std::string& backend, const Settings& s, int agents) {
     const kvrows::BackendRow& r = row_of(backend, s.model);
-    const double pos = kv_bytes_per_pos(backend, s.model, s.drafter) * std::max(1, agents);
+    const double pos = kv_bytes_per_pos(backend, s.model, s.drafter) * kv_full_copies(backend, s.model, agents);
     return vram_allowance_gb(r, s, agents) * GB / pos;
 }
 
@@ -162,15 +163,13 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
 
 }  // namespace
 
-// What the HIP engine plans with beyond the card's bytes: the device memory its runtime takes before the engine ever
-// ran (the engine measures it after the probe, the setup has to count it), "auto" when the user left the context there,
-// and the share of the router's picks that the experts missing from VRAM take (the profile that ships with the model,
-// read as the engine reads it, so the loss and the positions agree)
-static void hip_engine_terms(const Settings& s, tona::inkling::VramBudget& b) {
+// What the HIP engine plans with beyond the card's bytes: its runtime and arena ends (the setup counts what the engine
+// measures after its probe), "auto" when the user left the context there, and the share of the router's picks that the
+// missing experts take (the profile that ships with the model, read as the engine reads it)
+static void hip_engine_terms(const Settings& s, int64_t card, tona::inkling::VramBudget& b) {
     const backend::ShippedExpertProfile& shipped = backend::inkling_mini_profile();
     const InklingFiles& f = kInklingFiles;
-    b.runtime_bytes = inkling::kHipRuntimeBytes + inkling::kHipPlanShortfallBytes;
-    b.auto_ctx = s.ctx_auto;
+    b.runtime_bytes = backend::kHipRuntimeBytes + backend::hip_plan_shortfall_bytes(card), b.auto_ctx = s.ctx_auto;
     b.cold_share = backend::default_pick_order(shipped.key, shipped, [](const std::string&) {}).cold_share;
     // the price of an expert in host RAM: the card's memory rate and its link (the engine measures both at its start;
     // the setup takes the card's table row and the link it reports, the reference card's when unknown)
@@ -226,10 +225,11 @@ int64_t ministral_metal_ctx(const Settings& s, int64_t pool, int64_t wanted) {
     return ministral3::metal_planned_ctx(load, pool, 0, wanted, 1);  // the margin is in the room
 }
 
-// Ministral: the Mac and CUDA formulas, elsewhere what the weights and the reserve leave
+// Ministral: the Mac, CUDA and HIP formulas, elsewhere what the weights and the reserve leave
 int64_t other_engine_ctx(const std::string& backend, const Settings& s, int64_t card, int64_t wanted) {
     if (backend == "metal" && s.model == "ministral-3-14b") return ministral_metal_ctx(s, card, wanted);
     if (backend == "cuda" && s.model == "ministral-3-14b") return ministral_cuda_ctx(s, card, wanted);
+    if (backend == "hip" && s.model == "ministral-3-14b") return ministral_hip_ctx(s, card, wanted);
     const ModelMemoryProfile& mem = model_memory_of(s);
     return std::min<int64_t>(
         wanted, std::max<int64_t>(0, (card - static_cast<int64_t>((mem.vram_base_gb + engine_reserve_gb(s)) * GB)) /
@@ -262,7 +262,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
             return cuda_engine_ctx(s, card - tona::backend::kCudaContextBytes, reserve, wanted,
                                    row_bytes > 0 ? row_bytes : row.pos_bytes, cuda_pass);
         tona::inkling::VramBudget b;
-        if (backend == "hip") hip_engine_terms(s, b);
+        if (backend == "hip") hip_engine_terms(s, card, b);
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
         if (unified) b.non_expert_weights += inkling::metal_embedding_bytes(f.shape);  // mapped with the weights
         b.fixed_buffers = fixed_buffer_bytes(f, unified, s.vram_gb);
@@ -312,8 +312,7 @@ static int ram_only_ctx(const std::string& backend, const Settings& s, int agent
     const int hot = static_cast<int>(std::min<int64_t>(kv_hot_cells(backend, s, agents), kTopContext));
     const int stepped = plan_context(
         {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents, false, hot});
-    // The floor is what the engine hands out with fewer experts pinned; a larger head can lift the stepped value
-    // above kContextFloor but below that floor, and a larger card never gets less
+    // The floor is what the engine hands out with fewer experts pinned; a larger card never gets less
     const int shared = std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
     return std::max(stepped, shared);
 }
@@ -330,7 +329,7 @@ static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
     const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
     // No room for one agent: check() says so; on a known card the extra agents' pools get none
     if (room_gb <= 0) return agents > 1 && s.vram_gb > 0 ? 0 : by_ram;
-    const double by_vram = room_gb * GB / (pool * std::max(1, agents));
+    const double by_vram = room_gb * GB / (pool * kv_full_copies(backend, s.model, agents));
     return static_cast<int>(std::min<double>(by_ram, by_vram));
 }
 
@@ -339,7 +338,7 @@ int plan_kv_context(const std::string& backend, const Settings& s) {
     if (s.model.empty() && !s.models.empty()) return kTopContext;
     const kvrows::BackendRow& r = row_of(backend, s.model);
     const int agents = std::clamp(s.seqs, 1, kv_max_agents(backend, s.model));
-    if (!in_vram(r)) return ram_ctx(backend, s, agents);
+    if (!in_vram(r)) return static_cast<int>(cache_rule_ctx(s, agents, ram_ctx(backend, s, agents)));
     if (engine_plans(s.model)) return engine_request(backend, s);
     const int fit = static_cast<int>(std::min<double>(kTopContext, vram_ctx_max(backend, s, agents)));
     return std::max(kContextBottom, fit / kContextGrain * kContextGrain);
@@ -485,6 +484,7 @@ std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s
             {false, std::format("the card holds a context of about {}K for {} {}; the engine lowers a larger one "
                                 "to that",
                                 ctx / 1024, agents, agents == 1 ? "agent" : "agents")});
+    if (const std::string t = second_chat_note(backend, s); !t.empty()) n.push_back({false, t});
     const int most = kv_max_agents(backend, s.model);
     if (agents < most && ctx >= kContextFloor) {
         const double each = vram_ctx_max(backend, s, agents + 1);

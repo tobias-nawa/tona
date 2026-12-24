@@ -352,6 +352,7 @@ void Q4PrefillEngine::run_mtp_kv_batch(int slot, const int32_t* toks, int n_tok,
         gemm_mat(qsa.k, m_.mixed16, mtp_k, sub, st);
         gemm_mat(qsa.v, m_.mixed16, mtp_v, sub, st);
 
+        mtp.ensure_kv(slot, pos0 + t0 + sub, st);
         kern::StepParams sp{};
         sp.pos = static_cast<int32_t>(pos0 + t0);
         sp.nb = sub;

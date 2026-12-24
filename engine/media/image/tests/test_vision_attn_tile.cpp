@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Host unit tests for HIP vision tiled online-softmax attention (#1206):
-//   1. Constant static LDS footprint (<= 4096 B << 64 KiB hardware limit) and zero dynamic LDS for any n
+//   1. Constant static LDS footprint (<= 4096 B << 48 KiB static limit) and zero dynamic LDS for any n
 //   2. Patch grid and head dimension validation
 //   3. Numerical equivalence against exact full-sequence softmax across tile boundaries up to n = 16384
 #include <algorithm>
@@ -10,7 +10,7 @@
 #include <cstdio>
 #include <vector>
 
-#include "backends/hip/vision/attn_tile.h"
+#include "media/image/gpu/attn_tile.h"
 
 namespace {
 
@@ -74,11 +74,11 @@ std::vector<float> ref_attention_row(const AttnArgs& a, int i, int h) {
 void test_lds_and_validation() {
     check(attn_dynamic_lds_bytes() == 0u, "dynamic LDS bytes must be 0");
     check(attn_static_lds_bytes() <= 4096u, "static LDS bytes must stay <= 4096");
-    check(attn_static_lds_bytes() + attn_dynamic_lds_bytes() < kHipMaxLdsBytes,
-          "total LDS must stay well below 64 KiB hardware limit");
+    check(attn_static_lds_bytes() + attn_dynamic_lds_bytes() < kMaxStaticSharedBytes,
+          "total LDS must stay well below 48 KiB static limit");
     // Un-tiled full-sequence LDS (640 B static + 4 * 16384 B dynamic) exceeded 64 KiB at 4096 tokens
     const size_t legacy_lds_4096_tok = 640u + size_t(16384) * sizeof(float);
-    check(legacy_lds_4096_tok > kHipMaxLdsBytes, "legacy dynamic LDS overflows 64 KiB at n = 16384");
+    check(legacy_lds_4096_tok > kMaxStaticSharedBytes, "legacy dynamic LDS overflows 48 KiB at n = 16384");
 
     check(!attn_grid_valid(0, 0), "rejects 0x0 grid");
     check(!attn_grid_valid(-4, 4), "rejects negative grid dimension");
@@ -171,9 +171,9 @@ int main() {
     test_empty_sequence_noop();
 
     if (fails > 0) {
-        std::fprintf(stderr, "test_hip_vision_attn_tile: %d failure(s)\n", fails);
+        std::fprintf(stderr, "test_vision_attn_tile: %d failure(s)\n", fails);
         return 1;
     }
-    std::printf("test_hip_vision_attn_tile: ok\n");
+    std::printf("test_vision_attn_tile: ok\n");
     return 0;
 }

@@ -5,6 +5,6 @@
 # one of them.
 get_filename_component(_tona_kv_plan_dir ${CMAKE_CURRENT_LIST_DIR}/core ABSOLUTE)
 set(TONA_KV_PLAN_SOURCES)
-foreach(f setup/kv_plan setup/kv_head setup/unified_room setup/ministral_cuda context_plan)
+foreach(f setup/kv_plan setup/kv_head setup/unified_room setup/ministral_cuda setup/ornith_plan setup/q4_rule setup/ministral_hip setup/second_chat_plan context_plan)
     list(APPEND TONA_KV_PLAN_SOURCES ${_tona_kv_plan_dir}/${f}.cpp)
 endforeach()

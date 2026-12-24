@@ -106,6 +106,8 @@ struct ReaderEntry {
     std::string name;
     ProbeFn probe;
     std::function<mineru::GpuParts(const mineru::ReaderBuild&)> build;
+    // Bytes of one lent range that `build` needs for the placement of the build (leased use, see gpu_host.h)
+    std::function<size_t(const mineru::ReaderBuild&)> bytes;
     // Bytes of device memory the reader may take now without touching the reserve of the desktop (free memory of the
     // card minus the reserve); 0 or less: none
     std::function<int64_t()> available;
@@ -142,6 +144,11 @@ void check_weight_types(const Entry& e, const ModelBase& m);
 
 // pick, then check_weight_types, then the entry's create
 std::unique_ptr<Backend> create(std::string_view name, const ModelBase& m, const CreateOptions& o);
+
+// The line for the log when TONA_KV_FORMAT asks for a row format that the model does not support on this backend
+// ("hip", "cuda", "metal"; empty for the cpu or when the setting fits). `create` says it once, so every backend answers
+// the setting in the same place instead of each model reading it or ignoring it.
+std::string kv_format_notice(std::string_view backend, ArchId arch);
 
 // Embed modality registration & selection (replaces models/qwen3_embed ad-hoc registry)
 void add_embed(EmbedEntry e);

@@ -68,7 +68,9 @@ layer stops.
   `research/measurements/2026-11-16-mac-dmt-profile.md`).
 - **Attention and KV switches:** `TONA_METAL_ATTN_LAZY=1` (default on, `BK=4` blocked softmax with `fast::exp2`),
   `TONA_METAL_KV_FP16` (IEEE FP16 `half4` KV cache, default on for every model; `=0` keeps f32 in `qwen35moe`,
-  `nemotron_h` and `qwen4exp`; verify bit-identity with `tests/test_metal_fp16_audit.mm`). Qwen4 (`qwen4exp`) also
+  `nemotron_h` and `qwen4exp`; verify bit-identity with `tests/test_metal_fp16_audit.mm`). Ornith and Bolt keep int8 planes on that path
+  (`kv_q8.h`, one f32 scale per 32 values, 78% more context in the same memory, 3.4% slower decode at 4K and 23% at
+  64K; `research/measurements/2026-12-24-mac-ornith-kv8.md`); `TONA_KV_FORMAT=f16` brings F16 back. Qwen4 (`qwen4exp`) also
   keeps only the last `idx_block + BMAX` raw indexer keys per QSA layer in a ring (as HIP does); the MTP head's layer
   keeps all of them. A prompt-cache file written with the other KV format is not read: the KV row size is part of its
   fingerprint.

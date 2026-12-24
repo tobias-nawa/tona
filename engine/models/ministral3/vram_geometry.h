@@ -64,4 +64,25 @@ inline int64_t metal_planned_ctx(const MetalLoad& l, int64_t pool, int64_t reser
     return std::min(top, left / slope) / grain * grain;
 }
 
+// HIP: the work buffers of a prompt pass of `chunk` tokens that the engine's start takes besides the weights
+// (backends/hip/models/ministral3/forward.hip alloc_kv_and_scratch): per token the F32 activations of one layer (two
+// residual rows, q, k and v, gate and up), the F16 copy of the widest input and, with the FP8 prefill, its one-byte
+// copy and a four-byte scale; with FP8 once the dequantized weight of the largest matrix. The setup plans with the same
+// functions, so that the context it shows follows the engine's.
+// The pass the HIP start plans its work buffers for (the FP8 prefill may take a larger chunk later from what is spare)
+inline constexpr int64_t kHipPlanChunk = 512;
+inline int64_t hip_fp8_weight_scratch_bytes(const BufferShape& s) {
+    const int64_t nq = s.n_head * s.head_dim, nkv = s.n_head_kv * s.head_dim;
+    return std::max({s.d * s.d_ff, s.d * nq, s.d * 2 * nkv});
+}
+inline int64_t hip_scratch_per_token_bytes(const BufferShape& s, bool fp8) {
+    const int64_t nq = s.n_head * s.head_dim, nkv = s.n_head_kv * s.head_dim;
+    const int64_t max_in = std::max({s.d, nq, s.d_ff});
+    return (2 * s.d + nq + 2 * nkv + 2 * s.d_ff) * kFloat + max_in * (kHalf + (fp8 ? 1 : 0)) + (fp8 ? kFloat : 0);
+}
+inline int64_t hip_scratch_bytes(const BufferShape& s, int64_t chunk, bool fp8) {
+    return std::max<int64_t>(1, chunk) * hip_scratch_per_token_bytes(s, fp8) +
+           (fp8 ? hip_fp8_weight_scratch_bytes(s) : 0);
+}
+
 }  // namespace tona::ministral3

@@ -46,7 +46,7 @@ set(TONA_GPU_CPP_SOURCES
     runtime/mega_seq.cpp runtime/mega_init.cpp
     platform/cu_mask.cpp platform/pcie_link.cpp platform/gtt.cpp
     runtime/mega_build_ops.cpp runtime/mega_build_bufs.cpp runtime/mega_build_slots.cpp
-    runtime/mega_extra.cpp runtime/mega_elastic.cpp runtime/mega_vram.cpp
+    runtime/mega_extra.cpp runtime/mega_elastic.cpp runtime/mega_vram.cpp runtime/prefill/lend.cpp
     models/qwen4exp/layer.cpp models/qwen4exp/moe.cpp
     models/qwen4exp/mtp.cpp models/qwen4exp/mtp_dyn.cpp
     runtime/mega_mtp_dyn.cpp models/qwen4exp/draft.cpp
@@ -55,7 +55,7 @@ set(TONA_GPU_CPP_SOURCES
     models/qwen35moe/moe.cpp models/qwen35moe/mtp.cpp
     models/qwen4exp/residual.cpp runtime/mega_upload.cpp
     runtime/mega_select.cpp runtime/mega_select_cpu.cpp
-    runtime/mega_experts.cpp runtime/mega_prefetch.cpp
+    runtime/mega_experts.cpp runtime/pin/mega_pin_tier.cpp runtime/mega_prefetch.cpp
     runtime/mega_serve.cpp runtime/mega_tap.cpp
     runtime/evict_counter.cpp runtime/mega_abort.cpp
     models/qwen4exp/mega_mtp.cpp runtime/mega_state.cpp
@@ -284,6 +284,14 @@ target_link_libraries(test_gpu_idx_score PRIVATE tona_gpu)
 add_test(NAME gpu_idx_score COMMAND test_gpu_idx_score)
 set_tests_properties(gpu_idx_score PROPERTIES LABELS gpu)
 
+tona_hip_exe(test_gpu_wmma_rows tests/wmma/test_gpu_wmma_rows.hip)
+target_include_directories(test_gpu_wmma_rows PRIVATE ${PROJECT_SOURCE_DIR})
+add_test(NAME gpu_wmma_rows COMMAND test_gpu_wmma_rows)
+set_tests_properties(gpu_wmma_rows PROPERTIES LABELS gpu)
+tona_hip_exe(test_gpu_fattn_stages tests/wmma/test_gpu_fattn_stages.hip)
+target_include_directories(test_gpu_fattn_stages PRIVATE ${PROJECT_SOURCE_DIR})
+add_test(NAME gpu_fattn_stages COMMAND test_gpu_fattn_stages)
+set_tests_properties(gpu_fattn_stages PROPERTIES LABELS gpu)
 tona_hip_exe(test_gpu_attn_wmma tests/test_gpu_attn_wmma.hip)
 target_include_directories(test_gpu_attn_wmma PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
 target_link_libraries(test_gpu_attn_wmma PRIVATE tona_gpu)

@@ -47,6 +47,7 @@ using namespace metal;
 #include "dspark.metal"
 #include "ministral3.metal"
 #include "ministral3_kv8.metal"
+#include "kv_q8.metal"
 #include "granite_docling.metal"
 #include "granite_docling_vision.metal"
 // clang-format on

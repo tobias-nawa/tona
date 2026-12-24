@@ -45,6 +45,8 @@ public:
     // (one sequence, the single-sequence functions above), and run_generate_many then reads the requests one by one.
     // Drops the GPU parts after a failure (GpuFailed): everything that follows runs on the CPU path
     virtual void drop_gpu() {}
+    // A new page starts: a leased GPU path that moved to the CPU for the last page tries the card again
+    virtual void begin_page() {}
     virtual int max_seqs() const { return 1; }
     // Image features of several images, one vector each; empty vectors when `cancel` stopped it
     virtual std::vector<std::vector<float>> encode_images(const std::vector<const PreparedImage*>& imgs,

@@ -67,3 +67,136 @@ change an answer, a stop on "do not measure" does not apply to this file's parts
    Otherwise the other two texts.
 4. Results are given as a sign test (discordant pairs, exact two-sided p), not as a rate. Good case about 1 h 30 min.
 5. Stages of at most 40 minutes, the card lock is released between stages.
+
+## Change of the design after the first stage (2026-12-24), decision rule written before the runs
+
+First stage (int8, 8 AIME 2025 problems): all 8 right, answers of 610, 7,953, 1,045, 1,191, 2,878, 1,257, 5,626 and
+2,131 tokens (mean 2.8K, longest 8K; about 90 tok/s). Inkling Mini does not write the 8K to 20K answers the plan assumed,
+and with 8 of 8 right the set is at its ceiling: 30 pairs would only show a very large loss. The AIME pairs are dropped;
+what stays is a note: *on the answers this model writes (to 8K tokens) int8 solved 8 of 8; int4 was not generated on them.*
+The question is whether the 4-bit cache may be the default to give longer contexts, so it is tested where it is used.
+
+1. **Likelihood on the 8 answers:** `tona-check` with `TONA_KV_FORMAT=int8` and `int4` (one prefill pass per format,
+   `--prefill 7`, deterministic) on the text of each problem, reasoning and answer (plain text, no chat template; the tool
+   scores the first two thirds of the tokens). Mean NLL difference int4 minus int8 per answer and over the answers, with the
+   spread over the answers. Top-1 agreement and KL per token are not given by the prefill path of the tool: not reported.
+2. **Likelihood on long text:** four documents of 96K to 100K tokens (two of source code of this repository, two of its
+   prose in `docs/` and `research/`, shuffled by file with a fixed seed), one pass per format, the NLL difference by
+   position in blocks 0 to 8K, 8K to 32K, 32K to 64K (the scored two thirds of a 96K document). Paired block bootstrap
+   over positions (blocks of 256 tokens, 2,000 resamples), 95% interval per block and document.
+3. **Exact detail from far back:** `bench/needle` hard mode (old revisions and a lookalike shelf as decoys) at 80K, text 0:
+   20 single questions and the block of 20, and `combine.py` (24 questions that need two to four facts), int8 and int4,
+   paired by question; sign test over discordant pairs. P5 (easy mode, 240 questions per arm) found 240 of 240 and 239 of
+   240; this part is the harder variant, not a repeat.
+
+**Yardstick (not a guessed number).** The accepted steps: int8 against F16 (k3, 5.4K to 5.6K tokens): -0.0009
+[-0.0051, +0.0035] on code and +0.0019 [-0.0014, +0.0052] on prose; int4 (K4V4) against int8 (p3, 12K): +0.0006
+[-0.0047, +0.0056] on code and -0.0002 [-0.0051, +0.0045] on prose; the rule of both was "upper end of the 95% interval
+below 0.01 nats". So an interval half-width of 0.004 to 0.005 is the spread of a step already accepted.
+
+**No difference** when, for every document and block: the upper end of the interval of the mean difference is at most
++0.010 nats, and the mean difference of the 32K to 64K block minus that of the 0 to 8K block is at most +0.005 (no growth
+with position). In part 1: the mean over the answers at most +0.005 and no answer above +0.02. In part 3: no more
+questions lost than won beyond one (sign test p above 0.3, at most 2 net lost of 44 pairs).
+**Finding** when a block's mean difference is +0.010 or more, or the 32K to 64K block exceeds the 0 to 8K block by more
+than +0.005 with an interval that excludes 0: int4 as default for long contexts is reopened, the position of the growth is
+reported.
+**Stop:** after the two first documents (one code, one prose): all upper ends at most +0.006 and no growth: documents 3 and
+4 are not run. A 32K to 64K mean of +0.020 or more in the first document: stop, report at once. Part 3 only if parts 1 and
+2 show no finding or an unclear one. Unclear (upper end between +0.006 and +0.010): all four documents.
+
+The int4 against int8 speed pair at 82K on the NVIDIA card is the yield worker's (speed only, not yet run); no quality
+measurement of this kind exists for Inkling int4 on CUDA, so nothing is measured twice here (this run is on the AMD card).
+Binary: a1f6fbd0 with the `tona-check` prompt argument `@FILE` (commit 18fe2f45), engine and server code unchanged.
+
+## Result of the first long document and change of the order (2026-12-24, written before the next run)
+
+Tool change: `TONA_CHECK_NLL_ONLY=8192` (tona-check, prefill in segments of 8,192 tokens, nll appended to the file as it
+goes; the first attempt with the old path was killed by the memory limit of its scope: one row of logits per prompt token
+on the host). A format of a 95.8K-token text takes about 3 minutes.
+
+First document (one code text, 95,789 scored tokens, int4 minus int8, nats per token, 95% interval by block bootstrap):
+
+| Block | n | Difference | Interval |
+|---|---|---|---|
+| 0 to 8K | 8,191 | +0.00161 | -0.00222 to +0.00546 |
+| 8K to 32K | 24,573 | +0.00276 | +0.00064 to +0.00498 |
+| 32K to 64K | 32,764 | +0.00359 | +0.00167 to +0.00569 |
+| 64K to 96K | 30,261 | +0.00554 | +0.00323 to +0.00785 |
+
+By the rule above this is "unclear" (upper end above +0.006, no block mean at +0.010). The difference grows with the
+position, about +0.0004 per 8K; a straight line through the blocks reaches +0.010 near 165K, the context that int4 is
+for (about 165K on a 16 GB NVIDIA card with the drafter, about 205K planned on the AMD card). The range that decides is
+the one this run does not reach.
+
+New order: one text of about 200K tokens (at least 160K), the same blocks continued, int8 and int4. Text: one real code
+base in file order (the tracked C++, header, HIP and CUDA files of `engine/` outside third-party code and tests, sorted by
+path, each file after a `// ===== path =====` line), cut at 556,000 characters; the first document used the ratio of 2.71
+characters per token, so about 205K tokens. It is one continuous document, not repeated text.
+
+Decision rule for the new blocks (same line as above): per block of the new run, mean difference below +0.010 and upper end
+of the interval below +0.010 is "no difference"; a block mean of +0.010 or more is a finding (int4 as default at that length
+is reopened, the length where it begins is reported). Growth is judged between the last block and the 0 to 8K block of the
+same run. Int8 needs the larger context on the card: the planner takes expert slots from the VRAM for it (speed changes,
+numbers do not); this is checked on the first 8,192 tokens against the finished run of the 96K text (same positions, same
+format): the mean difference of the two runs there must be below 0.001. If int8 cannot reach 160K, the longest length both
+reach is used and the arithmetic is reported.
+The 3 AIME answers only if the result is still unclear. The needle test moves from 80K to the greatest length that both
+formats reach.
+
+### Control run and the length that int8 reaches (2026-12-24, before the long run)
+
+Control: int8, first 14,969 tokens of the code text, `--ctx 205000`. The planner gives 155,780 positions of int8 KV
+(160,819 planned, 2,738 MiB; 3,762 MiB free after weights and buffers, 1,024 MiB reserve kept), with 9,399 MiB of weights on
+the card instead of 10,002 MiB at ctx 126,000: 603 MiB of experts moved to the host, 34,163 more positions
+(2,738 MiB against 2,137 MiB at 17.6 KiB per position). Against the finished int8 run of the same tokens: mean difference
+-5.5e-7 per token, mean absolute difference 0.0004, one token off by 0.20 (14,967 tokens compared). The slot count changes
+the numbers by noise, not systematically, so the comparison of the formats does not carry it.
+The arithmetic for 205K: 205,000 positions of int8 need 3.43 GiB of KV; the card has 3.67 GiB for caches at the plan above
+and the planner stops at 160,819 positions, so 205K does not fit; int8 reaches 155,780 positions (the drafter of the real
+server takes more, so the server holds less). 160K is not reached. The longest length both formats reach: one code text of
+400,000 characters (about 148K tokens at 2.71 characters per token), `--ctx 155000`, blocks 0 to 8K, 8K to 32K, 32K to 64K,
+64K to 96K, 96K to 128K, 128K to 148K. The rule above stays.
+
+### Result of the long code text (2026-12-24)
+
+One code base in file order, 155,125 tokens (2.58 characters per token, not the 2.71 of the first text), `--ctx 155000`: the
+last segment of 7,669 tokens does not fit and is not scored, so 147,438 tokens are scored (both formats, same positions).
+int4 minus int8, nats per token, 95% interval by block bootstrap; mean NLL of int8 0.4403.
+
+| Block | n | Difference | Interval |
+|---|---|---|---|
+| 0 to 8K | 8,191 | +0.00104 | -0.00239 to +0.00493 |
+| 8K to 32K | 24,573 | +0.00535 | +0.00268 to +0.00821 |
+| 32K to 64K | 32,764 | +0.00257 | +0.00043 to +0.00478 |
+| 64K to 96K | 32,764 | +0.00353 | +0.00146 to +0.00562 |
+| 96K to 128K | 32,764 | +0.00249 | +0.00035 to +0.00453 |
+| 128K to 147K | 16,382 | +0.00261 | +0.00050 to +0.00486 |
+
+Whole text +0.00315. By the rule: every block mean is below +0.010 and every upper end is at most +0.00821, so no
+finding up to 147K. There is no growth with the position: the last block exceeds the first by +0.00156 (interval of the
+first block includes 0), and the blocks after 8K stay between +0.0025 and +0.0054. The growth seen in the first code text
+(+0.0016 to +0.0055 up to 96K) does not continue: in this text the blocks at 96K to 147K are not higher than those at 32K to
+64K. Prose (101K tokens): +0.0040, +0.0047, +0.0059, +0.0036, no growth. Taken together the loss of int4 against int8 is
+about +0.003 to +0.005 nats per token (0.7% to 1% of the mean NLL of 0.44 for code and 0.3% of 1.53 for prose) at every
+position up to 147K. Not covered: lengths above 147K (int8 does not reach them on this card), reasoning output, and a
+test that needs one exact detail from far back (needle test), which a mean over all tokens can hide.
+
+## Needle test with int4 at about 150K and at the longest length int4 gives (plan, 2026-12-24, before the runs)
+
+Question: does int4 lose a detail from far back that the mean NLL over all tokens hides? Expected: no more misses than the
+model has without a cache loss; the hard mode of `bench/needle` has decoys (old revisions, lookalike shelves), so misses are
+expected even at full precision. Tolerance: none claimed for a single text; a miss is only a finding if int8 answers the same
+question right.
+Order (the coordinator's): int4 alone first. All questions found: stop, no int8 run. Misses: int8 runs exactly those
+questions (same document, same server settings) and the pairs are listed (int4 miss and int8 hit = a loss of int4; both miss =
+the model's own error).
+Stage A, length 150,000 tokens (the fit of the first request, within 0.3%), text 0 of seed 0, `--hard`: 40 single needles, one
+block of 20, then `combine.py` (24 multi-fact questions on the same document: highest of 4, lowest of 4, three numbers at
+once, which of two is larger). Size: prefill of 150K tokens about 7 min (the NLL run took 7 min per format for 155K), 40
+singles about 10 s each (400 s), block of 20 up to 2 min, 24 combine questions about 10 s each (240 s), server start 1 min:
+about 22 min, stage limit 40 min. Stage B, the longest length int4 gives with the drafter (`--ctx 200000`; the server log says
+how many positions it holds, the length is then 0.97 times that): `combine.py` only (24 questions), about 11 min of prefill
+plus 4 min; no int8 equivalent exists above 155K on this card, so a miss there is read against Stage A.
+Stop: after each stage the card is released. Server: Inkling 2 Mini IQ3_S with the draft model, Lookback off, one sequence,
+`TONA_KV_FORMAT=int4`, binary a1f6fbd0 (clean build), port 8694.

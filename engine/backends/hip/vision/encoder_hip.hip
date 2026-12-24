@@ -1,11 +1,16 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// HIP tower encoder: see encoder_hip.h. Kernels in encoder_hip_kernels.h.
+// HIP tower encoder: see encoder_hip.h. Kernels in media/image/gpu/tower_kernels.h (shared with CUDA).
+#include <hip/hip_runtime.h>
+
+#include <algorithm>
+#include <cstdint>
 #include <format>
 #include <stdexcept>
+#include <utility>
 
 #include "backends/hip/vision/encoder_hip.h"
-#include "backends/hip/vision/encoder_hip_kernels.h"
+#include "media/image/gpu/tower_kernels.h"
 
 #define HIPCHECK(x)                                                                                           \
     do {                                                                                                      \
@@ -22,19 +27,25 @@ class DevBuf {
 public:
     DevBuf() = default;
     explicit DevBuf(size_t bytes) { reset(bytes); }
-    ~DevBuf() { (void)hipFree(p_); }
+    ~DevBuf() { release(); }
     DevBuf(const DevBuf&) = delete;
     DevBuf& operator=(const DevBuf&) = delete;
-    DevBuf(DevBuf&& o) noexcept : p_(o.p_), bytes_(o.bytes_) { o.p_ = nullptr, o.bytes_ = 0; }
+    DevBuf(DevBuf&& o) noexcept : p_(o.p_), bytes_(o.bytes_), owned_(o.owned_) {
+        o.p_ = nullptr, o.bytes_ = 0, o.owned_ = true;
+    }
     DevBuf& operator=(DevBuf&& o) noexcept {
-        std::swap(p_, o.p_), std::swap(bytes_, o.bytes_);
+        std::swap(p_, o.p_), std::swap(bytes_, o.bytes_), std::swap(owned_, o.owned_);
         return *this;
     }
     void reset(size_t bytes) {
-        (void)hipFree(p_);
-        p_ = nullptr;
+        release();
         bytes_ = bytes;
         if (bytes) HIPCHECK(hipMalloc(&p_, bytes));
+    }
+    // Memory of someone else (a range lent by the backend): not freed here
+    void bind(void* p, size_t bytes) {
+        release();
+        p_ = p, bytes_ = bytes, owned_ = false;
     }
     void put(const void* host, size_t bytes) { HIPCHECK(hipMemcpy(p_, host, bytes, hipMemcpyHostToDevice)); }
     template <class T = float>
@@ -44,8 +55,29 @@ public:
     size_t bytes() const { return bytes_; }
 
 private:
+    void release() {
+        if (owned_) (void)hipFree(p_);
+        p_ = nullptr, bytes_ = 0, owned_ = true;
+    }
     void* p_ = nullptr;
     size_t bytes_ = 0;
+    bool owned_ = true;
+};
+
+// Buffers carved one after the other from a range lent by the backend; what does not fit is allocated normally
+class Carve {
+public:
+    Carve(void* base, size_t bytes) : p_(static_cast<uint8_t*>(base)), left_(base ? bytes : 0) {}
+    void get(DevBuf& b, size_t bytes) {
+        const size_t take = (bytes + 255) / 256 * 256;
+        if (bytes == 0 || take > left_) return b.reset(bytes);
+        b.bind(p_, bytes);
+        p_ += take, left_ -= take;
+    }
+
+private:
+    uint8_t* p_;
+    size_t left_;
 };
 
 DevBuf upload_f32(const TensorInfo& t) {
@@ -69,7 +101,7 @@ struct Small {
 void upload_raw(DevBuf& b, const TensorInfo& t) {
     if (t.type != dev::kF32 && t.type != dev::kF16 && t.type != dev::kBF16)
         throw std::runtime_error("tensor " + t.name + " is not F32, F16 or BF16");
-    if (b.bytes() != t.bytes) b.reset(t.bytes);
+    if (b.bytes() < t.bytes) b.reset(t.bytes);
     b.put(t.data, t.bytes);
 }
 
@@ -107,17 +139,27 @@ struct HipEncoder::Impl {
     Mats mm;  // mm0 in .qkv, mm2 in .out
     int mm0_type = 0, mm2_type = 0;
     DevBuf patch_pos;
+    void* scratch = nullptr;  // memory lent by the backend for the next encode calls (Streamed only)
+    size_t scratch_bytes = 0;
 
     Impl(const Mmproj& t, TowerPlacement w) : tower(t), where(w) {
         for (const TowerLayer& l : t.layers()) tiny.push_back(upload_small(l));
         mats.resize(w == TowerPlacement::Resident ? t.layers().size() : 1);
-        if (w == TowerPlacement::Resident)
-            for (size_t i = 0; i < mats.size(); i++) upload_mats(mats[i], t.layers()[i]);
         post_w = upload_f32(*t.post_ln_w), post_b = upload_f32(*t.post_ln_b);
         mm0_b = upload_f32(*t.mm0_b), mm2_b = upload_f32(*t.mm2_b);
-        upload_raw(mm.qkv, *t.mm0_w), upload_raw(mm.out, *t.mm2_w);
         mm0_type = int(t.mm0_w->type);
         mm2_type = int(t.mm2_w->type);
+        // Streamed: no matrix stays on the card between two images; every encode brings them into its own buffers
+        if (w != TowerPlacement::Resident) return;
+        for (size_t i = 0; i < mats.size(); i++) upload_mats(mats[i], t.layers()[i]);
+        upload_raw(mm.qkv, *t.mm0_w), upload_raw(mm.out, *t.mm2_w);
+    }
+    void bind_streamed(Carve& carve);
+    // After an encode: the streamed matrices and the image buffers are gone, a lent range goes back to its owner
+    void release_streamed() {
+        mats[0] = Mats{};
+        mm = Mats{};
+        patch_pos = DevBuf{};
     }
     std::vector<float> run(const Image& resized, const Plan& plan);
 };
@@ -127,12 +169,13 @@ namespace {
 // Scratch buffers of one image
 struct Work {
     DevBuf x, h, qkv, att, up;
-    Work(int n, const TowerDims& d)
-        : x(size_t(n) * d.n_embd * 4),
-          h(size_t(n) * d.n_embd * 4),
-          qkv(size_t(n) * 3 * d.n_embd * 4),
-          att(size_t(n) * d.n_embd * 4),
-          up(size_t(n) * d.n_ff * 4) {}
+    Work(int n, const TowerDims& d, Carve& carve) {
+        carve.get(x, size_t(n) * d.n_embd * 4);
+        carve.get(h, size_t(n) * d.n_embd * 4);
+        carve.get(qkv, size_t(n) * 3 * d.n_embd * 4);
+        carve.get(att, size_t(n) * d.n_embd * 4);
+        carve.get(up, size_t(n) * d.n_ff * 4);
+    }
 };
 
 void layer_norm(const float* x, const DevBuf& w, const DevBuf& b, float* y, int n, const TowerDims& d) {
@@ -155,6 +198,18 @@ void block(const TowerDims& d, int n, const Mats& m, const Small& s, const DevBu
 
 }  // namespace
 
+// The staging buffers of the streamed layers and the merger matrices, sized for the widest layer, in the lent range
+void HipEncoder::Impl::bind_streamed(Carve& carve) {
+    size_t qkv = 0, out = 0, up = 0, down = 0;
+    for (const TowerLayer& l : tower.layers()) {
+        qkv = std::max(qkv, size_t(l.qkv_w->bytes)), out = std::max(out, size_t(l.out_w->bytes));
+        up = std::max(up, size_t(l.up_w->bytes)), down = std::max(down, size_t(l.down_w->bytes));
+    }
+    carve.get(mats[0].qkv, qkv), carve.get(mats[0].out, out), carve.get(mats[0].up, up), carve.get(mats[0].down, down);
+    carve.get(mm.qkv, tower.mm0_w->bytes), carve.get(mm.out, tower.mm2_w->bytes);
+    upload_raw(mm.qkv, *tower.mm0_w), upload_raw(mm.out, *tower.mm2_w);
+}
+
 std::vector<float> HipEncoder::Impl::run(const Image& resized, const Plan& plan) {
     const TowerDims& d = tower.dims();
     if (!dev::attn_grid_valid(plan.grid_w, plan.grid_h)) throw std::invalid_argument("HipEncoder: invalid patch grid");
@@ -163,9 +218,11 @@ std::vector<float> HipEncoder::Impl::run(const Image& resized, const Plan& plan)
     const auto order = patch_positions(plan);
     std::vector<int2> pos(order.size());
     for (size_t i = 0; i < order.size(); i++) pos[i] = {order[i].y, order[i].x};
-    patch_pos.reset(pos.size() * sizeof(int2));
+    Carve carve(scratch, scratch_bytes);
+    if (where == TowerPlacement::Streamed) bind_streamed(carve);
+    carve.get(patch_pos, pos.size() * sizeof(int2));
     patch_pos.put(pos.data(), pos.size() * sizeof(int2));
-    Work w(n, d);
+    Work w(n, d, carve);
     const std::vector<float> x0 = embed_patches(tower, resized, plan);
     w.x.put(x0.data(), x0.size() * 4);
     for (size_t l = 0; l < tower.layers().size(); l++) {
@@ -175,11 +232,13 @@ std::vector<float> HipEncoder::Impl::run(const Image& resized, const Plan& plan)
     layer_norm(w.x.as(), post_w, post_b, w.h.as(), n, d);
     // Merge: 4 consecutive rows are one row of 4 E (the buffers are contiguous), then the 2-layer MLP
     gemm_t<dev::Epilogue::BiasGelu>(mm0_type, {w.h.as(), mm.qkv.as(), mm0_b.as(), w.att.as(), n / 4, 4 * E, 4 * E});
-    DevBuf y(size_t(n / 4) * d.proj_dim * 4);
+    DevBuf y;
+    carve.get(y, size_t(n / 4) * d.proj_dim * 4);
     gemm_t<dev::Epilogue::Bias>(mm2_type, {w.att.as(), mm.out.as(), mm2_b.as(), y.as(), n / 4, d.proj_dim, 4 * E});
     std::vector<float> out(size_t(n / 4) * d.proj_dim);
     HIPCHECK(hipGetLastError());
     HIPCHECK(hipMemcpy(out.data(), y.as(), out.size() * 4, hipMemcpyDeviceToHost));
+    if (where == TowerPlacement::Streamed) release_streamed();
     return out;
 }
 
@@ -187,6 +246,11 @@ HipEncoder::HipEncoder(const Mmproj& tower, TowerPlacement where) : impl_(std::m
 HipEncoder::~HipEncoder() = default;
 
 std::vector<float> HipEncoder::encode(const Image& resized, const Plan& plan) { return impl_->run(resized, plan); }
+
+void HipEncoder::set_scratch(void* base, size_t bytes) {
+    impl_->scratch = base;
+    impl_->scratch_bytes = base ? bytes : 0;
+}
 
 size_t HipEncoder::resident_bytes() const {
     size_t b = 0;

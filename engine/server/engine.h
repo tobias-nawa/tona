@@ -35,7 +35,8 @@ public:
     int64_t max_ctx() const { return gen_.max_ctx(); }
     int64_t kv_fast_ctx() const { return gen_.kv_fast_ctx(); }
     // Image encoder of the loaded tower, once at start before the first request; without one, a job with images fails
-    void set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width);
+    // lend_bytes: what the encoder carves from memory lent by the backend per image (0: it allocates for itself)
+    void set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width, int64_t lend_bytes = 0);
     // Callback invoked asynchronously on sustained critical OS memory pressure while idle.
     void set_pressure_unload(std::function<void()> on_unload);
     // Overrides live OS pressure probing for unit tests (enables the hook even under TONA_DETERMINISTIC=1).
@@ -50,6 +51,16 @@ public:
     // deletion is still done when they have).
     std::optional<ForgetCounts> forget(uint64_t tag, bool all, std::chrono::milliseconds wait);
     IdleRecalibrator* idle_recalibrator() { return recal_.get(); }
+
+    // The card for work that is no chat (the page reader), engine_card.cpp. `fn` runs on the engine thread between two
+    // passes with the backend, and only while no chat runs or waits; false: it did not run because a chat has the
+    // engine (or the engine stopped). A call is served at once when no chat waits, so a chat that arrives meanwhile
+    // waits for one call at most.
+    bool run_on_card(const std::function<void(backend::Backend&)>& fn);
+    // `drop` runs on the engine thread before a queued chat is admitted: whoever borrowed device memory gives it back
+    void on_chat_waiting(std::function<void()> drop);
+    // Blocks up to `max` until no chat runs or waits; true: none does
+    bool wait_no_chat(std::chrono::milliseconds max);
 
 private:
     // A running request: up to seqs() at once, each in its own slot; output piece by piece
@@ -94,6 +105,8 @@ private:
     std::shared_ptr<Job> pop_slice_admit(const Job& prefilling, int best_act_prio);
     void admit_at_slice_boundary(const Job& prefilling);
     bool prefill_job(Job& j, const std::vector<int>& busy);
+    void admit_failed(Job& j, const std::exception& e, const std::vector<int>& busy);
+    void requeue_job(Job& j);  // back to the head of the queue: no slot has memory for it now
     bool prefill_failed(Job& j, const std::exception& e, bool had_slot);
     PrefillInfo prefill_with_images(Job& j);
     bool interrupted(const Job& j);
@@ -102,6 +115,7 @@ private:
     void finish_warm(Job& j);
     void start_generation(std::shared_ptr<Job> jp);
     bool on_token(Act& a, int32_t t);
+    void log_token(Job& j, const TokenLogprob& t);
     void finish(Act& a);
     void record(const Job& j, double tpp);
     std::string decode_diag(const Act& a) const;
@@ -134,6 +148,8 @@ private:
     void cleanup_prefills();
     void init_idle_recal();
     void serve_forgets();
+    void serve_card_calls();
+    bool chat_busy_locked() const { return !q_.empty() || !cur_.empty(); }
     bool recal_active() const;
     void run_idle_housekeeping();
     void mark_recal_busy();
@@ -152,6 +168,9 @@ private:
     std::condition_variable cv_;
     std::deque<std::shared_ptr<Job>> q_;
     std::vector<std::shared_ptr<Job>> cur_;  // running or parked right now (under mu_)
+    struct CardCall;
+    std::vector<std::shared_ptr<CardCall>> card_calls_;  // under mu_
+    std::function<void()> chat_waiting_hook_;            // under mu_
     struct ForgetReq;
     std::vector<std::shared_ptr<ForgetReq>> forgets_;  // under mu_
     mem_pressure::OsMonitor pressure_mon_;             // engine thread only

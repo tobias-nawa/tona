@@ -21,6 +21,7 @@ if(NOT WIN32)  # parent_watch.h is POSIX only: on Windows the supervisor's job e
     tona_unit_test(parent_watch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_parent_watch.cpp LIBS ${TONA_THREAD_LIB})
 endif()
 tona_unit_test(unknown_env SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_unknown_env.cpp)
+tona_unit_test(env_alias SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_env_alias.cpp)
 tona_unit_test(vram_in_use SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_vram_in_use.cpp)
 tona_unit_test(stall SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_stall.cpp)
 tona_unit_test(progress SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_progress.cpp ${CMAKE_CURRENT_LIST_DIR}/progress.cpp

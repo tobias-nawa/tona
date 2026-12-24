@@ -134,6 +134,8 @@ struct GpuOffer {
     int64_t available = 0;
     GpuArena arena;
     std::function<GpuParts(const ReaderBuild&)> build;
+    std::function<size_t(const ReaderBuild&)> bytes;  // the arena the builder needs for the placement of the build
+    std::shared_ptr<class GpuHost> host;  // set: the memory is lent per use (gpu_host.h) and `arena` is not used
 };
 
 // The CPU engine for everything the parts do not take (embedding rows always), the parts for the rest.

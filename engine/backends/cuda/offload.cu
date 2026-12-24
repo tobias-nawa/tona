@@ -4,11 +4,11 @@
 #include <chrono>
 #include <cstring>
 
+#include "backends/cuda/diag/route_trace.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/offload.h"
 #include "backends/cuda/offload_split.h"
 #include "backends/cuda/prefetch_filter.h"
-#include "backends/cuda/route_trace.h"
 #include "base/env.h"
 
 namespace tona::cuda {
@@ -56,6 +56,7 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     caches_.reserve(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_per_layer());
+        w_.expert_seed().seed_cache(caches_.back(), l);
     }
     const size_t B = backend::BMAX;
     const size_t nu = h_.n_expert_used;
@@ -68,7 +69,7 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     h_work_.alloc(3 * work_cap_ * sizeof(int));
     h_cpu_fix_.alloc(B * d * sizeof(int64_t));
     la_.init(B, h_.n_expert);
-    pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", kPrefetchOrnith));
+    pf_max_ = static_cast<int>(env::integer("TONA_PREFETCH", kPrefetchOrnith));
     if (env::integer("TONA_CUDA_PREFETCH_GATE", 1) == 0) pf_gate_.disable();
     pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
     pf_mask_.assign(h_.n_expert, 0);

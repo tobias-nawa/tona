@@ -3,17 +3,14 @@
 // Generation for the server: megakernel with speculation (greedy or sampled), prompt in passes of 4 tokens.
 // Reuse across requests:
 // - if the new prompt continues the accepted tokens, generation continues there;
-// - otherwise the checkpoint from the end of the previous prompt is loaded if the new prompt starts with it (agents
-//   resend the whole history, and the answer is often tokenized differently the second time);
+// - otherwise the checkpoint of the previous prompt's end when the new prompt starts with it (agents resend history);
 // - otherwise a conversation stashed in RAM whose prompt end the new prompt continues; the running conversation is
 //   stashed first. Up to TONA_PROMPT_SLOTS conversations (default 16 including the running one; usually bounded by
-//   TONA_PROMPT_RAM_GB). Eviction takes what was never fetched again first, then the longest unused (after Marconi,
-//   arXiv 2411.19379);
+//   TONA_PROMPT_RAM_GB). Eviction: never fetched again first, then the longest unused (Marconi 2411.19379);
 // - otherwise from scratch (the running conversation is stashed).
 // Intermediate checkpoint: if at least 4,096 tokens would have to be computed before the start of the last message, a
 // checkpoint is stashed there. With TONA_PROMPT_CACHE=<dir> checkpoints also go to the SSD and survive a restart
-// (TONA_PROMPT_CACHE_GB, default 16; the oldest drop out). Meant for requests with a long fixed start and a changing
-// end: Claude Code's auto-mode reviewer sends ~30K tokens of rules, then the growing action log in one message.
+// (TONA_PROMPT_CACHE_GB, default 16; the oldest drop out).
 #pragma once
 
 #include <algorithm>
@@ -55,6 +52,7 @@
 #include "server/sample/logit_shaping.h"
 #include "server/sampling.h"
 #include "server/scheduler/pass_cost_model.h"
+#include "server/scheduler/slot_availability.h"
 #include "server/schema/json_schema.h"
 #include "server/signals/loop_guard.h"
 #include "server/suffix.h"
@@ -98,6 +96,7 @@ struct Stream {
     backend::MtpPick ch_pk;
     std::function<bool(int32_t)> on_token;
     Sampling smp;
+    LogprobTrail lp;                       // only with logprobs: of `last`, and of blk[1..a] and next of this pass
     TokenHistory hist;                     // answer tokens so far, for the penalties (empty without them)
     std::unordered_set<uint64_t> wm_seen;  // contexts marked so far
     std::mt19937_64 rng;
@@ -177,7 +176,7 @@ public:
     // Park a stream between passes (state to RAM or SSD, slot released; false: it stays), and resume it on a free slot
     bool park_stream(Stream& s, ParkedSnap& out);
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
-    int seqs() const { return backend_.seqs(); }
+    int seqs() const { return avail_.usable(backend_.seqs()); }  // slots with storage or able to get it
     void use_slot(int s) { backend_.use_slot(s); }
     void restore_slot(int slot) noexcept;              // for scope guards: use_slot can throw, a destructor must not
     bool idle_tick() { return backend_.vram_tick(); }  // engine thread, no request running
@@ -307,10 +306,10 @@ private:
         size_t done;
         bool logits;
     };
-    // The n tokens like split_run (run_split.h) says: prefill, then passes of 4 tokens through forward writing the
-    // drafter context along. final = false: a checkpoint inside the prompt, no forward token
+    // The n tokens as split_run (run_split.h) says: prefill, then 4-token passes; final = false: a checkpoint
     RunResult run_prompt(const int32_t* ids, size_t n, bool final = true, bool force = false);
     size_t prefill_slices(const int32_t* ids, size_t m);
+    void hand_over(double window_ms);
     size_t warm_cut(const std::vector<int32_t>& prompt) const;
     void store_warm(PrefillInfo& info, bool logits);
     Source find_source(const std::vector<int32_t>& prompt) const;
@@ -326,7 +325,8 @@ private:
     size_t save_seam(const std::vector<int32_t>& prompt) const;
     size_t checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, CkKind kind, PrefillInfo& info);
     size_t write_checkpoints(const std::vector<int32_t>& prompt, size_t from, const CheckpointPlan& plan,
-                             PrefillInfo& info);
+                             PrefillInfo& info, bool after_fork);
+    bool after_head(const Source& src) const;  // the reused tokens are a fork checkpoint (a head)
     void finish_prefill_segment(PrefillSession& s);
     bool touch_stashed(const std::vector<int32_t>& t, const std::vector<backend::ImageTag>& images, bool ckpt);
     static bool replaceable_by(const Stashed& s, bool tail, bool hint);
@@ -418,7 +418,7 @@ private:
     void log_pass(const Stream& s, int accepted, double ms_fw) const;
     void update_block_size(Stream& s, int accepted);
     bool emit_accepted(Stream& s, int accepted);
-    bool emit_token(Stream& s, int32_t t);  // to the client, through the loop guard; false ends the stream
+    bool emit_token(Stream& s, int32_t t, const TokenLogprob* lp = nullptr);  // to the client; false ends
     void finish(Stream& s);
     void others_expectation(const std::vector<Stream*>& go, size_t i, int& n_o, double& e_o) const;
     void run_chains(const std::vector<Stream*>& chains, size_t n_go, int cap,
@@ -440,11 +440,12 @@ private:
     std::vector<backend::ImageTag> want_images_;                   // images of the prompt being prefilled
     std::vector<backend::ImageTag> slot_images_[backend::SMAX];    // images among the tokens of each slot
     std::vector<int32_t> stops_;                                   // end tokens
-    watermark::GateTables wm_tables_;        // reasoning, tool call and code fence tokens of the vocabulary
-    schema::VocabIndex schema_vocab_;        // lazily built on first constrained response_format request
-    std::vector<int32_t> think_force_;       // closing text when the thinking budget is reached, ends with </think>
-    std::vector<int32_t> ephemeral_suffix_;  // trailing generation-prompt tokens stripped on follow-up turns
-    uint64_t slot_used_[backend::SMAX] = {};
+    watermark::GateTables wm_tables_;         // reasoning, tool call and code fence tokens of the vocabulary
+    schema::VocabIndex schema_vocab_;         // lazily built on first constrained response_format request
+    std::vector<int32_t> think_force_;        // closing text when the thinking budget is reached, ends with </think>
+    std::vector<int32_t> ephemeral_suffix_;   // trailing generation-prompt tokens stripped on follow-up turns
+    uint64_t slot_used_[backend::SMAX] = {};  // use clock per slot
+    SlotAvailability avail_;                  // slots whose storage could not be made are out until the server is idle
     int64_t probe_ = 0;
     // Acceptance probabilities of the drafts, calibrated online (TONA_DRAFT_CALIB=0: raw). One per mode, because with
     // sampling a draft is accepted only with p(d) instead of always when it is the argmax: [0] greedy, [1] sampling

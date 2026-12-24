@@ -169,8 +169,8 @@ void test_resident_and_offload_plan() {
     EXPECT(op.pin_experts && op.host_embd && op.pinned_ram_bytes == wp.experts + wp.embedding);
     EXPECT(op.borrow_prefill_scratch && test_early_bank::borrow_ok(op, wp, hp, 2));
 
-    // Tight RAM cap disables pinning cleanly
-    lim.ram_cap_bytes = 12ull * 1024 * 1024 * 1024;
+    // A RAM cap that leaves nothing after the headroom disables pinning
+    lim.ram_cap_bytes = cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority);
     const OffloadPlan no_pin = plan_offload_vram(wp, hp, l, lim);
     EXPECT(no_pin.dense_fits && !no_pin.pin_experts && !no_pin.host_embd && no_pin.pinned_ram_bytes == 0);
 

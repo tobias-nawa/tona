@@ -16,11 +16,13 @@
 #include "core/context_plan.h"
 #include "core/flow.h"
 #include "core/memory/kv_rows.h"
+#include "core/memory/start_terms.h"
 #include "core/memory/unified_pool.h"
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"
+#include "core/setup/second_chat_plan.h"
 #include "models/inkling/vram_geometry.h"
 #include "testing/test_support.h"
 
@@ -44,12 +46,11 @@ in::Settings settings(const std::string& backend, const std::string& model, doub
     return s;
 }
 
-// Graphics memory the engine has left for experts after the dense weights, the conversations' state and their cache
+// Graphics memory left for experts after the dense weights, the agents' state and cache (a stepped cache: one copy)
 double expert_room_gb(const in::Settings& s) {
     const in::ModelMemoryProfile& mem = in::model_memory_of(s.model);
-    // the context the engine gives, not the one asked for
-    const double kv =
-        s.seqs * in::kv_expected_ctx(s.backend, s) * in::kv_bytes_per_pos(s.backend, s.model, s.drafter) / GB;
+    const double kv = in::kv_full_copies(s.backend, s.model, s.seqs) * in::kv_expected_ctx(s.backend, s) *
+                      in::kv_bytes_per_pos(s.backend, s.model, s.drafter) / GB;
     return s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * mem.vram_seq_gb - kv;
 }
 
@@ -185,7 +186,7 @@ void test_measured_16gb_card() {
     // memory the hardware reports and the engine's own reserve
     in::Hardware h = pc(false, 16);
     // the engine's 17.02 GB are free after its runtime loaded: the card the setup sees holds that runtime as well
-    h.gpus[0].vram_total = static_cast<int64_t>(17.17e9) + tona::inkling::kHipRuntimeBytes;
+    h.gpus[0].vram_total = static_cast<int64_t>(17.17e9) + tona::backend::kHipRuntimeBytes;
     h.gpus[0].vram_used = static_cast<int64_t>(0.15e9);
     const in::Module* m = in::find_module(h);
     EXPECT(m != nullptr);
@@ -198,8 +199,7 @@ void test_measured_16gb_card() {
         s.drafter = c.drafter ? in::default_drafter(s.model, s) : "none";
         EXPECT(c.drafter == (s.drafter != "none"));
         const double got = static_cast<double>(in::kv_engine_ctx("hip", s, 262144, c.row));
-        // below what the engine gave, by at most 5 %: the fit takes 78 to 85 MiB of positions off the plan since these
-        // starts, and the setup counts it (kHipPlanShortfallBytes), so it is never above
+        // below what the engine gave, by at most 5 %: the setup counts the fit's unused arena ends, so never above
         EXPECT(got <= static_cast<double>(c.measured) && got >= 0.95 * static_cast<double>(c.measured));
     }
 }
@@ -220,13 +220,13 @@ void test_inkling_default_format_per_platform() {
         int64_t int4_full_request, int8_full_request, planned_int4;
     };
     // "auto" (the setup's default): the engine takes the context at which every expert fits (or the smallest offered
-    // one) plus what 2.9 % of decode speed pays for on top of the loss there, priced per layer and visit on the card's
-    // memory and link (vram_plan.h plan_exact_context), and never less than a smaller card gets
-    // Windows plans with 124 MiB of runtime memory (13 + 111), Linux with 169 MiB (kHipRuntimeBytes) and the fit's 104
-    constexpr bool win = tona::inkling::kHipLateRuntimeBytes > 0;
-    const Want want[] = {{8, win ? 91663 : 90827, win ? 79967 : 79689, 262144},
-                         {12, win ? 114004 : 112226, 94270, 262144},
-                         {16, 262144, win ? 211569 : 204633, 262144},
+    // one) plus what kContextLossShare of decode speed pays for on top of the loss there, priced per layer and visit on
+    // the memory and link (vram_plan.h plan_exact_context), and never less than a smaller card gets Windows plans with
+    // 124 MiB of runtime memory (13 + 111), Linux with 169 MiB (kHipRuntimeBytes) and the fit's 104
+    constexpr bool win = tona::backend::kHipLateRuntimeBytes > 0;
+    const Want want[] = {{8, win ? 148851 : 148137, win ? 114452 : 114333, 262144},
+                         {12, win ? 205854 : 204105, win ? 142443 : 141708, 262144},
+                         {16, 262144, 262144, 262144},
                          {24, 262144, 262144, 262144},
                          {32, 262144, 262144, 262144}};
     for (const Want& w : want) {

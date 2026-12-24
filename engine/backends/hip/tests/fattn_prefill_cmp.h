@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstring>
+#include <string>
 
 namespace {
 
@@ -36,12 +37,12 @@ struct PrefillBuffers {
             1.0f / std::sqrt((float)s.cfg.hd)} {}
 };
 
-// Same bits from the wave kernel and both tile kernels
+// Same bits from the wave kernel and both tile kernels. A difference names the kernels that differ from the first.
 bool cmp_prefill(const Shape& s, const RandomCache& cache, int64_t pos0, int tokens) {
     PrefillBuffers b(s, cache, pos0, tokens);
     const size_t n = (size_t)tokens * s.os();
     std::vector<_Float16> ref;
-    bool same = true;
+    std::string differ;
     for (FattnPrefillKernel k :
          {FattnPrefillKernel::multi_tile, FattnPrefillKernel::single_tile, FattnPrefillKernel::wave}) {
         CHECK(hipMemset(b.o.get(), 0xff, n * 2));
@@ -49,10 +50,36 @@ bool cmp_prefill(const Shape& s, const RandomCache& cache, int64_t pos0, int tok
         CHECK(hipDeviceSynchronize());
         const auto got = download<_Float16>(b.o, n);
         if (ref.empty()) ref = got;
-        same = same && std::memcmp(got.data(), ref.data(), n * 2) == 0;
+        if (std::memcmp(got.data(), ref.data(), n * 2) != 0)
+            differ += k == FattnPrefillKernel::single_tile ? " single_tile" : " wave";
     }
-    printf("prefill bits hd %3d nh %2d nkv %d pos0 %6lld x %4d tokens: wave = tiles: %s\n", s.cfg.hd, s.nh, s.nkv,
-           (long long)pos0, tokens, same ? "yes" : "NO");
+    printf("prefill bits hd %3d nh %2d nkv %d pos0 %6lld x %4d tokens: wave = tiles: %s%s\n", s.cfg.hd, s.nh, s.nkv,
+           (long long)pos0, tokens, differ.empty() ? "yes" : "NO, differ from multi_tile:", differ.c_str());
+    return differ.empty();
+}
+
+// One pass over all tokens against two passes (the first n1 tokens, then the rest on the cache they filled): a token
+// must get the same bits whatever the pass boundary is, for the kernel the engine uses (the wave kernel).
+bool cmp_split(const Shape& s, const RandomCache& cache, int64_t pos0, int tokens, int n1) {
+    PrefillBuffers b(s, cache, pos0, tokens);
+    const size_t n = (size_t)tokens * s.os(), n_first = (size_t)n1 * s.os();
+    CHECK(hipMemset(b.o.get(), 0xff, n * 2));
+    if (!gpu::launch_fattn_prefill(b.a, nullptr, FattnPrefillKernel::wave)) return false;
+    CHECK(hipDeviceSynchronize());
+    const auto whole = download<_Float16>(b.o, n);
+    CHECK(hipMemset(b.o.get(), 0xff, n * 2));
+    gpu::FattnPrefillArgs first = b.a, rest = b.a;
+    first.n_tokens = n1;
+    rest.q += n_first, rest.o += n_first, rest.pos0 += n1, rest.n_tokens = tokens - n1;
+    if (rest.gate) rest.gate += n_first;
+    if (!gpu::launch_fattn_prefill(first, nullptr, FattnPrefillKernel::wave) ||
+        !gpu::launch_fattn_prefill(rest, nullptr, FattnPrefillKernel::wave))
+        return false;
+    CHECK(hipDeviceSynchronize());
+    const auto split = download<_Float16>(b.o, n);
+    const bool same = std::memcmp(whole.data(), split.data(), n * 2) == 0;
+    printf("prefill split hd %3d nh %2d nkv %d pos0 %6lld x %4d tokens in %d + %d: one pass = two passes: %s\n",
+           s.cfg.hd, s.nh, s.nkv, (long long)pos0, tokens, n1, tokens - n1, same ? "yes" : "NO");
     return same;
 }
 
@@ -65,6 +92,12 @@ bool cmp_all() {
             for (const auto& c :
                  {std::pair<int64_t, int>{0, 1}, {0, 75}, {100, 130}, {5000, 33}, {0, 1000}, {3000, 4097}})
                 ok = cmp_prefill(s, cache, c.first, c.second) && ok;
+        }
+    for (const auto& cfg : {kOrnith, kBolt})
+        for (int nh : {2, 16, 32}) {
+            const Shape s{cfg, nh, 2};
+            RandomCache cache(12000, s.nkv, cfg.hd, 77);
+            for (const int n1 : {1, 7, 100, 1000}) ok = cmp_split(s, cache, 3000, 1100, n1) && ok;
         }
     printf(ok ? "prefill bits all equal\n" : "prefill bits DIFFER\n");
     return ok;

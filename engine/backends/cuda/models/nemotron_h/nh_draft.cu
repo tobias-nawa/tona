@@ -36,7 +36,7 @@ size_t NhDrafter::estimate_bytes(const Gguf& draft) {
     for (const TensorInfo& t : draft.tensors()) b += t.bytes;
     const size_t taps = draft.get_int_array("dflash.target_layers").size();
     const size_t d = draft.get_uint("dflash.embedding_length");
-    return b + (size_t)kWindow * taps * d * sizeof(float) + (96ull << 20);  // 96 MiB: scratch, logits, rings
+    return nh_drafter_estimate(b, taps, d);
 }
 
 namespace {

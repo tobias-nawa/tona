@@ -14,6 +14,7 @@
 #include "backends/cuda/kernels/ik_attn.h"
 #include "backends/cuda/kernels/ik_attn_tc_check.h"
 #include "backends/cuda/kernels/nh_fattn_128.h"
+#include "base/env.h"
 
 namespace tona::cuda {
 
@@ -79,19 +80,62 @@ __device__ inline void ik_tc_load_kv(const IkAttnArgs& a, const uint16_t* cache,
 // int8 values that are dequantized to F16 first, and uses the same function for the address, so the two caches give
 // byte-identical tiles; the order of the 8 values inside the chunk is the order of the dims (ik_kv8_load4 at c8 and
 // c8 + 4). test_cuda_ik_tile checks this with a distinct value for every key and dim.
-// Eight values of one key are dequantized to F16 and stored in the swizzled place. A plain store, not cp.async: the
+// A tile from the int8 cache in two steps, so a kernel can issue the loads of the next tile before the products of the
+// current one and convert and store them after: fetch keeps the raw words (4 dims and their scale, two per 8 dims) of
+// the chunks this thread owns in registers, store dequantizes them to F16 and writes them to the swizzled place. The
+// values and the arithmetic are those of one step, so the tile is byte-identical. A plain store, not cp.async: the
 // wait and the barrier after it make the tile visible the same way.
+template <int Threads>
+struct IkRawTile {
+    static constexpr int kIters = (kIkTcKeys * 16 + Threads - 1) / Threads;
+    IkKv8x4 lo[kIters], hi[kIters];
+};
+
+template <class Fm, int Threads>
+__device__ inline void ik_tc_fetch_kv8(const IkAttnArgs& a, bool is_v, int64_t kv_base, int cnt, int kvh,
+                                       IkRawTile<Threads>& raw) {
+    const tona::kv8::RowShape shape{a.n_head_kv, a.head_dim};
+#pragma unroll
+    for (int it = 0; it < IkRawTile<Threads>::kIters; ++it) {
+        const int idx = threadIdx.x + it * Threads, r = idx >> 4, c8 = (idx & 15) << 3;
+        raw.lo[it] = {0u, 0.0f};
+        raw.hi[it] = {0u, 0.0f};
+        if (idx < kIkTcKeys * 16 && r < cnt) {
+            const uint8_t* row = a.kv8 + (kv_base + r) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim, ik_fmt<Fm>());
+            raw.lo[it] = ik_kv8_load4<Fm>(row, shape, kvh, is_v, c8);
+            raw.hi[it] = ik_kv8_load4<Fm>(row, shape, kvh, is_v, c8 + 4);
+        }
+    }
+}
+
+template <int Threads>
+__device__ inline void ik_tc_store_kv8(const IkRawTile<Threads>& raw, int cnt, __half* tile) {
+#pragma unroll
+    for (int it = 0; it < IkRawTile<Threads>::kIters; ++it) {
+        const int idx = threadIdx.x + it * Threads, r = idx >> 4, c8 = (idx & 15) << 3;
+        if (idx >= kIkTcKeys * 16) continue;
+        uint4 out = make_uint4(0u, 0u, 0u, 0u);
+        if (r < cnt) {
+            const float4 f0 = ik_kv8_float4(raw.lo[it]), f1 = ik_kv8_float4(raw.hi[it]);
+            __half2 h[4] = {__floats2half2_rn(f0.x, f0.y), __floats2half2_rn(f0.z, f0.w), __floats2half2_rn(f1.x, f1.y),
+                            __floats2half2_rn(f1.z, f1.w)};
+            out = *reinterpret_cast<const uint4*>(h);
+        }
+        *reinterpret_cast<uint4*>(&tile[kern::tc_swz128(r, c8)]) = out;
+    }
+}
+
+// Both steps in one, for any number of threads (the first K tile of a block, and the tile test)
 template <class Fm>
 __device__ inline void ik_tc_load_kv8(const IkAttnArgs& a, bool is_v, int64_t kv_base, int cnt, int kvh, __half* tile) {
+    const tona::kv8::RowShape shape{a.n_head_kv, a.head_dim};
     for (int idx = threadIdx.x; idx < kIkTcKeys * 16; idx += blockDim.x) {
         const int r = idx >> 4, c8 = (idx & 15) << 3;
         uint4 out = make_uint4(0u, 0u, 0u, 0u);
         if (r < cnt) {
-            const tona::kv8::RowShape shape{a.n_head_kv, a.head_dim};
             const uint8_t* row = a.kv8 + (kv_base + r) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim, ik_fmt<Fm>());
-            const IkKv8x4 lo = ik_kv8_load4<Fm>(row, shape, kvh, is_v, c8);
-            const IkKv8x4 hi = ik_kv8_load4<Fm>(row, shape, kvh, is_v, c8 + 4);
-            const float4 f0 = ik_kv8_float4(lo), f1 = ik_kv8_float4(hi);
+            const float4 f0 = ik_kv8_float4(ik_kv8_load4<Fm>(row, shape, kvh, is_v, c8));
+            const float4 f1 = ik_kv8_float4(ik_kv8_load4<Fm>(row, shape, kvh, is_v, c8 + 4));
             __half2 h[4] = {__floats2half2_rn(f0.x, f0.y), __floats2half2_rn(f0.z, f0.w), __floats2half2_rn(f1.x, f1.y),
                             __floats2half2_rn(f1.z, f1.w)};
             out = *reinterpret_cast<const uint4*>(h);
@@ -200,6 +244,37 @@ __device__ inline void ik_tc_store(const IkAttnArgs& a, int qi_base, int h, int 
     }
 }
 
+// Start the load of K (is_v false) or V of a tile: raw words into registers (int8 cache) or cp.async (F16 cache)
+struct IkTileSpan {
+    int64_t base;  // first key
+    int cnt;       // keys in the tile
+};
+
+template <class Fm, int Threads>
+__device__ inline void ik_tc_start_tile(const IkAttnArgs& a, bool is_v, IkTileSpan sp, int kvh, IkRawTile<Threads>& raw,
+                                        __half* tile) {
+    if (a.kv8 && a.kv8_ahead)
+        ik_tc_fetch_kv8<Fm, Threads>(a, is_v, sp.base, sp.cnt, kvh, raw);
+    else
+        ik_tc_load_tile<Fm>(a, is_v, sp.base, sp.cnt, kvh, tile);
+}
+
+// Convert and store the tile fetched by ik_tc_start_tile (the F16 cache and the one-step loader have nothing to store)
+template <int Threads>
+__device__ inline void ik_tc_land_tile(const IkAttnArgs& a, const IkRawTile<Threads>& raw, int cnt, __half* tile) {
+    if (a.kv8 && a.kv8_ahead) ik_tc_store_kv8<Threads>(raw, cnt, tile);
+}
+
+// Q of the warp's 16 queries and its bias rows from shared memory into registers
+template <int HG>
+__device__ inline void ik_tc_q_frags(IkTcSmem<HG>& s, int warp, int lane, uint32_t (&qf)[8][4], uint32_t (&ra)[4]) {
+#pragma unroll
+    for (int k = 0; k < 8; ++k)
+        kern::tc_ldm_x4(
+            qf[k], kern::tc_smem_u32(&s.q()[kern::tc_swz128(warp * 16 + (lane & 15), k * 16 + ((lane >> 4) << 3))]));
+    kern::tc_ldm_x4(ra, kern::tc_smem_u32(&s.r[(warp * 16 + (lane & 15)) * 16 + ((lane >> 4) << 3)]));
+}
+
 template <int HG, class Fm>
 static __global__ void __launch_bounds__(64 * HG, 2) k_ik_attn_tc(IkAttnArgs a) {
     extern __shared__ __align__(16) unsigned char smem_raw[];
@@ -211,11 +286,7 @@ static __global__ void __launch_bounds__(64 * HG, 2) k_ik_attn_tc(IkAttnArgs a) 
     ik_tc_load_q<HG>(a, q_base, kvh * HG, s);
     __syncthreads();
     uint32_t ra[4], qf[8][4];
-#pragma unroll
-    for (int k = 0; k < 8; ++k)
-        kern::tc_ldm_x4(
-            qf[k], kern::tc_smem_u32(&s.q()[kern::tc_swz128(warp * 16 + (lane & 15), k * 16 + ((lane >> 4) << 3))]));
-    kern::tc_ldm_x4(ra, kern::tc_smem_u32(&s.r[(warp * 16 + (lane & 15)) * 16 + ((lane >> 4) << 3)]));
+    ik_tc_q_frags<HG>(s, warp, lane, qf, ra);
     __syncthreads();  // Q is in registers: kv and band are free
     IkTcRows rw;
     const int qi_base = q_base + qhalf * 16;
@@ -229,30 +300,39 @@ static __global__ void __launch_bounds__(64 * HG, 2) k_ik_attn_tc(IkAttnArgs a) 
     const int64_t lo_q = pos0 + q_base, hi_q = pos0 + min(a.n_tok, q_base + kIkTcQ) - 1;
     const int64_t kv_start = a.window ? (lo_q - a.window + 1 > 0 ? lo_q - a.window + 1 : 0) : 0, kv_end = hi_q + 1;
     const int64_t n_tiles = (kv_end - kv_start + kIkTcKeys - 1) / kIkTcKeys;
-    // K and V of a tile are fetched while the other half of the previous tile computes: K (next) during PV, V during QK
+    // K and V of a tile are fetched while the other half of the previous tile computes: K (next) during PV, V during
+    // QK. The F16 cache goes through cp.async. The int8 cache is dequantized on the way, so its raw words are loaded
+    // into registers before the products and converted and stored after them: the load latency hides behind the
+    // products (the same values and arithmetic as one step, byte-identical tiles).
+    constexpr int kThreads = 64 * HG;
+    IkRawTile<kThreads> raw;
+    const auto first_cnt = (int)(kv_end - kv_start < kIkTcKeys ? kv_end - kv_start : kIkTcKeys);
     ik_tc_load_rb(a, lo_q - kv_start, s.rb);
-    ik_tc_load_tile<Fm>(a, false, kv_start, (int)(kv_end - kv_start < kIkTcKeys ? kv_end - kv_start : kIkTcKeys), kvh,
-                        s.k);
+    ik_tc_load_tile<Fm>(a, false, kv_start, first_cnt, kvh, s.k);
     for (int64_t t = 0; t < n_tiles; ++t) {
         const int64_t kv_base = kv_start + t * kIkTcKeys;
         const int cnt = (int)(kv_end - kv_base < kIkTcKeys ? kv_end - kv_base : kIkTcKeys);
         ik_tc_wait_loads();
         __syncthreads();  // K and the bias rows of this tile are in; every warp is done with the previous PV
-        ik_tc_load_tile<Fm>(a, true, kv_base, cnt, kvh, s.v);
+        ik_tc_start_tile<Fm, kThreads>(a, true, {kv_base, cnt}, kvh, raw, s.v);
         float sc[4][4];
         ik_tc_qk(qf, s.k, lane, sc);
         ik_tc_band(ra, s.rb, s.band[warp], qhalf, lane);
         ik_tc_scores(a, s.band[warp], rw, kv_base, lane, sc);
+        ik_tc_land_tile<kThreads>(a, raw, cnt, s.v);
         ik_tc_wait_loads();
         __syncthreads();  // V is in; every warp is done with K and the bias rows
-        if (t + 1 < n_tiles) {
-            const int64_t nb = kv_base + kIkTcKeys;
-            ik_tc_load_tile<Fm>(a, false, nb, (int)(kv_end - nb < kIkTcKeys ? kv_end - nb : kIkTcKeys), kvh, s.k);
+        const bool more = t + 1 < n_tiles;
+        const int64_t nb = kv_base + kIkTcKeys;
+        const int ncnt = (int)(kv_end - nb < kIkTcKeys ? kv_end - nb : kIkTcKeys);
+        if (more) {
+            ik_tc_start_tile<Fm, kThreads>(a, false, {nb, ncnt}, kvh, raw, s.k);
             ik_tc_load_rb(a, lo_q - nb, s.rb);
         }
         uint32_t p_frag[2][4];
         kern::tc_softmax_pack_128(sc, m_max, l_sum, o, p_frag);
         kern::tc_pv_gemm_128(p_frag, s.v, lane, o);
+        if (more) ik_tc_land_tile<kThreads>(a, raw, ncnt, s.k);
     }
     ik_tc_store<HG>(a, qi_base, h, gid, tid, l_sum, o);
 }
@@ -297,7 +377,10 @@ inline void launch_ik_attention_tc_fmt(const IkAttnArgs& a, cudaStream_t s) {
     }
 }
 
-inline void launch_ik_attention_tc(const IkAttnArgs& a, cudaStream_t s) {
+// TONA_IK_AHEAD=0 turns the registers-ahead loading of the int8 tiles off (test switch for the speed pair)
+inline void launch_ik_attention_tc(IkAttnArgs a, cudaStream_t s) {
+    static const bool ahead = tona::env::integer("TONA_IK_AHEAD", 1) != 0;
+    a.kv8_ahead = ahead;
     if (ik_inkling_kv_kind(a.kv8 != nullptr, a.kv8_fmt) == IkKvKind::i4)
         launch_ik_attention_tc_fmt<IkFmtI4>(a, s);
     else
