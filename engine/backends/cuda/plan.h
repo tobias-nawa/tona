@@ -295,15 +295,21 @@ inline size_t cuda_host_headroom_bytes(size_t total_ram_bytes, backend::Priority
     return std::max(kMinHeadroom, res_gb > 0.0 ? static_cast<size_t>(res_gb * 1e9) : size_t{0});
 }
 
+// Host RAM the pinned experts (or cold KV cells) may take (backend::host_pin_budget); `partial_pin`: the smaller floor
+inline size_t cuda_host_room_bytes(const OffloadLimits& lim, bool partial_pin) {
+    const double headroom = static_cast<double>(cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority));
+    return static_cast<size_t>(backend::host_pin_budget(static_cast<double>(lim.free_ram_bytes),
+                                                        static_cast<double>(lim.ram_cap_bytes), headroom,
+                                                        backend::host_own_bytes(partial_pin)));
+}
+
 // `pieces`: the model pins its experts layer by layer (HostExpsTier), so the tier starts with as many layers as the RAM
 // budget holds instead of none; the other models pin all experts or none
 inline void plan_host_tier(const WeightPlan& wp, const OffloadLimits& lim, OffloadPlan& p, bool pieces = false) {
     if (p.resident || wp.experts == 0) return;
-    const size_t headroom = cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority);
-    size_t avail_ram = lim.free_ram_bytes;
-    if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
-    if (avail_ram <= headroom) return;
-    const size_t budget = avail_ram - headroom;
+    const size_t full_room = cuda_host_room_bytes(lim, false);
+    const size_t budget = wp.experts <= full_room || !pieces ? full_room : cuda_host_room_bytes(lim, true);
+    if (budget == 0) return;
     if (wp.experts <= budget) {
         p.pin_experts = true;
         p.pin_expert_bytes = wp.experts;
@@ -342,11 +348,7 @@ inline bool try_plan_resident(const WeightPlan& wp, size_t state_kv, size_t stat
     if (base + mtp_b + wp.experts <= p.usable_vram_bytes) return finish(base);
     // When a drafter or prefill pool barely pushes all-resident weights over VRAM, map tok_embd in zero-copy host RAM
     // so all experts and dedicated prefill scratch stay resident without borrowing tail expert VRAM.
-    const size_t headroom = cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority);
-    size_t avail_ram = lim.free_ram_bytes;
-    if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
-    const bool map_emb =
-        lim.can_map_host && wp.embedding > 0 && avail_ram > headroom && wp.embedding <= avail_ram - headroom;
+    const bool map_emb = lim.can_map_host && wp.embedding > 0 && wp.embedding <= cuda_host_room_bytes(lim, false);
     const size_t base_he = wp.dense + state_kv + kDecodeScratchBytes + static_pf;
     if (map_emb && base_he + mtp_b + wp.experts <= p.usable_vram_bytes) {
         p.host_embd = true;

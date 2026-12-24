@@ -54,12 +54,8 @@ namespace detail {
 
 inline size_t saturating_sub(size_t a, size_t b) { return a > b ? a - b : 0; }
 
-// Host RAM the cold cells may take: free RAM (and the TONA_RAM_GB limit) less the headroom kept for the system
-inline size_t kv_cold_ram_budget(const OffloadLimits& lim) {
-    size_t avail = lim.free_ram_bytes;
-    if (lim.ram_cap_bytes > 0) avail = std::min(avail, lim.ram_cap_bytes);
-    return saturating_sub(avail, cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority));
-}
+// Host RAM the cold cells may take: the room of the pinned experts (the cold cells are Tona's own, like them)
+inline size_t kv_cold_ram_budget(const OffloadLimits& lim) { return cuda_host_room_bytes(lim, true); }
 
 // The limits for a given hot head: the context cut to what the RAM holds, the cold cells taken off the RAM that the
 // expert pinning may use. Returns the pinned bytes of the cold cells.

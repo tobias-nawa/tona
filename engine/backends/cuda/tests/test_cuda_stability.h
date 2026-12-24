@@ -4,6 +4,7 @@
 // host headroom across 16/32/64 GB machines, and dynamic CudaVramMonitor hysteresis/sustained-pressure signaling.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -55,6 +56,49 @@ inline void test_wddm_chunk_and_flush(const Qwen35Hparams& hp) {
     EXPECT(plan_offload_vram(wp, hp, l, lim).prefill_chunk <= 512);
     lim.free_vram = 15850ull << 20;
     EXPECT(plan_offload_vram(wp, hp, l, lim).prefill_chunk == 1024);
+}
+
+// One rule for the pinned experts of every CUDA model (plan_host_tier): R stays free, Tona's total stays under the cap,
+// and the pinned bytes never fall when the cap or the free RAM grows, also across the step from partial to full
+inline void test_host_tier_rule() {
+    constexpr size_t GB = 1000ull * 1000 * 1000;
+    WeightPlan wp;
+    wp.experts = 21 * GB;
+    wp.expert_bytes = 2000000;
+    for (bool pieces : {false, true}) {
+        for (size_t total : {16 * GB, 32 * GB, 64 * GB}) {
+            size_t last_cap_pin = 0;
+            for (size_t cap = 4 * GB; cap <= 60 * GB; cap += GB / 2) {
+                OffloadLimits lim;
+                lim.total_ram_bytes = total, lim.free_ram_bytes = total - 5 * GB, lim.ram_cap_bytes = cap;
+                OffloadPlan p;
+                plan_host_tier(wp, lim, p, pieces);
+                const size_t leave = cuda_host_headroom_bytes(total, lim.priority);
+                EXPECT(p.pinned_ram_bytes + leave <= std::max(lim.free_ram_bytes, leave));  // R stays free
+                EXPECT(p.pinned_ram_bytes == 0 || p.pinned_ram_bytes + backend::host_own_bytes(true) <= cap);
+                EXPECT(p.pinned_ram_bytes >= last_cap_pin);  // the cap only grows the pin
+                last_cap_pin = p.pinned_ram_bytes;
+            }
+            size_t last_free_pin = 0;
+            for (size_t free = 0; free <= total; free += GB / 2) {
+                OffloadLimits lim;
+                lim.total_ram_bytes = total, lim.free_ram_bytes = free, lim.ram_cap_bytes = 0;
+                OffloadPlan p;
+                plan_host_tier(wp, lim, p, pieces);
+                EXPECT(p.pinned_ram_bytes >= last_free_pin);
+                last_free_pin = p.pinned_ram_bytes;
+            }
+        }
+    }
+    // 32 GB machine, cap 19 GB (the installer's share): was 12.6 GB pinned, now the cap less 3 GB in pieces
+    OffloadLimits lim;
+    lim.total_ram_bytes = 32 * GB, lim.free_ram_bytes = 27 * GB, lim.ram_cap_bytes = 19 * GB;
+    OffloadPlan part;
+    plan_host_tier(wp, lim, part, true);
+    EXPECT(part.pinned_ram_bytes == 16 * GB);
+    OffloadPlan none;
+    plan_host_tier(wp, lim, none, false);  // all or none: 14.5 GB do not hold 21 GB
+    EXPECT(none.pinned_ram_bytes == 0);
 }
 
 inline void test_proportional_host_headroom(const Qwen35Hparams& hp) {
@@ -169,6 +213,7 @@ inline void test_vram_tick_sustained_pressure_and_hysteresis() {
 inline void run_all(const Qwen35Hparams& hp) {
     test_wddm_chunk_and_flush(hp);
     test_proportional_host_headroom(hp);
+    test_host_tier_rule();
     test_vram_tick_disabled_modes();
     test_vram_tick_sustained_pressure_and_hysteresis();
 }
