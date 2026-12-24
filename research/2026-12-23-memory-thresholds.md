@@ -31,7 +31,7 @@ rules are kept (`engine/context/tests/data/memory_oneoff_pairs.tsv`).
 
 ## Judge: minimum mass on the six letters, 0.5 (`kJudgeMinMass`)
 
-By design, not measured. Below half of the probability on the letters the model did not answer the question; the
+Measured 2026-12-24 ([2026-12-24-memory-thresholds.md](measurements/2026-12-24-memory-thresholds.md)): kept, no sentence of the 480 changes at 0.5, and 0.6 and above lose right answers. Below half of the probability on the letters the model did not answer the question; the
 sentence counts as none. The offline runs showed a median mass near 1 for Inkling, so the value has no measured effect
 there; it protects a model that answers in prose.
 

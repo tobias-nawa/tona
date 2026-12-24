@@ -59,4 +59,18 @@ about the subject of an entry failed there: the form was added for that reason.
 
 ## Judge mass (`kJudgeMinMass`)
 
-Measured on the card in the same run as the question-side words (below), or not yet measured.
+`tona-option-probs` with the judge prompt on the 480 labeled sentences of `memory_judge_sets.tsv`, both default models, one
+pass each (per-sentence rows: `2026-12-24-judge-mass-ornith.tsv`, `2026-12-24-judge-mass-inkling.tsv`).
+Inkling: lowest mass 0.982, median 1.000, so the value has no effect on it at any setting. Ornith: lowest 0.383, median
+0.963. Sentences under the value, and what a guard at that value changes (a lasting answer A to D turned into "none"):
+
+| Value | Ornith sentences below | Lasting answers lost (gold lasting) | Wrong stores prevented (gold not lasting) |
+|---|---|---|---|
+| 0.4 | 3 | 0 | 0 |
+| 0.5 | 6 | 0 | 0 |
+| 0.6 | 9 | 1 | 0 |
+| 0.7 | 17 | 4 | 0 |
+| 0.8 | 42 | 5 | 0 |
+
+No value in the range prevents a wrong store on this set; from 0.6 up the guard costs right answers. Kept at 0.5 as a guard
+for a model that answers in prose (no sentence of the set is changed at 0.5).
