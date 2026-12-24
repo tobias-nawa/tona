@@ -159,6 +159,7 @@ target_link_options(test_watermark_gen PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(api_anthropic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_openai.cpp LIBS tona_chat_lib)
 tona_unit_test(json_schema SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_json_schema.cpp LIBS tona_chat_lib)
+tona_unit_test(json_schema_order SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/schema/test_json_schema_order.cpp LIBS tona_chat_lib)
 tona_unit_test(json_schema_limits SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_json_schema_limits.cpp LIBS tona_chat_lib)
 tona_unit_test(json_schema_gen
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_json_schema_gen.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/pass_cost_model.cpp
