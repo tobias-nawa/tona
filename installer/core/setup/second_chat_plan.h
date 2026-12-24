@@ -16,4 +16,11 @@ namespace tona::install {
 // agents of the setup; empty for one agent, for another backend and for a model the engine plans without the rule
 std::string second_chat_note(const std::string& backend, const Settings& s);
 
+// True where the engine's start counts one full cache for the first conversation and only a first step for each further
+// one (choose_seq_step); false where every agent holds a full cache in the plan (HIP, Inkling, Ministral)
+bool kv_is_stepped(const std::string& backend, const std::string& model);
+
+// How many full caches the plan counts for `agents` conversations: 1 where kv_is_stepped, else `agents`
+int kv_full_copies(const std::string& backend, const std::string& model, int agents);
+
 }  // namespace tona::install

@@ -21,6 +21,7 @@
 #include "core/module.h"
 #include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"
+#include "core/setup/second_chat_plan.h"
 #include "models/inkling/vram_geometry.h"
 #include "testing/test_support.h"
 
@@ -44,12 +45,11 @@ in::Settings settings(const std::string& backend, const std::string& model, doub
     return s;
 }
 
-// Graphics memory the engine has left for experts after the dense weights, the conversations' state and their cache
+// Graphics memory left for experts after the dense weights, the agents' state and cache (a stepped cache: one copy)
 double expert_room_gb(const in::Settings& s) {
     const in::ModelMemoryProfile& mem = in::model_memory_of(s.model);
-    // the context the engine gives, not the one asked for
-    const double kv =
-        s.seqs * in::kv_expected_ctx(s.backend, s) * in::kv_bytes_per_pos(s.backend, s.model, s.drafter) / GB;
+    const double kv = in::kv_full_copies(s.backend, s.model, s.seqs) * in::kv_expected_ctx(s.backend, s) *
+                      in::kv_bytes_per_pos(s.backend, s.model, s.drafter) / GB;
     return s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * mem.vram_seq_gb - kv;
 }
 

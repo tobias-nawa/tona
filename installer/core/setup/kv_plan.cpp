@@ -52,7 +52,7 @@ const kvrows::BackendRow& row_of(const std::string& backend, const std::string& 
 }
 
 // Graphics memory the cache may take: the card less the dense weights, the extra agents' state, the minimum of expert
-// slots, at most the model's share; the others sit in it and grow later (core/memory/seq_kv_terms.h)
+// slots, at most the model's share; with a stepped cache the others grow later (core/memory/seq_kv_terms.h)
 double vram_allowance_gb(const kvrows::BackendRow& r, const Settings& s, int agents) {
     const ModelMemoryProfile& mem = model_memory_of(s);
     const double base = mem.vram_base_gb + std::max(0, agents - 1) * mem.vram_seq_gb;
@@ -71,7 +71,7 @@ bool in_vram(const kvrows::BackendRow& r) { return r.placement == kvrows::Placem
 
 double vram_ctx_max(const std::string& backend, const Settings& s, int agents) {
     const kvrows::BackendRow& r = row_of(backend, s.model);
-    const double pos = kv_bytes_per_pos(backend, s.model, s.drafter);
+    const double pos = kv_bytes_per_pos(backend, s.model, s.drafter) * kv_full_copies(backend, s.model, agents);
     return vram_allowance_gb(r, s, agents) * GB / pos;
 }
 
@@ -329,7 +329,7 @@ static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
     const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
     // No room for one agent: check() says so; on a known card the extra agents' pools get none
     if (room_gb <= 0) return agents > 1 && s.vram_gb > 0 ? 0 : by_ram;
-    const double by_vram = room_gb * GB / pool;  // the first conversation's pool; the others grow later
+    const double by_vram = room_gb * GB / (pool * kv_full_copies(backend, s.model, agents));
     return static_cast<int>(std::min<double>(by_ram, by_vram));
 }
 

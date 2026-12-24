@@ -172,6 +172,15 @@ std::string kolibri_note(const Settings& s, const KolibriFile& f) {
 
 }  // namespace
 
+bool kv_is_stepped(const std::string& backend, const std::string& model) {
+    return backend == "cuda" &&
+           (ornith_rule_applies(backend, model) || q4_file_of(model) || bolt_file_of(model) || kolibri_file_of(model));
+}
+
+int kv_full_copies(const std::string& backend, const std::string& model, int agents) {
+    return kv_is_stepped(backend, model) ? 1 : std::max(1, agents);
+}
+
 std::string second_chat_note(const std::string& backend, const Settings& s) {
     if (backend != "cuda" || s.seqs < 2) return "";
     if (const std::string o = ornith_second_chat_note(backend, s); !o.empty()) return o;
