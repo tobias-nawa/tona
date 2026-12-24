@@ -447,7 +447,7 @@ int kv_unified_context(const Settings& s, double resident_gb) {
     // come out of the one pool, as the Mac's "auto" context counts them, but without its floor: where not even the
     // first position fits, the model does not start
     if (kvrows::model_of(s.model).id != s.model) return kContextFloor;  // no cache row: an audio or document model
-    const double pos = kv_bytes_per_pos("metal", s.model, s.drafter);
+    const double pos = kv_bytes_per_pos("metal", s.model, s.drafter) * std::max(1, s.seqs);  // every agent's cache
     const double left = (unified_room_gb(s) - resident_gb) * GB;
     return pos > 0 ? static_cast<int>(std::clamp(left / pos, 0.0, static_cast<double>(kTopContext))) / kContextGrain *
                          kContextGrain

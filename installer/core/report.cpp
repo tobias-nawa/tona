@@ -6,6 +6,7 @@
 
 #include "core/context_plan.h"
 #include "core/flow.h"
+#include "core/module.h"
 #include "core/room.h"
 #include "core/setup/kv_plan.h"
 #include "core/speed.h"
@@ -52,9 +53,15 @@ std::string hardware_text(const Hardware& h, const Module* m) {
     return o;
 }
 
+// A Mac says what Tona takes with a resident model; elsewhere the RAM limit the engine keeps
+static std::string memory_line(const Settings& s) {
+    std::string mac = metal_memory_text(s);
+    return !mac.empty() ? mac : std::format("RAM limit        {:g} GB (page cache included)\n", s.ram_gb);
+}
+
 std::string settings_text(const Settings& s) {
     std::string o;
-    o += std::format("RAM limit        {:g} GB (page cache included)\n", s.ram_gb);
+    o += memory_line(s);
     o += s.vram_limit ? std::format("VRAM limit       {:g} GB\n", s.vram_gb)
                       : std::string("VRAM limit       none (the engine takes what is free)\n");
     const std::vector<std::string> all = models_of(s);
@@ -64,7 +71,8 @@ std::string settings_text(const Settings& s) {
     o += std::format("Use              {}, priority in a shortage: {}\n", s.use, s.priority);
     o += std::format("Drafter          {}\n", s.drafter);
     o += std::format("Agents           {} in parallel\n", s.seqs);
-    const int real = kv_shown_ctx(s, kv_expected_ctx(s.backend, s));
+    // The Metal engine gives the written context as it is (its plan is the setup's), so the page shows that number
+    const int real = s.backend == "metal" ? s.ctx : kv_shown_ctx(s, kv_expected_ctx(s.backend, s));
     if (real > 0 && real < s.ctx)
         o += std::format(
             "Context          about {}K per agent ({} requested, the engine lowers it to what the card holds)\n",

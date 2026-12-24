@@ -92,6 +92,7 @@ std::function<void(install::Settings&)> local_resolver(const Env& env, std::stri
         *prev_use = s.use;
         *prev_priority = s.priority;
         if (!*module) *module = install::find_module(**hw);
+        s.ram_total_gb = static_cast<double>((*hw)->ram_total) / 1e9;
         install::resolve_context(**module, s);
     };
 }
@@ -150,6 +151,7 @@ Recommendation recommend_settings(const install::Hardware& hw, const install::Mo
         const bool server = current.use == "server";
         const install::Priority p = install::priority_from_id(current.priority);
         install::apply_room(s, install::room_plan(hw, server, p, s.vram_gb), server, p);
+        s.ram_total_gb = static_cast<double>(hw.ram_total) / 1e9;
         install::resolve_context(&module, s);
     }
     if (const SettingSpec* spec = find_setting("vram_gb"); spec && s.vram_gb > 0 && s.vram_gb < spec->min) {

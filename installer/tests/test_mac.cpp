@@ -5,6 +5,8 @@
 // and the drafter that follows the model. Against a local server; nothing leaves the machine. Usage: test_mac REPO
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <regex>
@@ -20,6 +22,7 @@
 #include "core/module.h"
 #include "core/release_steps.h"
 #include "core/report.h"
+#include "core/room.h"
 #include "core/setup/kv_plan.h"
 #include "testing/test_support.h"
 #include "update/tests/update_testkit.h"
@@ -167,7 +170,8 @@ void test_auto_context() {
             for (int seqs = 1; seqs <= in::kMaxAgents; seqs++) {
                 s.seqs = seqs;
                 const int ctx = m->auto_context(s);
-                EXPECT(ctx == in::kContextFloor || (ctx % in::kContextGrain == 0 && ctx <= in::context_steps().back()));
+                // the engine's plan where the weights stay in the GPU (exact positions), else steps of the grain
+                EXPECT(ctx == in::kContextFloor || (ctx > 0 && ctx <= in::context_steps().back()));
                 EXPECT(ctx <= prev_seq_ctx);
                 prev_seq_ctx = ctx;
                 if (ctx > in::kContextFloor) {
@@ -356,6 +360,40 @@ void test_mac_plan(const fs::path& dir, const std::string& repo) {
     EXPECT(conf.contains("TONA_MODEL="));
 }
 
+// Context "auto" on a Mac for the models that keep their weights in the GPU: the setup writes the engine's plan, the
+// offer lists count the same plan, and the settings page shows that number (16 to 64 GB, balanced, desktop use);
+// TONA_RAM_GB is what Tona takes with the context full. With priority "work" the share still limits the context.
+void test_written_planned_shown() {
+    const bool print = std::getenv("TONA_PRINT_TABLE") != nullptr;
+    for (const double gib : {16.0, 18.0, 24.0, 32.0, 64.0})
+        for (const char* id :
+             {"inkling-2-mini-iq3_s", "ministral-3-14b", "ornith-1.5-35b-a3b", "nemotron-bolt-74b-a9b-24gb"}) {
+            const in::Hardware h = mac(gib);
+            const in::HwBudget b = in::budget_of(h);
+            in::Settings s = in::metal_apple_module().recommend(h);
+            s.model = id, s.seqs = 1, s.drafter = in::default_drafter(id, s), s.ctx_auto = true;
+            in::apply_room(s, in::room_plan(h, false, in::Priority::Balanced, s.vram_gb), false,
+                           in::Priority::Balanced);
+            in::resolve_context(&in::metal_apple_module(), s);
+            const int planned = in::kv_unified_context(id, s.drafter, b.vram_gb, b.ram_gb, in::metal_resident_gb(id));
+            const std::string page = in::settings_text(s);
+            const bool shown = page.contains(std::format("Context          {} per agent", in::context_text(s.ctx)));
+            EXPECT(planned == 0 ? s.ctx == in::kContextFloor : s.ctx == planned);
+            EXPECT(shown && page.contains("Tona takes ") && page.contains(std::format("of {:.0f} GB", gib)));
+            EXPECT(s.ram_gb >= in::metal_resident_gb(id));  // the written limit holds what the engine loads
+            if (print)
+                std::printf("Mac %.0f GB %s: planned %d, written %d, TONA_RAM_GB %g\n", gib, id, planned, s.ctx,
+                            s.ram_gb);
+        }
+    // "work": the share limits the cache; Ornith's weights alone exceed it on 32 GB and the page says so
+    const in::Hardware h = mac(32);
+    in::Settings w = in::metal_apple_module().recommend(h);
+    w.model = "ornith-1.5-35b-a3b", w.seqs = 1, w.ctx_auto = true;
+    in::apply_room(w, in::room_plan(h, false, in::Priority::Work, w.vram_gb), false, in::Priority::Work);
+    in::resolve_context(&in::metal_apple_module(), w);
+    EXPECT(w.ctx == in::kContextFloor && in::settings_text(w).contains("weights alone take"));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -370,6 +408,7 @@ int main(int argc, char** argv) {
             test_limits();
             test_auto_context();
             test_inkling_4bit_context();
+            test_written_planned_shown();
             test_split_names();
             test_mac_entries();
             test_unpublished_is_refused(dir.path());

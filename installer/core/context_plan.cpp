@@ -64,6 +64,7 @@ void apply_limits(const Module* m, Settings& s) {
 void resolve_context(const Module* m, Settings& s) {
     apply_limits(m, s);
     if (m && s.ctx_auto) s.ctx = m->auto_context(s);
+    if (m) s.ram_gb = m->written_ram_gb(s);
 }
 
 }  // namespace tona::install
