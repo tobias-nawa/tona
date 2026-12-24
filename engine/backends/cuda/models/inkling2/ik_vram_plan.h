@@ -51,7 +51,8 @@ struct IkVramBudget {
     int loop_end = 0;
     int loop_count = 1;
     std::vector<int64_t> layer_expert_bytes;  // optional per-layer bytes (mixed-bpw GGUF); empty = uniform
-    int64_t free_host_ram = 0;                // 0 = unchecked
+    int64_t free_host_ram = 0;                // host bytes the experts may take, reserve left free; 0 = unchecked
+    int64_t floor_host_ram = 0;               // the same with the floor left free (a warning between the two)
     std::vector<double> cold_share;  // share of picks on the n least picked experts (pick_order.h); empty: n / E
     bool can_map_host = true;
 };
@@ -64,16 +65,19 @@ struct IkVramPlan {
     std::vector<int> vram_experts_by_layer;  // empty: uniform vram_experts_per_layer
     bool fp8_dense = false;                  // the FP8 attention copies are made (every expert resident and they pay)
     int ring_parts = 1;                      // parts per layer of the host-expert ring the plan reserved bytes for
+    int64_t host_short_bytes = 0;            // host experts beyond the reserve's room that the floor allowed
 };
 
 inline void check_ik_host_offload(const IkVramBudget& b, int64_t host_bytes) {
     if (host_bytes <= 0) return;
     if (!b.can_map_host)
         throw std::runtime_error("CUDA inkling2_loop: GPU does not support mapped host memory for expert offload");
-    if (b.free_host_ram > 0 && host_bytes > b.free_host_ram)
-        throw std::runtime_error("CUDA inkling2_loop: offloaded experts need " + std::to_string(host_bytes >> 20) +
-                                 " MiB of host RAM, only " + std::to_string(b.free_host_ram >> 20) +
-                                 " MiB are available");
+    if (b.free_host_ram > 0 && host_bytes > std::max(b.free_host_ram, b.floor_host_ram))
+        throw tona::inkling::HostRamShort("CUDA inkling2_loop: offloaded experts need " +
+                                              std::to_string(host_bytes >> 20) + " MiB of host RAM, only " +
+                                              std::to_string(std::max(b.free_host_ram, b.floor_host_ram) >> 20) +
+                                              " MiB are available",
+                                          host_bytes);
 }
 
 // With every expert resident the FP8 attention copies take context. Keep them (and plan with them, `p` is replaced)
@@ -115,7 +119,8 @@ inline IkVramPlan plan_ik_vram_at(const IkVramBudget& b) {
     s.free_vram = b.free_vram, s.reserve = b.reserve, s.non_expert_weights = b.dense_weights;
     s.expert_weights = b.expert_weights, s.fixed_buffers = b.state_and_work, s.drafter_bytes = b.drafter_vram;
     s.bytes_per_pos = b.kv_per_pos, s.wanted_ctx = b.wanted_ctx > 0 ? std::min(b.wanted_ctx, native) : native;
-    s.n_expert = b.n_expert, s.free_host_ram = b.free_host_ram, s.cold_share = b.cold_share;
+    s.n_expert = b.n_expert, s.free_host_ram = b.free_host_ram, s.floor_host_ram = b.floor_host_ram,
+    s.cold_share = b.cold_share;
     s.auto_ctx = b.auto_ctx;
     s.decode_loss = b.decode_loss;
     if (b.n_layer > 0) s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end;
@@ -148,7 +153,8 @@ inline IkVramPlan plan_ik_vram_at(const IkVramBudget& b) {
             (int64_t)p.host_expert_bytes,
             std::move(p.vram_experts),
             fp8,
-            ring_parts};
+            ring_parts,
+            p.host_short_bytes};
 }
 
 // The same plan, with one more rule for "auto": what a request of N positions gets is never less than N when a request

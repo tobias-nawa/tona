@@ -14,11 +14,15 @@ namespace tona::cuda {
 
 namespace {
 
-double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+double clock_now_s() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 constexpr double kTickEveryS = 0.25;  // as the idle tick of the VRAM side and the HIP tier
 
 }  // namespace
+
+double HostExpsTier::now() const { return src_.now_s ? src_.now_s() : clock_now_s(); }
 
 void HostExpsTier::start(std::vector<backend::PinPiece> pieces, std::vector<bool> held, bool have_profile, Hooks hooks,
                          int64_t free_after_start) {
@@ -28,22 +32,22 @@ void HostExpsTier::start(std::vector<backend::PinPiece> pieces, std::vector<bool
         backend::pin_governor_reserve(free_after_start, backend::priority(), backend::total_ram_bytes() / 1e9);
     hooks_ = std::move(hooks);
     pieces_ = backend::PinPieces(std::move(pieces), std::move(held), reserve, have_profile);
-    t0_ = now_s();
+    t0_ = now();
     on_ = true;
 }
 
 void HostExpsTier::tick(bool idle, bool copies_idle) {
     if (!on_ || !copies_idle) return;
-    const double now = now_s();
+    const double now = this->now();
     if (last_s_ >= 0 && now - last_s_ < kTickEveryS) return;
     last_s_ = now;
     backend::RamSample s;
     s.now_s = now - t0_;
-    s.free = static_cast<int64_t>(backend::free_ram_bytes());
+    s.free = src_.free_ram ? src_.free_ram() : static_cast<int64_t>(backend::free_ram_bytes());
     s.pass_running = !idle;  // in an answer a release is bounded to a step; idle it takes what is missing at once
     const backend::PinPieces::Step step = pieces_.step(s);
     if (!step.give.empty()) {
-        const double t = now_s();
+        const double t = this->now();
         int64_t freed = 0;
         for (uint32_t l : step.give) {
             hooks_.release(l);
@@ -55,17 +59,18 @@ void HostExpsTier::tick(bool idle, bool copies_idle) {
                      "cuda: RAM is short (%.1f GB free): gave %.1f GB of pinned experts back (%zu layers), the tier "
                      "holds %.1f of %.1f GB, cudaFreeHost took %.0f ms\n",
                      s.free / 1e9, freed / 1e9, step.give.size(), pieces_.held_bytes() / 1e9,
-                     pieces_.total_bytes() / 1e9, (now_s() - t) * 1e3);
+                     pieces_.total_bytes() / 1e9, (this->now() - t) * 1e3);
     } else if (step.take >= 0 && idle) {
         const auto l = static_cast<uint32_t>(step.take);
-        const double t = now_s();
+        const double t = this->now();
         if (hooks_.reload(l)) {
             pieces_.took(l);
             gave_bytes_ -= pieces_.bytes(l);
             std::fprintf(stderr,
                          "cuda: RAM is free again (%.1f GB): pinned a layer of experts again in %.0f ms, the tier "
                          "holds %.1f of %.1f GB\n",
-                         s.free / 1e9, (now_s() - t) * 1e3, pieces_.held_bytes() / 1e9, pieces_.total_bytes() / 1e9);
+                         s.free / 1e9, (this->now() - t) * 1e3, pieces_.held_bytes() / 1e9,
+                         pieces_.total_bytes() / 1e9);
         }
     }
 }

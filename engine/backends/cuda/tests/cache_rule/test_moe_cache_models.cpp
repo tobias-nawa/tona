@@ -172,7 +172,8 @@ void test_qwen4exp(const char* path) {
                 i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert), sl.kv_row(), 448e9, 10e9, 8e9);
                 i.curve = curve_of(static_cast<int>(m.hp().n_expert));
                 size_t made_at = 0;
-                const auto c = choose_placement(q4_choice(i), &made_at);
+                int made_seqs = 0;
+                const auto c = choose_placement(q4_choice(i), &made_at, &made_seqs);
                 const auto p = place_placement(q4_choice(i));
                 std::printf(
                     "qwen4exp card %d MiB, %d agent(s): auto %lld (hot %lld, %d slots), by number %lld (%d slots)\n",
@@ -182,6 +183,7 @@ void test_qwen4exp(const char* path) {
                 Q4CacheInput at_base = i;  // the choice owns no copy of its input: keep it alive
                 at_base.limits.max_ctx = tona::kSmallestOfferedCtx;
                 at_base.limits.free_vram = made_at;  // the loss limit holds on the card the placement was made for
+                at_base.limits.seqs = made_seqs;
                 expect_limit(base_ms_of(q4_choice(at_base)), c);
                 if (head && mtp_bytes > 0 && seqs == 1 && card % 4000 == 0)
                     expect_lowest_head(q4_choice(i), static_cast<int>(m.hp().n_expert), card);
@@ -299,7 +301,8 @@ void test_nemotron_h(const char* path) {
             i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert_max), sl.kv_row_bytes, 448e9, 10e9, 8e9);
             i.curve = curve_of(static_cast<int>(m.hp().n_expert_max));
             size_t made_at = 0;
-            const auto c = choose_placement(nh_choice(i), &made_at);
+            int made_seqs = 0;
+            const auto c = choose_placement(nh_choice(i), &made_at, &made_seqs);
             const auto p = place_placement(nh_choice(i));
             std::printf(
                 "nemotron_h card %d MiB, %d agent(s): auto %lld (hot %lld, %d slots), by number %lld (%d slots)\n",
@@ -309,6 +312,7 @@ void test_nemotron_h(const char* path) {
             NhCacheInput at_base = i;
             at_base.limits.max_ctx = tona::kSmallestOfferedCtx;
             at_base.limits.free_vram = made_at;
+            at_base.limits.seqs = made_seqs;
             expect_limit(base_ms_of(nh_choice(at_base)), c);
         }
     }

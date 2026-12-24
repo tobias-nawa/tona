@@ -47,6 +47,7 @@ add_library(tona_backend_cuda STATIC
     models/qwen4exp/q4_prefill_run.cu
     models/qwen4exp/q4_prefill_tail.cu
     models/qwen4exp/q4_prefill_yield.cu
+    models/qwen4exp/q4_prefill_stage.cu
     models/qwen4exp/q4_prefill_qsa.cu
     models/qwen4exp/q4_runner.cu
     models/qwen4exp/q4_runner_state.cu

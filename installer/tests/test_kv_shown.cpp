@@ -299,14 +299,16 @@ void test_shown_context_against_the_engines_starts() {
         const char* model;
         double used_mib;
         int64_t given;
+        int64_t row_bytes;  // 0: the start format of the platform
     };
-    // Inkling idle and beside a program holding 2 GiB (with the DFlash drafter the setup writes); Ministral idle
-    // (15,848 MiB free). The engine's starts of 2026-12-24 on the 16 GB card with the 10% rule. The setup plans with
-    // the start value of the link (10 GB/s mapped read), the engine measured 12.6 to 13.0, so the setup stays up to 5%
-    // below.
+    // Inkling (int8 rows, its start format on that day) idle and beside a program holding 2 GiB (with the DFlash
+    // drafter the setup writes); Ministral idle (15,848 MiB free). The engine's starts of 2026-12-24 on the 16 GB card
+    // with the 10% rule. The setup plans with the start value of the link (10 GB/s mapped read), the engine
+    // measured 12.6 to 13.0, so the setup stays up to 5% below.
     constexpr double kStartValueSlack = 0.95;
-    for (const Start& st : {Start{"inkling-2-mini-iq3_s", 0.0, 164597}, Start{"inkling-2-mini-iq3_s", 2184.0, 96868},
-                            Start{"ministral-3-14b", 0.0, 93955}}) {
+    for (const Start& st :
+         {Start{"inkling-2-mini-iq3_s", 0.0, 164597, 18432}, Start{"inkling-2-mini-iq3_s", 2184.0, 96868, 18432},
+          Start{"ministral-3-14b", 0.0, 93955, 0}}) {
         in::Settings s;
         s.backend = "cuda", s.model = st.model, s.seqs = 1, s.ram_gb = 58, s.ctx_auto = true;
         s.drafter = in::default_drafter(s.model, s);
@@ -314,7 +316,7 @@ void test_shown_context_against_the_engines_starts() {
         s.vram_total_gb = 16311.0 * mib, s.vram_reserved_gb = 464.0 * mib, s.vram_used_gb = st.used_mib * mib;
         s.vram_headless = true;
         s.vram_gb = s.vram_total_gb - s.vram_reserved_gb - s.vram_used_gb;
-        const int64_t shown = in::kv_engine_ctx("cuda", s, 262144, 0, 0);
+        const int64_t shown = in::kv_engine_ctx("cuda", s, 262144, st.row_bytes, 0);
         EXPECT(shown <= st.given);
         EXPECT(static_cast<double>(shown) >= kStartValueSlack * static_cast<double>(st.given));
         const in::Settings idle = in::idle_card(s);  // the reserved memory is not the card's to give, even when idle

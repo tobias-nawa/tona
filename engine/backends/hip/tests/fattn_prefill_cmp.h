@@ -40,6 +40,7 @@ struct PrefillBuffers {
 // Same bits from the wave kernel and both tile kernels. A difference names the kernels that differ from the first.
 bool cmp_prefill(const Shape& s, const RandomCache& cache, int64_t pos0, int tokens) {
     PrefillBuffers b(s, cache, pos0, tokens);
+    b.a.zero_masked_v = false;  // the tile kernels have no such step: compare the plain accumulation
     const size_t n = (size_t)tokens * s.os();
     std::vector<_Float16> ref;
     std::string differ;
@@ -59,9 +60,12 @@ bool cmp_prefill(const Shape& s, const RandomCache& cache, int64_t pos0, int tok
 }
 
 // One pass over all tokens against two passes (the first n1 tokens, then the rest on the cache they filled): a token
-// must get the same bits whatever the pass boundary is, for the kernel the engine uses (the wave kernel).
-bool cmp_split(const Shape& s, const RandomCache& cache, int64_t pos0, int tokens, int n1) {
+// must get the same bits whatever the pass boundary is, for the kernel the engine uses (the wave kernel). With the
+// masked V left as staged (zero_masked_v false) a difference is printed only: it shows whether the RDNA 3 effect is
+// real.
+bool cmp_split(const Shape& s, const RandomCache& cache, int64_t pos0, int tokens, int n1, bool zero_masked_v) {
     PrefillBuffers b(s, cache, pos0, tokens);
+    b.a.zero_masked_v = zero_masked_v;
     const size_t n = (size_t)tokens * s.os(), n_first = (size_t)n1 * s.os();
     CHECK(hipMemset(b.o.get(), 0xff, n * 2));
     if (!gpu::launch_fattn_prefill(b.a, nullptr, FattnPrefillKernel::wave)) return false;
@@ -78,8 +82,11 @@ bool cmp_split(const Shape& s, const RandomCache& cache, int64_t pos0, int token
     CHECK(hipDeviceSynchronize());
     const auto split = download<_Float16>(b.o, n);
     const bool same = std::memcmp(whole.data(), split.data(), n * 2) == 0;
-    printf("prefill split hd %3d nh %2d nkv %d pos0 %6lld x %4d tokens in %d + %d: one pass = two passes: %s\n",
-           s.cfg.hd, s.nh, s.nkv, (long long)pos0, tokens, n1, tokens - n1, same ? "yes" : "NO");
+    printf(
+        "prefill split hd %3d nh %2d nkv %d pos0 %6lld x %4d tokens in %d + %d, masked V %s: one pass = two passes: "
+        "%s\n",
+        s.cfg.hd, s.nh, s.nkv, (long long)pos0, tokens, n1, tokens - n1, zero_masked_v ? "zeroed" : "as staged",
+        same ? "yes" : "NO");
     return same;
 }
 
@@ -97,7 +104,11 @@ bool cmp_all() {
         for (int nh : {2, 16, 32}) {
             const Shape s{cfg, nh, 2};
             RandomCache cache(12000, s.nkv, cfg.hd, 77);
-            for (const int n1 : {1, 7, 100, 1000}) ok = cmp_split(s, cache, 3000, 1100, n1) && ok;
+            for (const int n1 : {1, 7, 100, 1000})
+                for (const bool zero : {false, true}) {
+                    const bool same = cmp_split(s, cache, 3000, 1100, n1, zero);
+                    ok = (same || !zero) && ok;  // only with the masked V zeroed the passes must agree
+                }
         }
     printf(ok ? "prefill bits all equal\n" : "prefill bits DIFFER\n");
     return ok;
@@ -120,6 +131,26 @@ double prefill_ms(PrefillBuffers& b, FattnPrefillKernel k, int reps) {
     return ms[ms.size() / 2];
 }
 
+// The wave kernel with the masked V zeroed against as staged (RDNA 3 only; elsewhere both are the same code),
+// alternating, until the 95 % interval of the time ratio is below 1 % of its mean (at least 5 and at most 30 rounds)
+void bench_zero_masked(PrefillBuffers& b, const Shape& sh, int tokens) {
+    std::vector<double> ratio;
+    double mean = 0, half = 1;
+    while (ratio.size() < 30 && (ratio.size() < 5 || half >= 0.01)) {
+        b.a.zero_masked_v = false;
+        const double plain = prefill_ms(b, FattnPrefillKernel::wave, 3);
+        b.a.zero_masked_v = true;
+        ratio.push_back(prefill_ms(b, FattnPrefillKernel::wave, 3) / plain);
+        mean = 0;
+        for (const double r : ratio) mean += r / ratio.size();
+        double var = 0;
+        for (const double r : ratio) var += (r - mean) * (r - mean) / std::max<size_t>(ratio.size() - 1, 1);
+        half = 1.96 * std::sqrt(var / ratio.size()) / mean;
+    }
+    printf("prefill hd %3d nh %2d %6d tokens wave, masked V zeroed / as staged: time ratio %.4f +- %.4f (%zu rounds)\n",
+           sh.cfg.hd, sh.nh, tokens, mean, half * mean, ratio.size());
+}
+
 int prefill_bench() {
     for (const auto& sh : {Shape{kOrnith, 16, 2}, Shape{kBolt, 32, 2}})
         for (int tokens : {2048, 16384, 32768}) {
@@ -136,6 +167,7 @@ int prefill_bench() {
                     sh.cfg.hd, sh.nh, tokens, name, ms, 1000.0 * ms / tokens, flop / ms / 1e9,
                     100.0 * flop / ms / 1e9 / WMMA_PEAK_TFLOPS);
             }
+            bench_zero_masked(b, sh, tokens);
         }
     return 0;
 }

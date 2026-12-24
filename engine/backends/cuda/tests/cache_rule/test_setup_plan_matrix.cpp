@@ -31,6 +31,7 @@
 #include "core/setup/kv_plan.h"
 #include "core/setup/ornith_geometry.h"
 #include "core/setup/ornith_plan.h"
+#include "core/setup/q4_rule.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_plan.h"
 #include "models/ministral3/kv_format.h"
@@ -324,14 +325,20 @@ void test_split_keeps_the_request_the_lowering_would_cut() {
 
 // The text the setup shows for two agents is the case the engine's start log names, from the same function
 void test_second_chat_case_agrees() {
-    const tona::Qwen35Hparams hp = ornith_hp();
+    const tona::Qwen35Hparams hp = in::ornith_hparams();  // with the file's MTP head, as the start has it
     const SeqLayout sl = compute_seq_layout(hp, true);
-    const tona::WeightPlan wp = ornith_weights();
+    const tona::WeightPlan wp = in::ornith_weights();
     for (const int card : {8, 12, 16, 24}) {
         const in::Settings s = setup_of("cuda", kOrnith, card, 2);
-        OffloadLimits lim = limits_of(s, card);
-        lim.max_ctx = s.ctx, lim.seqs = 2;
-        const KvPlanOptions opt;
+        const in::CardTerms t = in::card_terms(s, 2, s.ctx);
+        OrnithCacheInput rule;
+        rule.weights = &wp, rule.hp = &hp, rule.layout = &sl, rule.limits = t.limits;
+        rule.step =
+            ornith_step_shape(wp, hp, sl.kv_row(), t.device_bytes_per_s, t.read_bytes_per_s, t.copy_bytes_per_s);
+        rule.curve = tona::qwen35moe::kOrnithMissCurve;
+        OffloadLimits lim = t.limits;
+        KvPlanOptions opt;
+        ornith_apply(rule, s.ctx_auto, lim, opt);  // the start's rule before its reserve, as the setup's note does
         const auto plan = [&](const OffloadLimits& l) { return plan_offload_vram_split(wp, hp, sl, l, opt); };
         const auto c = choose_seq_step(lim, plan, nullptr, tona::kContextLossShare, false);
         const std::string note = in::ornith_second_chat_note("cuda", s);
@@ -393,6 +400,7 @@ void test_ornith_rule_setup_not_above_engine() {
     EXPECT(hp.n_head_kv == file.n_head_kv && hp.head_dim == file.head_dim && hp.expert_ff == file.expert_ff);
     const tona::WeightPlan wp = in::ornith_weights();
     EXPECT(wp.experts == wp.expert_bytes * hp.n_layer * hp.n_expert);
+    EXPECT(file.n_mtp == 1 && wp.mtp > 0);  // the file's head: the start has it as a variant of the rule
     const SeqLayout sl = compute_seq_layout(hp, kKvInt8Default);
     const tona::qwen35moe::MissCurve curve{{100, 0.40}, {160, 0.15}};  // made up: the logic, not the numbers
     for (const double card : {8.0, 12.0, 16.0, 24.0}) {
@@ -402,7 +410,7 @@ void test_ornith_rule_setup_not_above_engine() {
             const int64_t shown = in::ornith_rule_ctx(s, agents, 262144, curve);
             for (const double measured_gbs : {10.0, 12.0}) {  // the start value of the setup, a faster link
                 OrnithCacheInput eng;
-                eng.weights = &wp, eng.hp = &hp, eng.layout = &sl, eng.limits = limits_of(s, card);
+                eng.weights = &wp, eng.hp = &file, eng.layout = &sl, eng.limits = limits_of(s, card);
                 eng.limits.max_ctx = 262144, eng.limits.seqs = agents;
                 // an idle card as the engine sees it: the driver's context taken, its own startup reserve
                 eng.limits.free_vram =
@@ -423,7 +431,8 @@ void test_ornith_rule_setup_not_above_engine() {
                     at.limits.free_vram = f;
                     at.limits.reserve_vram =
                         cuda_startup_reserve_bytes(f, static_cast<size_t>(card * kGiB), false, false);
-                    const auto pick = ornith_choose(at);
+                    const CacheChoiceInput head = ornith_head_choice(at);
+                    const auto pick = ornith_has_head(at) ? choose_head_placement(head).placement : ornith_choose(at);
                     lowest = std::min<int64_t>(lowest, pick.ctx);
                     EXPECT(in::kv_shown_ctx(s, static_cast<int>(shown)) <= pick.ctx);  // shown rounded down, never more
                 }

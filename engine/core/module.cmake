@@ -63,3 +63,4 @@ set_tests_properties(env_budget_unlimited PROPERTIES LABELS unit)
 tona_unit_test(route_policy SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_route_policy.cpp ARGS
     ${PROJECT_SOURCE_DIR}/testing/data/route_ref.txt)
 tona_unit_test(option_probs SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_option_probs.cpp)
+tona_unit_test(host_room SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_host_room.cpp LIBS tona_model)

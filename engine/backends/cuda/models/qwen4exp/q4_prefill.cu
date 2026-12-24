@@ -82,6 +82,16 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
 
 Q4PrefillEngine::~Q4PrefillEngine() { (void)cudaStreamSynchronize(copy_stream_.get()); }
 
+// The cold KV cells of the layer being run (kv_cold_stage.h): they live from the start of a layer's pass over the
+// sweep to its end, so they sit outside the phases
+size_t Q4PrefillEngine::bump_stage(uint8_t* base, size_t off) {
+    if (ring_plan_.stage_cells <= 0) return off;
+    const auto cells = static_cast<size_t>(ring_plan_.stage_cells);
+    m_.stage_k = q4_bump<uint8_t>(base, off, cells * ring_plan_.stage_k_one);
+    m_.stage_v = ring_plan_.stage_v_one > 0 ? q4_bump<uint8_t>(base, off, cells * ring_plan_.stage_v_one) : nullptr;
+    return off;
+}
+
 size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
     const size_t T = static_cast<size_t>(chunk_size_);
     const size_t d = h_.d;
@@ -120,6 +130,8 @@ size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
     if (stage_apart) {
         for (auto& sr : m_.stage_raw) sr = q4_bump<uint8_t>(base, off, kQ4StageBatch * stage_exp_stride_);
     }
+
+    off = bump_stage(base, off);
 
     const size_t ph0 = off;
     size_t dn_off = ph0;
@@ -173,8 +185,18 @@ void Q4PrefillEngine::alloc_buffers() {
         stage_down_off_ = stage_up_off_ + q4_pf_align(max_u);
         stage_exp_stride_ = stage_down_off_ + q4_pf_align(max_d);
     }
-    const size_t pool_bytes = bind_workspace(nullptr);
+    size_t pool_bytes = bind_workspace(nullptr);
     alloc_bytes_ = 0;
+    const bool arena_fits = !w_.resident() && w_.borrow_arena() && w_.borrow_arena_bytes() >= pool_bytes;
+    if (ring_plan_.stage_cells > 0 && !arena_fits) {
+        // The scratch is the loan's: never a separate allocation the plan did not count
+        std::fprintf(stderr,
+                     "CUDA qwen4exp: cold KV staging for the prefill is off: the pool with it (%.0f MiB) does not fit "
+                     "the loan\n",
+                     static_cast<double>(pool_bytes) / 1048576.0);
+        ring_plan_.stage_cells = 0;
+        pool_bytes = bind_workspace(nullptr);
+    }
     if (!w_.resident() && w_.borrow_arena() && w_.borrow_arena_bytes() >= pool_bytes) {
         borrowed_ = true;
         bind_workspace(w_.borrow_arena());
@@ -189,6 +211,7 @@ void Q4PrefillEngine::alloc_buffers() {
     h_ple_.alloc(T * h_.d * sizeof(float));
     alloc_lanes(max_assign);
     m_def_ = m_;
+    log_stage_choice();
 }
 
 void Q4PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st) {
@@ -364,6 +387,7 @@ void Q4PrefillEngine::run_qsa_sparse_attn(Q4SeqState& seq, const DevQsa& qsa, ui
                                static_cast<int>(h_.idx_block),
                                static_cast<int>(h_.idx_top_k)};
     bind_kv_cold(seq, qsa_idx, da);
+    bind_stage(da);
     if (hd == 256 && (nh / nkv) <= 32) {
         kern::k_qsa_sparse_prefill_256<256, 16><<<dim3(n_tok, nkv), (nh / nkv) * 32, 0, st>>>(da);
     } else {
@@ -420,6 +444,7 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
                           h_.rms_eps};
     pa.axes = cur_axes_;
     bind_kv_cold(seq, qsa_idx, pa);
+    bind_stage(pa);
     launch_attn_prep(pa, n_tok, st);
 
     const bool need_sparse = ((pos0 + n_tok) / h_.idx_block) > (h_.idx_top_k / h_.idx_block);
@@ -435,6 +460,7 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
                                   static_cast<int>(pos0),
                                   n_tok};
         bind_kv_cold(seq, qsa_idx, afa);
+        bind_stage(afa);
         if (flash_tc_) {
             kern::launch_gqa_prefill_tc_256(afa, st);
         } else {

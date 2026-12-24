@@ -10,7 +10,7 @@ every `no` for a reason.
 | Give back the memory of an idle conversation when the desktop needs it | yes | yes | no |
 | Second conversation costs no memory until it is used | yes | yes | no |
 | Elastic expert slot pool that returns VRAM to the driver between passes | yes | no | no |
-| Shrink the warm expert tier when other programs need RAM | yes | no | yes |
+| Shrink the warm expert tier when other programs need RAM | yes | yes | yes |
 | Planner split of missed experts between the CPU and a copy, with the measured CPU price | yes | yes | no |
 | Prefetch pauses while a copy costs more than a share of a layer | no | yes | no |
 | Context and weights planned against the unified working set | no | no | yes |
@@ -30,7 +30,6 @@ every `no` for a reason.
 - Second conversation costs no memory until it is used, metal: every slot is allocated at load (#1638)
 - Elastic expert slot pool that returns VRAM to the driver between passes, cuda: the slot pool is fixed after load; vram_tick.h only asks to park idle conversations (#1638)
 - Elastic expert slot pool that returns VRAM to the driver between passes, metal: unified memory, there is no VRAM pool to shrink
-- Shrink the warm expert tier when other programs need RAM, cuda: the pinned expert tier of the offload engine has no governor and gives no layer back under RAM pressure (#1638)
 - Planner split of missed experts between the CPU and a copy, with the measured CPU price, metal: experts live in one unified arena, there is no CPU against copy choice
 - Prefetch pauses while a copy costs more than a share of a layer, hip: the fixed cap of 8 per layer is the measured optimum on AMD (lever audit); no gate needed so far
 - Prefetch pauses while a copy costs more than a share of a layer, metal: the arena lookahead has its own rule (TONA_METAL_ARENA_AHEAD)

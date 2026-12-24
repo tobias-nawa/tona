@@ -14,6 +14,7 @@
 #include "backends/cuda/kernels/q4_idx_ring.h"
 #include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/prefill/kv_cold_stage.h"
 #include "core/memory/kv_rows.h"
 #include "models/kv_int8.h"
 #include "models/qwen4exp/qwen4exp.h"
@@ -282,6 +283,27 @@ inline void try_plan_q4_borrow(const Hparams& h, size_t expert_bytes, int slots,
     }
 }
 
+// The prefill's scratch for the cold KV cells of one layer (kv_cold_stage.h) is one more term of the pool the loan of
+// the tail layers holds. Where the loan cannot hold the pool with it, the staging stays off and the prefill reads the
+// cold cells over PCIe as before (the start logs why); the plan of the experts does not change either way.
+inline void plan_q4_stage_and_borrow(const Hparams& h, size_t expert_bytes, const Q4SeqLayout& sl,
+                                     const OffloadLimits& lim, int slots, OffloadPlan& p) {
+    const int64_t cells = cold_stage_cells(lim.max_ctx, lim.kv_hot);
+    const size_t bytes = static_cast<size_t>(cells) * (sl.kv_k_one() + sl.kv_v_one());
+    if (sl.n_qsa == 0 || bytes == 0 || p.prefill_pool_bytes == 0) {
+        try_plan_q4_borrow(h, expert_bytes, slots, p);
+        return;
+    }
+    p.prefill_pool_bytes += bytes;
+    p.stage_cells = cells;
+    try_plan_q4_borrow(h, expert_bytes, slots, p);
+    if (p.borrow_prefill_scratch) return;
+    p.prefill_pool_bytes -= bytes;
+    p.stage_cells = 0;
+    p.stage_wanted_bytes = bytes;
+    try_plan_q4_borrow(h, expert_bytes, slots, p);
+}
+
 // The ring holds the experts outside the slots of a layer (plus a margin: layers differ), inside the prefill pool.
 // In auto mode (lim.ring_depth < 0) skip the ring when it costs more than one full layer of resident experts: batch-
 // major moe_tail already shares host-expert copies across sweep chunks inside the ~56 MiB double-buffered stage.
@@ -364,7 +386,7 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     const size_t per_slot = static_cast<size_t>(h.n_layer) * wp.expert_bytes;
     int slots = compute_vram_slots(usable, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
     plan_q4_ring(wp, lim, slots, p);
-    try_plan_q4_borrow(h, wp.expert_bytes, slots, p);
+    plan_q4_stage_and_borrow(h, wp.expert_bytes, sl, lim, slots, p);
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
         p.prefill_scratch_bytes = static_pf;
         p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes + p.mtp_vram_bytes;

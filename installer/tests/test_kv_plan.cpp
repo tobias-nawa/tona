@@ -206,14 +206,14 @@ void test_measured_16gb_card() {
 
 // The coarse steps lost a third of the context on a 16 GB AMD card for Inkling: 64K written where the engine gives
 // about 90K. The plan never asks for less than the engine gives for the top request, and says what it gives.
-// The row of Inkling in the table is the platform's default format (models/inkling/kv_platform.h): 4 bit on HIP and
-// Metal (10,240 bytes over 8 visits), int8 on CUDA (18,432). On cards of 8 to 32 GiB (their free memory; the engine
-// keeps its own reserve) the plan equals what the engine gives for that request, and the HIP plan never gives less
-// than the int8 row gave (`row_bytes` selects that row, as TONA_KV_FORMAT=int8 does). All numbers are calculated.
+// The row of Inkling in the table is the platform's default format (models/inkling/kv_platform.h): 4 bit on
+// HIP, CUDA and Metal (10,240 bytes over 8 visits; int8 takes 18,432). On cards of 8 to 32 GiB (their free memory; the
+// engine keeps its own reserve) the plan equals what the engine gives for that request, and the HIP plan never gives
+// less than the int8 row gave (`row_bytes` selects that row, as TONA_KV_FORMAT=int8 does). All numbers are calculated.
 void test_inkling_default_format_per_platform() {
     const kv::Model& m = kv::model_of("inkling-2-mini-iq3_s");
     EXPECT(m.hip.pos_bytes == 10240);
-    EXPECT(m.cuda.pos_bytes == 18432);
+    EXPECT(m.cuda.pos_bytes == 10240);
     EXPECT(m.metal.pos_bytes == 10240);
     struct Want {
         double card_gib;
@@ -250,7 +250,7 @@ void test_inkling_default_format_per_platform() {
         EXPECT(in::kv_engine_ctx("hip", s, s.ctx) == w.int4_full_request);
         in::Settings c = s;
         c.backend = "cuda";
-        EXPECT(in::kv_engine_ctx("cuda", c, 262144) == in::kv_engine_ctx("cuda", c, 262144, 18432));
+        EXPECT(in::kv_engine_ctx("cuda", c, 262144) >= in::kv_engine_ctx("cuda", c, 262144, 18432));
     }
 }
 
@@ -358,7 +358,7 @@ void test_rows_follow_the_layouts() {
     EXPECT(kv::model_of("coder-iq1_m").cuda.pos_bytes == 13824 && kv::model_of("coder-iq1_m").hip.pos_bytes == 13824);
     EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").hip.pos_bytes == 4608);
     EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").cuda.pos_bytes == 4608);
-    EXPECT(kv::model_of("inkling-2-mini-iq3_s").cuda.pos_bytes == 18432);
+    EXPECT(kv::model_of("inkling-2-mini-iq3_s").cuda.pos_bytes == 10240);
     EXPECT(kv::model_of("ministral-3-14b").hip.pos_bytes == 71680);  // K8V4 on HIP and CUDA
     EXPECT(kv::model_of("ministral-3-14b").cuda.pos_bytes == 71680);
     // Bolt runs one conversation with its drafter on HIP and CUDA (runtime/mega_build_slots.cpp,

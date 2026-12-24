@@ -13,6 +13,12 @@
 
 namespace tona {
 
+// What a cold cell costs a decode step against the price from bytes over the link: the sparse attention reads the
+// selected rows of the cold part as many small reads, not one stream. Measured at 100,000 tokens on the RTX 5060 Ti
+// (Qwen4-35B-A3B, split with 0.55 GB hot against the whole cache, 2026-12-24): the cold part cost about 1.7 times the
+// bytes-over-link price; 20,000 tokens read nothing cold with the 47,616-cell head, so the ratio is from the 100K run.
+inline constexpr double kQwen4ExpColdReadFactor = 1.7;
+
 struct Q4ModelData {
     const char* name;
     uint32_t n_layer, d, expert_ff;  // what tells the file: no two of them agree in all three

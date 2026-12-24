@@ -132,6 +132,13 @@ public:
         note_lowered_ctx("CUDA qwen4exp", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
+        if (op.stage_wanted_bytes > 0) {
+            std::fprintf(
+                stderr,
+                "CUDA qwen4exp: cold KV staging for the prefill is off: %.0f MiB of scratch do not fit the loan of the "
+                "tail layers; the prefill reads the cold cells over PCIe\n",
+                static_cast<double>(op.stage_wanted_bytes) / 1048576.0);
+        }
         if (!op.dense_fits) {
             throw std::runtime_error(
                 cuda_refusal_text("Qwen 4", op.fixed_vram_bytes, op.usable_vram_bytes, lim.reserve_vram, dev_));
@@ -151,7 +158,8 @@ public:
         vs.step(get_free, "runner", run_->allocated_bytes(), dev_round_loss().load());
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream(),
-                                                    Q4PfPlan{op.ring_depth, op.ring_experts, op.sweep_chunks});
+                                                    Q4PfPlan{op.ring_depth, op.ring_experts, op.sweep_chunks,
+                                                             op.stage_cells, sl.kv_k_one(), sl.kv_v_one()});
         }
         vs.step(get_free, "prefill", pf_ ? pf_->allocated_bytes() : 0, dev_round_loss().load());
         vram_tick_.init(dev_);

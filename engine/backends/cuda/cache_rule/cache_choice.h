@@ -20,6 +20,7 @@
 #include "backends/cuda/kv_plan.h"
 #include "core/memory/cache_rule.h"
 #include "core/memory/drafter_choice.h"
+#include "core/memory/kv_rows.h"
 #include "models/context_floors.h"
 
 namespace tona::cuda {
@@ -42,6 +43,8 @@ struct CacheChoiceInput {
     std::function<CachePlanView(const OffloadLimits&, const KvPlanOptions&)>
         plan;                    // the model's planner, with the split
     size_t slot_step_bytes = 0;  // the bytes of one expert slot in every layer: the unit by which the placement changes
+    // True where the agents enter the plan through `limits.seqs` alone: the rule may then take a start made for more
+    bool agents_vary = false;
 };
 
 namespace detail {
@@ -66,7 +69,9 @@ inline backend::CacheModel cache_model(const CacheChoiceInput& in) {
     return {in.price, std::move(slots), std::move(hot_of)};
 }
 
-inline backend::CacheRule cache_rule() { return {kSmallestOfferedCtx, kContextLossShare, kFitCtxGrain}; }
+inline backend::CacheRule cache_rule() {
+    return {kSmallestOfferedCtx, kContextLossShare, kFitCtxGrain, kAgentPromptTokens};
+}
 
 }  // namespace detail
 
@@ -85,6 +90,7 @@ struct HeadChoice {
     bool head = true;
     double on_ms = 0.0, off_ms = 0.0;  // ms per token of the placement of each variant at the base context
     size_t free_vram = 0;              // the free memory the choice was made at: the card's, or a smaller one's (below)
+    int seqs = 1;                      // the agents it was made for: the start's, or more (below)
 };
 
 inline CacheChoiceInput without_head(const CacheChoiceInput& plain) {
@@ -131,29 +137,53 @@ inline backend::CachePlacement choose_here(const CacheChoiceInput& in) {
     return backend::choose_cache(cache_rule(), cache_model(in), in.limits.max_ctx);
 }
 
-// A larger card never gives less context: it can leave memory unused and run what a smaller card runs. The best of the
-// choices at the free memory of `in` and below, in steps of an eighth of an expert slot of all layers (a slot is the
-// unit by which the slots change; the context also moves by a few percent inside one step, so the walk is finer than
-// the steps), down to where no start fits. The walk stops at once where the context asked for is reached. `choose`
-// gives a HeadChoice at a free memory (with the reserve the engine takes there).
+// A larger card never gives less context, and fewer agents never get less: either can leave memory unused and run what
+// a smaller card or more agents run. The best of the choices at the free memory of `in` and below, for the agents of
+// `in` and, where only `limits.seqs` sets them, up to the most the engine serves, in steps of an eighth of an expert
+// slot of all layers (a slot is the unit by which the slots change; the context also moves by a few percent inside one
+// step, so the walk is finer than the steps), down to where no start fits. The walk stops at once where the context
+// asked for is reached. `choose` gives a HeadChoice at a free memory (with the reserve the engine takes there).
 template <class Choose>
 HeadChoice best_at_or_below(const CacheChoiceInput& in, Choose choose) {
     constexpr size_t kStepsPerSlot = 8;
     const size_t unit = std::max<size_t>(1, in.slot_step_bytes / kStepsPerSlot);
-    const auto with_free = [&](size_t free_vram) {
+    const auto with = [&](size_t free_vram, int seqs) {
         CacheChoiceInput at = in;
-        at.limits.free_vram = free_vram;
+        at.limits.free_vram = free_vram, at.limits.seqs = seqs;
         return at;
     };
-    HeadChoice best = choose(in);
-    best.free_vram = in.limits.free_vram;
-    for (size_t f = in.limits.free_vram; f > unit && best.placement.ctx < in.limits.max_ctx;) {
-        f -= unit;
-        const HeadChoice c = choose(with_free(f));
-        if (c.placement.slots <= 0) break;  // a start that does not fit here does not fit with less
-        if (c.placement.ctx > best.placement.ctx) best = c, best.free_vram = f;
+    // The points lie on a lattice of whole units, not from the card's own free memory: a larger card then walks every
+    // point a smaller one walks and so never gives less, whatever its remainder
+    const size_t top = in.limits.free_vram / unit * unit;
+    const int most = in.agents_vary ? std::max(in.limits.seqs, kvrows::kMaxAgentsAll) : in.limits.seqs;
+    HeadChoice best;
+    bool any = false;
+    for (size_t f = top; f > 0 && (!any || best.placement.ctx < in.limits.max_ctx); f -= std::min(f, unit)) {
+        bool fits = false;
+        for (int n = in.limits.seqs; n <= most; n++) {
+            const HeadChoice c = choose(with(f, n));
+            if (c.placement.slots <= 0) break;  // a start that does not fit with these agents does not fit with more
+            fits = true;
+            if (!any || c.placement.ctx > best.placement.ctx) best = c, best.free_vram = f, best.seqs = n, any = true;
+        }
+        if (!fits && f != top) break;  // nor with less memory
+    }
+    if (!any) {  // nothing fits on the lattice: the card's own start decides
+        best = choose(in);
+        best.free_vram = in.limits.free_vram, best.seqs = in.limits.seqs;
     }
     return best;
+}
+
+// The cells that stay in VRAM for the context `found` (made on a smaller card or for more agents) on the card and for
+// the agents of `in`: the placement of that context by number (cache_rule.h place_cache), so the limits of the card
+// itself hold. The card has the memory the context was made for and more, so the context stays; no start there:
+// `found` as it is.
+inline backend::CachePlacement settle_here(const CacheChoiceInput& in, const backend::CachePlacement& found) {
+    CacheChoiceInput at = in;
+    at.limits.max_ctx = found.ctx;
+    const backend::CachePlacement p = backend::place_cache(cache_rule(), cache_model(at), found.ctx);
+    return p.slots > 0 && p.ctx == found.ctx ? p : found;
 }
 
 }  // namespace detail
@@ -162,17 +192,23 @@ HeadChoice best_at_or_below(const CacheChoiceInput& in, Choose choose) {
 // on a card with its own plan: a short chat at the base context with the cache whole is the base. A plan that drops a
 // requested head is no plan. A larger card never gives less context (detail::best_at_or_below), so the placement may
 // come from a smaller card: `made_at_free` is the free memory it was made at, where its loss limit holds.
-inline backend::CachePlacement choose_placement(const CacheChoiceInput& in, size_t* made_at_free = nullptr) {
+inline backend::CachePlacement choose_placement(const CacheChoiceInput& in, size_t* made_at_free = nullptr,
+                                                int* made_for_seqs = nullptr) {
     const HeadChoice c = detail::best_at_or_below(
         in, [](const CacheChoiceInput& at) { return HeadChoice{detail::choose_here(at), true, 0.0, 0.0, 0}; });
     if (made_at_free != nullptr) *made_at_free = c.free_vram;
-    return c.placement;
+    if (made_for_seqs != nullptr) *made_for_seqs = c.seqs;
+    if (c.free_vram == in.limits.free_vram && c.seqs == in.limits.seqs) return c.placement;
+    return detail::settle_here(in, c.placement);
 }
 
 // The head as a variant, with the same guarantee: the best choice at this free memory and below
 inline HeadChoice choose_head_placement(const CacheChoiceInput& on) {
-    return detail::best_at_or_below(
+    HeadChoice c = detail::best_at_or_below(
         on, [](const CacheChoiceInput& at) { return choose_with_head(at, without_head(at), false); });
+    if (c.free_vram != on.limits.free_vram || c.seqs != on.limits.seqs)
+        c.placement = detail::settle_here(c.head ? on : without_head(on), c.placement);
+    return c;
 }
 
 // What the rule gives at the lowest, over the free memory from in.limits.free_vram up (a setup knows the free memory

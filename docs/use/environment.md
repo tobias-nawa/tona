@@ -106,8 +106,9 @@ Start format of `TONA_KV_FORMAT=auto` (bytes per context position in brackets) a
 
 | Model | AMD | NVIDIA | Mac | CPU | Takes |
 |---|---|---|---|---|---|
-| Ornith, Qwen4, Coder, Bolt | int8 | int8 | f16 | f32 (reference) | AMD int8; NVIDIA int8, f16; Mac f16 |
-| Inkling 2 Mini | int4 (10,240) | int8 (18,432) | int4 (10,240) | f32 (reference) | f16, int8, int4 |
+| Ornith, Bolt | int8 | int8 | int8 | f32 (reference) | AMD int8; NVIDIA and Mac int8, f16 |
+| Qwen4, Coder | int8 | int8 | f16 | f32 (reference) | AMD int8; NVIDIA int8, f16; Mac f16 |
+| Inkling 2 Mini | int4 (10,240) | int4 (10,240) | int4 (10,240) | f32 (reference) | f16, int8, int4 |
 | Ministral 3 | k8v4 (71,680) | k8v4 (71,680) | int8 (92,160) | f32 (reference) | f16, int8, k8v4 |
 | Bienenelfe | nvfp4 | nvfp4 | nvfp4 | nvfp4 | its own format only |
 
