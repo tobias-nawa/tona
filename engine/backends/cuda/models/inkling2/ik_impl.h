@@ -243,6 +243,8 @@ struct IkForward::Impl {
     int wddm_flush_stride = 0;                      // >0 under WDDM watchdog: flush stream every N visits on wide pass
     int ring_parts_planned = 1;                     // parts per layer the plan reserved the ring for (lower limit)
     bool use_graph = true, warmed = false, capturing = false;
+    std::vector<int64_t> graph_starts;  // the region starts that hold narrow graphs (at most two: two conversations)
+    bool graph_start_ok();
     bool sealed = false;  // after the load: a pass shape without a graph runs eagerly, none is captured (no allocation)
     uint64_t sealed_allocs = 0;  // dev_alloc_count() at the seal
     bool kv_int8 = false;        // the caches of the global visits are quantized rows (models/inkling/kv_format.h)

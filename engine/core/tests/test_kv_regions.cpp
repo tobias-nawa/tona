@@ -110,6 +110,23 @@ void test_b_moves_to_row_zero() {
     expect_tiled(r);
 }
 
+// A lone chat in a high region moves to row 0 at the next pause even when its rows would suffice; with two owners it
+// stays
+void test_lone_chat_moves_to_the_front() {
+    KvRegions r(kTotal);
+    r.place(kA);
+    r.note_used(kA, 1000);
+    r.place(kB);
+    r.note_used(kB, 3000);
+    EXPECT(r.grow(kB, 3001).kind == KvGrow::Ok && r.find(kB)->row0 > 0);
+    r.release(kA);
+    const KvGrow m = r.grow(kB, 3001);
+    EXPECT(m.kind == KvGrow::Move && m.move.to == 0 && m.move.rows == 3000 && m.move.from > 0);
+    EXPECT(r.find(kB)->row0 == 0 && r.find(kB)->rows == kTotal);
+    EXPECT(r.grow(kB, 3001).kind == KvGrow::Ok);
+    expect_tiled(r);
+}
+
 // A new chat takes a free start in front of a lone high owner; the page reader gets the free end the same way
 void test_free_start_and_page_reader() {
     KvRegions r(kTotal);
@@ -202,6 +219,7 @@ int main() {
             test_a_pass_over_the_border_fails_loudly();
             test_a_grows_into_b();
             test_b_moves_to_row_zero();
+            test_lone_chat_moves_to_the_front();
             test_free_start_and_page_reader();
             test_full_buffer_has_no_room();
             test_total_without_alignment();

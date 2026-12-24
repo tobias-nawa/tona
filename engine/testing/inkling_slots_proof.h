@@ -147,7 +147,7 @@ inline int inkling_slots_proof(backend::Backend& bk, size_t V, const LoanFill& f
     bad +=
         differ(a.got, head(ref_a, a.got.size()), "A beside B") + differ(b.got, head(ref_b, b.got.size()), "B beside A");
 
-    // 2. A leaves; B outgrows its region and moves down to row 0
+    // 2. A leaves; B is alone and moves down to row 0 at its next pause
     bk.deactivate_slot(0);
     b.seq = pb.seq;
     EXPECT(steps(bk, b, 150, V));
