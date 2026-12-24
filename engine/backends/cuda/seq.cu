@@ -9,6 +9,7 @@
 #include "backends/cuda/kv_realloc.h"
 #include "backends/cuda/seq.h"
 #include "base/env.h"
+#include "core/image_rows.h"
 #include "core/memory/kv_dynamic.h"
 #include "core/memory/snap_layout.h"
 
@@ -165,6 +166,8 @@ void clear_seq(SeqState& s, cudaStream_t st) {
     s.has_saved = false;
     s.snap_pos = 0;
     s.snap_tokens.clear();
+    s.rope_delta = s.snap_rope_delta = 0;
+    s.has_image = s.snap_has_image = false;
     s.pending_nb = 0;
 }
 
@@ -182,6 +185,7 @@ void stash_seq_head(const SeqState& s, const SeqLayout& l, backend::HostSnap& ou
     if (!s.has_saved) throw std::runtime_error("CUDA stash: no save_state() active");
     out.pos = s.snap_pos;
     out.tokens = s.snap_tokens;
+    out.rope_delta = s.snap_rope_delta;
     out.commit = 0;
     out.parity = 0;
     out.kv.clear();
@@ -223,6 +227,8 @@ void unstash_seq(SeqState& s, const SeqLayout& l, const backend::HostSnap& in, i
     s.has_saved = true;
     s.snap_pos = in.pos;
     s.snap_tokens = in.tokens;
+    s.rope_delta = s.snap_rope_delta = in.rope_delta;
+    s.has_image = s.snap_has_image = std::any_of(in.tokens.begin(), in.tokens.end(), backend::is_virtual_token);
     s.pending_nb = 0;
 }
 

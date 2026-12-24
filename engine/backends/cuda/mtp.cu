@@ -14,6 +14,7 @@
 #include "backends/cuda/mtp.h"
 #include "backends/cuda/q35_shape_check.h"
 #include "base/env.h"
+#include "core/image_rows.h"
 #include "gguf/quant.h"
 
 namespace tona::cuda {
@@ -299,8 +300,10 @@ void MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
     if (nb < 1 || nb > backend::BMAX || pos0 + nb > max_ctx_) throw std::runtime_error("CUDA MTP: pass out of range");
     const size_t d_bytes = static_cast<size_t>(h_.d) * sizeof(float);
     uint8_t hv[backend::BMAX] = {};
+    int32_t ids[backend::BMAX];
     for (int b = 0; b < nb; ++b) {
-        if (req.toks[b] < 0 || static_cast<uint32_t>(req.toks[b]) >= h_.vocab) {
+        ids[b] = backend::table_id(req.toks[b]);
+        if (ids[b] < 0 || static_cast<uint32_t>(ids[b]) >= h_.vocab) {
             throw std::runtime_error("CUDA MTP: token outside vocabulary");
         }
         hv[b] = (req.hs[b] != nullptr) ? 1 : 0;
@@ -315,7 +318,7 @@ void MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
     sp.nb = nb;
     cuda_check(cudaMemcpyAsync(m_step_.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "mtp step");
     cuda_check(
-        cudaMemcpyAsync(m_toks_.raw(), req.toks, static_cast<size_t>(nb) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
+        cudaMemcpyAsync(m_toks_.raw(), ids, static_cast<size_t>(nb) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
         "mtp toks");
     cuda_check(cudaMemcpyAsync(m_hvalid_.raw(), hv, static_cast<size_t>(nb), cudaMemcpyHostToDevice, st), "mtp hvalid");
 

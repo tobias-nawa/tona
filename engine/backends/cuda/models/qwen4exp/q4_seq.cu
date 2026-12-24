@@ -204,6 +204,8 @@ void clear_q4_seq(Q4SeqState& s, cudaStream_t st) {
     s.has_saved = false;
     s.snap_pos = 0;
     s.snap_tokens.clear();
+    s.rope_delta = s.snap_rope_delta = 0;
+    s.has_image = s.snap_has_image = false;
     s.pending_nb = 0;
 }
 

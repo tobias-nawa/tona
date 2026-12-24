@@ -57,6 +57,7 @@ tona_unit_test(cuda_prices SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cud
 tona_unit_test(cuda_granite_docling_plan
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_granite_docling_plan.cpp LIBS tona_model)
 tona_unit_test(cuda_graph_raii SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_graph_raii.cpp)
+tona_unit_test(cuda_mrope SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_mrope.cpp)
 tona_unit_test(cuda_kv_realloc SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_realloc.cpp)
 tona_unit_test(cuda_kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_plan.cpp LIBS tona_model)
 tona_unit_test(cuda_start_outside SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_start_outside.cpp LIBS tona_backend)

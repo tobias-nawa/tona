@@ -308,24 +308,50 @@ void NhPrefillEngine::tap_features(const NhPrefillTaps& t, uint32_t l, int nt, i
     }
 }
 
+// A virtual id is a row of the image encoder, never an index into the table (core/image_rows.h)
+void NhPrefillEngine::check_prompt_ids(const NhPrefillRunReq& req) const {
+    for (int i = 0; i < req.n; ++i) {
+        if (!(req.rows && backend::is_virtual_token(req.tokens[i])))
+            check_token_ids(req.tokens + i, 1, h_.vocab, "CUDA nemotron_h prefill");
+    }
+}
+
+void NhPrefillEngine::embed_chunk(const NhPrefillRunReq& req, int off, int nt, cudaStream_t st) {
+    const int d = static_cast<int>(h_.d);
+    const DevMat& emb = w_.tok_embd();
+    const int32_t* chunk = req.tokens + off;
+    if (req.rows) {  // the table lookup of a virtual id reads row 0; the row of the image replaces it
+        host_toks_.assign(chunk, chunk + nt);
+        for (int32_t& t : host_toks_) t = backend::is_virtual_token(t) ? 0 : t;
+        chunk = host_toks_.data();
+    }
+    cuda_check(cudaMemcpyAsync(m_.toks, chunk, static_cast<size_t>(nt) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
+               "nh pf toks");
+    kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
+        {emb.ptr(), emb.type, emb.row_bytes, d, m_.toks, nt, m_.R});
+    if (!req.rows) return;
+    for (int i = 0; i < nt; ++i) {
+        if (!backend::is_virtual_token(req.tokens[off + i])) continue;
+        // Pageable source: the copy is staged before the call returns, so the row may be replaced afterwards
+        cuda_check(cudaMemcpyAsync(m_.R + static_cast<size_t>(i) * d, backend::image_row(req.rows, req.tokens[off + i]),
+                                   static_cast<size_t>(d) * sizeof(float), cudaMemcpyHostToDevice, st),
+                   "nh pf image row");
+    }
+}
+
 void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
     if (req.n <= 0) return;
     if (req.seq->pending_nb != 0) throw std::logic_error("CUDA nemotron_h_moe: prefill with uncommitted pass");
-    check_token_ids(req.tokens, req.n, h_.vocab, "CUDA nemotron_h prefill");
+    check_prompt_ids(req);
     validate_prefill_taps(req.taps, h_.n_layer);
     if (borrow_ && req.offload && w_.borrow_layers() > 0) req.offload->evict_tail_layers(w_.borrow_layers());
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
     const int d = static_cast<int>(h_.d);
-    const DevMat& emb = w_.tok_embd();
     for (int off = 0; off < req.n; off += chunk_size_) {
         stop_prefill_if_asked(req.stop, st, "nh pf abort sync");
         const int nt = std::min(chunk_size_, req.n - off);
         const int64_t pos0 = req.seq->pos;
-        cuda_check(cudaMemcpyAsync(m_.toks, req.tokens + off, static_cast<size_t>(nt) * sizeof(int32_t),
-                                   cudaMemcpyHostToDevice, st),
-                   "nh pf toks");
-        kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
-            {emb.ptr(), emb.type, emb.row_bytes, d, m_.toks, nt, m_.R});
+        embed_chunk(req, off, nt, st);
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
             const NhDevLayer& dl = w_.layers()[l];
             if (req.taps) tap_features(*req.taps, l, nt, pos0, st);

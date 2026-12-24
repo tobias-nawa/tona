@@ -448,10 +448,8 @@ void Runner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_l
     }
     cudaStream_t st = stream_.get();
     if (backup && nb > 1) copy_recurrent(s.live, s.backup, st);
-    kern::StepParams sp{};
+    kern::StepParams sp{{}, static_cast<int32_t>(s.pos), nb, static_cast<int32_t>(s.rope_delta)};
     for (int i = 0; i < nb; ++i) sp.tokens[i] = tokens[i];
-    sp.pos = static_cast<int32_t>(s.pos);
-    sp.nb = nb;
     cuda_check(cudaMemcpyAsync(sc_.step.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "upload step");
     if (w_.resident()) {
         exec_resident(slot_idx, nb);

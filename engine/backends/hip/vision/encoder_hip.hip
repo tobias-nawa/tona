@@ -1,11 +1,13 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// HIP tower encoder: see encoder_hip.h. Kernels in encoder_hip_kernels.h.
+// HIP tower encoder: see encoder_hip.h. Kernels in media/image/gpu/tower_kernels.h (shared with CUDA).
+#include <hip/hip_runtime.h>
+
 #include <format>
 #include <stdexcept>
 
 #include "backends/hip/vision/encoder_hip.h"
-#include "backends/hip/vision/encoder_hip_kernels.h"
+#include "media/image/gpu/tower_kernels.h"
 
 #define HIPCHECK(x)                                                                                           \
     do {                                                                                                      \

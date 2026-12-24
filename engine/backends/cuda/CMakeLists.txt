@@ -18,6 +18,7 @@ add_library(tona_backend_cuda STATIC
     offload.cu
     mtp.cu
     prefill.cu
+    prefill_chunk.cu
     prefill_moe.cu
     prefill_early.cu
     gemm/grouped_experts.cu
@@ -76,6 +77,7 @@ add_library(tona_backend_cuda STATIC
     models/ministral3/forward_kv.cu
     models/ministral3/backend.cu
     models/granite_docling/vision.cu
+    vision/encoder_cuda.cu
     models/granite_docling/forward.cu
     models/granite_docling/forward_vision.cu
     models/granite_docling/backend.cu
@@ -92,7 +94,7 @@ if(TONA_RELEASE)
 else()
     set(TONA_CUDART CUDA::cudart)
 endif()
-target_link_libraries(tona_backend_cuda PUBLIC tona_backend tona_model tona_cpu tona_qwen3_embed ${TONA_CUDART})
+target_link_libraries(tona_backend_cuda PUBLIC tona_backend tona_model tona_cpu tona_qwen3_embed tona_vision ${TONA_CUDART})
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::cuda)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_cuda)
@@ -266,3 +268,14 @@ target_link_libraries(test_cuda_granite_docling PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_granite_docling PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_granite_docling COMMAND test_cuda_granite_docling)
 set_tests_properties(cuda_granite_docling PROPERTIES LABELS gpu)
+
+# Tower encoder of the images against the CPU reference on a tiny hand-written tower; needs the GPU, no model file.
+# tona-vision-cuda compares it on a real mmproj file and one picture.
+add_executable(tona-vision-cuda tools/tona_vision_cuda.cu)
+target_link_libraries(tona-vision-cuda PRIVATE tona_backend_cuda)
+set_target_properties(tona-vision-cuda PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_executable(test_cuda_vision tests/test_cuda_vision.cu)
+target_link_libraries(test_cuda_vision PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_vision PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_vision COMMAND test_cuda_vision)
+set_tests_properties(cuda_vision PROPERTIES LABELS gpu)

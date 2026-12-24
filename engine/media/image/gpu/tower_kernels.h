@@ -1,15 +1,24 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Device kernels of the HIP tower encoder (included by encoder_hip.hip only).
+// Device kernels of the GPU tower encoders, one source for HIP and CUDA (included by encoder_hip.hip and
+// encoder_cuda.cu after their runtime header). Only the warp shuffle and the half type differ between the runtimes.
 #pragma once
-
-#include <hip/hip_runtime.h>
 
 #include <cstdint>
 
-#include "backends/hip/vision/attn_tile.h"
+#include "media/image/gpu/attn_tile.h"
 
 namespace tona::vision::dev {
+
+#ifdef __CUDACC__
+__device__ __forceinline__ float half_at(const void* p, size_t i) {
+    return __half2float(static_cast<const __half*>(p)[i]);
+}
+__device__ __forceinline__ float shfl_xor(float v, int o) { return __shfl_xor_sync(0xffffffffu, v, o); }
+#else
+__device__ __forceinline__ float half_at(const void* p, size_t i) { return float(static_cast<const _Float16*>(p)[i]); }
+__device__ __forceinline__ float shfl_xor(float v, int o) { return __shfl_xor(v, o); }
+#endif
 
 // Weight element types of the mmproj file (GGUF type ids)
 constexpr int kF32 = 0, kF16 = 1, kBF16 = 30;
@@ -19,7 +28,7 @@ __device__ __forceinline__ float load_w(const void* p, size_t i) {
     if constexpr (T == kF32) {
         return static_cast<const float*>(p)[i];
     } else if constexpr (T == kF16) {
-        return float(static_cast<const _Float16*>(p)[i]);
+        return half_at(p, i);
     } else {
         return __uint_as_float(uint32_t(static_cast<const uint16_t*>(p)[i]) << 16);
     }
@@ -87,7 +96,7 @@ __global__ __launch_bounds__(256) void k_gemm(GemmArgs a) {
 }
 
 __device__ __forceinline__ float block_sum(float v, float* red) {
-    for (int o = warpSize / 2; o > 0; o >>= 1) v += __shfl_xor(v, o);
+    for (int o = warpSize / 2; o > 0; o >>= 1) v += shfl_xor(v, o);
     if (threadIdx.x % warpSize == 0) red[threadIdx.x / warpSize] = v;
     __syncthreads();
     float s = 0;
@@ -97,7 +106,7 @@ __device__ __forceinline__ float block_sum(float v, float* red) {
 }
 
 __device__ __forceinline__ float block_max(float v, float* red) {
-    for (int o = warpSize / 2; o > 0; o >>= 1) v = fmaxf(v, __shfl_xor(v, o));
+    for (int o = warpSize / 2; o > 0; o >>= 1) v = fmaxf(v, shfl_xor(v, o));
     if (threadIdx.x % warpSize == 0) red[threadIdx.x / warpSize] = v;
     __syncthreads();
     float mx = red[0];
