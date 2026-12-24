@@ -95,7 +95,7 @@ void Weights::alloc_weight_arena(const Qwen35MoeModel& m, const OffloadPlan& pla
         if (resident_) {
             need += mat_bytes(s.moe.gate_exps) + mat_bytes(s.moe.up_exps) + mat_bytes(s.moe.down_exps);
         } else if (block_.units() == 0 || l < borrow_first) {
-            const size_t n = static_cast<size_t>(slots_per_layer_);
+            const size_t n = static_cast<size_t>(slots_of(l));
             need += align256(n * bytes_per_expert(s.moe.gate_exps)) + align256(n * bytes_per_expert(s.moe.up_exps)) +
                     align256(n * bytes_per_expert(s.moe.down_exps));
         }
@@ -329,16 +329,16 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
                 size_t borrow_off = block_.offset_of(static_cast<int>(l));
                 auto take = [&](const TensorInfo& ti) {
                     uint8_t* p = base + borrow_off;
-                    borrow_off += align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(&ti));
-                    return upload_exps_slice(ti, slots_per_layer_, p, l);
+                    borrow_off += align256(static_cast<size_t>(slots_of(l)) * bytes_per_expert(&ti));
+                    return upload_exps_slice(ti, slots_of(l), p, l);
                 };
                 dl.moe.gate_exps = take(*src.moe.gate_exps);
                 dl.moe.up_exps = take(*src.moe.up_exps);
                 dl.moe.down_exps = take(*src.moe.down_exps);
             } else {
-                dl.moe.gate_exps = upload_exps_arena(*src.moe.gate_exps, slots_per_layer_, l);
-                dl.moe.up_exps = upload_exps_arena(*src.moe.up_exps, slots_per_layer_, l);
-                dl.moe.down_exps = upload_exps_arena(*src.moe.down_exps, slots_per_layer_, l);
+                dl.moe.gate_exps = upload_exps_arena(*src.moe.gate_exps, slots_of(l), l);
+                dl.moe.up_exps = upload_exps_arena(*src.moe.up_exps, slots_of(l), l);
+                dl.moe.down_exps = upload_exps_arena(*src.moe.down_exps, slots_of(l), l);
             }
             setup_host_exps(src.moe, dl.host_exps, pin_set[l]);
             drop_layer_exps(m.gguf(), src.moe, pin_set[l]);

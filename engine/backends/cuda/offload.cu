@@ -55,7 +55,7 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     ev_fill_done_.resize(h_.n_layer);
     caches_.reserve(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_per_layer());
+        caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_of(l));
         w_.expert_seed().seed_cache(caches_.back(), l);
     }
     const size_t B = backend::BMAX;

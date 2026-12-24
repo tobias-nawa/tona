@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // GPU weight storage and host expert tier (pinned RAM or GGUF mmap) for qwen35moe on CUDA.
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -93,7 +94,13 @@ public:
     size_t total_bytes() const { return total_bytes_; }
     size_t pinned_bytes() const { return pinned_bytes_; }
     bool experts_pinned() const { return experts_pinned_; }
-    int slots_per_layer() const { return slots_per_layer_; }
+    // Expert slots of layer `l`: the same in every layer until the pool shares pages unevenly
+    // (core/memory/page_split.h)
+    int slots_of(size_t l) const { return layer_slots_.empty() ? slots_per_layer_ : layer_slots_[l]; }
+    // The fewest slots of any layer: what a start reports and what a pass can count on everywhere
+    int slots_per_layer() const {
+        return layer_slots_.empty() ? slots_per_layer_ : *std::min_element(layer_slots_.begin(), layer_slots_.end());
+    }
     // The profile's most picked experts start in the slots (empty without a profile: index order)
     const ExpertSeed& expert_seed() const { return seed_; }
     bool resident() const { return resident_; }
@@ -139,6 +146,7 @@ private:
     size_t pinned_bytes_ = 0;
     bool experts_pinned_ = false;
     int slots_per_layer_ = 0;
+    std::vector<int> layer_slots_;  // per layer; empty: slots_per_layer_ in every layer
     ExpertSeed seed_;
     HostExpsTier tier_;
     int borrow_layers_ = 0;
