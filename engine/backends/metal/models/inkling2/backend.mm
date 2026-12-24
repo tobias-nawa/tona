@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/auto_ctx.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/inkling2/runner.h"
@@ -67,10 +68,17 @@ class Inkling2Backend final : public backend::Backend {
 public:
     Inkling2Backend(const Inkling2LoopModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
+          ctx_(start_ctx("Inkling", dev_, (int64_t)w_.mapped_bytes(), o.max_ctx > 0 ? o.max_ctx : 8192,
+                         [&](int64_t c) {
+                             return std::make_unique<ink::Runner>(
+                                 dev_, w_, m,
+                                 ink::RunnerCfg{c, seqs_from_env(o.drafter != nullptr),
+                                                chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize), o.drafter});
+                         })),
           run_(dev_, w_, m,
-               {o.max_ctx > 0 ? o.max_ctx : 8192, seqs_from_env(o.drafter != nullptr),
-                chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize), o.drafter}),
-          max_ctx_(o.max_ctx > 0 ? o.max_ctx : 8192),
+               {ctx_, seqs_from_env(o.drafter != nullptr), chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize),
+                o.drafter}),
+          max_ctx_(ctx_),
           vocab_(m.hp().vocab_real) {
         if (o.mtp) unsupported("an MTP head file");
         run_.set_batch_multi(batch_multi_from_env());
@@ -208,6 +216,7 @@ private:
 
     Device dev_;
     Weights w_;
+    int64_t ctx_;  // before run_: the context run_ is built for
     ink::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;

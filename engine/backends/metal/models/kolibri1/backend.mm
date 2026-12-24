@@ -4,9 +4,11 @@
 // points and stashes, chunked prefill. No MTP or DFlash drafter (Kolibri 1.1 has none).
 #include <algorithm>
 #include <cctype>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/auto_ctx.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/kolibri1/runner.h"
@@ -39,8 +41,14 @@ class Kolibri1Backend final : public backend::Backend {
 public:
     Kolibri1Backend(const Kolibri1Model& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
-          run_(dev_, w_, m, o.max_ctx, seqs_from_env(), chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize)),
-          max_ctx_(o.max_ctx),
+          ctx_(start_ctx("Kolibri", dev_, (int64_t)w_.mapped_bytes(), o.max_ctx,
+                         [&](int64_t c) {
+                             return std::make_unique<kol::Runner>(
+                                 dev_, w_, m, c, seqs_from_env(),
+                                 chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize));
+                         })),
+          run_(dev_, w_, m, ctx_, seqs_from_env(), chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize)),
+          max_ctx_(ctx_),
           vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("an MTP head file");
@@ -130,6 +138,7 @@ public:
 private:
     Device dev_;
     Weights w_;
+    int64_t ctx_;  // before run_: the context run_ is built for
     kol::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;

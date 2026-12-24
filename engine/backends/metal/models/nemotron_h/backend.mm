@@ -5,9 +5,11 @@
 // interface allows, docs/backends/README.md#interface-contract). The structure follows models/qwen35moe/backend.mm.
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/auto_ctx.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/nemotron_h/runner.h"
@@ -38,8 +40,8 @@ int chunk_from_env(uint64_t working_set) {
     return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", def) / 32 * 32, 0, 4096);
 }
 
-nh::RunnerCfg runner_cfg(const backend::CreateOptions& o, uint64_t working_set) {
-    return {o.max_ctx, seqs_from_env(), chunk_from_env(working_set), o.drafter, o.feat_layers};
+nh::RunnerCfg runner_cfg(const backend::CreateOptions& o, int64_t ctx, uint64_t working_set) {
+    return {ctx, seqs_from_env(), chunk_from_env(working_set), o.drafter, o.feat_layers};
 }
 
 // Pass costs of Bolt 74B-A9B on the M1 Max at 3,500-token depth with mvm_NVFP4, medians of 3 rounds
@@ -65,8 +67,13 @@ class NemotronHBackend final : public backend::Backend {
 public:
     NemotronHBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
-          run_(dev_, w_, m, runner_cfg(o, dev_.dev().recommendedMaxWorkingSetSize)),
-          max_ctx_(o.max_ctx),
+          ctx_(start_ctx("Bolt", dev_, (int64_t)w_.mapped_bytes(), o.max_ctx,
+                         [&](int64_t c) {
+                             return std::make_unique<nh::Runner>(
+                                 dev_, w_, m, runner_cfg(o, c, dev_.dev().recommendedMaxWorkingSetSize));
+                         })),
+          run_(dev_, w_, m, runner_cfg(o, ctx_, dev_.dev().recommendedMaxWorkingSetSize)),
+          max_ctx_(ctx_),
           vocab_(m.hp().vocab) {
         if (o.mtp) unsupported("an MTP head file");
         dev_.keepalive_reads(w_.buffers());
@@ -174,6 +181,7 @@ public:
 private:
     Device dev_;
     Weights w_;
+    int64_t ctx_;  // before run_: the context run_ is built for
     nh::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;

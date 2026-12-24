@@ -5,9 +5,11 @@
 // interface allows, docs/backends/README.md#interface-contract).
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/auto_ctx.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/qwen35moe/runner.h"
@@ -63,8 +65,11 @@ class Qwen35Backend final : public backend::Backend {
 public:
     Qwen35Backend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
-          run_(dev_, w_, m, o.max_ctx, seqs_from_env(), chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize)),
-          max_ctx_(o.max_ctx),
+          ctx_(start_ctx(
+              "Ornith", dev_, (int64_t)w_.mapped_bytes(), o.max_ctx,
+              [&](int64_t c) { return std::make_unique<q35::Runner>(dev_, w_, m, c, seqs_from_env(), env_chunk()); })),
+          run_(dev_, w_, m, ctx_, seqs_from_env(), env_chunk()),
+          max_ctx_(ctx_),
           vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("an MTP head file");
@@ -170,8 +175,11 @@ private:
         return p;
     }
 
+    int env_chunk() const { return chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize); }
+
     Device dev_;
     Weights w_;
+    int64_t ctx_;  // before run_: the context run_ is built for
     q35::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;
