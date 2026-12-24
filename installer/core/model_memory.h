@@ -9,8 +9,11 @@
 #include <string>
 #include <string_view>
 
+#include "core/backend_types.h"
 #include "core/memory/budget.h"
 #include "core/plan.h"
+#include "core/setup/ornith_geometry.h"
+#include "models/qwen35moe/slot_state.h"
 
 namespace tona::install {
 
@@ -91,6 +94,12 @@ inline ModelMemoryProfile model_memory_of(const Settings& s) {
         }
     }
     if (s.drafter == "dflash") p.vram_base_gb += p.drafter_gb;
+    // HIP Mega commits only the state of a further conversation when it starts (lazy slots): the bytes of the buffers
+    // the engine allocates for it, from the same list (models/qwen35moe/slot_state.h), not a measured figure
+    if (s.backend == "hip" && s.model == "ornith-1.5-35b-a3b")
+        p.vram_seq_gb = static_cast<double>(tona::qwen35moe::hip_slot_state_bytes(ornith_hparams(), tona::backend::BMAX,
+                                                                                  s.drafter == "mtp")) /
+                        1e9;
     return p;
 }
 

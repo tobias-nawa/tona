@@ -59,11 +59,23 @@ void test_the_note_names_the_cost_of_more_agents() {
         EXPECT(in::agents_cost_note(s).find("slower than with one") != std::string::npos);
 }
 
+// What a further Ornith conversation commits on HIP when it starts, from the engine's own list of buffers: the
+// 2026-11-28 start log of the engine (research/measurements/2026-11-28-dynamic-kv-stage2b.md) says about 86 MB of VRAM
+void test_hip_further_slot_bytes_match_the_start_log() {
+    in::Settings s;
+    s.backend = "hip", s.model = "ornith-1.5-35b-a3b", s.drafter = "mtp";
+    const double mb = in::model_memory_of(s).vram_seq_gb * 1000.0;
+    EXPECT(mb > 85.0 && mb < 87.0);
+    s.backend = "cuda";  // CUDA keeps its own figure until its state buffers are listed the same way
+    EXPECT(in::model_memory_of(s).vram_seq_gb == 0.35);
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("agents_loss", [] {
         test_default_agents_stay_inside_the_loss_share();
         test_the_note_names_the_cost_of_more_agents();
+        test_hip_further_slot_bytes_match_the_start_log();
     });
 }
