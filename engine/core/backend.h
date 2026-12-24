@@ -74,6 +74,9 @@ public:
         return nullptr;
     }
     virtual void return_scratch() {}
+    // The most lend_scratch can hand out now (0: nothing, or not known); for the log line of a caller that asked for
+    // more than that
+    virtual size_t lend_capacity() const { return 0; }
     // Between passes, from the engine thread: housekeeping of the backend (the VRAM governor). True: call again every
     // 250 ms while idle; false: nothing to do ever (the default)
     virtual bool vram_tick() { return false; }

@@ -10,7 +10,8 @@ namespace {
 
 class EngineCardHost final : public mineru::GpuHost {
 public:
-    explicit EngineCardHost(std::shared_ptr<ModelSlot> slot) : slot_(std::move(slot)) {}
+    EngineCardHost(std::shared_ptr<ModelSlot> slot, std::function<int64_t()> room)
+        : slot_(std::move(slot)), room_(std::move(room)) {}
     ~EngineCardHost() override {
         if (Engine* e = engine()) {
             e->run_on_card([this](backend::Backend&) { take_back(); });
@@ -52,9 +53,20 @@ private:
             } catch (const std::exception&) {
                 p = nullptr;
             }
-            if (!p) return {};
+            if (!p) {
+                // A backend without expert slots to lend (lend_capacity 0): a plain allocation when the card has the
+                // bytes beyond the reserve of the desktop. A backend that lends and has too little refuses.
+                const int64_t room = host_.room_ && be_.lend_capacity() == 0 ? host_.room_() : 0;
+                return room >= static_cast<int64_t>(bytes) ? mineru::GpuArena{nullptr, bytes} : mineru::GpuArena{};
+            }
             host_.open_ = true;
+            if (Engine* e = host_.engine()) e->set_card_loaned(true);
             return {p, bytes};
+        }
+        size_t lendable() const override { return be_.lend_capacity(); }
+        const std::atomic<bool>* yield_flag() const override {
+            Engine* e = host_.engine();
+            return e ? e->chat_flag() : nullptr;
         }
 
     private:
@@ -66,6 +78,7 @@ private:
     void close_loan() {
         if (open_ && be_) be_->return_scratch();
         open_ = false;
+        if (Engine* e = engine()) e->set_card_loaned(false);
     }
     // Engine thread: what was built in the range goes first, then the range
     void take_back() {
@@ -79,6 +92,7 @@ private:
     }
 
     std::shared_ptr<ModelSlot> slot_;
+    std::function<int64_t()> room_;  // free memory beyond the reserve of the desktop, for a backend without slots
     std::mutex mu_;
     std::function<void()> drop_;
     backend::Backend* be_ = nullptr;  // engine thread
@@ -88,8 +102,8 @@ private:
 
 }  // namespace
 
-std::shared_ptr<mineru::GpuHost> make_engine_card_host(std::shared_ptr<ModelSlot> slot) {
-    return std::make_shared<EngineCardHost>(std::move(slot));
+std::shared_ptr<mineru::GpuHost> make_engine_card_host(std::shared_ptr<ModelSlot> slot, std::function<int64_t()> room) {
+    return std::make_shared<EngineCardHost>(std::move(slot), std::move(room));
 }
 
 }  // namespace tona::server

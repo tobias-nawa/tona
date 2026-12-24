@@ -13,7 +13,8 @@
 namespace tona::server {
 
 // The card of a chat engine: calls run on its thread between passes when no chat runs or waits; the memory is lent by
-// its backend (Backend::lend_scratch) and goes back before a chat is admitted.
-std::shared_ptr<mineru::GpuHost> make_engine_card_host(std::shared_ptr<ModelSlot> slot);
+// its backend (Backend::lend_scratch) and goes back before a chat is admitted. `room` is what a plain allocation may
+// take (free memory beyond the reserve) for a backend that has no slots to lend.
+std::shared_ptr<mineru::GpuHost> make_engine_card_host(std::shared_ptr<ModelSlot> slot, std::function<int64_t()> room);
 
 }  // namespace tona::server

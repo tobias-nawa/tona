@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "models/mineru/gpu_host.h"
@@ -29,8 +30,9 @@ struct Counts {
 class FixedTower final : public GpuTower {
 public:
     FixedTower(Counts& c, const VisionHparams& v) : c_(c), v_(v) {}
-    std::vector<float> encode(const std::vector<TowerImage>& images, const std::atomic<bool>*) override {
+    std::vector<float> encode(const std::vector<TowerImage>& images, const std::atomic<bool>* stop) override {
         ++c_.encodes;
+        if (stop && stop->load()) return {};
         size_t rows = 0;
         for (const TowerImage& im : images) rows += static_cast<size_t>(im.grid_h / v_.merge * (im.grid_w / v_.merge));
         return std::vector<float>(rows * static_cast<size_t>(v_.proj_dim), 0.1f);
@@ -61,7 +63,9 @@ private:
 class FakeHost final : public GpuHost {
 public:
     bool busy = false;
-    int busy_after = -1;  // calls that run before the card is taken; -1: never
+    std::atomic<bool> chat_flag{false};
+    size_t capacity = size_t(1) << 40;  // the most one lend gives
+    int busy_after = -1;                // calls that run before the card is taken; -1: never
     int lends = 0, waits = 0;
     bool run(const std::function<void(CardCtx&)>& fn) override {
         if (busy || (busy_after >= 0 && calls_++ >= busy_after)) return false;
@@ -78,7 +82,12 @@ public:
 private:
     struct Ctx final : CardCtx {
         explicit Ctx(FakeHost& h) : h_(h) {}
-        GpuArena lend(size_t bytes) override { return ++h_.lends, GpuArena{h_.buf_, bytes}; }
+        GpuArena lend(size_t bytes) override {
+            if (bytes > h_.capacity) return {};
+            return ++h_.lends, GpuArena{h_.buf_, bytes};
+        }
+        size_t lendable() const override { return h_.capacity; }
+        const std::atomic<bool>* yield_flag() const override { return &h_.chat_flag; }
         FakeHost& h_;
     };
     char buf_[8] = {};
@@ -117,7 +126,10 @@ std::unique_ptr<Model> leased_model(const Fixture& f, const std::shared_ptr<Fake
         p.text = std::make_unique<FixedText>(counts, static_cast<size_t>(b.text->n_vocab));
         return p;
     };
-    offer->bytes = [](const ReaderBuild&) { return size_t{4096}; };
+    // a range of 1000 bytes per sequence, the resident tower another 1000
+    offer->bytes = [](const ReaderBuild& b) {
+        return static_cast<size_t>(1000 * b.limits.max_seqs + (b.placement == GpuPlacement::Resident ? 1000 : 0));
+    };
     LoadOptions opts;
     opts.n_threads = 2;
     opts.gpu = offer;
@@ -179,6 +191,42 @@ void test_batch_loses_the_card(const Fixture& f) {
     EXPECT(model->batch_size() == 1);
 }
 
+// A chat that arrives during the tower stops it; with no wait that pays, the page reads on the CPU. A lent range that
+// holds fewer sequences gives a smaller batch; one that holds none leaves the CPU.
+void test_yield_and_smaller_shapes(const Fixture& f) {
+    LoadOptions plain;
+    plain.n_threads = 2;
+    const auto cpu = Model::load(f.text, f.vision, plain);
+    const auto px = fx::page_like(280, 196);
+    const GenerateRequest req = request(px);
+    const GenerateResult want = cpu->generate(req);
+
+    Counts counts;
+    const auto host = std::make_shared<FakeHost>();
+    const auto model = leased_model(f, host, counts);
+    host->chat_flag = true;  // the tower sees a chat at its first layer
+    model->begin_page();
+    EXPECT(model->generate(req).text == want.text);
+    EXPECT(model->batch_size() == 1 && counts.encodes == 1);
+    host->chat_flag = false;
+
+    // 1000 bytes per sequence: the largest count that fits is built
+    for (const auto& [capacity, seqs] : {std::pair<size_t, int>{6500, 4}, {3500, 2}, {1500, 1}}) {
+        FakeHost h;
+        h.capacity = capacity;
+        Counts c;
+        const auto m = leased_model(f, std::shared_ptr<FakeHost>(&h, [](FakeHost*) {}), c);
+        m->begin_page();
+        EXPECT(m->batch_size() == seqs && c.builds == 1);
+    }
+    FakeHost none;
+    none.capacity = 500;  // nothing fits: the CPU, and the page still reads
+    Counts c;
+    const auto m = leased_model(f, std::shared_ptr<FakeHost>(&none, [](FakeHost*) {}), c);
+    m->begin_page();
+    EXPECT(m->batch_size() == 1 && c.builds == 0 && m->generate(req).text == want.text);
+}
+
 }  // namespace
 
 int main() {
@@ -186,5 +234,6 @@ int main() {
         const Fixture f;
         test_leased_lifecycle(f);
         test_batch_loses_the_card(f);
+        test_yield_and_smaller_shapes(f);
     });
 }

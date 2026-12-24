@@ -14,7 +14,12 @@
 namespace tona::gpu {
 
 void* Mega::lend_scratch(size_t bytes) {
-    const uint32_t L = h_.n_layer, kmax = pf_loan_layers();
+    const uint32_t L = h_.n_layer;
+    // The loop below takes the smallest k whose tail slots hold the request. The image encoder stays within the share
+    // the prefill's own pool is planned for (pf_loan_layers()). A larger request (the page reader's) may take every
+    // layer with slots: no chat runs while the loan is out (the engine refuses card calls while one runs or waits and
+    // takes the loan back before it admits one), and the lent slots only hold experts that reload after it.
+    const uint32_t kmax = bytes > pf_loan_cap() ? L : pf_loan_layers();
     if (!slots_base_ || bytes == 0 || L == 0) return nullptr;
     uint32_t k = 1;
     while (k <= kmax && slots_total_ - slot_off_[L - k] < bytes) k++;
@@ -36,6 +41,8 @@ void* Mega::lend_scratch(size_t bytes) {
             std::fprintf(stderr, "Image encoder: %.0f MB lent from the slots of the last %u layers\n", bytes / 1e6, k);
     });
 }
+
+size_t Mega::lend_capacity() const { return !slots_base_ || h_.n_layer == 0 ? 0 : slots_total_ - slot_off_[0]; }
 
 void Mega::return_scratch() {
     pf_return_loans();

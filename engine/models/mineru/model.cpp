@@ -91,12 +91,17 @@ private:
     }
     // The memory comes from the engine that owns the card, per use; nothing is allocated here
     void offer_leased(const GpuOffer& offer, const ReaderLimits& limits) {
-        const auto build = [this, limits, offer](const GpuArena& arena, GpuPlacement placement) {
-            return offer.build({&text_hp_, &text_w_, &vision_hp_, &vision_w_, limits, placement, arena});
+        const auto at = [this, limits](const ReaderShape& shape, const GpuArena& arena) {
+            ReaderLimits l = limits;
+            l.max_seqs = shape.seqs;
+            // one full context at least, two when all planned sequences run
+            l.kv_tokens = std::max(limits.kv_tokens / 2, limits.kv_tokens * shape.seqs / limits.max_seqs);
+            return ReaderBuild{&text_hp_, &text_w_, &vision_hp_, &vision_w_, l, shape.placement, arena};
         };
-        const auto bytes = [this, limits, offer](GpuPlacement placement) {
-            return offer.bytes({&text_hp_, &text_w_, &vision_hp_, &vision_w_, limits, placement, {}});
+        const auto build = [at, offer](const GpuArena& arena, const ReaderShape& shape) {
+            return offer.build(at(shape, arena));
         };
+        const auto bytes = [at, offer](const ReaderShape& shape) { return offer.bytes(at(shape, {})); };
         engine_ = make_leased_engine(std::move(engine_), offer.host, build, bytes, vision_hp_, limits.max_seqs);
     }
     void drop_gpu(const GpuFailed& e) {

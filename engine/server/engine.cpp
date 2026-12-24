@@ -69,6 +69,7 @@ void Engine::submit(std::shared_ptr<Job> j) {
     {
         std::lock_guard lk(mu_);
         q_.push_back(std::move(j));
+        chat_flag_.store(true, std::memory_order_release);
     }
     cv_.notify_all();
 }
