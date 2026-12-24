@@ -8,7 +8,7 @@
 #include "backends/cuda/cache_rule/cache_choice.h"
 #include "backends/cuda/cache_rule/moe_price.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
-#include "models/qwen4exp/drafter_gain_data.h"
+#include "models/qwen4exp/model_data.h"
 
 namespace tona::cuda {
 
@@ -22,6 +22,7 @@ struct Q4CacheInput {
     KvPlanOptions options;
     StepShape step;
     MissCurve curve;
+    const DrafterGain* gain = nullptr;  // the head's measured gain for this file; null: not measured
 };
 
 inline CacheChoiceInput q4_choice(const Q4CacheInput& in) {
@@ -42,12 +43,14 @@ inline CacheChoiceInput q4_choice(const Q4CacheInput& in) {
 }
 
 // The start with its MTP head as one more variant of the rule (cache_choice.h apply_head_choice); without a head
-// (switched off, no file) the plain rule
+// (switched off, no file, no measured gain for this model file) the plain rule: the head then runs where it fits, as it
+// did before the rule had one, and no other model's gain is borrowed
 inline bool q4_apply(const Q4CacheInput& in, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
     CacheChoiceInput c = q4_choice(in);
-    if (!in.limits.enable_mtp || in.mtp_weight_bytes == 0) return apply_cache_choice(c, ctx_auto, lim, opt);
+    if (!in.limits.enable_mtp || in.mtp_weight_bytes == 0 || in.gain == nullptr)
+        return apply_cache_choice(c, ctx_auto, lim, opt);
     c.price_without_head = c.price;
-    c.price = backend::drafter_price(c.price, static_cast<int>(in.hp->n_expert), kQwen4ExpDrafterGain);
+    c.price = backend::drafter_price(c.price, static_cast<int>(in.hp->n_expert), *in.gain);
     return apply_head_choice(c, ctx_auto, lim, opt);
 }
 

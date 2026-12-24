@@ -26,18 +26,19 @@ inline double miss_share(const StepPrice& plain, int all_slots, int slots) {
 //   pass_ms(slots) = plain(slots) * (1 + width * c * miss_share(slots)) + extra_ms
 // and c from the measured pass ratio at the slot count of the measurement, taken with the same price, so a wrong
 // absolute rate cancels there. `all_slots` is the slot count at which no pick misses. Cells read over the link are read
-// once per pass by full attention, so a token pays its share of them; sparse attention (cold_cell_cap > 0) picks its
-// cells per token, so each token pays its own read and the cap stays what it is.
+// once per pass, so a token pays its share of them: full attention reads all of them for every token of the pass, and
+// the tokens of one pass pick neighbouring blocks under sparse attention (cold_cell_cap > 0). Card run, Qwen4-35B at
+// 100K tokens with 0.55 GB of hot cells: the split start loses 0.63 ms per token more than the whole cache from 2K to
+// 100K; the share of a pass gives 0.45 ms, a read per token 0.96 ms.
 inline StepPrice drafter_price(const StepPrice& plain, int all_slots, const DrafterGain& g, double extra_ms = 0.0) {
     const double share_at = miss_share(plain, all_slots, g.at_slots);
     const double c = (g.width > 0 && share_at > 0) ? (g.pass_ratio - 1.0) / (g.width * share_at) : 0.0;
     const double per_pass = std::max(1.0, g.tokens_per_pass);
-    const bool per_token = plain.cold_cell_cap > 0;
     return {[=](int slots) {
                 const double step = plain.step_ms(slots);
                 return (step * (1.0 + g.width * c * miss_share(plain, all_slots, slots)) + extra_ms) / per_pass;
             },
-            per_token ? plain.cold_ms_per_cell : plain.cold_ms_per_cell / per_pass, plain.cold_cell_cap};
+            plain.cold_ms_per_cell / per_pass, plain.cold_cell_cap};
 }
 
 // Today a head that fits runs. The start turns it off only where plain decode is more than `keep` faster per token, so

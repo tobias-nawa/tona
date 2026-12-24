@@ -64,10 +64,9 @@ int64_t ornith_rule_ctx(const Settings& s, int agents, int64_t asked, const tona
     const tona::cuda::OrnithCacheInput in = ornith_input(s, agents, asked, f, curve);  // outlives `choice`
     tona::cuda::CacheChoiceInput choice = tona::cuda::ornith_choice(in);
     const auto total = static_cast<size_t>(s.vram_total_gb * GB);
-    if (total > 0) {  // the engine's reserve is adaptive: it follows the free memory the card turns out to have
-        choice.reserve_at = [total](size_t free_vram) {
-            return tona::cuda::cuda_startup_reserve_bytes(free_vram, total, false, false);
-        };
+    if (total > 0) {  // the engine's reserve is adaptive: the lowest free memory has the largest one
+        choice.limits.reserve_vram =
+            tona::cuda::cuda_startup_reserve_bytes(choice.limits.free_vram, total, false, false);
     }
     // The free memory is known within a range: the setup's careful estimate up to the whole card
     const auto whole_card = static_cast<size_t>(std::max(0.0, s.vram_total_gb * GB - tona::backend::kCudaContextBytes));

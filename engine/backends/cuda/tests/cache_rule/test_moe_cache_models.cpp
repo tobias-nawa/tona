@@ -7,13 +7,18 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <string>
 
+#include "backends/cuda/cache_rule/ornith_cache.h"
 #include "backends/cuda/models/nemotron_h/nh_cache.h"
 #include "backends/cuda/models/qwen4exp/q4_cache.h"
 #include "core/memory/start_terms.h"
+#include "core/setup/ornith_geometry.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
-#include "models/qwen4exp/drafter_gain_data.h"
+#include "models/qwen35moe/drafter_gain_data.h"
+#include "models/qwen35moe/miss_curve_data.h"
+#include "models/qwen4exp/model_data.h"
 #include "models/qwen4exp/qwen4exp.h"
 #include "testing/test_support.h"
 
@@ -137,7 +142,7 @@ void expect_lowest_head(const CacheChoiceInput& plain, int n_expert, int card) {
     for (int k = 0; k < kPoints; ++k) {
         CacheChoiceInput at = on;
         at.limits.free_vram = lo + (hi - lo) / (kPoints - 1) * k;
-        const auto c = choose_with_head(at, without_head(at), false);
+        const auto c = choose_head_placement(at);
         if (c.placement.slots > 0 && low.slots > 0 && low.ctx > c.placement.ctx)
             std::printf("  LOWEST BROKEN card %d point %d: lowest %lld, here %lld (head %d)\n", card, k,
                         static_cast<long long>(low.ctx), static_cast<long long>(c.placement.ctx), c.head ? 1 : 0);
@@ -166,7 +171,8 @@ void test_qwen4exp(const char* path) {
                 i.limits.enable_mtp = head;
                 i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert), sl.kv_row(), 448e9, 10e9, 8e9);
                 i.curve = curve_of(static_cast<int>(m.hp().n_expert));
-                const auto c = choose_placement(q4_choice(i));
+                size_t made_at = 0;
+                const auto c = choose_placement(q4_choice(i), &made_at);
                 const auto p = place_placement(q4_choice(i));
                 std::printf(
                     "qwen4exp card %d MiB, %d agent(s): auto %lld (hot %lld, %d slots), by number %lld (%d slots)\n",
@@ -175,6 +181,7 @@ void test_qwen4exp(const char* path) {
                 expect_sane(c, p, 262144);
                 Q4CacheInput at_base = i;  // the choice owns no copy of its input: keep it alive
                 at_base.limits.max_ctx = tona::kSmallestOfferedCtx;
+                at_base.limits.free_vram = made_at;  // the loss limit holds on the card the placement was made for
                 expect_limit(base_ms_of(q4_choice(at_base)), c);
                 if (head && mtp_bytes > 0 && seqs == 1 && card % 4000 == 0)
                     expect_lowest_head(q4_choice(i), static_cast<int>(m.hp().n_expert), card);
@@ -184,6 +191,97 @@ void test_qwen4exp(const char* path) {
         }
     }
     print_counts("qwen4exp");
+}
+
+// A larger card never gives less context: for 1 to 3 agents, from 6 to 32 GB in steps of half a GB, with the head and
+// without it. `ctx_of(card, seqs, head)` is the engine's own choice (the start's free memory, then the best of it and
+// of every smaller one); 0: the model does not start there.
+void expect_never_less(const char* model, const std::function<int64_t(int, int, bool)>& ctx_of) {
+    for (const bool head : {true, false}) {
+        for (int seqs = 1; seqs <= 3; ++seqs) {
+            int64_t best = 0;
+            for (int card = 6000; card <= 32000; card += 500) {
+                const int64_t ctx = ctx_of(card, seqs, head);
+                if (ctx > 0 && ctx < best)
+                    std::printf("  FALLS %s, %d agent(s), head %d: %lld at %d MiB after %lld\n", model, seqs,
+                                head ? 1 : 0, static_cast<long long>(ctx), card, static_cast<long long>(best));
+                if (ctx > 0) EXPECT(ctx >= best);
+                best = std::max(best, ctx);
+            }
+        }
+    }
+    std::printf("%s: the context never falls with a larger card (6 to 32 GB, 1 to 3 agents, head and plain)\n", model);
+}
+
+// The head as q4_apply and ornith_apply build it: the plain price kept for the variant without it
+CacheChoiceInput with_head_price(CacheChoiceInput c, int n_expert, const tona::DrafterGain& g) {
+    c.price_without_head = c.price;
+    c.price = tona::backend::drafter_price(c.price, n_expert, g);
+    return c;
+}
+
+// Qwen4-35B-A3B on the 16 GB card of the runs: 262,144 with the head and the cache split, as measured fastest at every
+// prompt length (whole cache 108 slots, split 142 slots)
+void expect_split_start_on_16gb(const CacheChoiceInput& on) {
+    const HeadChoice h = choose_head_placement(on);
+    std::printf("16 GB card: head %d, ctx %lld, hot %lld, %d slots\n", h.head ? 1 : 0,
+                static_cast<long long>(h.placement.ctx), static_cast<long long>(h.placement.hot), h.placement.slots);
+    EXPECT(h.head);
+    EXPECT(h.placement.ctx == 262144);
+    EXPECT(h.placement.hot < h.placement.ctx);
+}
+
+void test_never_less_qwen4exp(const char* path, const char* mtp_path) {
+    const tona::Qwen4ExpModel m(path);
+    const tona::Q4ModelData* data = tona::q4_model_data(m.hp());
+    if (data == nullptr || data->gain == nullptr || mtp_path == nullptr) {
+        std::puts("qwen4exp never-less: no measured entry or no head file for this model, not run");
+        return;
+    }
+    const tona::WeightPlan wp = m.plan();
+    const Q4SeqLayout sl = compute_q4_seq_layout(m.hp(), true);
+    const size_t mtp_bytes = mtp_weight_bytes(mtp_path, m.hp());
+    const auto build = [&](int card, int seqs, bool head, Q4CacheInput& i) {
+        i.weights = &wp, i.hp = &m.hp(), i.layout = &sl, i.mtp_weight_bytes = mtp_bytes;
+        i.shape = {static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
+        i.limits = limits_of(card, seqs, 262144);
+        i.limits.enable_mtp = head;
+        i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert), sl.kv_row(), 448e9, 12.8e9, 14e9);
+        i.curve = *data->miss;
+    };
+    expect_never_less(data->name, [&](int card, int seqs, bool head) {
+        Q4CacheInput i;
+        build(card, seqs, head, i);
+        const CacheChoiceInput c = q4_choice(i);
+        const HeadChoice h =
+            head ? choose_head_placement(with_head_price(c, static_cast<int>(m.hp().n_expert), *data->gain))
+                 : HeadChoice{choose_placement(c), false, 0.0, 0.0};
+        return h.placement.slots > 0 ? h.placement.ctx : int64_t{0};
+    });
+    if (std::string(data->name) == "qwen4-35b-a3b") {
+        Q4CacheInput i;
+        build(16000, 1, true, i);
+        expect_split_start_on_16gb(with_head_price(q4_choice(i), static_cast<int>(m.hp().n_expert), *data->gain));
+    }
+}
+
+void test_never_less_ornith() {
+    const tona::WeightPlan wp = tona::install::ornith_weights();
+    const tona::Qwen35Hparams hp = tona::install::ornith_hparams();
+    const SeqLayout sl = compute_seq_layout(hp, true);
+    expect_never_less("ornith", [&](int card, int seqs, bool head) {
+        OrnithCacheInput i;
+        i.weights = &wp, i.hp = &hp, i.layout = &sl;
+        i.limits = limits_of(card, seqs, 262144);
+        i.limits.enable_mtp = head;
+        i.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, 12.8e9, 14e9);
+        i.curve = tona::qwen35moe::kOrnithMissCurve;
+        const CacheChoiceInput c = ornith_choice(i);
+        const HeadChoice h =
+            head ? choose_head_placement(with_head_price(c, static_cast<int>(hp.n_expert), tona::kQwen35MoeDrafterGain))
+                 : HeadChoice{choose_placement(c), false, 0.0, 0.0};
+        return h.placement.slots > 0 ? h.placement.ctx : int64_t{0};
+    });
 }
 
 void test_nemotron_h(const char* path) {
@@ -200,7 +298,8 @@ void test_nemotron_h(const char* path) {
             i.limits = limits_of(card, seqs, 262144);
             i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert_max), sl.kv_row_bytes, 448e9, 10e9, 8e9);
             i.curve = curve_of(static_cast<int>(m.hp().n_expert_max));
-            const auto c = choose_placement(nh_choice(i));
+            size_t made_at = 0;
+            const auto c = choose_placement(nh_choice(i), &made_at);
             const auto p = place_placement(nh_choice(i));
             std::printf(
                 "nemotron_h card %d MiB, %d agent(s): auto %lld (hot %lld, %d slots), by number %lld (%d slots)\n",
@@ -209,6 +308,7 @@ void test_nemotron_h(const char* path) {
             expect_sane(c, p, 262144);
             NhCacheInput at_base = i;
             at_base.limits.max_ctx = tona::kSmallestOfferedCtx;
+            at_base.limits.free_vram = made_at;
             expect_limit(base_ms_of(nh_choice(at_base)), c);
         }
     }
@@ -224,6 +324,10 @@ int main() {
         test_qwen4exp(q4);
     else
         std::puts("qwen4exp: TONA_TEST_QWEN4_GGUF not set, case not run");
+    if (q4 != nullptr) test_never_less_qwen4exp(q4, std::getenv("TONA_TEST_QWEN4_MTP_GGUF"));
+    if (const char* a3b = std::getenv("TONA_TEST_QWEN4A3B_GGUF"))
+        test_never_less_qwen4exp(a3b, std::getenv("TONA_TEST_QWEN4A3B_MTP_GGUF"));
+    test_never_less_ornith();
     if (nh != nullptr)
         test_nemotron_h(nh);
     else

@@ -93,7 +93,9 @@ void apply_cache_rule(const Qwen4ExpModel& m, const DeviceInfo& dev, const Q4Seq
     in.limits = lim, in.options = opt;
     in.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert), sl.kv_row(), dev.bw_gbps * 1e9,
                              host_read_bytes_per_s(), host_copy_bytes_per_s());
-    in.curve = kQwen4ExpMissCurve;
+    const Q4ModelData* data = q4_model_data(m.hp());
+    in.curve = data ? *data->miss : kQwen4ExpMissCurve;
+    in.gain = data ? data->gain : nullptr;
     const int64_t asked = lim.max_ctx;
     if (q4_apply(in, env::integer("TONA_CTX_AUTO", 0) != 0, lim, opt)) log_cache_choice(asked, lim, opt);
 }
