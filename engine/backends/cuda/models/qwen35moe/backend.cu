@@ -16,6 +16,7 @@
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefill.h"
 #include "backends/cuda/refusal.h"
+#include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "backends/cuda/weights.h"
 #include "base/env.h"
@@ -97,6 +98,16 @@ public:
                                         static_cast<size_t>(rsnap.observed_other_bytes), rsnap.adaptive);
         sync_kv_pool();
         info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent) + kv_pool_.vram_kv_bytes();
+        size_t free_after = 0, total_after = 0;
+        cudaMemGetInfo(&free_after, &total_after);
+        std::fprintf(stderr, "%s\n",
+                     vram_audit_text(
+                         op, lim.reserve_vram,
+                         {"qwen35moe", dev_.free_vram, free_after, w_->total_bytes(), run_->allocated_bytes(),
+                          pf_ ? pf_->allocated_bytes() : 0,
+                          static_cast<size_t>(seqs) * static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row(),
+                          kv_pool_.vram_kv_bytes()})
+                         .c_str());
     }
 
     backend::Info info() const override { return info_; }

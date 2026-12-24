@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // CUDA Backend implementation of tona::backend::Backend for nemotron_h_moe (Bolt 74B).
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -18,6 +19,7 @@
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
 #include "backends/cuda/refusal.h"
+#include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -119,6 +121,20 @@ public:
         info_.expert_slots = w_->min_slots();
         info_.kv_format = kv_int8 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op.base);
+        log_vram_audit(op.base, lim.reserve_vram);
+    }
+
+    // The load line of the plan against the allocation (vram_audit.h)
+    void log_vram_audit(const OffloadPlan& plan, size_t reserve) const {
+        size_t free_after = 0, total_after = 0;
+        cudaMemGetInfo(&free_after, &total_after);
+        const size_t run = run_->allocated_bytes() + (drafter_ ? drafter_->bytes() : 0);
+        const size_t pf = pf_ ? pf_->allocated_bytes() : 0;
+        std::fprintf(stderr, "%s\n",
+                     vram_audit_text(plan, reserve,
+                                     {"nemotron_h", dev_.free_vram, free_after, w_->total_bytes(), run, pf,
+                                      info_.kv_bytes, info_.kv_bytes})
+                         .c_str());
     }
 
     backend::Info info() const override { return info_; }

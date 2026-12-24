@@ -6,6 +6,7 @@
 
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
+#include "backends/cuda/vram_audit.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -227,6 +228,21 @@ void test_bolt_int8_row() {
     EXPECT(l8.kv_row_bytes == static_cast<size_t>(tona::kv8::row_bytes(2, 128)));
 }
 
+// The load line: planned (fixed + experts) against allocated, and the free memory once a growing cache is whole
+void test_vram_audit_line() {
+    constexpr size_t M = 1048576;
+    OffloadPlan op;
+    op.fixed_vram_bytes = 9000 * M, op.expert_vram_bytes = 3000 * M;
+    VramAudit a;
+    a.family = "t", a.free_before = 15848 * M, a.free_after = 3196 * M, a.weights = 11000 * M, a.run = 1300 * M;
+    a.cache_whole = 2880 * M, a.cache_now = 180 * M;
+    const std::string t = vram_audit_text(op, 768 * M, a);
+    EXPECT(t.find("planned 12000 MiB") != std::string::npos);
+    EXPECT(t.find("allocated 12300 MiB") != std::string::npos);
+    EXPECT(t.find("difference +3000 MiB") != std::string::npos);  // 300 over the plan, plus 2700 still to grow
+    EXPECT(t.find("496 once the cache is whole") != std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -238,6 +254,7 @@ int main() {
         test_two_sequences_share_the_budget();
         test_bolt_split();
         test_int8_rows();
+        test_vram_audit_line();
         test_bolt_int8_row();
     });
 }

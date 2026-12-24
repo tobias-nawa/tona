@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // CUDA Backend implementation of tona::backend::Backend for qwen4exp (Coder IQ1_M + external mtp-q8_0).
 #include <algorithm>
+#include <cstdio>
 #include <stdexcept>
 #include <string>
 
@@ -16,6 +17,7 @@
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/refusal.h"
+#include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -102,6 +104,14 @@ public:
         info_.expert_slots = w_->slots_per_layer();
         info_.kv_format = sl.kv_row8 > 0 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op);
+        size_t free_after = 0, total_after = 0;
+        cudaMemGetInfo(&free_after, &total_after);
+        std::fprintf(
+            stderr, "%s\n",
+            vram_audit_text(op, lim.reserve_vram,
+                            {"qwen4exp", dev_.free_vram, free_after, w_->total_bytes(), run_->allocated_bytes(),
+                             pf_ ? pf_->allocated_bytes() : 0, info_.kv_bytes, info_.kv_bytes})
+                .c_str());
     }
 
     backend::Info info() const override { return info_; }
