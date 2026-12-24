@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
-#include <numeric>
+#include <utility>
 
 #include "backends/hip/platform/gtt.h"
 #include "backends/hip/runtime/alloc_trace.h"
@@ -31,12 +31,15 @@ void PinTier::start(const Mega& m) {
     if (env::integer("TONA_RAM_GOVERNOR", 1) == 0 || env::flag("TONA_DETERMINISTIC") || m.pin_.empty()) return;
     budget_ = static_cast<int64_t>(m.pin_bytes_);
     if (budget_ <= 0) return;
-    reserve_ = static_cast<int64_t>(backend::free_ram_bytes());
+    reserve_ = backend::pin_governor_reserve(static_cast<int64_t>(backend::free_ram_bytes()), backend::priority(),
+                                             backend::total_ram_bytes() / 1e9);
     gov_ = backend::RamGovernor(backend::RamGovernorConfig::from_reserve(reserve_));
     t0_ = now_s();
     on_ = true;
 }
 
+// hipHostFree of a layer waits for the device if work is queued; here the stream is idle (the caller checked). Its
+// time is not measured yet: every give-back logs it (first number to read in the P11 run of the common test).
 // The score of a layer is the use count of the experts it holds: the layers with the lowest score go first, so the
 // experts that the routers pick most stay. Without a profile the layers go from the last one.
 int64_t PinTier::give_back(Mega& m, int64_t bytes) {
@@ -46,13 +49,16 @@ int64_t PinTier::give_back(Mega& m, int64_t bytes) {
             for (int e : m.pin_[l].chosen) score[l] += m.profile_[m.experts_.offset(l) + e];
     const std::vector<uint32_t> order = backend::give_back_order(score, !m.profile_.empty());
     int64_t freed = 0;
+    free_s_ = 0;
     for (uint32_t l : order) {
         if (freed >= bytes) break;
         PinLayer& P = m.pin_[l];
         if (!P.raw || P.registered) continue;       // userptr memory is only touched at load time
         std::fill(P.idx.begin(), P.idx.end(), -1);  // before the memory goes: no task may name a place of it
         P.host = nullptr;
+        const double t0 = now_s();
         (void)trace::host_free(P.raw);
+        free_s_ += now_s() - t0;
         std::erase(m.pin_allocs_, P.raw);
         const int64_t layer_bytes =
             static_cast<int64_t>(P.chosen.size()) * static_cast<int64_t>(m.cache_[l].slot_bytes);
@@ -82,6 +88,7 @@ bool PinTier::take_back(Mega& m) {
 }
 
 void PinTier::tick(Mega& m) {
+    const bool idle = !std::exchange(in_pass_, false);
     if (!on_) return;
     // A pass, a prefill loan or an uncommitted pass in flight: not now; hipStreamQuery does not block
     if (!m.pf_loans_.empty() || m.awaiting_commit_ || hipStreamQuery(nullptr) != hipSuccess) return;
@@ -101,9 +108,9 @@ void PinTier::tick(Mega& m) {
         if (freed > 0)
             std::fprintf(stderr,
                          "gpu::Mega: RAM is short (%.1f GB free): gave %.1f GB of pinned experts back, %zu layers "
-                         "are read from the file now (tier %.1f of %.1f GB)\n",
-                         s.free / 1e9, freed / 1e9, released_.size(), m.pin_bytes_ / 1e9, budget_ / 1e9);
-    } else if (delta > 0 && take_back(m)) {
+                         "are read from the file now (tier %.1f of %.1f GB), hipHostFree took %.0f ms\n",
+                         s.free / 1e9, freed / 1e9, released_.size(), m.pin_bytes_ / 1e9, budget_ / 1e9, free_s_ * 1e3);
+    } else if (delta > 0 && idle && take_back(m)) {
         std::fprintf(stderr,
                      "gpu::Mega: RAM is free again (%.1f GB): pinned a layer of experts, %zu left to take back\n",
                      s.free / 1e9, released_.size());

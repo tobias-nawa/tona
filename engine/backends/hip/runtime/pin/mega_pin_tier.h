@@ -21,14 +21,17 @@ public:
     // After pin_experts: the free RAM the start left is R, the pinned bytes are the budget. TONA_RAM_GOVERNOR=0 and
     // TONA_DETERMINISTIC leave the tier alone.
     void start(const Mega& m);
-    // Between passes (the stream is idle, no prefill loan, no uncommitted pass) and when idle; at most every 250 ms
+    // Between passes (the stream is idle, no prefill loan, no uncommitted pass) and when idle; at most every 250 ms.
+    // Layers go back to the system in both; they come back only when idle: pin_layer reads about 0.5 GB from the file,
+    // a pause that a running answer must not show.
     void tick(Mega& m);
+    void enter_pass() { in_pass_ = true; }  // the next tick comes from a pass, not from the idle tick
 
 private:
     int64_t give_back(Mega& m, int64_t bytes);
     bool take_back(Mega& m);
-    bool on_ = false;
-    double last_s_ = -1, t0_ = 0;
+    bool on_ = false, in_pass_ = false;
+    double last_s_ = -1, t0_ = 0, free_s_ = 0;  // free_s_: the time hipHostFree took in the last give-back
     int64_t budget_ = 0, reserve_ = 0;
     backend::RamGovernor gov_;
     std::vector<uint32_t> released_;  // layers given back, in release order
