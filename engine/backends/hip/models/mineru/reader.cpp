@@ -34,6 +34,11 @@ bool reader_probe(std::string& why) {
     return hip_device_present(why);
 }
 
+// The one range `build_reader` carves: the text model first, the tower in the rest
+size_t reader_arena_bytes(const tona::mineru::ReaderBuild& b) {
+    return static_cast<size_t>((mineru::text_bytes(b) + 255) / 256 * 256 + mineru::tower_bytes(b));
+}
+
 tona::mineru::GpuParts build_reader(const tona::mineru::ReaderBuild& b) {
     tona::mineru::GpuParts p;
     tona::mineru::GpuArena for_text = b.arena, for_tower = b.arena;
@@ -51,7 +56,7 @@ tona::mineru::GpuParts build_reader(const tona::mineru::ReaderBuild& b) {
 
 void add_mineru_reader() {
     backend::registry::add_reader(
-        {"hip", reader_probe, build_reader, reader_available, /*auto_pick=*/true, {"hip-gfx1200"}});
+        {"hip", reader_probe, build_reader, reader_arena_bytes, reader_available, /*auto_pick=*/true, {"hip-gfx1200"}});
 }
 
 }  // namespace tona::gpu

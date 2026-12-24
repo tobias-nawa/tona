@@ -20,6 +20,7 @@
 #include "media/image/image_decode.h"
 #include "models/mineru/page_reader.h"
 #include "server/ocr/mineru_reader.h"
+#include "server/ocr/standalone_host.h"
 #include "third_party/nlohmann/json.hpp"
 
 namespace fs = std::filesystem;
@@ -141,7 +142,10 @@ int main(int argc, char** argv) {
         if (only != "gpu") cpu = tona::server::load_mineru_reader(files);  // no backend registered yet: the CPU path
         if (only != "cpu") {
             tona::backend::register_builtin();
-            gpu = tona::server::load_mineru_reader(files);
+            // TONA_PAGES_HOST=standalone runs the leased path (parts built per use) as the server does without a chat
+            const bool leased = std::getenv("TONA_PAGES_HOST") != nullptr;
+            gpu = tona::server::load_mineru_reader(
+                files, leased ? tona::server::make_standalone_card_host(tona::server::reader_room()) : nullptr);
         }
         Totals t;
         for (int i = 3; i < argc; ++i) {

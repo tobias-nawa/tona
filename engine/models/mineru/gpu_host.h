@@ -1,0 +1,54 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The card as the engine that owns it shows it to the page reader. The reader never holds device memory between two
+// requests of a chat: it gets a range the engine lends between passes, builds its parts in it, and drops them when the
+// engine takes the range back for a chat. A page that has moved to the CPU path stays there until its end, so one page
+// never switches back and forth.
+#pragma once
+
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <stdexcept>
+
+#include "models/mineru/gpu_reader.h"
+
+namespace tona::mineru {
+
+// A running batch lost the card to a chat; the request is read again on the CPU path (not a failure of the card)
+struct GpuYielded : std::runtime_error {
+    GpuYielded() : std::runtime_error("the card went back to a chat") {}
+};
+
+// What fn sees on the thread that owns the card
+class CardCtx {
+public:
+    virtual ~CardCtx() = default;
+    // `bytes` of device memory for the reader's parts. base set: a range lent by the engine. base null and bytes > 0:
+    // nothing is lent and the reader allocates for itself within the reserve. bytes == 0: refused.
+    virtual GpuArena lend(size_t bytes) = 0;
+};
+
+class GpuHost {
+public:
+    virtual ~GpuHost() = default;
+    // Runs fn on the thread that owns the card. false: the card is not free (a chat runs or waits) and fn did not run.
+    virtual bool run(const std::function<void(CardCtx&)>& fn) = 0;
+    // `drop` runs on the card's thread before the owner takes the lent range back: it destroys what was built in it
+    virtual void on_take_back(std::function<void()> drop) = 0;
+    // Blocks up to `max` until the card is free; true: it is
+    virtual bool wait_free(std::chrono::milliseconds max) = 0;
+};
+
+// Builds the parts in a range of the given placement, and tells how many bytes that range must have
+using PartsMaker = std::function<GpuParts(const GpuArena&, GpuPlacement)>;
+using BytesFor = std::function<size_t(GpuPlacement)>;
+
+// The engine for a reader whose parts live in memory lent by `host`: they are built on first use and rebuilt after the
+// host took the range back. Every call that finds the card busy moves the page to the CPU path; begin_page() clears
+// that. `need` gives the bytes of both placements.
+std::unique_ptr<Engine> make_leased_engine(std::unique_ptr<Engine> cpu, std::shared_ptr<GpuHost> host,
+                                           PartsMaker make_parts, BytesFor bytes, const VisionHparams& vision,
+                                           int max_seqs);
+
+}  // namespace tona::mineru

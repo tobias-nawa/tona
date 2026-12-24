@@ -331,6 +331,11 @@ mineru::GpuParts build_reader(const mineru::ReaderBuild& b) {
     return parts;
 }
 
+// The one range build_reader carves: the tower first, the text model after it, each rounded to 256 bytes
+size_t reader_arena_bytes(const mineru::ReaderBuild& b) {
+    return static_cast<size_t>((reader::tower_bytes(b) + 255) / 256 * 256 + reader::text_bytes(b));
+}
+
 // The card reads pages only when asked for (TONA_READER_GPU=1) until its memory comes from the engine (lent between
 // passes); without it the reader stays on the CPU path
 bool reader_probe(std::string& why) {

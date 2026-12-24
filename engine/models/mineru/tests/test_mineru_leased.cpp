@@ -1,0 +1,190 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The reader on memory lent by the engine that owns the card (gpu_host.h), without a GPU: parts are built in the lent
+// range on first use and again after the host took it back; a card that is busy at the start of a call moves the page
+// to the CPU and keeps it there until the page ends; a batch that loses the card halfway is read again on the CPU with
+// the text the CPU path gives.
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "models/mineru/gpu_host.h"
+#include "models/mineru/mineru_model.h"
+#include "models/mineru/tests/mini_mineru_fixture.h"
+#include "models/mineru/tests/test_images.h"
+#include "testing/test_support.h"
+
+namespace fs = std::filesystem;
+namespace fx = tona::mineru::test;
+using namespace tona::mineru;
+
+namespace {
+
+// A tower and a text model that answer with fixed numbers and count their calls
+struct Counts {
+    int builds = 0, encodes = 0, forwards = 0;
+};
+
+class FixedTower final : public GpuTower {
+public:
+    FixedTower(Counts& c, const VisionHparams& v) : c_(c), v_(v) {}
+    std::vector<float> encode(const std::vector<TowerImage>& images, const std::atomic<bool>*) override {
+        ++c_.encodes;
+        size_t rows = 0;
+        for (const TowerImage& im : images) rows += static_cast<size_t>(im.grid_h / v_.merge * (im.grid_w / v_.merge));
+        return std::vector<float>(rows * static_cast<size_t>(v_.proj_dim), 0.1f);
+    }
+
+private:
+    Counts& c_;
+    VisionHparams v_;
+};
+
+class FixedText final : public GpuText {
+public:
+    FixedText(Counts& c, size_t vocab) : c_(c), logits_(vocab, 0.0f) { logits_[0] = 1.0f; }
+    int max_seqs() const override { return 4; }
+    size_t n_vocab() const override { return logits_.size(); }
+    void reset(int) override {}
+    std::vector<const float*> forward(const std::vector<SeqChunk>& chunks) override {
+        ++c_.forwards;
+        return std::vector<const float*>(chunks.size(), logits_.data());
+    }
+
+private:
+    Counts& c_;
+    std::vector<float> logits_;
+};
+
+// The owner of a card that a test can make busy, or that goes busy after a number of calls
+class FakeHost final : public GpuHost {
+public:
+    bool busy = false;
+    int busy_after = -1;  // calls that run before the card is taken; -1: never
+    int lends = 0, waits = 0;
+    bool run(const std::function<void(CardCtx&)>& fn) override {
+        if (busy || (busy_after >= 0 && calls_++ >= busy_after)) return false;
+        Ctx ctx{*this};
+        fn(ctx);
+        return true;
+    }
+    void on_take_back(std::function<void()> drop) override { drop_ = std::move(drop); }
+    bool wait_free(std::chrono::milliseconds) override { return ++waits, false; }
+    void take_back() {  // a chat arrives
+        if (drop_) drop_();
+    }
+
+private:
+    struct Ctx final : CardCtx {
+        explicit Ctx(FakeHost& h) : h_(h) {}
+        GpuArena lend(size_t bytes) override { return ++h_.lends, GpuArena{h_.buf_, bytes}; }
+        FakeHost& h_;
+    };
+    char buf_[8] = {};
+    int calls_ = 0;
+    std::function<void()> drop_;
+};
+
+struct Fixture {
+    fs::path dir = fs::temp_directory_path() / "tona_mineru_leased_test";
+    std::string text, vision;
+    Fixture() {
+        fs::create_directories(dir);
+        text = (dir / "t.gguf").string();
+        vision = (dir / "v.gguf").string();
+        fx::write_text(text, {});
+        fx::write_vision(vision, {});
+    }
+    ~Fixture() { fs::remove_all(dir); }
+};
+
+GenerateRequest request(const std::vector<uint8_t>& px) {
+    GenerateRequest r;
+    r.image = {px.data(), 280, 196};
+    r.prompt = "\nText Recognition:";
+    r.max_tokens = 5;
+    return r;
+}
+
+std::unique_ptr<Model> leased_model(const Fixture& f, const std::shared_ptr<FakeHost>& host, Counts& counts) {
+    auto offer = std::make_shared<GpuOffer>();
+    offer->host = host;
+    offer->build = [&counts](const ReaderBuild& b) {
+        ++counts.builds;
+        GpuParts p;
+        p.tower = std::make_unique<FixedTower>(counts, *b.vision);
+        p.text = std::make_unique<FixedText>(counts, static_cast<size_t>(b.text->n_vocab));
+        return p;
+    };
+    offer->bytes = [](const ReaderBuild&) { return size_t{4096}; };
+    LoadOptions opts;
+    opts.n_threads = 2;
+    opts.gpu = offer;
+    return Model::load(f.text, f.vision, opts);
+}
+
+void test_leased_lifecycle(const Fixture& f) {
+    LoadOptions plain;
+    plain.n_threads = 2;
+    const auto cpu = Model::load(f.text, f.vision, plain);
+    const auto px = fx::page_like(280, 196);
+    const GenerateRequest req = request(px);
+    const GenerateResult want = cpu->generate(req);
+
+    Counts counts;
+    const auto host = std::make_shared<FakeHost>();
+    const auto model = leased_model(f, host, counts);
+    EXPECT(model->batch_size() == 16);
+    model->begin_page();
+    const GenerateResult on_card = model->generate(req);
+    EXPECT(counts.builds == 1 && host->lends == 1 && counts.encodes == 1 && counts.forwards > 0);
+    model->generate(req);
+    EXPECT(counts.builds == 1);  // the parts stay while nobody takes the range back
+
+    host->take_back();  // a chat arrives: the parts go with the range
+    model->generate(req);
+    EXPECT(counts.builds == 2 && host->lends == 2);
+
+    // The card is busy at the start of a page: the page reads on the CPU, and stays there when the card frees up
+    host->busy = true;
+    model->begin_page();
+    EXPECT(model->generate(req).text == want.text);
+    EXPECT(model->batch_size() == 1);
+    host->busy = false;
+    const int builds = counts.builds;
+    EXPECT(model->generate(req).text == want.text && counts.builds == builds);
+    model->begin_page();  // the next page tries the card again
+    EXPECT(model->batch_size() == 16);
+    model->generate(req);
+    EXPECT(counts.builds == builds);  // the parts built before are still in the lent range
+    (void)on_card;
+}
+
+void test_batch_loses_the_card(const Fixture& f) {
+    LoadOptions plain;
+    plain.n_threads = 2;
+    const auto cpu = Model::load(f.text, f.vision, plain);
+    const auto px = fx::page_like(280, 196);
+    const GenerateRequest req = request(px);
+    const GenerateResult want = cpu->generate(req);
+
+    Counts counts;
+    const auto host = std::make_shared<FakeHost>();
+    const auto model = leased_model(f, host, counts);
+    model->begin_page();
+    host->busy_after = 3;  // the encode, the reset and the prompt pass run; the first decode step finds the card taken
+    const GenerateResult got = model->generate(req);
+    EXPECT(got.text == want.text && got.new_tokens == want.new_tokens);  // read again on the CPU path
+    EXPECT(model->batch_size() == 1);
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::run("test_mineru_leased", [&] {
+        const Fixture f;
+        test_leased_lifecycle(f);
+        test_batch_loses_the_card(f);
+    });
+}
