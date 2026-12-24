@@ -36,6 +36,16 @@ inline std::atomic<int64_t>& dev_live_bytes() {
     return n;
 }
 
+// Bytes that rounding every live-asked buffer of 2 MiB or more up to a multiple of 2 MiB would add (the allocation
+// granularity of current NVIDIA GPUs, CUDA Programming Guide, virtual memory management: the minimum granularity of
+// device allocations). Buffers below 2 MiB are left out: the driver packs them. Read by the load-step lines to set
+// against the memory the card lost beyond the engine's own buffers.
+inline std::atomic<uint64_t>& dev_round_loss() {
+    static std::atomic<uint64_t> n{0};
+    return n;
+}
+constexpr size_t kDevAllocGranule = size_t{2} << 20;
+
 class DevBuf {
 public:
     DevBuf() = default;
@@ -63,6 +73,8 @@ public:
         cuda_check(cudaMalloc(&ptr_, bytes), "cudaMalloc");
         dev_alloc_count().fetch_add(1, std::memory_order_relaxed);
         dev_live_bytes().fetch_add((int64_t)bytes, std::memory_order_relaxed);
+        if (bytes >= kDevAllocGranule)
+            dev_round_loss().fetch_add((0 - bytes) % kDevAllocGranule, std::memory_order_relaxed);
         bytes_ = bytes;
         owned_ = true;
     }

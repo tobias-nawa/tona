@@ -104,9 +104,9 @@ public:
             return f;
         };
         w_ = std::make_unique<NhWeights>(m, op);
-        vs.step(get_free, "weights", w_->total_bytes());
+        vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs, NhKvOptions{op.base.kv_hot, kv_int8});
-        vs.step(get_free, "runner", run_->allocated_bytes());
+        vs.step(get_free, "runner", run_->allocated_bytes(), dev_round_loss().load());
         if (o.drafter) {
             const LcEmbed emb{w_->tok_embd().ptr(), w_->tok_embd().type, w_->tok_embd().row_bytes, m.hp().vocab};
             drafter_ = std::make_unique<NhDrafter>(*o.drafter, *w_, emb, run_->stream());
@@ -118,7 +118,7 @@ public:
         if (op.base.prefill_chunk > 0) {
             pf_ = std::make_unique<NhPrefillEngine>(m, *w_, op.base.prefill_chunk, max_ctx_, run_->stream());
         }
-        vs.step(get_free, "drafter and prefill", late_bytes());
+        vs.step(get_free, "drafter and prefill", late_bytes(), dev_round_loss().load());
         vram_tick_.init(dev_);
         pass_costs_ = cuda_pass_costs_nemotron_h(dev_.bw_gbps, w_->pinned_bytes() == 0, w_->experts_pinned());
         info_.name = dev_.arch_name;

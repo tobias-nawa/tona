@@ -92,16 +92,16 @@ public:
             return f;
         };
         w_ = std::make_unique<Q4Weights>(m, o.mtp, op);
-        vs.step(get_free, "weights", w_->total_bytes());
+        vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<Q4Runner>(
             dev_, *w_, m,
             Q4RunnerLimits{max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr, op.kv_hot, sl.kv_row8 > 0});
-        vs.step(get_free, "runner", run_->allocated_bytes());
+        vs.step(get_free, "runner", run_->allocated_bytes(), dev_round_loss().load());
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream(),
                                                     Q4PfPlan{op.ring_depth, op.ring_experts, op.sweep_chunks});
         }
-        vs.step(get_free, "prefill", pf_ ? pf_->allocated_bytes() : 0);
+        vs.step(get_free, "prefill", pf_ ? pf_->allocated_bytes() : 0, dev_round_loss().load());
         vram_tick_.init(dev_);
         pass_costs_ = cuda_pass_costs_qwen4exp(w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;

@@ -244,8 +244,11 @@ void test_vram_audit_line() {
     a.in_reserve = 900 * M;
     EXPECT(vram_audit_text(op, 768 * M, a).find("planned 12900 MiB") != std::string::npos);
     // a step that allocated 1000 MiB while the card lost 1136: 136 MiB outside our buffers
-    const std::string st = vram_step_text("t", "weights", 15000 * M, 13864 * M, 1000 * M);
-    EXPECT(st.find("free fell by 1136 MiB (+136 outside), 13864 MiB free") != std::string::npos);
+    const std::string st = vram_step_text("t", "weights", 15000 * M, 13864 * M, 1000 * M, 120 * M);
+    EXPECT(
+        st.find(
+            "free fell by 1136 MiB (+136 outside, of which 2 MiB rounding of the large buffers 120), 13864 MiB free") !=
+        std::string::npos);
 }
 
 }  // namespace

@@ -30,12 +30,13 @@ inline double mib(size_t bytes) { return static_cast<double>(bytes) / 1048576.0;
 // the libraries and the driver take (kernel modules, cuBLAS handles and workspaces, allocator rounding) shows up as
 // the step's free-memory drop beyond its own bytes
 inline std::string vram_step_text(const char* family, const char* step, size_t free_prev, size_t free_now,
-                                  size_t own_bytes) {
+                                  size_t own_bytes, size_t round_loss = 0) {
     char b[256];
     const double drop = mib(free_prev) - mib(free_now);
     std::snprintf(b, sizeof b,
-                  "VRAM step (%s): %s allocated %.0f MiB, free fell by %.0f MiB (%+.0f outside), %.0f MiB free", family,
-                  step, mib(own_bytes), drop, drop - mib(own_bytes), mib(free_now));
+                  "VRAM step (%s): %s allocated %.0f MiB, free fell by %.0f MiB (%+.0f outside, of which 2 MiB "
+                  "rounding of the large buffers %.0f), %.0f MiB free",
+                  family, step, mib(own_bytes), drop, drop - mib(own_bytes), mib(round_loss), mib(free_now));
     return b;
 }
 
@@ -43,11 +44,14 @@ inline std::string vram_step_text(const char* family, const char* step, size_t f
 struct VramStepper {
     const char* family;
     size_t prev;
+    size_t prev_round = 0;
     template <class GetFree>
-    void step(GetFree get_free, const char* name, size_t own_bytes) {
+    void step(GetFree get_free, const char* name, size_t own_bytes, size_t round_total) {
         const size_t now = get_free();
-        std::fprintf(stderr, "%s\n", vram_step_text(family, name, prev, now, own_bytes).c_str());
+        std::fprintf(stderr, "%s\n",
+                     vram_step_text(family, name, prev, now, own_bytes, round_total - prev_round).c_str());
         prev = now;
+        prev_round = round_total;
     }
 };
 
