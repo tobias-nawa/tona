@@ -15,6 +15,7 @@
 #include "core/backend.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/resident_slots.h"
+#include "core/scratch_loan.h"
 
 namespace tona::gpu::inkling {
 
@@ -42,6 +43,11 @@ public:
     // Test only: the next import of a conversation's state into the device fails once
     void inject_swap_fault() override { rs_.inject_import_fault(); }
     bool kv_reserve(int64_t positions) override;
+    // The cache block of the global layers (lend.hip): the used rows of every conversation go to host memory for the
+    // time of the loan and back to the same addresses
+    void* lend_scratch(size_t bytes) override;
+    void return_scratch() override;
+    size_t lend_capacity() const override;
     int kv_blocker() const override { return rs_.blocker(); }
     // expert_hits: picks of experts in VRAM; gpu_direct: picks of experts the card reads from host RAM; upload_bytes:
     // the bytes of those reads (read_counts.h). Reads the device counters, so call it between passes.
@@ -119,7 +125,9 @@ private:
     };
     SwapOps ops_{*this};
     backend::ResidentSlots<SwapOps, kSlots> rs_{ops_};
-    std::vector<float> logits_;  // [BMAX][vocab_real]
+    backend::ScratchLoan loan_;
+    std::array<std::vector<uint8_t>, kSlots> parked_;  // the rows of a loan
+    std::vector<float> logits_;                        // [BMAX][vocab_real]
     size_t kv_row_ = 0;
 };
 

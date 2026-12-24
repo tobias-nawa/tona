@@ -153,6 +153,7 @@ Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
     fwd_ = std::make_unique<Forward>(m, Forward::CtxLimit{plan.vram.max_ctx, plan.reserve}, drafter,
                                      plan.vram.vram_experts, plan.chunk, plan.fp8_core);
     max_ctx_ = fwd_->max_ctx();
+    loan_.allow(fwd_->kv_block_bytes());
     // planned weights, buffers and caches (the drafter's too) against what the allocations took: the gap is what the
     // plan does not count
     const int64_t drafter_planned =
@@ -205,6 +206,7 @@ backend::Info Backend::info() const {
 // One token: decode. Several (a draft from the history to verify): one pass with the logits of every token; the state
 // before it is saved, so commit(m) can take back the rejected tokens
 const float* Backend::forward(const int32_t* tokens, int nb) {
+    loan_.check_pass();
     if (nb < 1 || nb > backend::BMAX) throw std::runtime_error("Inkling backend: pass width out of range");
     if (sl().pending != 0) throw std::logic_error("Inkling backend: forward before the commit of the last pass");
     if ((int64_t)sl().tokens.size() + nb > max_ctx_) throw std::runtime_error("Inkling backend: context full");
@@ -256,6 +258,7 @@ const backend::PassCosts* Backend::pass_costs() const {
 
 void Backend::draft(int m, const float* emb, int nb) {
     if (!fwd_->has_dspark()) unsupported("draft");
+    loan_.check_pass();
     ensure_loaded();
     fwd_->draft(m, sl().draft_anchor, emb, nb, sl().draft_toks, sl().draft_probs);
 }
@@ -268,6 +271,7 @@ bool Backend::draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<fl
 }
 
 void Backend::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
+    loan_.check_pass();
     if (sl().pending != 0) throw std::logic_error("Inkling backend: prefill before the commit of the last pass");
     if ((int64_t)sl().tokens.size() + n > max_ctx_) throw std::runtime_error("Inkling backend: context full");
     if (!rs_.reserve(pos() + n)) throw std::runtime_error("Inkling backend: no KV rows left for this prompt");
