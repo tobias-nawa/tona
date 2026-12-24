@@ -127,18 +127,27 @@ The pieces change nothing here: S stands still for the same 3.1 to 3.4 s with bo
 stamps: prefill of A's 2,138 new tokens 1.5 to 1.6 s, restore of A (RAM 61 to 118 ms, SSD 210 to 317 ms) 0.3 to 0.4 s, the
 save 0.54 to 0.70 s, and about 0.3 s of switching between passes.
 
-Why the pieces do not help in this case: with a reserve of 1000 GB the engine rates free RAM as critical ("Memory
-pressure (critical): evicted 1 stashed prompt" before A's turn) and the save runs from `keep_current()` when A's turn ends.
-That path (`displace.cpp`, loop over `pieces_pump`) writes all pieces in one go, and no pass of S runs in between. The
-pieces let S run only when the file is written while another request waits for the slot (`wait_for_displacement`, one
-piece per scheduler round), as in the HIP measurement (longest gap 0.72 s to 0.17 s). At a switch forced by critical memory
-the pieces change nothing; the stall is the same as before. A first start with a reserve of 100 GB (below the free RAM)
-wrote nothing: the RAM stash took the chat; its results are not used.
+Why the pieces do not help in this case: Inkling on CUDA has one place on the card (`seqs() == 1`,
+`engine/backends/cuda/models/inkling2/ik_backend.cu:392`). S and A share it. When A's turn ends, S resumes into that
+place (`resume_stream`, `prompt_cache.cpp`), and A must leave first: `keep_current()` writes it to the SSD because the RAM
+stash is refused. S waits for the very place A occupies, so no pass of S can run before A's state has left the card; the
+write pumps all pieces in one go (`displace.cpp`, loop over `pieces_pump`). The pieces cannot help in this situation by
+nature. This is a reading of the code and of the time stamps (S has 0 tokens in the window, the save follows A's turn
+by 0.06 to 0.9 s in every start); no log line names `resume_stream` as the caller. The "Memory pressure (critical)" line
+in these logs comes from the reserve of 1000 GB, which rates free RAM as critical; the dry run with `TONA_MEM_PRESSURE=0`
+wrote at the same moment, so the pressure level is not the cause.
 
-A start with the reserve at 300 GB (above a quarter of the reserve, so not critical) was tried with the mini model only:
-A is still written when its turn ends in both builds, not when C arrives. The case "free RAM below the reserve but not
-critical, the file written while a request waits" is therefore not reached by forcing the reserve alone; no real-model
-numbers exist for it.
+The pieces let S run when A holds its own place and a third chat C displaces it: the file of A is then written while C
+waits (`wait_for_displacement`, one piece per scheduler round) and S, in the other place, decodes between the pieces.
+The HIP measurement (`2026-12-24-hip-displaced-chat-wait.md`, longest gap 0.72 s to 0.17 s) had that setup: Ornith,
+`TONA_SEQS=2`, S in one place, A (57,101 tokens) in the other and unwritten, C taking A's place. In short: the pieces
+shorten a pause when a chat is pushed out of its place by a new chat while another answer keeps running in a second place;
+they change nothing when two chats share one place. On CUDA that needs a model with two places: Inkling and Ministral
+have one (`ministral3/backend.cu:252`); Ornith, Coder/Qwen4, Bolt and Bienenelfe take `run_->seqs()`, which the
+environment table gives as 1 on CUDA unless `TONA_SEQS=2` is set.
+
+A start with the reserve at 300 GB (not critical) was tried with the mini model only; with one place the save is at A's
+turn end in both builds, so it shows the same case. No real-model numbers exist for the two-place case.
 
 ## Open points
 
@@ -149,5 +158,10 @@ numbers exist for it.
   useless alone: either the save writes a whole file again or the segment is dropped); and a rule for a torn append
   (the segment is written to a temporary name and renamed when complete, the base stays valid at every point). The planes
   are stored plane after plane, so the new rows of each plane need their own offsets in the segment. Not built.
+- The two-place case on CUDA, not measured. Proposed run (Ornith with `TONA_SEQS=2`, the mini first for a dry run): PROOF:
+  S decodes in one place, A (about 9K tokens, RAM stash refused by a reserve above the free RAM) in the other, C is sent
+  as the third chat; the log must show the save of A after C's send and S tokens inside that window; before and after
+  builds, ABBA, two starts each, longest gap of S and passes in the window. NOT BIGGER: one model, one length, 4 starts.
+  STOP: after the first pair if the gaps differ by more than 3 times, or if the save line is outside the window.
 - Real-model checks of the pieces on CUDA: the six mini models are identical and restore equal; a run with the real
   Ministral and Inkling is not done.
