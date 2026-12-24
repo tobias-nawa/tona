@@ -107,7 +107,7 @@ holds more context. The drafter's own KV (4,096 bytes per position) is counted p
 yet compiled or measured on NVIDIA. `inkling2_loop` uses zero-copy mapped host-RAM expert spill on 8/12 GB GPUs
 (prioritizing looped core layers in VRAM). One sequence, with the optional 3-layer DSpark speculative drafter
 (`ik_draft.h`), disabled by default on `<= 12 GB` CUDA cards (and skipped automatically when drafter VRAM would evict
-looped core experts; `TONA_CUDA_FORCE_DRAFTER=1` overrides); a token is one replayed CUDA graph. Passes of 2 to 8 tokens
+looped core experts; `TONA_CUDA_FORCE_DRAFTER=1` overrides; then `config.drafter` of `/tona/v1/status` is `none` and `config.drafter_skipped` gives the reason); a token is one replayed CUDA graph. Passes of 2 to 8 tokens
 (verification) run the same kernels with a token axis and are bit-identical to single steps. Wider passes (prefill,
 chunks of 512, 1,024 or 2,048 tokens by the context that fits, one replayed graph per chunk size; `TONA_IK_PREFILL_CHUNK` forces one) take another path: the dense matrices and the experts run as
 F16 tensor-core GEMMs (`kernels/ik_gemm.h`; weights decoded with the matvec decoders, activations F16, sums F32, experts
