@@ -364,16 +364,22 @@ void test_kv_blocker_slot() {
     EXPECT(kv_blocker_slot({7, 7, 7}, 1) == 0);  // equal holders: the lowest slot
 }
 
-// The read-only growth: held cells always fit, a step fits when its bytes are free, past max counts as max
-void test_kv_step_fits() {
-    using tona::backend::kv_step_fits;
+// The VRAM a step needs at once: nothing inside the cells held or past the hot cells, else the new cells of all layers
+// plus the old plane of one layer
+void test_kv_grow_vram_bytes() {
+    using tona::backend::kv_grow_vram_bytes;
+    using tona::backend::KvGrowTerms;
     constexpr int64_t kMax = 1 << 20, kStep = 16384;
-    EXPECT(kv_step_fits(kStep, 100, kMax, kStep, 1000, 0));                        // inside the cells held
-    EXPECT(!kv_step_fits(kStep, kStep + 1, kMax, kStep, 1000, 1000 * kStep - 1));  // the next step is 16K cells
-    EXPECT(kv_step_fits(kStep, kStep + 1, kMax, kStep, 1000, 1000 * kStep));
-    EXPECT(kv_step_fits(0, 10, kMax, kStep, 1000, 1000 * kStep));                  // the first step
-    EXPECT(!kv_step_fits(kStep, 5 * kStep, kMax, kStep, 1000, 1000 * 2 * kStep));  // 5 steps want 8 steps of cells
-    EXPECT(kv_step_fits(kMax, 5 * kMax, kMax, kStep, 1000, 0));                    // past max counts as max
+    const auto terms = [&](int64_t cur, int64_t hot) { return KvGrowTerms{cur, hot, kMax, kStep, 10, 3, 5}; };
+    EXPECT(kv_grow_vram_bytes(terms(kStep, kMax), 100) == 0);         // inside the cells held
+    EXPECT(kv_grow_vram_bytes(terms(kStep, kMax), kStep) == 0);       // exactly the cells held
+    EXPECT(kv_grow_vram_bytes(terms(kStep, kStep), kStep + 1) == 0);  // all hot cells held already
+    // one step doubles to 32768 cells: 10 layers x 16384 new cells x 8 bytes, plus one old K plane of 16384 x 5
+    EXPECT(kv_grow_vram_bytes(terms(kStep, kMax), kStep + 1) == 10 * 16384 * 8 + 16384 * 5);
+    EXPECT(kv_grow_vram_bytes(terms(0, kMax), 10) == 10 * 16384 * 8);  // the first step, nothing old
+    // a hot limit of 20000 cuts the new cells to 20000 - 16384
+    EXPECT(kv_grow_vram_bytes(terms(kStep, 20000), kStep + 1) == 10 * (20000 - 16384) * 8 + 16384 * 5);
+    EXPECT(kv_grow_vram_bytes(terms(kMax, kMax), 5 * kMax) == 0);  // past max counts as max
 }
 
 }  // namespace
@@ -389,6 +395,6 @@ int main() {
     test_stepped_and_vmm_slot_accounting();
     test_live_kv_pos();
     test_kv_blocker_slot();
-    test_kv_step_fits();
+    test_kv_grow_vram_bytes();
     return tona::test::finish("kv_dynamic");
 }

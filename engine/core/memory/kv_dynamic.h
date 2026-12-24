@@ -40,15 +40,24 @@ inline int64_t kv_next_step(int64_t cur_cells, int64_t needed_cells, int64_t max
     return std::min(cap, max_cells);
 }
 
-// Read-only form of the growth of a KV that allocates in steps: do `positions` fit, given `cur_cells` held, the bytes
-// of one cell over all layers and the free bytes (with whatever the old plane that lives beside the new one needs
-// already taken off)? Positions past max_cells count as max_cells, positions inside the cells held always fit.
-inline bool kv_step_fits(int64_t cur_cells, int64_t positions, int64_t max_cells, int64_t init_step, size_t row_bytes,
-                         int64_t free_bytes) {
-    const int64_t want = std::min(positions, max_cells);
-    if (want <= cur_cells) return true;
-    const int64_t next = kv_next_step(cur_cells, want, max_cells, init_step);
-    return next >= want && (next - cur_cells) * static_cast<int64_t>(row_bytes) <= free_bytes;
+// Read-only form of the growth of a KV that allocates in steps (the CUDA runners, ensure_seq_kv and its twins): the
+// VRAM bytes a conversation holding `cur_cap` cells needs at once to hold `needed_pos` positions. The first `hot` cells
+// of each of `layers` attention layers lie in VRAM (k_one and v_one bytes per cell), the rest is pinned RAM and takes
+// none. The layers grow one plane at a time, so the old plane of one layer lives beside the new ones (the peak of
+// kv_growth_peak_cells). Positions past max_ctx count as max_ctx; positions inside the cells held need nothing.
+struct KvGrowTerms {
+    int64_t cur_cap = 0, hot = 0, max_ctx = 0, init_step = kDefaultKvStepInit;
+    int layers = 0;
+    size_t k_one = 0, v_one = 0;
+};
+
+inline size_t kv_grow_vram_bytes(const KvGrowTerms& t, int64_t needed_pos) {
+    if (needed_pos <= t.cur_cap || t.layers <= 0) return 0;
+    const int64_t next = kv_next_step(t.cur_cap, std::min(needed_pos, t.max_ctx), t.max_ctx, t.init_step);
+    const int64_t old_cells = std::min(t.cur_cap, t.hot), new_cells = std::min(next, t.hot);
+    if (new_cells <= old_cells) return 0;
+    return static_cast<size_t>(t.layers) * static_cast<size_t>(new_cells - old_cells) * (t.k_one + t.v_one) +
+           static_cast<size_t>(old_cells) * std::max(t.k_one, t.v_one);
 }
 
 // The most cells one plane holds just before it is replaced in the growth up to max_cells: the old plane that lives

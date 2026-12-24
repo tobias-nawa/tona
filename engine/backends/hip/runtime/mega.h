@@ -164,6 +164,7 @@ public:
     // Between passes: the KV grows to `positions` or stays as it was (core/memory/kv_dynamic.h kv_try_reserve)
     bool kv_reserve(int64_t positions) override;
     int kv_blocker() const override;  // the other conversation holding the most KV memory (kv_dynamic.h)
+    bool kv_fits(int slot, int64_t positions) const override;
     // One pass over several slots: slot slots[k] with n[k] tokens (tok one after the other, at most BMAX together),
     // logits [sum n][vocab] in this order, valid until the next pass. Afterwards use_slot + commit per slot. Matvecs,
     // MoE and head see all rows; steps with state run per slot (program of several sequences).
@@ -321,7 +322,6 @@ private:
     // OEA (TONA_OEA_K0, default 7, 0: off): see ExpertSelect; TONA_OEA_ALL=1 also in single passes
     int oea_k0_ = (int)env::integer("TONA_OEA_K0", 7);
     bool oea_all_ = env::flag("TONA_OEA_ALL");
-
     // --- state
     const ModelBase& m_;
     const MoeModel& moe_;
