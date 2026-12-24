@@ -57,8 +57,15 @@ using BytesFor = std::function<size_t(const ReaderShape&)>;
 // The engine for a reader whose parts live in memory lent by `host`: they are built on first use and rebuilt after the
 // host took the range back. Every call that finds the card busy moves the page to the CPU path; begin_page() clears
 // that. `need` gives the bytes of both placements.
-std::unique_ptr<Engine> make_leased_engine(std::unique_ptr<Engine> cpu, std::shared_ptr<GpuHost> host,
-                                           PartsMaker make_parts, BytesFor bytes, const VisionHparams& vision,
-                                           int max_seqs);
+// What a leased reader needs besides the host: how to build the parts and what they cost, the sequences planned, and
+// the vocabulary (the CPU engine reports none)
+struct LeasedPlan {
+    PartsMaker make;
+    BytesFor bytes;
+    int max_seqs = 1;
+    size_t n_vocab = 0;
+};
+std::unique_ptr<Engine> make_leased_engine(std::unique_ptr<Engine> cpu, std::shared_ptr<GpuHost> host, LeasedPlan plan,
+                                           const VisionHparams& vision);
 
 }  // namespace tona::mineru

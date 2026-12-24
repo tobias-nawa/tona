@@ -102,7 +102,8 @@ private:
             return offer.build(at(shape, arena));
         };
         const auto bytes = [at, offer](const ReaderShape& shape) { return offer.bytes(at(shape, {})); };
-        engine_ = make_leased_engine(std::move(engine_), offer.host, build, bytes, vision_hp_, limits.max_seqs);
+        LeasedPlan plan{build, bytes, limits.max_seqs, static_cast<size_t>(text_hp_.n_vocab)};
+        engine_ = make_leased_engine(std::move(engine_), offer.host, std::move(plan), vision_hp_);
     }
     void drop_gpu(const GpuFailed& e) {
         std::fprintf(stderr, "MinerU: the GPU path failed (%s), reading on the CPU\n", e.what());
