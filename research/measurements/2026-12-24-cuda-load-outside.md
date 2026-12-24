@@ -31,7 +31,7 @@ counts the stored value.
 | Model | Conversations | Start | Expert slots per layer | Outside our buffers (MiB) | Free at the full cache (MiB) |
 |---|---|---|---|---|---|
 | Ornith 1.5 35B A3B | 2 | 1 | 129 | 48 (weights 39, runner 9) | 770 |
-| Ornith 1.5 35B A3B | 2 | 2 | 128 | 50 counted (weights +40) | 842 by plan |
+| Ornith 1.5 35B A3B | 2 | 2 | 128 | 50 counted (weights +40) | 842 by plan, 768 lowest over a 254K fill |
 | Bolt 74B A9B | 1 | 1 | 118 | 145 (weights 33, runner 9, drafter and prefill 103) | 642 to 650 |
 | Bolt 74B A9B | 1 | 2 | 116 | 145 counted | 798 after the load, 760 lowest |
 | Qwen4 35B A3B | 1 | - | - | - | - |
@@ -45,6 +45,28 @@ so Bolt's first start still ends 118 to 126 MiB below its base reserve of 768 Mi
 and gives up 2 slots per layer.
 
 `-`: not measured yet.
+
+### The full cache and the speed on the Ornith start
+
+Both on the RTX 5060 Ti 16 GB, Ornith 1.5 35B A3B Q4_K_M, `TONA_SEQS=1`, setup-style start (`TONA_CTX_AUTO=1`, context
+262144), build `4e1d13a0` (`v1.0.0-rc.8-931-g4e1d13a05f`) against build `9cc2a80e` (`v1.0.0-rc.8-906-g9cc2a80e04`, before
+the change) and, for the fill, the earlier real run on `a2a6362b` (`v1.0.0-rc.8-888`).
+
+- Fill of the whole cache: 254,220 prompt tokens cold in 454.1 s (560 tok/s prefill), the first answer came, no
+  out-of-memory. Lowest free memory over the whole start 768 MiB (samples every second; the engine reserve is
+  768 MiB); on `a2a6362b` the same fill went down to 398 MiB. The second start counted the stored value ("49 MiB outside
+  our buffers counted from an earlier start of this model") and kept 128 expert slots per layer (129 at the first start).
+  The weights step is +39 to +40 MiB (was +329).
+- Speed pair, `TONA_DETERMINISTIC=1` on both sides, whole card, the same 2K prompt, 2 requests of 300 tokens per start,
+  4 alternating pairs: decode at the 2K prompt 103.46 tok/s old and 103.89 tok/s new, new/old 1.0042 (95% interval
+  0.9840 to 1.0247); time per pass 18.68 ms old and 18.60 ms new; the same answer (sha `afdcf91a28b03e82`) on all 8
+  starts, 1.98 tokens per pass.
+- Speed pair without `TONA_DETERMINISTIC`, 3 requests of 300 tokens per start, 6 pairs: decode 100.97 tok/s old and
+  99.61 tok/s new, new/old 0.9864 (0.9532 to 1.0207); time per pass 19.72 ms and 20.00 ms, speed per pass 0.9858
+  (0.9593 to 1.0130). The spread comes from the tokens per pass between starts (1.90 to 2.08), so the deterministic
+  pair decides.
+
+All decode figures are per request at the 2K prompt; the fill rate is prefill.
 
 ### Test conditions
 
