@@ -437,15 +437,17 @@ void test_warmup_abort_in_the_second_chunk(Harness& h) {
 // the stash and the tail pass never run as one stretch while a stream waits; nobody waiting changes nothing
 void test_hand_over_between_stash_and_tail(Harness& h) {
     const EnvGuard g("TONA_PREFILL_SLICE", "100000");  // one slice: no slice-boundary yield muddies the count
-    const std::vector<int32_t> prompt = make_prompt(300, 4);
+    const EnvGuard g_ram("TONA_PROMPT_RAM_GB", "1");
+    const EnvGuard g_disk("TONA_PROMPT_CACHE", nullptr);
+    const std::vector<int32_t> prompt = make_prompt(3000, 4);
     const auto run = [&](bool others_wait, std::vector<std::string>& order) {
-        PreemptBackend be(1, VOCAB, 2048, false);
+        PreemptBackend be(2, VOCAB, 4096, false);
         be.chunk = 64;
         be.on_prefill = [&](int, int n) { order.push_back("prefill " + std::to_string(n)); };
         Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
         if (others_wait) gen.set_yield([&](double) { order.push_back("hand over"); });
         gen.select_slot(prompt, {});
-        gen.prefill(prompt, 192);
+        gen.prefill(prompt, 1500);
         EXPECT(be.tokens() == prompt);
     };
     std::vector<std::string> with, without;
