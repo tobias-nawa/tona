@@ -56,7 +56,12 @@ void expect_not_above(const in::Settings& s, int64_t shown, size_t slot_step, do
     const auto from = static_cast<size_t>(std::max(0.0, s.vram_gb * 1e9 - tona::backend::kCudaContextBytes));
     const size_t step = std::max<size_t>(1, slot_step / 2);
     for (size_t f = from; f <= whole; f += step) {
-        EXPECT(in::kv_shown_ctx(s, static_cast<int>(shown)) <= make(f));
+        const int64_t engine = make(f);
+        if (engine <= 0) continue;  // no placement: the start does not apply the rule, its planner lowers the context
+        if (in::kv_shown_ctx(s, static_cast<int>(shown)) > engine)
+            std::printf("  above: %s %.1f GB, free %.2f GB: shown %lld, engine %lld\n", s.model.c_str(), card_gb,
+                        static_cast<double>(f) / 1e9, static_cast<long long>(shown), static_cast<long long>(engine));
+        EXPECT(in::kv_shown_ctx(s, static_cast<int>(shown)) <= engine);
     }
     EXPECT(in::kv_shown_ctx(s, static_cast<int>(shown)) <= make(whole));
 }
@@ -93,7 +98,8 @@ void test_q4_head_rule() {
                 const Q4SeqLayout sl = compute_q4_seq_layout(h, opt.int8);
                 for (const char* drafter : {"mtp", "none"}) {
                     const in::Settings s = setup_of(f.id, card, agents, drafter);
-                    const int64_t shown = in::q4_rule_ctx(s, f, agents, 262144);
+                    const int64_t shown = in::cache_rule_ctx(s, agents, 262144);  // the rule the setup shows
+                    (void)0;
                     const in::CardTerms t = in::card_terms(s, agents, 262144);
                     expect_not_above(s, shown, wp.expert_bytes * h.n_layer, card, [&](size_t free) {
                         Q4CacheInput at;

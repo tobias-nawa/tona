@@ -78,7 +78,7 @@ CardTerms card_terms(const Settings& s, int agents, int64_t asked) {
 }
 
 bool cache_rule_applies(const std::string& backend, const std::string& model) {
-    return ornith_rule_applies(backend, model);
+    return ornith_rule_applies(backend, model) || (backend == "cuda" && q4_file_of(model) != nullptr);
 }
 
 namespace {
@@ -115,7 +115,8 @@ int64_t q4_rule_ctx(const Settings& s, const Q4File& f, int agents, int64_t aske
 
 int64_t cache_rule_ctx(const Settings& s, int agents, int64_t asked) {
     if (!cache_rule_applies(s.backend, s.model) || !s.ctx_auto) return asked;
-    const int64_t ctx = ornith_rule_ctx(s, agents, asked);
+    const Q4File* q4 = q4_file_of(s.model);
+    const int64_t ctx = q4 ? q4_rule_ctx(s, *q4, agents, asked) : ornith_rule_ctx(s, agents, asked);
     // no placement at the lowest free memory: the engine's start does not apply the rule then (the planner lowers the
     // context or says why), and the setup's own estimate stands
     return ctx > 0 ? ctx : asked;
