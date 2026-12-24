@@ -14,8 +14,13 @@ verdict on the CUDA minis, and does it find a fault that is planted in the atten
 ## Test conditions
 
 - Card: RTX 5060 Ti 16 GB (sm_120); build d751bed6.
-- `python3 tools/hw_report.py` and `python3 tools/quiet_check.py` were not run: the machine was loaded by other jobs of the
-  farm. The verdict compares layers inside one run and does not depend on speed.
+- `python3 tools/hw_report.py` and `python3 tools/quiet_check.py` ran around the check (run 19:28:13 to 19:29:51 UTC).
+  Before: quiet_check warned that other programs used 5.8% of all CPU threads (a build of ours); at the card start it was
+  ok. After: ok, 0.0% other CPU use, load average 2.87, 8.81, 24.81.
+- hw_report: AMD EPYC 7B13, 122 cores / 122 threads; NVIDIA GeForce RTX 5060 Ti, 15.9 GiB VRAM (0.51 GiB held by others
+  before, 0.0 after); RAM 396.4 GiB, 190.0 GiB available; Ubuntu 22.04.5, kernel 6.8.0-59-generic; driver 580.196.07,
+  CUDA 13.0; no `TONA_*` set. The commit line reads `unknown` (the farm tree has no git metadata); the build id comes from
+  the build's COMMIT file.
 
 ## Result
 
