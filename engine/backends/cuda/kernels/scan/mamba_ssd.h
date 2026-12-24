@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Chunked state-space duality (SSD, Dao and Gu, arXiv 2405.21060) form of the Mamba-2 prefill scan on tensor cores
-// (mma.sync.aligned.m16n8k16, f16 inputs, f32 accumulators; sm_80 or higher; register layout in dn_wy_prep.h). The
+// (mma.sync.aligned.m16n8k16, f16 inputs, f32 accumulators; sm_80 or higher; register layouts in tc_frag.h). The
 // serial scan (mamba2.h, k_mamba_scan_warp_128) walks the tokens one at a time. Here a block owns one head (64 rows p
 // of the state x 128 columns n, 16 rows per warp, in 64 accumulator registers per thread) and walks chunks of 32
 // tokens:
