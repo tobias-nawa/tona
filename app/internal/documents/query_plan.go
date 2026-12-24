@@ -147,12 +147,24 @@ func (p *ModelQueryPlanner) Plan(ctx context.Context, question string) (QueryPla
 	return ValidateQueryPlan(plan)
 }
 
-// BuildQueryPlanJSONSchema returns the strict JSON Schema for QueryPlan generation (#281).
+// BuildQueryPlanJSONSchema returns the strict JSON Schema for QueryPlan generation (#281): every key is required, so
+// a constrained answer always carries all of them.
 func BuildQueryPlanJSONSchema() json.RawMessage {
+	return queryPlanSchema([]string{"mode", "table", "filters", "group_by", "metric", "field"})
+}
+
+// BuildQueryToolSchema is the same schema for the tool a model calls on its own: only the mode and the table are
+// required, the rest takes the defaults of ValidateQueryPlan (a list or a search has no field to add up). A model that
+// leaves them out is right; a schema that requires them would call its answer invalid.
+func BuildQueryToolSchema() json.RawMessage {
+	return queryPlanSchema([]string{"mode", "table"})
+}
+
+func queryPlanSchema(required []string) json.RawMessage {
 	schema := map[string]any{
 		"type":                 "object",
 		"additionalProperties": false,
-		"required":             []string{"mode", "table", "filters", "group_by", "metric", "field"},
+		"required":             required,
 		"properties": map[string]any{
 			"mode":     map[string]any{"type": "string", "enum": []string{"aggregate", "list", "search"}, "description": "aggregate for totals, list for rows, search for page text."},
 			"table":    map[string]any{"type": "string", "enum": []string{"documents", "fields", "line_items"}, "description": "documents, fields (amounts), or line_items."},

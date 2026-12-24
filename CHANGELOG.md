@@ -128,6 +128,11 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 ### Changed
 
+- A response format schema is followed in the order it declares its keys in, no longer in alphabetical order: a
+  schema with `reasoning` before `answer` makes the model write the reasoning first. Lookback's own schemas keep the
+  order they had. The folder proposal of the app now writes its explanation before the assignments.
+- The `query_documents` tool of the app asks only for `mode` and `table`; a list or a search no longer has to send a
+  `field` it does not use (4 of 123 recorded tool calls broke the old schema for this reason).
 - Deleting a chat in the app also deletes what the engine kept of it: copies on the SSD and in memory, Lookback
   summaries, and the notes Tona took from it on its own; notes you asked for stay. `tona cache clear` removes the
   stored conversations of all models, and `POST /admin/forget` does the same through the API for the whole server.
