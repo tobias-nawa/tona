@@ -57,9 +57,6 @@ inline bool fuse_add_from_env() { return env::integer("TONA_METAL_FUSE_ADD", 1) 
 // TONA_METAL_PREFILL_TILED=0: dense prefill attention through attend_t (Ornith) and attend_flat (Bolt) instead of the
 // tiled FlashAttention kernel (kernels/attend_prefill.metal); for A/B and quality checks
 inline bool prefill_tiled_from_env() { return env::integer("TONA_METAL_PREFILL_TILED", 1) != 0; }
-// TONA_METAL_M3_ATTEND_V5=1: Ministral 3 prefill attention through attend_prefill_g4_v5_64 (64-key tiles staged as
-// half, widened to float in registers) instead of attend_prefill_128_g4_f16; off until its quality checks pass
-inline bool m3_attend_v5_from_env() { return env::integer("TONA_METAL_M3_ATTEND_V5", 0) != 0; }
 // TONA_METAL_ATTN_SLICE: 0 (default) sizes prefill attention slices from measured GPU buffer time (#179); > 0 fixes
 // the slice token count (aligned to AttnSliceSizer::kAlign = 16 in [16, kMaxSlice] for tiled prefill kernels).
 inline uint32_t attn_slice_from_env() {

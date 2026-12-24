@@ -1,10 +1,10 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The prefill attention of Ministral 3 (GQA 4, head dimension 128, FP16 cache) alone, on random data:
-// --bench times every kernel variant at the shapes of one layer of a 2,048-token chunk at depth 45K (the depth where
-// attention is 64% of the chunk, research/measurements/2026-12-24-mac-ministral-prefill-depth.md) and prints TFLOPS.
-// Without --bench: each variant against attend_prefill_128_g4_f16 on a short case (bits where the sums keep their
-// order, else a tolerance), and every variant in two slices against one dispatch, bit for bit.
+// attend_prefill_128_g4_k64, which Ministral runs on its FP16 cache, against attend_prefill_128_g4_f16 (the float
+// cache and Granite Docling) and against a double reference on the CPU, and in two slices against one dispatch, bit
+// for bit. --bench times both at the shapes of one layer of a 2,048-token chunk at 45K and 90K and prints TFLOPS
+// (research/measurements/2026-12-24-mac-ministral-prefill-depth.md: the variants tried, their table).
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -44,10 +44,8 @@ struct Variant {
 };
 
 const Variant kVariants[] = {
-    {"attend_prefill_128_g4_f16", 16, true}, {"attend_prefill_g4_v1", 16, true},
-    {"attend_prefill_g4_v2", 16, false},     {"attend_prefill_g4_v3", 16, false},
-    {"attend_prefill_g4_v4", 16, false},     {"attend_prefill_g4_v5_32", 16, false},
-    {"attend_prefill_g4_v5_64", 16, false},
+    {"attend_prefill_128_g4_f16", 16, true},
+    {"attend_prefill_128_g4_k64", 16, false},
 };
 
 struct Inputs {
@@ -166,22 +164,6 @@ void round_int8(Buf& b, size_t values) {
     }
 }
 
-// v5 with 32-key tiles widens half K/V blocks to float in registers; v4 widens them while staging. Same values, same
-// sums: identical bits, unless the layout behind thread_elements() changes
-void check_v5_against_v4(Device& dev, const Inputs& in) {
-    const auto by_name = [](const char* n) {
-        for (const Variant& v : kVariants)
-            if (std::strcmp(v.kernel, n) == 0) return v;
-        return kVariants[0];
-    };
-    run_gpu_s(dev, [&](Dispatch& d) { attend(d, by_name("attend_prefill_g4_v4"), in, 0, in.nb); });
-    const std::vector<float> v4 = out_of(in);
-    run_gpu_s(dev, [&](Dispatch& d) { attend(d, by_name("attend_prefill_g4_v5_32"), in, 0, in.nb); });
-    const bool same = std::memcmp(out_of(in).data(), v4.data(), v4.size() * 4) == 0;
-    EXPECT(same);
-    printf("  attend_prefill_g4_v5_32 against v4: %s\n", same ? "bit for bit" : "DIFFERENT BITS");
-}
-
 void check_variants(Device& dev) {
     // 300 cached positions and 70 tokens: partial KV tiles and a partial token block
     Inputs in = make_inputs(dev, 300, 70, 1);
@@ -193,6 +175,8 @@ void check_variants(Device& dev) {
     for (const Variant& var : kVariants) {
         run_gpu_s(dev, [&](Dispatch& d) { attend(d, var, deep, 0, deep.nb); });
         const RowError e = row_error(out_of(deep), exact);
+        // 1.95e-06 and 1.81e-06 measured; a layout change behind thread_elements() would be of order 1
+        EXPECT(e.worst < 1e-5);
         printf("  %-34s against double at 4K: worst %.3g, mean %.3g (|o - ref| / |ref| per row)\n", var.kernel, e.worst,
                e.mean);
     }
@@ -204,8 +188,6 @@ void check_variants(Device& dev) {
         const RowError e = row_error(out_of(q8), exact);
         printf("  %-34s against double at 4K: worst %.3g, mean %.3g\n", "today's on int8-rounded K/V", e.worst, e.mean);
     }
-    check_v5_against_v4(dev, deep);
-    check_v5_against_v4(dev, in);
     for (const Variant& var : kVariants) {
         run_gpu_s(dev, [&](Dispatch& d) { attend(d, var, in, 0, in.nb); });
         const std::vector<float> one = out_of(in);

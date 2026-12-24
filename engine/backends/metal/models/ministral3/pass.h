@@ -98,7 +98,6 @@ private:
     bool kv_fp16_ = true;
     bool kv8_ = false;  // int8 rows (models/kv_int8.h) in State::kv_k, kv_v unused; TONA_KV_FORMAT=f16 turns it off
     bool attn_multi_ = true;
-    bool attend_v5_ = false;  // TONA_METAL_M3_ATTEND_V5
     int attn_mb_ = 4;
     MvConfig mvc_;
     AttnSliceSizer attn_sizer_;

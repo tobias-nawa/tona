@@ -114,6 +114,42 @@ Prior art read (ideas only, no code taken; all MIT): metal-flash-attention (32 Q
 M1/M2, Q in registers, 85% of the ALU reported for the forward pass), llama.cpp flash_attn_ext (64 keys per step,
 4 simdgroups, f16 K/V loaded straight from device), MLX steel attention (bq 32, bk 16 at D = 128, 4 simdgroups).
 
+## v5 (64-key tiles) in the model: speed
+
+Plan: one pair, prefill of 47,104 tokens (tona-bench -p 47104 -d 1 -r 0 --ctx 49152, unprofiled), same build, today's
+kernel and v5 through a switch that was removed afterwards. Expectation from the profile: attention about 280 of
+512 s over 0 to 47K, 21% faster attention saves about 48 s, so about +10% for the whole prefill. Pair 1 gave twice
+that, so a second pair ran in the other order, each run after a 2-chunk warmup fill and with the 1-minute load average
+under 4.
+
+| Pair | Today's kernel | v5 | Gain |
+|---|---|---|---|
+| 1, today first | 79.22 tok/s (596 s) | 94.37 tok/s (500 s) | +19.1% |
+| 2, v5 first, warmup, load 1.8 | 73.60 tok/s (641 s) | 86.61 tok/s (545 s) | +17.7% |
+
+Quiet check before pair 1: - Quiet check (2026-12-24 11:48:13): warning   - warning: other programs use 5.3 % of all CPU threads   - warning: load average 42.79 is high (it lags a minute)
+Before pair 2: - Quiet check (2026-12-24 12:07:48): ok
+
+Findings, open: the gain is about twice the expectation, and today's kernel unprofiled (73.6 to 79.2 tok/s) is slower
+than with the measurement patch (run 2: 47,104 tokens in 512 s = 92 tok/s), whose only other effect is more command
+buffers per layer. That is followed up apart.
+
+## v5 in the model: quality (docs/backends/README.md#checks, items 1 and 2)
+
+- tona-check against the CPU oracle, TONA_DETERMINISTIC=1, both kernels: 29 of 29 top-1 equal, worst relative
+  deviation 5.36e-03 for both (the matmuls dominate it); --widths 7: 0 of 61 rows not bit-identical; --prefill 7: cut
+  state byte-equal in 3 rounds.
+- tona-width-nll --same-width -w 8 -p 16384 -n 2048 on work/quality code.txt and shell.txt, today's kernel against
+  v5, scripts/nll-compare.py:
+
+| Text | Tokens | Mean delta(-log p), 95% interval | KL | top-1 equal |
+|---|---|---|---|---|
+| code | 2,048 | +0.0001 [-0.0003, +0.0005] | 0.00006 [0.00005, 0.00008] | 99.90% |
+| shell | 2,048 | +0.0001 [-0.0003, +0.0005] | 0.00005 [0.00004, 0.00005] | 99.80% |
+
+Upper end below 0.01 nats in both texts: pass. Decision: attend_prefill_128_g4_k64 is Ministral's kernel on the FP16
+cache; the variants v1 to v5-32 are in commit 7f58574d of the branch perf/metal-m3-attend.
+
 ## Open points
 
 - The gap between wall and GPU time from 77K on (run 1): unexplained, not chased.
