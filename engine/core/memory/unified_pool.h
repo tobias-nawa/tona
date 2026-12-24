@@ -13,10 +13,12 @@
 
 namespace tona::backend {
 
-// The lower bound for what other programs hold: an idle desktop on an M1 Max 32 GB held 0.49 GB "In use system
-// memory" (IOAccelerator PerformanceStatistics, research/measurements/2026-12-24-mac-gpu-working-set-cliff.md); at
-// setup time often less is open than later
-inline constexpr int64_t kIdleDesktopGpuBytes = 490000000;
+// The lower bound for what other programs hold: the top of the idle desktop's "In use system memory" on an M1 Max 32 GB
+// (IOAccelerator PerformanceStatistics): 0.37 to 0.57 GB over the readings of
+// research/measurements/2026-12-24-mac-gpu-working-set-cliff.md, 0.42 to 0.53 GB in the six readings before the starts
+// of 2026-12-24-mac-setup-gpu-room.md and 0.53 GB read by the engine at a start there. A plan at the bound of 0.49 GB
+// crossed the engine's line by 0.04 GB; at setup time often less is open than later
+inline constexpr int64_t kIdleDesktopGpuBytes = 570000000;
 
 // The policy floor (core/memory/priority.h vram_reserve_mb) is the desktop margin of a separate card; the Mac keeps a
 // quarter of it (balanced 256, work 512, tona 192 MiB) as the safety beside the measured line, so the user's priority

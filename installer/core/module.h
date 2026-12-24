@@ -51,6 +51,8 @@ public:
     }
     // Context per agent for `ctx_auto`: what fits besides the pinned experts; default: the setting as it is
     virtual int auto_context(const Settings& s) const { return s.ctx; }
+    // TONA_RAM_GB as written once the context is planned; default: the room the setup gave the engine (s.ram_gb)
+    virtual double written_ram_gb(const Settings& s) const { return s.ram_gb; }
     // Speed of the model `model` (catalog id) under these settings; no numbers for a model without a card
     virtual Estimate estimate(const Hardware& h, const Settings& s, const std::string& model) const = 0;
     virtual std::vector<Note> check(const Hardware& h, const Settings& s) const = 0;
@@ -68,6 +70,9 @@ const Module& cuda_nvidia_module();  // modules/cuda_nvidia.cpp
 // Graphics memory in GB at which the model keeps its dense weights, buffers and all experts resident on a Mac (the
 // measured part of its anchor, else its profile); the KV cache comes on top
 double metal_resident_gb(const std::string& model);
+// The memory line of the settings page on a Mac for a model that keeps its weights in the GPU (what Tona takes with
+// the context full, or that its weights alone exceed the share of "work"); empty: the usual RAM limit line
+std::string metal_memory_text(const Settings& s);
 std::string metal_apple_model(const std::function<bool(const std::string&)>& installable);
 const std::vector<const Module*>& modules();
 // first module whose GPU is present, else nullptr

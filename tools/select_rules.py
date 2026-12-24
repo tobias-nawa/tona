@@ -216,12 +216,22 @@ def is_hip_cmake(path: str) -> bool:
     return path.startswith("engine/backends/hip/") and is_cmake_path(path)
 
 
+def _kv_plan_sources(root: Path) -> str:
+    """The files `${TONA_KV_PLAN_SOURCES}` stands for (installer/kv_plan_sources.cmake), as `/installer/core/f.cpp`"""
+    text = (root / "installer" / "kv_plan_sources.cmake").read_text(errors="replace")
+    names = re.search(r"foreach\(\s*f\s+([^)]*)\)", text)
+    return " ".join(f"/installer/core/{f}.cpp" for f in (names.group(1).split() if names else []))
+
+
 @cache
 def _engine_unit_test_sources() -> dict[str, str]:
-    """ctest name -> the text of its tona_unit_test(...) block in engine/**/*.cmake."""
+    """ctest name -> the text of its tona_unit_test(...) block in engine/**/*.cmake; a named source list is expanded."""
+    root = Path(__file__).resolve().parents[1]
     found: dict[str, str] = {}
-    for cmake in sorted((Path(__file__).resolve().parents[1] / "engine").rglob("*.cmake")):
+    for cmake in sorted((root / "engine").rglob("*.cmake")):
         for name, body in re.findall(r"tona_unit_test\(\s*(\w+)([^)]*)\)", cmake.read_text(errors="replace")):
+            if "${TONA_KV_PLAN_SOURCES}" in body:
+                body = body.replace("${TONA_KV_PLAN_SOURCES}", _kv_plan_sources(root))
             found[name] = body
     return found
 

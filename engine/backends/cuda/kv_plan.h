@@ -94,7 +94,10 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
             ? static_cast<size_t>(opt.vram_gb * 1e9)
             : backend::KvSplit::default_budget(lay, static_cast<int64_t>(wb.usable_vram_bytes + lim.reserve_vram),
                                                static_cast<int64_t>(lim.reserve_vram), backend::kOrnithFamilyKvPolicy);
-    int64_t hot = backend::KvSplit::plan(lay, budget).hot;
+    // The MTP buffers never go to RAM on CUDA (plan_offload_vram counts them in the fixed VRAM): a budget below them
+    // leaves no head, instead of a head that takes the whole budget with the MTP buffers allocated on top of it
+    const backend::KvSplit split = backend::KvSplit::plan(lay, budget);
+    int64_t hot = split.mtp_host ? 0 : split.hot;
     const size_t ram = detail::kv_cold_ram_budget(lim);
     for (int round = 0; round < 3; ++round) {
         OffloadLimits head;

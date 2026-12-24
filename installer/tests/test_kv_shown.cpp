@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The context the setup shows for an automatic setting (core/setup/kv_plan.cpp kv_shown_ctx), and the CUDA work buffers
 // the planner counts (models/inkling/vram_geometry.h cuda_work_bytes) against the sizes the 16 GB card allocated.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <numeric>
@@ -11,6 +12,7 @@
 #include "core/experts/inkling_mini_profile.h"
 #include "core/experts/pick_order.h"
 #include "core/flow.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"
@@ -286,6 +288,79 @@ void test_pass_choice_on_the_engines_path() {
     }
 }
 
+// The starts the engine made on the RTX 5060 Ti (16,311 MiB, 464 MiB reserved by the driver) with Inkling, one
+// conversation, auto context, 262,144 requested: nvidia-smi's free memory before the start and the context the engine
+// gave (farm, 2026-12-24, binary d5d176d7). What the setup shows must not be above it, and not far below it.
+void test_shown_context_against_the_engines_starts() {
+    struct Start {
+        double used_mib;
+        int64_t given;
+    };
+    for (const Start& st : {Start{0.0, 145793}, Start{2184.0, 75922}}) {
+        in::Settings s;
+        s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58, s.ctx_auto = true;
+        s.drafter = in::default_drafter(s.model, s);
+        const double mib = 1.048576e6 / 1e9;  // GB per MiB
+        s.vram_total_gb = 16311.0 * mib, s.vram_reserved_gb = 464.0 * mib, s.vram_used_gb = st.used_mib * mib;
+        s.vram_headless = true;
+        s.vram_gb = s.vram_total_gb - s.vram_reserved_gb - s.vram_used_gb;
+        const int64_t shown = in::kv_engine_ctx("cuda", s, 262144, 0, 0);
+        EXPECT(shown <= st.given);
+        EXPECT(static_cast<double>(shown) >= 0.97 * static_cast<double>(st.given));
+        const in::Settings idle = in::idle_card(s);  // the reserved memory is not the card's to give, even when idle
+        EXPECT(idle.vram_gb < s.vram_total_gb - s.vram_reserved_gb + 0.1);
+    }
+}
+
+// A larger card never gets less in total (conversations x positions) at the same RAM, for every model on both vendors,
+// among the cards the setup offers the model on
+void test_larger_card_never_gets_less_context() {
+    const char* models[] = {"inkling-2-mini-iq3_s",       "ornith-1.5-35b-a3b", "qwen4-35b-a3b",        "coder-iq1_m",
+                            "nemotron-bolt-74b-a9b-24gb", "ministral-3-14b",    "bienenelfe-1.1-iq2_xs"};
+    for (const char* backend : {"hip", "cuda"})
+        for (const char* model : models)
+            for (const double ram : {16.0, 32.0, 64.0})
+                for (const int asked : {1, 2, 4}) {
+                    double before = 0;
+                    for (const double card : {8.0, 12.0, 16.0, 24.0}) {
+                        in::Settings s;
+                        s.backend = backend, s.model = model, s.ram_gb = in::engine_ram_limit_gb(ram * 1.073741824);
+                        s.vram_total_gb = card * 1.073741824;
+                        s.vram_gb = std::floor(s.vram_total_gb * 10) / 10, s.vram_used_gb = 0;
+                        s.vram_headless = std::string(backend) == "cuda";
+                        s.drafter = in::default_drafter(s.model, s);
+                        s.seqs = in::fit_agents(backend, in::idle_card(s), asked);
+                        s.ctx = in::plan_kv_context(backend, s);
+                        const int engine = in::kv_expected_ctx(backend, s);
+                        const bool offered = engine >= in::kContextUseful && s.vram_gb - in::engine_reserve_gb(s) >=
+                                                                                 in::model_memory_of(s).vram_min_gb(1);
+                        if (!offered) continue;
+                        const double total = static_cast<double>(s.seqs) * engine;
+                        // One conversation more or less moves the total by up to one grain per conversation: the
+                        // fourth conversation drops out when it would fall below kAgentContextMin
+                        EXPECT(total + s.seqs * in::kContextGrain >= before);
+                        before = std::max(before, total);
+                    }
+                }
+}
+
+// A settings file without a graphics memory size (vram_gb 0, as after `tona config set` on a file that has none) is an
+// unknown card, not a card too small: the RAM decides for any number of agents. The reference is the RAM plan itself,
+// the largest whole grain that the RAM above the pinned experts holds for all agents.
+void test_unknown_card_gets_the_context_of_the_ram() {
+    for (const char* model : {"coder-iq1_m", "qwen4-35b-a3b", "ornith-1.5-35b-a3b"})
+        for (const int agents : {1, 2, 4}) {
+            in::Settings s;
+            s.backend = "hip", s.model = model, s.ram_gb = 34, s.vram_gb = 0, s.vram_total_gb = 0;
+            s.drafter = in::default_drafter(s.model, s);
+            s.seqs = agents;
+            const double room = (s.ram_gb - in::model_memory_of(s).pin_all_gb()) * 1e9;
+            const double row = in::kv_bytes_per_pos("hip", s.model, s.drafter) * agents;
+            const int fit = static_cast<int>(room / row) / in::kContextGrain * in::kContextGrain;
+            EXPECT(in::plan_kv_context("hip", s) == std::clamp(fit, in::kContextFloor, 262144));
+        }
+}
+
 int main() {
     return tona::test::guard("kv_shown", [&] {
         return run("kv_shown", [&] {
@@ -299,6 +374,9 @@ int main() {
             test_recommendation_is_quick();
             test_card_against_the_engine_plan();
             test_pass_choice_on_the_engines_path();
+            test_shown_context_against_the_engines_starts();
+            test_larger_card_never_gets_less_context();
+            test_unknown_card_gets_the_context_of_the_ram();
         });
     });
 }

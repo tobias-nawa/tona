@@ -41,11 +41,9 @@ tona_unit_test(inkling_pass_choice SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/
 tona_unit_test(inkling_ring_types SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_ring_types.cpp LIBS tona_backend tona_model)
 tona_unit_test(cuda_ministral3_work SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_ministral3_work.cpp LIBS tona_backend tona_model)
 tona_unit_test(inkling_cuda_kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_kv_plan.cpp LIBS tona_model)
+include(${PROJECT_SOURCE_DIR}/../installer/kv_plan_sources.cmake)
 tona_unit_test(setup_plan_matrix
-    SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_setup_plan_matrix.cpp ${PROJECT_SOURCE_DIR}/../installer/core/setup/kv_plan.cpp
-            ${PROJECT_SOURCE_DIR}/../installer/core/setup/unified_room.cpp
-            ${PROJECT_SOURCE_DIR}/../installer/core/setup/kv_head.cpp
-            ${PROJECT_SOURCE_DIR}/../installer/core/context_plan.cpp
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_setup_plan_matrix.cpp ${TONA_KV_PLAN_SOURCES}
     LIBS tona_backend tona_model)
 target_include_directories(test_setup_plan_matrix PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
 tona_unit_test(cuda_kolibri_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kolibri_ops.cpp LIBS tona_cpu tona_backend)

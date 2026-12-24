@@ -43,7 +43,9 @@ int64_t kv_hot_cells(const std::string& platform, const Settings& s, int agents)
     const size_t budget = backend::KvSplit::keep_expert_minimum(
         backend::KvSplit::default_budget(lay, free_bytes, reserve, backend::kOrnithFamilyKvPolicy), free_bytes, reserve,
         min_slot);
-    return backend::KvSplit::plan(lay, budget).hot;
+    const backend::KvSplit split = backend::KvSplit::plan(lay, budget);
+    // CUDA keeps the MTP buffers in VRAM (cuda/kv_plan.h): a budget below them leaves no head there
+    return platform == "cuda" && split.mtp_host ? 0 : split.hot;
 }
 
 }  // namespace tona::install

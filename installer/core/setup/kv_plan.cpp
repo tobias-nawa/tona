@@ -77,10 +77,6 @@ constexpr int kTopContext = 262144;
 // Host RAM the engine may map for experts that stay out of the card: the RAM of the setup less the engine's headroom
 int64_t free_host_bytes(const Settings& s) { return inkling::free_host_bytes_after_headroom(s.ram_gb * GB); }
 
-}  // namespace
-
-namespace {
-
 // The drafter's share of the load that does not grow with the planned context: its weights, rings and scratch. HIP
 // charges its cache per planned position (drafter_row_bytes, like the main rows: backends/hip/runtime/inkling/
 // backend.hip); Metal charges the whole cache for the requested context, and knows its scratch and feature buffer
@@ -110,10 +106,6 @@ int64_t fixed_buffer_bytes(const InklingFiles& f, bool unified, double vram_gb) 
 int64_t drafter_row_bytes(const InklingFiles& f, bool unified) {
     return unified ? 0 : inkling::dspark_bytes_per_position(f.drafter_kv_heads, f.drafter_key_length);
 }
-
-}  // namespace
-
-namespace {
 
 // The CUDA planner's budget for Inkling, fed as the backend feeds it (backends/cuda/models/inkling2/ik_backend.cu
 // ik_make_budget): the state twice and the work buffers of the pass, the drafter's weights, the file's expert bytes
@@ -177,7 +169,7 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
 static void hip_engine_terms(const Settings& s, tona::inkling::VramBudget& b) {
     const backend::ShippedExpertProfile& shipped = backend::inkling_mini_profile();
     const InklingFiles& f = kInklingFiles;
-    b.runtime_bytes = inkling::kHipRuntimeBytes;
+    b.runtime_bytes = inkling::kHipRuntimeBytes + inkling::kHipPlanShortfallBytes;
     b.auto_ctx = s.ctx_auto;
     b.cold_share = backend::default_pick_order(shipped.key, shipped, [](const std::string&) {}).cold_share;
     // the price of an expert in host RAM: the card's memory rate and its link (the engine measures both at its start;
@@ -195,8 +187,7 @@ static void hip_engine_terms(const Settings& s, tona::inkling::VramBudget& b) {
     b.decode_loss = inkling::make_decode_loss(std::move(shape), device, link, b.cold_share);
 }
 
-// The CUDA engine's context: with `cuda_pass` 0 the pass it chooses (ik_choose_pass, models/inkling/pass_choice.h): the
-// wide one when its faster prefill is worth more than the decode lost on the experts its buffers move to host RAM
+// The CUDA engine's context: with `cuda_pass` 0 the pass it chooses (ik_choose_pass, models/inkling/pass_choice.h)
 static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve, int64_t wanted, int64_t kv_row,
                                int cuda_pass) {
     int pass = cuda_pass;
@@ -217,7 +208,12 @@ static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve,
              inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays))
             pass = inkling::kCudaFullCardPass;
     }
-    return tona::cuda::plan_ik_vram(cuda_budget(s, card, reserve, wanted, kv_row, pass)).max_ctx;
+    const auto budget = cuda_budget(s, card, reserve, wanted, kv_row, pass);
+    const int64_t planned = tona::cuda::plan_ik_vram(budget).max_ctx;
+    // a request that fits has room to spare; else the engine's start gives up positions against its plan
+    return planned >= wanted ? planned
+                             : std::max<int64_t>(0, planned - inkling::kCudaPlanShortfallBytes /
+                                                                  std::max<int64_t>(1, budget.kv_per_pos));
 }
 
 namespace {
@@ -262,7 +258,8 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
     const std::vector<int64_t> per_layer(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     try {
         if (backend == "cuda")
-            return cuda_engine_ctx(s, card, reserve, wanted, row_bytes > 0 ? row_bytes : row.pos_bytes, cuda_pass);
+            return cuda_engine_ctx(s, card - inkling::kCudaContextBytes, reserve, wanted,
+                                   row_bytes > 0 ? row_bytes : row.pos_bytes, cuda_pass);
         tona::inkling::VramBudget b;
         if (backend == "hip") hip_engine_terms(s, b);
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
@@ -283,9 +280,8 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
 
 namespace {
 
-// The request that makes the engine give its largest context: what the HIP planner lowers by itself is asked at the
-// top; the CUDA planner takes the full-VRAM layout only for a request that fits, so the largest fitting one is searched
-// with the planner itself (never below the request of the top)
+// The request that makes the engine give its largest context: HIP lowers by itself, so it is asked at the top; CUDA
+// takes the full-VRAM layout only for a request that fits, so the largest fitting one is searched (never below the top)
 int engine_request(const std::string& backend, const Settings& s) {
     const int64_t at_top = kv_engine_ctx(backend, s, kTopContext);
     if (at_top == 0 && kv_engine_ctx(backend, s, kContextBottom) == 0) return kContextBottom;
@@ -315,8 +311,10 @@ static int ram_only_ctx(const std::string& backend, const Settings& s, int agent
     const int hot = static_cast<int>(std::min<int64_t>(kv_hot_cells(backend, s, agents), kTopContext));
     const int stepped = plan_context(
         {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents, false, hot});
-    if (stepped > kContextFloor) return stepped;
-    return std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
+    // The floor is what the engine hands out with fewer experts pinned; a larger head can lift the stepped value
+    // above kContextFloor but below that floor, and a larger card never gets less
+    const int shared = std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
+    return std::max(stepped, shared);
 }
 
 // Context the graphics memory holds for the bytes per position that always live there (the indexer pools of Qwen4 and
@@ -329,7 +327,8 @@ static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
     const int64_t pool = r.vram_only_bytes + (drafting ? r.drafter_vram_bytes : 0);
     if (pool <= 0) return by_ram;
     const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
-    if (room_gb <= 0) return by_ram;  // the card does not hold the model at all: check() says so, not the context
+    // No room for one agent: check() says so, not the context; on a known card the extra agents' pools get none
+    if (room_gb <= 0) return agents > 1 && s.vram_gb > 0 ? 0 : by_ram;
     const double by_vram = room_gb * GB / (pool * std::max(1, agents));
     return static_cast<int>(std::min<double>(by_ram, by_vram));
 }
@@ -410,7 +409,8 @@ double engine_reserve_gb(const Settings& s) {
 
 Settings idle_card(const Settings& s) {
     Settings t = s;
-    if (s.vram_total_gb > 0 && !s.vram_limit) t.vram_gb = std::floor(s.vram_total_gb * 10) / 10, t.vram_used_gb = 0;
+    if (s.vram_total_gb > 0 && !s.vram_limit)
+        t.vram_gb = std::floor((s.vram_total_gb - s.vram_reserved_gb) * 10) / 10, t.vram_used_gb = 0;
     return t;
 }
 
@@ -450,7 +450,7 @@ int kv_unified_context(const Settings& s, double resident_gb) {
     // come out of the one pool, as the Mac's "auto" context counts them, but without its floor: where not even the
     // first position fits, the model does not start
     if (kvrows::model_of(s.model).id != s.model) return kContextFloor;  // no cache row: an audio or document model
-    const double pos = kv_bytes_per_pos("metal", s.model, s.drafter);
+    const double pos = kv_bytes_per_pos("metal", s.model, s.drafter) * std::max(1, s.seqs);  // every agent's cache
     const double left = (unified_room_gb(s) - resident_gb) * GB;
     return pos > 0 ? static_cast<int>(std::clamp(left / pos, 0.0, static_cast<double>(kTopContext))) / kContextGrain *
                          kContextGrain

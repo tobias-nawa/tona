@@ -3,8 +3,10 @@
 #include "context/summary.h"
 
 #include <algorithm>
+#include <cctype>
 #include <unordered_set>
 
+#include "context/agent_text.h"
 #include "context/ledger_guard.h"
 
 namespace tona::context {
@@ -92,6 +94,57 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
     if (!previous.empty()) user += "\nPrevious section: " + clip(previous, 220) + "\n";
     user += "\nSection transcript:\n" + body;
     return {{"system", kSystem, "", {}}, {"user", user, "", {}}};
+}
+
+std::vector<Message> summary_only_request(const std::vector<Message>& summary_request) {
+    std::vector<Message> out = summary_request;
+    if (!out.empty()) {
+        out.back().content +=
+            "\n\nAnswer with one JSON object that has only the key \"section_summary\": 1-2 factual sentences (<=" +
+            std::to_string(kSummaryWords) + " words). No other key.";
+    }
+    return out;
+}
+
+std::string user_language_sample(const std::vector<Message>& msgs) {
+    std::vector<std::string> users;
+    for (const auto& m : msgs) {
+        if (m.role != "user") continue;
+        std::string text;
+        bool gap = false;
+        for (const char c : without_enclosing_quotes(without_agent_reminders(m.content))) {
+            if (std::isspace(static_cast<unsigned char>(c)) != 0) {
+                gap = !text.empty();
+            } else {
+                if (gap) text += ' ';
+                gap = false;
+                text += c;
+            }
+        }
+        if (!text.empty()) users.push_back(clip(text, kSampleChars));
+    }
+    std::string out;
+    const size_t n = std::min(kSampleMessages, users.size());
+    for (size_t i = 0; i < n; i++) out += "- " + users[n == 1 ? 0 : i * (users.size() - 1) / (n - 1)] + "\n";
+    return out;
+}
+
+std::vector<Message> words_request(const std::vector<Message>& summary_request, const std::string& answer,
+                                   const std::string& user_sample) {
+    std::vector<Message> out = summary_request;
+    out.push_back({"assistant", answer, "", {}});
+    std::string ask =
+        "Now write the terms a person would type to find this section again without knowing its names: other names "
+        "for the same things, the general term, a plain description of what an identifier or setting does. Never "
+        "repeat a word of the section. Answer with one JSON object: \"" +
+        std::string(kWordsEn) + "\" holds up to " + std::to_string(kMaxDiffWordsPerList) +
+        " lower-case words or short phrases in English, \"" + kWordsUser + "\" holds up to " +
+        std::to_string(kMaxDiffWordsPerList) +
+        " in the language of the user's messages (below). No word may stand in both lists: if the user writes English, "
+        "the second list holds other English terms, the way that user would put it.";
+    if (!user_sample.empty()) ask += "\n\nHow the user writes in this session:\n" + user_sample;
+    out.push_back({"user", ask, "", {}});
+    return out;
 }
 
 std::string ledger_listing_for(const Ledger& ledger, std::string_view section_text, size_t room_tokens,

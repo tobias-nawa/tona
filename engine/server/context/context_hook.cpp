@@ -70,14 +70,15 @@ LookbackMode parse_lookback_mode(const char* raw) {
 // TONA_LOOKBACK_RECALL_WORDS: comma list of identifiers (split snake_case and camelCase), stem (light English
 // stemming), unicode (words of any script, case folding, character pairs for Han/kana/Thai), start (words that start
 // alike match), inside (a word inside another matches), requests (words of most earlier requests count less),
-// unknown=<n> (share of its mass that a word no section holds counts) and known (the share found counts words that
-// occur in the archive)
+// unknown=<n> (share of its mass that a word no section holds counts), known (the share found counts words that
+// occur in the archive) and words (search-only words of the sections count when nothing else is found)
 namespace {
 
 void parse_recall_words(std::string_view list, context::CompactParams& p) {
     p.recall_words = {};
     p.recall_shared_start = false;
     p.recall_unknown_weight = 1.0;
+    p.recall_search_fallback = false;
     while (!list.empty()) {
         const size_t cut = std::min(list.find(','), list.size());
         const std::string_view w = list.substr(0, cut);
@@ -97,6 +98,8 @@ void parse_recall_words(std::string_view list, context::CompactParams& p) {
             p.recall_unknown_weight = std::strtod(std::string(w.substr(8)).c_str(), nullptr);
         else if (w == "known")
             p.recall_cover_known = true;
+        else if (w == "words")
+            p.recall_search_fallback = true;
         list.remove_prefix(std::min(cut + 1, list.size()));
     }
 }
@@ -294,6 +297,10 @@ json ContextHook::status() const {
             {"sections_summarized", sections_summarized_.load()},
             {"digests", digests_.load()},
             {"idle_jobs", idle_jobs_.load()},
+            {"summary_retries", summary_retries_.load()},
+            {"summary_retries_kept", summary_retries_kept_.load()},
+            {"words_calls", words_calls_.load()},
+            {"words_ms", words_ms_.load()},
             {"idle_cancelled", idle_cancelled_.load()},
             {"recalls", recalls_.load()},
             {"head_changes_without_batch", stray_changes_.load()},
@@ -325,18 +332,26 @@ void ContextHook::loop() {
     }
 }
 
-Request ContextHook::make_idle_request(std::vector<Message> msgs, int max_tokens) {
+Request ContextHook::make_idle_request(std::vector<Message> msgs, int max_tokens, IdleAnswer kind) {
     static const std::shared_ptr<const schema::CompiledSchema> kSchema =
         schema::compile_json_schema(context::ledger_diff_json_schema());
+    static const std::shared_ptr<const schema::CompiledSchema> kWordsSchema =
+        schema::compile_json_schema(context::words_json_schema());
+    static const std::shared_ptr<const schema::CompiledSchema> kSummarySchema =
+        schema::compile_json_schema(context::summary_only_json_schema());
     Request q;
     q.msgs = std::move(msgs);
     q.thinking = false;
     q.max_tokens = max_tokens;
     q.temperature = 0;
     q.response_format = ResponseFormatKind::json_schema;
-    q.response_schema_name = "ledger_diff";
+    q.response_schema_name = kind == IdleAnswer::words          ? "search_words"
+                             : kind == IdleAnswer::summary_only ? "section_summary"
+                                                                : "ledger_diff";
     q.response_schema_strict = true;
-    q.response_schema = kSchema;
+    q.response_schema = kind == IdleAnswer::words          ? kWordsSchema
+                        : kind == IdleAnswer::summary_only ? kSummarySchema
+                                                           : kSchema;
     return q;
 }
 
@@ -438,12 +453,15 @@ bool ContextHook::summarize_chunk(ModelSlot& slot, const context::SummaryWork& w
         if (!prior.section_summary.empty()) previous = prior.section_summary;
     }
     std::string out;
-    if (!run_idle_job(slot,
-                      context::summary_request_in(part, work.ledger, set_.transcript_chars, previous, set_.params.n_ctx,
-                                                  counter_of(slot)),
-                      context::kSummaryAnswerTokens, out)) {
-        return false;
+    const std::vector<Message> request = context::summary_request_in(part, work.ledger, set_.transcript_chars, previous,
+                                                                     set_.params.n_ctx, counter_of(slot));
+    if (!run_idle_job(slot, request, context::kSummaryAnswerTokens, out)) return false;
+    if (!json::accept(out)) {
+        const std::string retry = retry_summary(slot, request);
+        if (!retry.empty()) out = retry;
     }
+    const std::string words = words_of_chunk(slot, request, out, work.user_sample);
+    if (!words.empty()) out = context::with_words(out, words);
     store_.add_partial_chunk(work.session, work.key, chunks.size(), out);
     outs.push_back(std::move(out));
     return true;

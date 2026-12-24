@@ -216,6 +216,7 @@ bool make_start(const Options& o, const Target& t, bool interactive, Start& out,
         const Priority p = priority_from_id(o.priority.empty() ? st.settings.priority : o.priority);
         apply_room(st.settings, room_plan(st.h, server, p, st.settings.vram_gb), server, p);
     }
+    st.settings.ram_total_gb = static_cast<double>(st.h.ram_total) / 1e9;
     resolve_context(st.module, st.settings);
     load_release_state(t, st.had_conf, st.settings);
     apply_options(o, interactive, st.settings);

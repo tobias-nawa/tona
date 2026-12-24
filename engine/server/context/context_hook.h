@@ -73,6 +73,9 @@ uint64_t tenant_hash_for_request(const httplib::Request& req, std::string_view u
 // Derives Lookback tenant/session isolation scope from HTTP auth/session headers and OpenAI/Anthropic body fields.
 context::SessionScope session_scope_from_request(const httplib::Request& req, const json& body, bool openai_format);
 
+// The schema an idle call is held to: the ledger diff, the search words, or the summary text alone
+enum class IdleAnswer { ledger_diff, words, summary_only };
+
 class ContextHook {
 public:
     // RAII guard held by foreground /v1/* requests; immediately cancels any running idle job on construction and
@@ -119,7 +122,8 @@ public:
     void clear_bg_job();
 
     // Builds the internal greedy, non-thinking idle summary request constrained by #540's ledger_diff JSON Schema.
-    static Request make_idle_request(std::vector<Message> msgs, int max_tokens);
+    static Request make_idle_request(std::vector<Message> msgs, int max_tokens,
+                                     IdleAnswer kind = IdleAnswer::ledger_diff);
 
     int64_t foreground_idle_ms() const;
     // Milliseconds of quiet before an idle summary may start (fixed setting, or derived from recent request gaps)
@@ -175,6 +179,11 @@ private:
     bool finish_summary(ModelSlot& slot, const context::SummaryWork& work, context::SectionSummary sm,
                         const std::vector<std::string>& outs);
     bool run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int max_tokens, std::string& out);
+    // A summary answer that is cut or does not parse: one more call for the summary text alone (no ledger items)
+    std::string retry_summary(ModelSlot& slot, const std::vector<Message>& request);
+    // The second, short call of a chunk: the search words of the section. Nothing here may fail the summary.
+    std::string words_of_chunk(ModelSlot& slot, const std::vector<Message>& request, const std::string& answer,
+                               const std::string& user_sample);
     // The same for any request; `prepare` may change the job before it is submitted
     bool run_idle_request(ModelSlot& slot, const Request& q, const std::function<void(Job&)>& prepare,
                           std::string& out);
@@ -190,6 +199,10 @@ private:
     std::atomic<int64_t> sections_summarized_{0};
     std::atomic<int64_t> digests_{0};
     std::atomic<int64_t> idle_jobs_{0};
+    std::atomic<int64_t> summary_retries_{0};
+    std::atomic<int64_t> summary_retries_kept_{0};
+    std::atomic<int64_t> words_calls_{0};
+    std::atomic<int64_t> words_ms_{0};
     std::atomic<int64_t> idle_cancelled_{0};
     std::atomic<int64_t> recalls_{0};
     std::atomic<int64_t> stray_changes_{0};  // prompts changed behind the head with no batch; must stay 0

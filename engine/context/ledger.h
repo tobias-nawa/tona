@@ -58,6 +58,15 @@ struct AddSpec {
 // once more as one text, because words from different chunks can form one together; if it trips, the list is dropped
 // (the words only serve the search).
 constexpr size_t kMaxSummarySearchWords = 32;
+// The most search words one section may get from one words call (two lists, see below).
+constexpr size_t kMaxDiffSearchWords = 16;
+// The answer has two lists of words, in the language of the user and in English; each may hold half of them.
+constexpr size_t kMaxDiffWordsPerList = kMaxDiffSearchWords / 2;
+// The JSON keys of the two lists the words call writes: the user's language and English.
+inline constexpr const char* kWordsUser = "words_user";
+inline constexpr const char* kWordsEn = "words_en";
+// Longest single search word in bytes; a longer one is no word and is dropped.
+constexpr size_t kMaxSearchWordBytes = 48;
 void merge_search_words(std::vector<std::string>& into, const std::vector<std::string>& more);
 
 struct DiffResult {
@@ -71,6 +80,13 @@ struct DiffResult {
 
 // Strict JSON Schema for structured model diffs (compatible with OpenAI response_format: json_schema, #278).
 json ledger_diff_json_schema();
+// The answer of the words call (a second, short call after the summary): two required lists, kWordsEn and kWordsUser.
+json words_json_schema();
+// The answer of the summary retry: the section summary alone
+json summary_only_json_schema();
+// The summary answer with the two lists of the words answer added; the summary text is unchanged. A words answer that
+// is no JSON object leaves the summary answer as it was.
+std::string with_words(const std::string& summary_answer, const std::string& words_answer);
 
 class Ledger {
 public:

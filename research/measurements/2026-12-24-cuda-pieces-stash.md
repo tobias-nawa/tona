@@ -107,8 +107,61 @@ starts, and `AnonHugePages` read 0 kB after every start. Not pursued.
 - The scatter of the stash time between starts is first-touch cost of the fresh buffer on this host. A reused buffer would
   remove it but holds one stash of RAM between stashes and sits in shared code; not built.
 
-## Not measured
+## Stall of a second running answer during the SSD save (Inkling 2 Mini IQ3_S, RTX 5060 Ti 16 GB)
 
-The longest pause of a second running answer during the SSD write (before and after) on CUDA: the first attempt failed
-because the chat was larger than the context (HTTP 400 at the second turn); a dry run with the mini model works since;
-the real run is pending.
+Question: does the stream S in the other slot stand still for less time when the saved chat A goes to the SSD in pieces
+(CUDA pieces, binary `6aa77a13`) than with the whole copy (the head without the CUDA pieces)? Harness: A of 9,113 tokens
+plus a second turn of 2,138 tokens, S decodes 6,000 tokens, C (20 tokens) is sent 1 s after A's answer; server time stamps
+per line; window = save end minus its duration, 0.05 s on each side; the script ends non-zero if no save line lies between
+A's long turn and C's first token. `TONA_TEST_STASH_RESERVE_GB=1000` (free RAM 204 to 214 GB, so no whole copy is accepted),
+two starts per build in the order before, after, after, before.
+
+| Start | Save of 11,251 tokens | S longest gap around the save | S tokens in the save window | C first token after send |
+|---|---|---|---|---|
+| before 1 | 539 ms | 3.065 s | 0 | 5.46 s |
+| after 1 | 626 ms | 3.058 s | 0 | 5.51 s |
+| after 2 | 702 ms | 3.352 s | 0 | 5.71 s |
+| before 2 | 595 ms | 3.345 s | 0 | 5.89 s |
+
+The pieces change nothing here: S stands still for the same 3.1 to 3.4 s with both builds. The 3 s are, from the time
+stamps: prefill of A's 2,138 new tokens 1.5 to 1.6 s, restore of A (RAM 61 to 118 ms, SSD 210 to 317 ms) 0.3 to 0.4 s, the
+save 0.54 to 0.70 s, and about 0.3 s of switching between passes.
+
+Why the pieces do not help in this case: Inkling on CUDA has one place on the card (`seqs() == 1`,
+`engine/backends/cuda/models/inkling2/ik_backend.cu:392`). S and A share it. When A's turn ends, S resumes into that
+place (`resume_stream`, `prompt_cache.cpp`), and A must leave first: `keep_current()` writes it to the SSD because the RAM
+stash is refused. S waits for the very place A occupies, so no pass of S can run before A's state has left the card; the
+write pumps all pieces in one go (`displace.cpp`, loop over `pieces_pump`). The pieces cannot help in this situation by
+nature. This is a reading of the code and of the time stamps (S has 0 tokens in the window, the save follows A's turn
+by 0.06 to 0.9 s in every start); no log line names `resume_stream` as the caller. The "Memory pressure (critical)" line
+in these logs comes from the reserve of 1000 GB, which rates free RAM as critical; the dry run with `TONA_MEM_PRESSURE=0`
+wrote at the same moment, so the pressure level is not the cause.
+
+The pieces let S run when A holds its own place and a third chat C displaces it: the file of A is then written while C
+waits (`wait_for_displacement`, one piece per scheduler round) and S, in the other place, decodes between the pieces.
+The HIP measurement (`2026-12-24-hip-displaced-chat-wait.md`, longest gap 0.72 s to 0.17 s) had that setup: Ornith,
+`TONA_SEQS=2`, S in one place, A (57,101 tokens) in the other and unwritten, C taking A's place. In short: the pieces
+shorten a pause when a chat is pushed out of its place by a new chat while another answer keeps running in a second place;
+they change nothing when two chats share one place. On CUDA that needs a model with two places: Inkling and Ministral
+have one (`ministral3/backend.cu:252`); Ornith, Coder/Qwen4, Bolt and Bienenelfe take `run_->seqs()`, which the
+environment table gives as 1 on CUDA unless `TONA_SEQS=2` is set.
+
+A start with the reserve at 300 GB (not critical) was tried with the mini model only; with one place the save is at A's
+turn end in both builds, so it shows the same case. No real-model numbers exist for the two-place case.
+
+## Open points
+
+- Delta save. In the runs above 9,113 of the 11,251 tokens (81%) were read from a file a second before and written again;
+  only 2,138 rows (about 0.12 GB of 0.62 GB) are new. Writing only those would take about 0.13 s instead of 0.54 to 0.70 s,
+  0.4 to 0.57 s of the 3 s. The file format would need an append segment that names its base file and the base's checksum,
+  so a reader can refuse a changed base; a rule for what happens when the base is evicted or replaced (the segment is
+  useless alone: either the save writes a whole file again or the segment is dropped); and a rule for a torn append
+  (the segment is written to a temporary name and renamed when complete, the base stays valid at every point). The planes
+  are stored plane after plane, so the new rows of each plane need their own offsets in the segment. Not built.
+- The two-place case on CUDA, not measured. Proposed run (Ornith with `TONA_SEQS=2`, the mini first for a dry run): PROOF:
+  S decodes in one place, A (about 9K tokens, RAM stash refused by a reserve above the free RAM) in the other, C is sent
+  as the third chat; the log must show the save of A after C's send and S tokens inside that window; before and after
+  builds, ABBA, two starts each, longest gap of S and passes in the window. NOT BIGGER: one model, one length, 4 starts.
+  STOP: after the first pair if the gaps differ by more than 3 times, or if the save line is outside the window.
+- Real-model checks of the pieces on CUDA: the six mini models are identical and restore equal; a run with the real
+  Ministral and Inkling is not done.

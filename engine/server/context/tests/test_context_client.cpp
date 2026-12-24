@@ -353,35 +353,48 @@ void test_preview_changes_nothing() {
 
 }  // namespace
 
+void set_recall_words(const char* v) {
+#ifdef _WIN32
+    _putenv_s("TONA_LOOKBACK_RECALL_WORDS", v ? v : "");
+#else
+    if (v)
+        setenv("TONA_LOOKBACK_RECALL_WORDS", v, 1);
+    else
+        unsetenv("TONA_LOOKBACK_RECALL_WORDS");
+#endif
+}
+
+// Search-only words of the sections: on by default, off in the plain list, back on with "words"
+void test_recall_search_words_env() {
+    set_recall_words(nullptr);
+    CHECK(ContextSettings::from_env(16384).params.recall_search_fallback);
+    set_recall_words("plain");
+    CHECK(!ContextSettings::from_env(16384).params.recall_search_fallback);
+    set_recall_words("words");
+    CHECK(ContextSettings::from_env(16384).params.recall_search_fallback);
+    set_recall_words(nullptr);
+}
+
 // TONA_LOOKBACK_RECALL_WORDS switches the word options of recall on one by one; unset, all stay off (#1637)
 void test_recall_words_env() {
-    const auto set = [](const char* v) {
-#ifdef _WIN32
-        _putenv_s("TONA_LOOKBACK_RECALL_WORDS", v ? v : "");
-#else
-        if (v)
-            setenv("TONA_LOOKBACK_RECALL_WORDS", v, 1);
-        else
-            unsetenv("TONA_LOOKBACK_RECALL_WORDS");
-#endif
-    };
-    set(nullptr);
+    test_recall_search_words_env();
+    set_recall_words(nullptr);
     auto p = ContextSettings::from_env(16384).params;
     CHECK(p.recall_words == context::kRecallTerms && p.recall_shared_start && !p.recall_contained);
     CHECK(!p.recall_cover_known && p.recall_unknown_weight == 0.4);
-    set("plain");
+    set_recall_words("plain");
     p = ContextSettings::from_env(16384).params;
     CHECK(p.recall_words == context::TermOptions{} && !p.recall_shared_start && p.recall_unknown_weight == 1.0);
-    set("identifiers,known");
+    set_recall_words("identifiers,known");
     p = ContextSettings::from_env(16384).params;
     CHECK(p.recall_words.split_identifiers && !p.recall_words.stem && !p.recall_words.unicode);
     CHECK(p.recall_cover_known);
-    set("stem,unicode,start,inside,unknown=0.5");
+    set_recall_words("stem,unicode,start,inside,unknown=0.5");
     p = ContextSettings::from_env(16384).params;
     CHECK(!p.recall_words.split_identifiers && p.recall_words.stem && p.recall_words.unicode);
     CHECK(p.recall_shared_start && p.recall_contained && !p.recall_cover_known);
     CHECK(p.recall_unknown_weight == 0.5);
-    set(nullptr);
+    set_recall_words(nullptr);
 }
 
 void test_client_compaction_hook() {
