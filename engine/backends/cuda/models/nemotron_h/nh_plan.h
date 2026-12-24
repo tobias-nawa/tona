@@ -296,10 +296,11 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     p.n_expert = static_cast<int>(h.n_expert_max);
     const uint32_t max_nkv = nh_collect_moe_plans(layers, out);
 
-    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const size_t n_seq = 1 + static_cast<size_t>(lim.count().extra());
     const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);  // the cells beyond kv_hot are in pinned RAM
     const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row_bytes);
+        n_seq * 3 * sl.recurrent +
+        static_cast<size_t>(std::max<int64_t>(1, backend::counted_cells(lim.count(), vram_cells))) * sl.kv_row_bytes;
     p.kv_hot = lim.kv_hot;
     p.max_ctx = lim.max_ctx;
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
@@ -314,7 +315,7 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
         return out;
     }
 
-    plan_host_tier(wp, lim, p);
+    plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
     const size_t base_fixed = emb_vram + wp.dense + state_kv + (160ull * 1024 * 1024);
     p.prefill_scratch_bytes = 0;

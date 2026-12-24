@@ -8,13 +8,15 @@
 #include <stdexcept>
 
 #include "backends/cuda/attn_calib.h"
+#include "backends/cuda/diag/route_trace.h"
 #include "backends/cuda/kernels/attn.h"
+#include "backends/cuda/kv_realloc.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/models/qwen4exp/q4_ple.h"
 #include "backends/cuda/models/qwen4exp/q4_seq.h"
 #include "backends/cuda/offload_split.h"
-#include "backends/cuda/route_trace.h"
 #include "base/env.h"
+#include "core/memory/kv_dynamic.h"
 #include "core/memory/snap_layout.h"
 #include "gguf/quant.h"
 #include "models/qwen4exp/ple.h"
@@ -179,7 +181,8 @@ Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, 
     s.idx_pool.resize(l.n_qsa);
     s.kv_hot = std::max<int64_t>(0, l.kv_hot);
     s.kv_row8 = l.kv_row8;
-    const size_t cells = static_cast<size_t>(std::min(max_ctx, s.kv_hot));
+    s.kv_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    const size_t cells = static_cast<size_t>(std::min(s.kv_cap, s.kv_hot));
     const size_t pool_bytes =
         static_cast<size_t>(max_ctx / std::max<uint32_t>(1, h.idx_block) + 1) * h.idx_dim * sizeof(float);
     for (uint32_t i = 0; i < l.n_qsa; ++i) {
@@ -195,6 +198,34 @@ Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, 
     return s;
 }
 
+bool ensure_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st) {
+    if (needed_pos <= s.kv_cap || l.n_qsa == 0) return false;
+    const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
+    if (new_cap <= s.kv_cap) return false;
+    const int64_t live_pos = std::min(s.kv_cap, backend::live_kv_pos({s.pos, s.snap_pos, s.has_saved}));
+    const size_t cells = static_cast<size_t>(std::min(new_cap, s.kv_hot));
+    const size_t live = static_cast<size_t>(std::clamp<int64_t>(live_pos, 0, s.kv_hot));
+    const KvGrowSpec spec{
+        l.n_qsa, new_cap, cells * l.kv_k_one(), live * l.kv_k_one(), cells * l.kv_v_one(), live * l.kv_v_one()};
+    const bool vram_grows = !s.kv_k.empty() && s.kv_k[0].bytes() < spec.new_bytes;
+    grow_kv_layers(
+        s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); },
+        [st](DevBuf& dst, const DevBuf& src, size_t bytes, bool is_k) {
+            cuda_check(cudaMemcpyAsync(dst.raw(), src.raw(), bytes, cudaMemcpyDeviceToDevice, st),
+                       is_k ? "grow q4 kv_k" : "grow q4 kv_v");
+            cuda_check(cudaStreamSynchronize(st), "grow q4 kv sync");
+        });
+    return vram_grows;
+}
+
+bool shrink_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t max_ctx) {
+    if (l.n_qsa == 0) return false;
+    const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    const size_t cells = static_cast<size_t>(std::min(init_cap, s.kv_hot));
+    const KvShrinkSpec spec{init_cap, cells * l.kv_k_one(), cells * l.kv_v_one()};
+    return shrink_kv_layers(s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); });
+}
+
 void clear_q4_seq(Q4SeqState& s, cudaStream_t st) {
     s.live.blob.zero(st);
     s.backup.blob.zero(st);
@@ -204,6 +235,8 @@ void clear_q4_seq(Q4SeqState& s, cudaStream_t st) {
     s.has_saved = false;
     s.snap_pos = 0;
     s.snap_tokens.clear();
+    s.rope_delta = s.snap_rope_delta = 0;
+    s.has_image = s.snap_has_image = false;
     s.pending_nb = 0;
 }
 
@@ -231,6 +264,7 @@ Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), 
     caches_.reserve(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_per_layer());
+        w_.expert_seed().seed_cache(caches_.back(), l);
     }
     const size_t B = backend::BMAX;
     work_cap_ = B * h_.n_expert_used;
@@ -241,7 +275,7 @@ Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), 
     h_work_.alloc(3 * work_cap_ * sizeof(int));
     h_cpu_fix_.alloc(B * h_.d * sizeof(int64_t));
     la_.init(B, h_.n_expert);
-    pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", kPrefetchCoder));
+    pf_max_ = static_cast<int>(env::integer("TONA_PREFETCH", kPrefetchCoder));
     if (env::integer("TONA_CUDA_PREFETCH_GATE", 1) == 0) pf_gate_.disable();
     pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
     pf_mask_.assign(h_.n_expert, 0);

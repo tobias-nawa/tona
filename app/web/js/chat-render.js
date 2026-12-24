@@ -161,10 +161,35 @@ function appendMessageExtras(li, m, streaming, opts) {
     note.dataset.ended = m.ended;
     li.append(note);
   }
+  const usage = !streaming ? usageLine(m.usage) : null;
+  if (usage) {
+    li.append(usage);
+  }
   const actions = messageActionRow(m, opts);
   if (actions) {
     li.append(actions);
   }
+}
+
+// compactCount writes 13200 as "13.2K" so the line stays short.
+function compactCount(n) {
+  return n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K` : String(n);
+}
+
+// usageLine says under an answer how much of the context window the conversation fills and how fast the model wrote
+// it. The engine sends the numbers of the last step of the answer; without them there is no line.
+function usageLine(u) {
+  if (!u || !(u.prompt + u.completion > 0)) {
+    return null;
+  }
+  const used = compactCount(u.prompt + u.completion);
+  const parts = [u.ctx > 0
+    ? t("chat.usage_context", { used, total: compactCount(u.ctx) })
+    : t("chat.usage_context_open", { used })];
+  if (u.per_second > 0) {
+    parts.push(t("chat.usage_speed", { rate: String(Math.round(u.per_second)) }));
+  }
+  return el("span", "usage", parts.join(" \u00b7 "));
 }
 
 // messageNode builds one message; the answer node keeps references to update it while it streams.

@@ -25,6 +25,15 @@ struct MemoryBlock {
     size_t omitted = 0;  // active rules that did not fit the budget (reported in the status)
 };
 
+// How much of an entry a request holds: the share of the entry's words (by weight) that the request contains, how many
+// words matched, and how many words the entry has. The entry is shown when the cover reaches the selection's floor.
+struct EntryMatch {
+    double cover = 0.0;
+    size_t matched = 0;
+    size_t words = 0;
+};
+EntryMatch entry_match(const std::string& entry_text, const std::string& request);
+
 // Budget of the block: half of the ledger guard's budget for a window of `effective_ctx` tokens.
 size_t memory_budget_tokens(size_t effective_ctx);
 

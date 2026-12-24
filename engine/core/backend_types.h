@@ -178,6 +178,7 @@ struct PrefillYield {
     double budget_ms = 0;
     bool fixed_window = false;
     std::function<double()> clock_ms;  // optional clock in ms (tests); empty uses steady_clock
+    double pause_ms = 0;               // longest stall of the others the backend promises; 0: the budget alone
 };
 
 // Thrown by Backend::prefill when the predicate of set_prefill_abort said stop: the client cancelled. Not an error: the

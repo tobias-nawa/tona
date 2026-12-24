@@ -97,9 +97,11 @@ Reads and writes the settings (tona config list shows the keys). Agents and cont
   --no-restart   only save the value
 Example: tona config set agents 2
 )"},
-    {"doctor", R"(usage: tona doctor [--json]
+    {"doctor", R"(usage: tona doctor [--answers] [--json]
 Checks the machine, the install and the last start; one line each with the fix. Exit code 5 when one is not ok.
-  --json   a JSON list instead of text
+  --answers  asks the loaded model five small questions (a tool call, JSON to a schema, a number, a fact from a text,
+             a form) and says for each whether the answer is right; needs the server running, takes under a minute
+  --json     a JSON list instead of text
 Example: tona doctor
 )"},
     {"log", R"(usage: tona log [-n LINES]

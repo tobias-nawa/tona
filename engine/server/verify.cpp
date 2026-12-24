@@ -341,7 +341,8 @@ void Generator::update_block_size(Stream& s, int a) {
 // One token to the client. The loop guard sees it after it is sent and ends the reply where an exactly periodic run
 // reaches the bound (LoopConfig::min_span), plus the longest run of that unit in the request itself: copying a pasted
 // array or table is wanted. Nothing is held back and nothing is taken back.
-bool Generator::emit_token(Stream& s, int32_t t) {
+bool Generator::emit_token(Stream& s, int32_t t, const TokenLogprob* lp) {
+    if (lp && s.smp.logprob_sink) s.smp.logprob_sink(*lp);
     if (!s.on_token(t)) return false;
     if (!loop_on_) return true;
     if (!s.loop) s.loop = std::make_unique<LoopGuard>();
@@ -368,7 +369,7 @@ bool Generator::emit_accepted(Stream& s, int a) {
             return false;
         }
         count_think(s, t);
-        if (!emit_token(s, t)) {
+        if (!emit_token(s, t, s.smp.logprobs >= 0 ? &s.lp.pass[static_cast<size_t>(i - 1)] : nullptr)) {
             s.why = s.loop_stopped ? Stop::loop : Stop::callback, s.done = true;
             return false;
         }
@@ -379,6 +380,23 @@ bool Generator::emit_accepted(Stream& s, int a) {
         }
     }
     return true;
+}
+
+// Log-probabilities of the tokens this pass settles: blk[i + 1] was drawn from row i, `next` from row `a`
+static void note_logprobs(Stream& s, const float* lg, size_t V, int a, int32_t next) {
+    s.lp.pass.clear();
+    for (int i = 0; i <= a; i++)
+        s.lp.pass.push_back(token_logprob(lg + static_cast<size_t>(i) * V, V,
+                                          i < a ? s.blk[static_cast<size_t>(i) + 1] : next, s.smp.logprobs));
+}
+
+// TONA_TOKEN_LOG=<file>: accepted tokens per pass (coverage of shortened heads)
+static void log_token_ids(const Stream& s, int a, int32_t next) {
+    static FILE* tl = tona::env::text("TONA_TOKEN_LOG") ? std::fopen(tona::env::text("TONA_TOKEN_LOG"), "a")
+                                                        : nullptr;  // own stream, "a"
+    if (!tl) return;
+    for (int i = 1; i <= a; i++) std::fprintf(tl, "%d ", s.blk[i]);
+    std::fprintf(tl, "%d\n", next), std::fflush(tl);
 }
 
 void Generator::post(Stream& s, const float* lg, double ms_fw) {
@@ -395,18 +413,16 @@ void Generator::post(Stream& s, const float* lg, double ms_fw) {
                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s.gate_t0).count());
     s.gate_on = false;
     s.prev_n = (int)s.blk.size(), s.prev_e = a + 1;
-    // TONA_TOKEN_LOG=<file>: accepted tokens per pass (coverage of shortened heads)
-    static FILE* tl = tona::env::text("TONA_TOKEN_LOG") ? std::fopen(tona::env::text("TONA_TOKEN_LOG"), "a")
-                                                        : nullptr;  // own stream, "a"
-    if (tl) {
-        for (int i = 1; i <= a; i++) std::fprintf(tl, "%d ", s.blk[i]);
-        std::fprintf(tl, "%d\n", next), std::fflush(tl);
-    }
+    log_token_ids(s, a, next);
     update_block_size(s, a);
     pending() = dfl_ ? a + 1 : 0;
     if (!s.forcing) passes_++, gen_tokens_ += a + 1, s.passes++, s.gen_tokens += a + 1;
     if (s.from_sfx) sfx_passes_++, sfx_tokens_ += a + 1, s.sfx_passes++, s.sfx_tokens += a + 1;
-    if (emit_accepted(s, a)) s.last = next;
+    if (s.smp.logprobs >= 0) note_logprobs(s, lg, m_.dims().vocab, a, next);
+    if (emit_accepted(s, a)) {
+        s.last = next;
+        if (s.smp.logprobs >= 0) s.lp.last = s.lp.pass.back();
+    }
 }
 
 }  // namespace tona::server

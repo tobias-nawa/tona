@@ -14,9 +14,10 @@
 //           nemotron_h/nh_plan.h, Inkling (ik_backend.cu) and Ministral (ministral3/forward.cu); the Ornith family
 //           places the cache by backends/cuda/kv_plan.h (VRAM head, pinned RAM for the rest); NVFP4 for
 //           Bienenelfe (kolibri1/plan.h)
-//   Metal   F16 for Ornith, Qwen4, the Coder and Bolt (qwen35moe/runner.mm, qwen4exp/seq.mm, nemotron_h/pass.h; the
-//           start format of models/kv_choice.h int8_card_rows, which backends/metal/switches.h reads too, so the plan
-//           and the engine cannot differ; TONA_METAL_KV_FP16=0 is a diagnostic that brings f32 back); Qwen4 and the
+//   Metal   int8 planes for Ornith and Bolt (backends/metal/kv_q8.h; the start format of models/kv_choice.h
+//           ornith_family_rows, which the engine resolves too), F16 for Qwen4 and the Coder (qwen4exp/seq.mm; the
+//           start format of int8_card_rows, which backends/metal/switches.h reads), so the plan and the engine cannot
+//           differ; TONA_METAL_KV_FP16=0 is a diagnostic that brings f32 back); Qwen4 and the
 //           Coder add the indexer pool of qwen4exp/seq.mm (one f32 row of idx_dim per block of idx_block positions and
 //           layer) and their MTP layer the raw indexer key (idx_dim f32 per position); int4 for Inkling, int8 for
 //           Ministral
@@ -86,6 +87,9 @@ inline constexpr Fmt kOrnithFamilyCuda =
     fmt_of(kFamilyFormats.start[tona::kv8::platform_index(tona::KvPlatform::Cuda)]);
 inline constexpr Fmt kOrnithFamilyMetal =
     fmt_of(kFamilyFormats.start[tona::kv8::platform_index(tona::KvPlatform::Metal)]);
+// Ornith and Bolt on a Mac: their own row (models/kv_choice.h ornith_family_rows), int8 planes
+inline constexpr Fmt kOrnithBoltMetal =
+    fmt_of(tona::kv8::ornith_family_rows("").start[tona::kv8::platform_index(tona::KvPlatform::Metal)]);
 inline constexpr Fmt kInklingHip = fmt_of(tona::inkling::kKvDefaultHip);
 inline constexpr Fmt kInklingCuda = fmt_of(tona::inkling::kKvDefaultCuda);
 inline constexpr Fmt kMinistralHip = fmt_of(tona::ministral3::kKvDefaultHip);
@@ -197,9 +201,10 @@ constexpr BackendRow cuda_family(const Layout& l, bool mtp, int agents = kMaxAge
 }
 // Metal: Qwen4 and the Coder keep the pooled indexer rows next to every cache layer, and their MTP layer the raw key
 // too (qwen4exp/seq.mm: "raw only for the MTP head's layers"); the cache format is the start format of the family row
-constexpr BackendRow metal_family(const Layout& l, const Indexer& x, bool mtp) {
-    return {row_of(l, kOrnithFamilyMetal) + int64_t{l.layers} * indexer_pool_bytes(x),
-            mtp ? layer_of(l, kOrnithFamilyMetal) + indexer_pool_bytes(x) + indexer_raw_bytes(x) : 0,
+// too (qwen4exp/seq.mm: "raw only for the MTP head's layers"); `f` is the start format of the model's row
+constexpr BackendRow metal_family(const Layout& l, const Indexer& x, bool mtp, Fmt f = kOrnithFamilyMetal) {
+    return {row_of(l, f) + int64_t{l.layers} * indexer_pool_bytes(x),
+            mtp ? layer_of(l, f) + indexer_pool_bytes(x) + indexer_raw_bytes(x) : 0,
             Placement::Unified,
             0.0,
             false,
@@ -228,14 +233,14 @@ inline constexpr Model kModels[] = {
     {"coder-iq1_m", kCoderLayout, hip_ram(kCoderLayout, true, kQsaIndexer),
      cuda_family(kCoderLayout, true, kMaxAgentsAll, kQsaIndexer), metal_family(kCoderLayout, kQsaIndexer, true)},
     {"ornith-1.5-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true, kNoIndexer, true, true),
-     cuda_family(kOrnithLayout, true), metal_family(kOrnithLayout, kNoIndexer, true)},
+     cuda_family(kOrnithLayout, true), metal_family(kOrnithLayout, kNoIndexer, true, kOrnithBoltMetal)},
     {"qwen4-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true, kQsaIndexer),
      cuda_family(kOrnithLayout, true, kMaxAgentsAll, kQsaIndexer), metal_family(kOrnithLayout, kQsaIndexer, true)},
     {"nemotron-bolt-74b-a9b-24gb",
      kBoltLayout,
      {row_of(kBoltLayout, kOrnithFamilyHip), 0, Placement::Ram, 0.0, false, 1, 0, 0, true},
      cuda_family(kBoltLayout, false, 1),
-     metal_family(kBoltLayout, kNoIndexer, false)},
+     metal_family(kBoltLayout, kNoIndexer, false, kOrnithBoltMetal)},
     {"inkling-2-mini-iq3_s", kInklingLayout,
      engine_vram(kInklingLayout, kInklingHip, kInklingDrafterRow, kInklingVramShare, true),
      engine_vram(kInklingLayout, kInklingCuda, kInklingDrafterRow, kInklingVramShare, true),

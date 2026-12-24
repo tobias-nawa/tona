@@ -13,6 +13,7 @@
 #include "backends/cuda/lru_cache.h"
 #include "backends/cuda/prefill_scratch.h"
 #include "core/backend_types.h"
+#include "core/memory/seq_kv_terms.h"
 #include "core/memory/vram_reserve.h"
 #include "models/kv_int8.h"
 #include "models/model_base.h"
@@ -152,11 +153,14 @@ struct OffloadLimits {
     backend::Priority priority = backend::Priority::Balanced;
     int forced_slots = -1;  // >= 0 overrides computed slots_per_layer
     bool enable_mtp = true;
-    bool has_watchdog = false;        // Windows WDDM / display GPU timeout active
-    int requested_prefill_chunk = 0;  // 0 = auto, < 0 = disable chunked prefill
-    bool can_map_host = true;         // zero-copy pinned host tok_embd when offloaded
-    int sweep_override = 0;           // chunks per sweep, 0 = by the VRAM budget
-    int ring_depth = -1;              // expert prefetch ring: < 0 = auto, 0 = off, > 0 = forced depth
+    bool has_watchdog = false;                       // Windows WDDM / display GPU timeout active
+    int requested_prefill_chunk = 0;                 // 0 = auto, < 0 = disable chunked prefill
+    bool can_map_host = true;                        // zero-copy pinned host tok_embd when offloaded
+    int sweep_override = 0;                          // chunks per sweep, 0 = by the VRAM budget
+    int ring_depth = -1;                             // expert prefetch ring: < 0 = auto, 0 = off, > 0 = forced depth
+    int64_t seq_step = backend::kDefaultKvStepInit;  // cells each further conversation reserves (second_chat.h)
+
+    backend::SeqCount count() const { return {seqs, seq_step}; }
 };
 
 struct OffloadPlan {
@@ -167,10 +171,12 @@ struct OffloadPlan {
     size_t prefill_scratch_bytes = 0;
     size_t prefill_pool_bytes = 0;
     size_t pinned_ram_bytes = 0;
-    size_t kv_pinned_bytes = 0;  // the cold cells of the KV cache (kv_plan.h), not in pinned_ram_bytes
+    size_t pin_expert_bytes = 0;  // expert bytes the pinned tier may hold at the start (pieces: less than all of them)
+    size_t kv_pinned_bytes = 0;   // the cold cells of the KV cache (kv_plan.h), not in pinned_ram_bytes
     int64_t kv_hot = INT64_MAX;
     int64_t max_ctx = 0;  // the context the plan holds: the request, less what the RAM allows (kv_plan.h)
     int slots_per_layer = 0;
+    std::string profile_path;  // expert profile (--profile); empty: TONA_EXPERT_PROFILE
     int n_expert = 0;
     int prefill_chunk = 0;
     int borrow_layers = 0;       // tail layers whose expert VRAM prefill borrows: the pool and the early-copy banks
@@ -184,17 +190,19 @@ struct OffloadPlan {
     bool host_embd = false;
     bool borrow_prefill_scratch = false;
     bool mtp_enabled = false;
+    // Expert bytes the pinned tier holds at the start; 0 when the experts are resident or not pinned
+    size_t tier_pin_bytes() const { return resident || !pin_experts ? 0 : pin_expert_bytes; }
 };
 
 // Estimate VRAM needed for embedded MTP head (layer weights, truncated LM head, MTP KV, scratch).
-inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl, int seqs,
-                                int64_t max_ctx) {
+inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
+                                backend::SeqCount seqs, int64_t max_ctx) {
     if (h.n_mtp == 0 || wp.mtp == 0) return 0;
     constexpr size_t kTruncRows = 41500 + 8192;  // MtpList::Wide + default TONA_MTP_DYN
     const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
     const size_t trunc_head = std::min(static_cast<size_t>(h.vocab), kTruncRows) * head_rb;
-    const size_t mtp_kv = static_cast<size_t>(std::max(1, seqs)) * static_cast<size_t>(std::max<int64_t>(1, max_ctx)) *
-                          2 * sl.kv_half_one;
+    const size_t mtp_kv =
+        static_cast<size_t>(std::max<int64_t>(1, backend::counted_cells(seqs, max_ctx))) * 2 * sl.kv_half_one;
     const size_t mtp_scratch = 16ull * 1024 * 1024;
     return wp.mtp + trunc_head + mtp_kv + mtp_scratch;
 }
@@ -281,18 +289,27 @@ inline size_t cuda_host_headroom_bytes(size_t total_ram_bytes, backend::Priority
     return std::max(kMinHeadroom, res_gb > 0.0 ? static_cast<size_t>(res_gb * 1e9) : size_t{0});
 }
 
-inline void plan_host_tier(const WeightPlan& wp, const OffloadLimits& lim, OffloadPlan& p) {
+// `pieces`: the model pins its experts layer by layer (HostExpsTier), so the tier starts with as many layers as the RAM
+// budget holds instead of none; the other models pin all experts or none
+inline void plan_host_tier(const WeightPlan& wp, const OffloadLimits& lim, OffloadPlan& p, bool pieces = false) {
     if (p.resident || wp.experts == 0) return;
     const size_t headroom = cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority);
     size_t avail_ram = lim.free_ram_bytes;
     if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
-    if (avail_ram > headroom && wp.experts <= avail_ram - headroom) {
+    if (avail_ram <= headroom) return;
+    const size_t budget = avail_ram - headroom;
+    if (wp.experts <= budget) {
         p.pin_experts = true;
+        p.pin_expert_bytes = wp.experts;
         p.pinned_ram_bytes = wp.experts;
-        if (lim.can_map_host && wp.embedding > 0 && wp.experts + wp.embedding <= avail_ram - headroom) {
+        if (lim.can_map_host && wp.embedding > 0 && wp.experts + wp.embedding <= budget) {
             p.host_embd = true;
             p.pinned_ram_bytes += wp.embedding;
         }
+    } else if (pieces) {
+        p.pin_experts = true;
+        p.pin_expert_bytes = budget;
+        p.pinned_ram_bytes = budget;
     }
 }
 
@@ -404,14 +421,24 @@ inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& 
     p.resident = (slots >= p.n_expert);
 }
 
+// Bytes the arena of the borrowed tail layers holds at least (Weights::alloc_borrow_arena adds the 256-byte alignment
+// of each matrix): the room a lender has for the image encoder; 0 where prefill borrows nothing
+inline size_t borrow_arena_min_bytes(const OffloadPlan& p, size_t expert_bytes) {
+    if (!p.borrow_prefill_scratch || p.resident || p.borrow_layers <= 0 || p.slots_per_layer <= 0) return 0;
+    return static_cast<size_t>(p.borrow_layers) * static_cast<size_t>(p.slots_per_layer) * expert_bytes;
+}
+
 inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
                                      const OffloadLimits& lim) {
     OffloadPlan p;
     p.n_expert = static_cast<int>(h.n_expert);
-    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
     const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);
-    const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row());
+    const size_t state_first = 3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row();
+    const size_t extra_kv = static_cast<size_t>(lim.count().extra()) * 3 * sl.recurrent +
+                            static_cast<size_t>(backend::counted_cells(lim.count(), std::max<int64_t>(1, vram_cells)) -
+                                                std::max<int64_t>(1, vram_cells)) *
+                                sl.kv_row();
+    const size_t state_kv = state_first + extra_kv;
     p.kv_hot = lim.kv_hot;
     p.max_ctx = lim.max_ctx;
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
@@ -421,16 +448,21 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     p.prefill_chunk = choose_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     p.prefill_pool_bytes = estimate_prefill_pool_bytes(h, p.prefill_chunk, wp.expert_bytes);
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
-    const size_t mtp_b = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.seqs, lim.max_ctx) : 0;
+    const size_t mtp_b = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.count(), lim.max_ctx) : 0;
     if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
 
-    plan_host_tier(wp, lim, p);
+    plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
-    const size_t base_fixed = emb_vram + wp.dense + state_kv + kDecodeScratchBytes;
-    if (mtp_b > 0 && base_fixed + mtp_b <= usable) {
+    // The first conversation decides alone whether the MTP head fits; the others' bytes are reserved after it, as far
+    // as they fit (core/memory/seq_kv_terms.h), so a second conversation never takes the head or the start away
+    const size_t first_fixed = emb_vram + wp.dense + state_first + kDecodeScratchBytes;
+    const size_t mtp_first = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, 1, lim.max_ctx) : 0;
+    if (mtp_first > 0 && first_fixed + mtp_first <= usable) {
         p.mtp_enabled = true;
-        p.mtp_vram_bytes = mtp_b;
+        p.mtp_vram_bytes = mtp_first;
     }
+    const size_t extra = extra_kv + (p.mtp_enabled ? mtp_b - mtp_first : 0);
+    const size_t base_fixed = first_fixed + backend::reserved_extra(first_fixed + p.mtp_vram_bytes, extra, usable);
     p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;
     p.dense_fits = p.fixed_vram_bytes <= usable;

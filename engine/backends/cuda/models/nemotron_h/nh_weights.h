@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/expert_seed.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/weights.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
@@ -59,13 +60,16 @@ public:
     const DevBuf& output_norm() const { return output_norm_; }
     const DevMat& output() const { return output_; }
     const std::vector<NhDevLayer>& layers() const { return layers_; }
+    // The profile's most picked experts start in the slots, per MoE block (empty without a profile: index order)
+    const ExpertSeed& expert_seed() const { return seed_; }
     const std::vector<uint32_t>& moe_blocks() const { return moe_blocks_; }
     const NhOffloadPlan& plan() const { return plan_; }
     bool resident() const { return plan_.base.resident; }
     int min_slots() const { return plan_.base.slots_per_layer; }
     size_t total_bytes() const { return vram_bytes_; }
     size_t pinned_bytes() const { return pinned_bytes_; }
-    bool experts_pinned() const { return host_exps_buf_.as<uint8_t>() != nullptr; }
+    bool experts_pinned() const { return pinned_any_; }
+    void ram_tick(bool idle, bool copies_idle);  // pinned experts under RAM pressure (pin/host_exps_tier.h)
     void* borrow_ptr() const { return borrow_arena_.raw(); }
     size_t borrow_bytes() const { return borrow_arena_.bytes(); }
     int borrow_layers() const { return borrow_layers_; }
@@ -75,13 +79,15 @@ private:
     void stage_h2d(uint8_t* dst, const void* src, size_t bytes);
     void upload_arena_mat(const TensorInfo& t, size_t& off, DevMat& out);
     void upload_arena_f32(const TensorInfo& t, size_t& off, DevBuf& out);
-    void bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base, size_t& off, DevMat& out);
+    void bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base, size_t& off, DevMat& out,
+                           const std::vector<int>& slot_experts);
     size_t measure_weight_arena(const NemotronHMoeModel& m) const;
     void alloc_borrow_arena(const NemotronHMoeModel& m);
     void upload_mamba(const Mamba2Weights& src, size_t& off, NhDevMamba& dst);
     void upload_attn(const GatedAttentionWeights& src, uint32_t n_kv, size_t& off, NhDevAttn& dst);
     void upload_moe(const NemotronLayer& src, int moe_idx, size_t& w_off, size_t& b_off, NhDevMoe& dst);
     void pin_host_experts(const NemotronHMoeModel& m);
+    void point_host_exps(const NemotronHMoeModel& m, uint32_t blk, bool pinned);
 
     NhOffloadPlan plan_;
     DevBuf weight_arena_;
@@ -93,7 +99,10 @@ private:
     DevMat output_;
     std::vector<NhDevLayer> layers_;
     std::vector<uint32_t> moe_blocks_;
-    PinnedBuf host_exps_buf_;
+    ExpertSeed seed_;
+    std::vector<PinnedBuf> host_blk_;  // per MoE block: its pinned experts, empty when given back or never pinned
+    HostExpsTier tier_;
+    bool pinned_any_ = false, all_pinned_ = false;
     PinnedBuf stage_buf_;
     size_t vram_bytes_ = 0;
     size_t pinned_bytes_ = 0;

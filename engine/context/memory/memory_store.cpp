@@ -17,6 +17,7 @@
 #include "context/memory/memory_filters.h"
 #include "context/memory/memory_overlap.h"
 #include "context/memory/memory_store_io.h"
+#include "context/memory/memory_thresholds.h"
 #include "context/private_file.h"
 #include "context/text.h"
 
@@ -25,14 +26,6 @@ namespace tona::context {
 namespace fs = std::filesystem;
 
 namespace {
-
-// Two entries of one kind with at least this share of their words in common are one statement said twice. By design,
-// not measured (research/2026-12-23-memory-thresholds.md).
-constexpr double kSameStatement = 0.6;
-// A "forget that" names an entry when this share of the words is shared, and no other entry comes close (the best must
-// score kForgetMargin times the second). By design, not measured (research/2026-12-23-memory-thresholds.md).
-constexpr double kForgetMatch = 0.3;
-constexpr double kForgetMargin = 1.5;
 
 std::string lower_squeezed(const std::string& text) { return to_lower(squeeze_blanks(text)); }
 

@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
+#include "backends/cuda/pin/host_exps_pin.h"
+#include "core/memory/budget.h"
 #include "cpu/experts/experts.h"
 #include "gguf/quant.h"
 #include "models/rope_yarn.h"
@@ -140,7 +142,7 @@ DevMat Q4Weights::upload_mat_mapped(const TensorInfo& t) {
     return dm;
 }
 
-DevMat Q4Weights::upload_exps_arena(const TensorInfo& t, int slots) {
+DevMat Q4Weights::upload_exps_arena(const TensorInfo& t, int slots, size_t layer) {
     DevMat dm;
     dm.type = t.type;
     dm.k = static_cast<int64_t>(t.dims[0]);
@@ -151,17 +153,23 @@ DevMat Q4Weights::upload_exps_arena(const TensorInfo& t, int slots) {
     if (arena_bytes > 0) {
         if (uint8_t* p = arena_take(arena_bytes)) {
             dm.ext_ptr = p;
-            cuda_memcpy_h2d(p, t.data, arena_bytes, upload_stage_, "q4 upload_exps");
+            upload_expert_slots(t.data, p, dm.exp_bytes, slots, seed_.slot_experts(layer, slots),
+                                [&](uint8_t* d, const uint8_t* sp, size_t n) {
+                                    cuda_memcpy_h2d(d, sp, n, upload_stage_, "q4 upload_exps");
+                                });
         } else {
             dm.buf.alloc(arena_bytes);
-            cuda_memcpy_h2d(dm.buf.raw(), t.data, arena_bytes, upload_stage_, "q4 upload_exps");
+            upload_expert_slots(t.data, dm.buf.as<uint8_t>(), dm.exp_bytes, slots, seed_.slot_experts(layer, slots),
+                                [&](uint8_t* d, const uint8_t* sp, size_t n) {
+                                    cuda_memcpy_h2d(d, sp, n, upload_stage_, "q4 upload_exps");
+                                });
             total_bytes_ += arena_bytes;
         }
     }
     return dm;
 }
 
-DevMat Q4Weights::upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst) {
+DevMat Q4Weights::upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst, size_t layer) {
     DevMat dm;
     dm.type = t.type;
     dm.k = static_cast<int64_t>(t.dims[0]);
@@ -171,7 +179,10 @@ DevMat Q4Weights::upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst
     dm.ext_ptr = dst;
     const size_t arena_bytes = static_cast<size_t>(slots) * static_cast<size_t>(dm.exp_bytes);
     if (arena_bytes > 0 && dst) {
-        cuda_memcpy_h2d(dst, t.data, arena_bytes, upload_stage_, "q4 upload_exps_slice");
+        upload_expert_slots(t.data, dst, dm.exp_bytes, slots, seed_.slot_experts(layer, slots),
+                            [&](uint8_t* d, const uint8_t* sp, size_t n) {
+                                cuda_memcpy_h2d(d, sp, n, upload_stage_, "q4 upload_exps_slice");
+                            });
     }
     return dm;
 }
@@ -244,16 +255,8 @@ void Q4Weights::setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool 
     dst.down_eb = static_cast<int64_t>(bytes_per_expert(src.down_exps));
     if (pin) {
         experts_pinned_ = true;
-        dst.pin_gate.alloc(src.gate_exps->bytes);
-        dst.pin_up.alloc(src.up_exps->bytes);
-        dst.pin_down.alloc(src.down_exps->bytes);
-        std::memcpy(dst.pin_gate.as<uint8_t>(), src.gate_exps->data, src.gate_exps->bytes);
-        std::memcpy(dst.pin_up.as<uint8_t>(), src.up_exps->data, src.up_exps->bytes);
-        std::memcpy(dst.pin_down.as<uint8_t>(), src.down_exps->data, src.down_exps->bytes);
-        dst.gate = dst.pin_gate.as<uint8_t>();
-        dst.up = dst.pin_up.as<uint8_t>();
-        dst.down = dst.pin_down.as<uint8_t>();
-        pinned_bytes_ += src.gate_exps->bytes + src.up_exps->bytes + src.down_exps->bytes;
+        pin_layer_exps(src, dst);
+        pinned_bytes_ += layer_exps_bytes(src);
     } else {
         dst.gate = src.gate_exps->data;
         dst.up = src.up_exps->data;
@@ -331,6 +334,8 @@ void Q4Weights::upload_mtp(const MtpHead& src, uint32_t rope_dims) {
 Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPlan& plan)
     : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
     const Hparams& h = m.hp();
+    seed_ = ExpertSeed(!plan.resident, backend::ExpertLayout::uniform(h.n_layer, h.n_expert), plan.profile_path,
+                       "CUDA experts");
     alloc_borrow_arena(m, plan);
     alloc_weight_arena(m, mtp, plan);
     tok_embd_ = plan.host_embd ? upload_mat_mapped(*m.tok_embd()) : upload_mat(*m.tok_embd());
@@ -346,6 +351,9 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
 
     const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(borrow_layers_);
     size_t borrow_off = 0;
+    const auto moe_of = [&m](uint32_t l) -> const MoeWeights& { return m.moe_weights(l); };
+    PinSet pins = choose_pins(h.n_layer, moe_of, seed_, plan.tier_pin_bytes());
+    const std::vector<bool> pin_set = pins.held;
 
     layers_.reserve(h.n_layer);
     for (uint32_t l = 0; l < h.n_layer; ++l) {
@@ -370,18 +378,18 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
                 auto take = [&](const TensorInfo& ti) {
                     uint8_t* p = base + borrow_off;
                     borrow_off += q4_align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(&ti));
-                    return upload_exps_slice(ti, slots_per_layer_, p);
+                    return upload_exps_slice(ti, slots_per_layer_, p, l);
                 };
                 dl.moe.gate_exps = take(*src.gate_exps);
                 dl.moe.up_exps = take(*src.up_exps);
                 dl.moe.down_exps = take(*src.down_exps);
             } else {
-                dl.moe.gate_exps = upload_exps_arena(*src.gate_exps, slots_per_layer_);
-                dl.moe.up_exps = upload_exps_arena(*src.up_exps, slots_per_layer_);
-                dl.moe.down_exps = upload_exps_arena(*src.down_exps, slots_per_layer_);
+                dl.moe.gate_exps = upload_exps_arena(*src.gate_exps, slots_per_layer_, l);
+                dl.moe.up_exps = upload_exps_arena(*src.up_exps, slots_per_layer_, l);
+                dl.moe.down_exps = upload_exps_arena(*src.down_exps, slots_per_layer_, l);
             }
-            setup_host_exps(m.moe_weights(l), dl.host_exps, plan.pin_experts);
-            drop_q4_layer_exps(m.gguf(), src, plan.pin_experts);
+            setup_host_exps(m.moe_weights(l), dl.host_exps, pin_set[l]);
+            drop_q4_layer_exps(m.gguf(), src, pin_set[l]);
         }
         dl.moe.shexp_gate_inp = upload_f32(*src.shexp_gate_inp);
         dl.moe.shexp_gate = upload_mat(*src.shexp_gate);
@@ -392,7 +400,20 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
     if (plan.mtp_enabled && mtp) upload_mtp(*mtp, h.rope_dims);
     upload_rope(h.rope_dims, h.rope_base, rope_inv_freq_, rope_mscale_);
     upload_stage_.reset();
-    drop_q4_gguf(m, mtp, resident_ || plan.pin_experts, plan.mtp_enabled);
+    finish_host_tier(m, mtp, plan, std::move(pins), pin_set);
 }
+
+void Q4Weights::finish_host_tier(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPlan& plan, PinSet pins,
+                                 const std::vector<bool>& pin_set) {
+    const bool all_pinned = std::find(pin_set.begin(), pin_set.end(), false) == pin_set.end();
+    drop_q4_gguf(m, mtp, resident_ || (plan.pin_experts && all_pinned), plan.mtp_enabled);
+    if (resident_ || !plan.pin_experts) return;
+    start_host_tier(
+        tier_, std::move(pins), seed_, [&m](uint32_t l) -> const MoeWeights& { return m.moe_weights(l); },
+        [this](uint32_t l) -> HostLayerExps& { return layers_[l].host_exps; },
+        static_cast<int64_t>(backend::free_ram_bytes()));
+}
+
+void Q4Weights::ram_tick(bool idle, bool copies_idle) { tier_.tick(idle, copies_idle); }
 
 }  // namespace tona::cuda

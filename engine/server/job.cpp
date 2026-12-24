@@ -72,7 +72,9 @@ std::deque<std::shared_ptr<Job>>::iterator next_slice_job(std::deque<std::shared
     auto best = q.end();
     for (auto it = q.begin(); it != q.end(); ++it) {
         const Job& c = **it;
-        if (c.warm || c.idle) continue;
+        // A job with images waits for a prefill of its own: its encode lends the arena that the prefill in progress
+        // holds as its pool, and the rows of the images belong to one prefill at a time
+        if (c.warm || c.idle || !c.spans.empty()) continue;
         const bool outranks = c.prio() < prefilling_prio && c.prio() < best_act_prio;
         if (!c.cancel && !outranks && !short_enough(c)) continue;
         if (best == q.end() || c.prio() < (*best)->prio()) best = it;

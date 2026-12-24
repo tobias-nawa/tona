@@ -86,8 +86,12 @@ inline void test_proportional_host_headroom(const Qwen35Hparams& hp) {
     lim.free_vram = 16 * GB;
     lim.total_ram_bytes = 64 * GB;
     lim.priority = backend::Priority::Work;
-    lim.free_ram_bytes = 28 * GB;  // 28 - 10 = 18 GB < 20 GB -> must not pin
+    lim.free_ram_bytes = 28 * GB;  // 28 - 10 = 18 GB < 20 GB -> pins the 18 GB of layers that fit, no host_embd
+    const OffloadPlan part = plan_offload_vram(wp, hp, l, lim);
+    EXPECT(part.pin_experts && !part.host_embd && part.pin_expert_bytes == 18 * GB);
+    lim.free_ram_bytes = 10 * GB;  // nothing left after the headroom -> must not pin
     EXPECT(!plan_offload_vram(wp, hp, l, lim).pin_experts);
+    lim.free_ram_bytes = 28 * GB;
     lim.free_ram_bytes = 31 * GB;  // 31 - 10 = 21 GB >= 20.5 GB -> pins experts and host_embd
     const OffloadPlan ok = plan_offload_vram(wp, hp, l, lim);
     EXPECT(ok.pin_experts && ok.host_embd);

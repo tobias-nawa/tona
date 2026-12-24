@@ -11,6 +11,7 @@
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/kernels/q4_ops.h"
 #include "backends/cuda/kernels/q4_qsa_score.h"
+#include "backends/cuda/kernels/scan/dn_prefill.h"
 #include "backends/cuda/models/qwen4exp/q4_prefill.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -22,6 +23,13 @@ namespace {
 const int kQ4StageBatch = q4_stage_batch();
 
 size_t q4_pf_align(size_t v) { return (v + 255) & ~size_t{255}; }
+
+// The queries and keys of a chunk; the queries carry the test fault of the attention scale (prefill_tap.h)
+void launch_attn_prep(const kern::AttnPrepArgs& pa, int n_tok, cudaStream_t st) {
+    kern::k_attn_prep_q<<<dim3(pa.n_head, n_tok), 256, 0, st>>>(pa);
+    kern::k_attn_prep_kv<<<dim3(pa.n_kv, n_tok), 256, 0, st>>>(pa);
+    tap_fault_queries(pa.q_out, n_tok * pa.n_head * pa.head_dim, st);
+}
 
 template <typename T>
 T* q4_bump(uint8_t* base, size_t& off, size_t bytes) {
@@ -39,6 +47,7 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
     const uint32_t mtp_exp = w_.has_mtp_weights() ? w_.mtp().n_expert : 0u;
     const uint32_t mtp_used = w_.has_mtp_weights() ? w_.mtp().n_used : 0u;
     q4_check_runner_shapes(h_, w_.has_mtp_weights(), mtp_exp, mtp_used);
+    tap_.open(static_cast<int>(h_.n_layer), static_cast<int>(h_.n_hc * h_.d));
     kern::upload_quant_tables();
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
     score_stride_ = static_cast<int>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h_.idx_block) + 1);
@@ -293,7 +302,7 @@ void Q4PrefillEngine::run_deltanet_layer(Q4SeqState& seq, uint32_t l, uint32_t d
                            h_.rms_eps,
                            true};
     if (h_.dn_head_dim == 128) {
-        kern::k_deltanet_prefill_128_fast<<<dim3(vh, 8), 128, 0, st>>>(dna);
+        kern::launch_dn_prefill(dna, dn_out, static_cast<size_t>(n_tok) * (ch - vd), st);
         kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(
             {dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh, 128, h_.rms_eps, true});
     } else {
@@ -320,7 +329,8 @@ void Q4PrefillEngine::run_qsa_sparse_attn(Q4SeqState& seq, const DevQsa& qsa, ui
                               static_cast<int>(h_.idx_dim),
                               static_cast<int>(h_.rope_dims),
                               w_.rope_mscale(),
-                              h_.rms_eps};
+                              h_.rms_eps,
+                              cur_axes_};
         kern::k_qsa_idx_q_prep<<<dim3(h_.idx_heads, n_tok), kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0,
                                  st>>>(iqa);
         const int n_pool_max = static_cast<int>((pos0 + n_tok) / h_.idx_block);
@@ -374,9 +384,7 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
     gemm_mat(qsa.v, m_.mixed16, m_.at_v, n_tok, st);
     gemm_mat(qsa.idx_q, m_.mixed16, m_.idx_q, n_tok, st);
 
-    kern::StepParams sp{};
-    sp.pos = static_cast<int32_t>(pos0);
-    sp.nb = n_tok;
+    kern::StepParams sp{{}, static_cast<int32_t>(pos0), n_tok, static_cast<int32_t>(seq.rope_delta)};
     cuda_check(cudaMemcpyAsync(m_.step, &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "q4 pf step");
 
     kern::QsaIdxUpdateArgs ua{m_.idx_k_raw,
@@ -390,6 +398,7 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
                               static_cast<int>(h_.rope_dims),
                               w_.rope_mscale(),
                               h_.rms_eps};
+    ua.pool_axes = cur_pool_axes_;
     kern::launch_qsa_idx_update_batch(ua, pos0, n_tok, st);
 
     kern::AttnPrepArgs pa{m_.at_qfull,
@@ -409,9 +418,9 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
+    pa.axes = cur_axes_;
     bind_kv_cold(seq, qsa_idx, pa);
-    kern::k_attn_prep_q<<<dim3(nh, n_tok), 256, 0, st>>>(pa);
-    kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
+    launch_attn_prep(pa, n_tok, st);
 
     const bool need_sparse = ((pos0 + n_tok) / h_.idx_block) > (h_.idx_top_k / h_.idx_block);
     float* attn_out = m_.at_qfull;

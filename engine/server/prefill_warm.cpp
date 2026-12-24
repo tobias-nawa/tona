@@ -466,4 +466,13 @@ ForgetCounts Generator::forget(uint64_t tag, bool all, const std::vector<int>& b
     return n;
 }
 
+// A boundary inside one prompt: the others run for `window_ms` as at a slice boundary (no-op when nobody waits)
+void Generator::hand_over(double window_ms) {
+    const auto cb = yield_;  // nested admission saves and clears yield_ on this generator
+    if (!cb) return;
+    const int s = backend_.slot();
+    cb(pf_slice_ > 0 ? 0 : window_ms);
+    backend_.use_slot(s);
+}
+
 }  // namespace tona::server

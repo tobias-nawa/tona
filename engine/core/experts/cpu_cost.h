@@ -3,7 +3,9 @@
 // What the planner assumes a CPU expert costs. Calibrated at start (us per expert at nb = 1 plus extra us per
 // additional token in the pass) or set from the fallback base (60 us). Under CPU load the estimate follows the
 // measured time upward (above kDead * base); on a faster CPU or kernel it can also adapt below 1.0 down to kMin.
-// Placement is bit-identical (fixed-point sum in op_moe_sum).
+// Placement is bit-identical (fixed-point sum in op_moe_sum). Used by the HIP planner. The CUDA engine uses
+// price_track.h instead, whose scale never falls below 1; the two are kept apart on purpose until a measurement on one
+// backend shows that the other rule is as good (core/tests/test_shared_expert_rules.cpp pins the difference).
 #pragma once
 
 #include <algorithm>

@@ -157,7 +157,7 @@ void test_pass_choice_prices_every_host_path() {
 // must be within 15 % of the measured ones (a larger gap would mean wrong inputs), and at THESE placements and a
 // uniform pick profile the wide pass pays. This is the price formula, not the engine's choice: the engine plans for
 // the wanted context (262,144) with the shipped cold-share profile, where the wide pass adds 2.65 to 2.98 % of decode
-// loss at this card, and the rule that it must stay within kContextLossShare (2.9 %) decides there.
+// loss at this card, and the rule that it must stay within kContextLossShare (kContextLossShare) decides there.
 void test_measured_pair_with_experts_in_host_ram() {
     constexpr int64_t kLayerBytes = 362'000'000;  // 12 outer layers x 88/128 x 362 MB = 2.99 GB
     tona::inkling::RingShape s = ring_shape();

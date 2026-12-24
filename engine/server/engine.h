@@ -35,7 +35,8 @@ public:
     int64_t max_ctx() const { return gen_.max_ctx(); }
     int64_t kv_fast_ctx() const { return gen_.kv_fast_ctx(); }
     // Image encoder of the loaded tower, once at start before the first request; without one, a job with images fails
-    void set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width);
+    // lend_bytes: what the encoder carves from memory lent by the backend per image (0: it allocates for itself)
+    void set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width, int64_t lend_bytes = 0);
     // Callback invoked asynchronously on sustained critical OS memory pressure while idle.
     void set_pressure_unload(std::function<void()> on_unload);
     // Overrides live OS pressure probing for unit tests (enables the hook even under TONA_DETERMINISTIC=1).
@@ -94,6 +95,8 @@ private:
     std::shared_ptr<Job> pop_slice_admit(const Job& prefilling, int best_act_prio);
     void admit_at_slice_boundary(const Job& prefilling);
     bool prefill_job(Job& j, const std::vector<int>& busy);
+    void admit_failed(Job& j, const std::exception& e, const std::vector<int>& busy);
+    void requeue_job(Job& j);  // back to the head of the queue: no slot has memory for it now
     bool prefill_failed(Job& j, const std::exception& e, bool had_slot);
     PrefillInfo prefill_with_images(Job& j);
     bool interrupted(const Job& j);
@@ -102,6 +105,7 @@ private:
     void finish_warm(Job& j);
     void start_generation(std::shared_ptr<Job> jp);
     bool on_token(Act& a, int32_t t);
+    void log_token(Job& j, const TokenLogprob& t);
     void finish(Act& a);
     void record(const Job& j, double tpp);
     std::string decode_diag(const Act& a) const;

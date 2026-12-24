@@ -119,7 +119,9 @@ __device__ __noinline__ void op_fattn_prep(const MegaOp& op, const Ctx& c) {
 
 // op.i[2]: 0 = the tile of the card, 1 = one token per tile, 2 = packed rows (tests of the other choice). RDNA3 takes
 // one token per tile: its packed rows do not give the bits of width 1 (test_gpu_fattn on the V710: 17 of 27 decode
-// cases differ packed, 0 unpacked; RDNA4 gives them)
+// cases differ packed, 0 unpacked; RDNA4 gives them). The first differing stage is the P x V product
+// (test_gpu_fattn_stages); a repair that makes it bit-equal gave no speed gain, see
+// research/measurements/2026-12-24-rdna3-packed-attention-tile.md
 __device__ __forceinline__ int fattn_tstep(const MegaOp& op, const Ctx& c, int g, int& g_sh) {
     const bool pow2_g = g > 0 && (g & (g - 1)) == 0;
     g_sh = pow2_g ? __ffs(g) - 1 : 0;

@@ -91,6 +91,7 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
     const CheckpointPlan plan = plan_checkpoints(prompt, src.len, hint);
     load_disk_checkpoint(prompt, src, s.info);
     const bool after_ckpt = src.pick == 3 || (src.pick == 2 && stash_[src.stash].ckpt);
+    const bool after_fork = after_head(src);
     const size_t from = restore_source(src, s.info);
     s.info.reused = from;
     if (from == prompt.size()) {
@@ -107,7 +108,7 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
         CkKind kind;
     };
     std::array<Ck, 4> cks{{{plan.fork, th.fork_min, CkKind::fork},
-                           {last_message_start(prompt, from), th.last_msg_floor(from == 0), CkKind::fork},
+                           {last_message_start(prompt, from), head_floor(th, from, after_fork), CkKind::fork},
                            {plan.hint, th.tail_min, CkKind::hint},
                            {plan.tail, th.tail_min, CkKind::tail}}};
     std::sort(cks.begin(), cks.end(), [](const Ck& a, const Ck& b) { return a.at < b.at; });
@@ -356,13 +357,17 @@ void Engine::admit_interleaved_prefills() {
             prefilling_slots_.push_back(sess.slot);
             prefills_.push_back({std::move(jp), std::move(sess)});
         } catch (const std::exception& e) {
-            fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
-            if (!jp->prompt.empty() && static_cast<int64_t>(jp->prompt.size()) < gen_.max_ctx())
-                recover_admit_failure(gen_, busy);
-            jp->error = e.what();
-            close(*jp);
+            admit_failed(*jp, e, busy);
         }
     }
+}
+
+// begin_prefill threw: a slot without memory means the request waits, else it ends with the error
+void Engine::admit_failed(Job& j, const std::exception& e, const std::vector<int>& busy) {
+    if (dynamic_cast<const SlotUnavailable*>(&e)) return requeue_job(j);
+    fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
+    if (!j.prompt.empty() && static_cast<int64_t>(j.prompt.size()) < gen_.max_ctx()) recover_admit_failure(gen_, busy);
+    j.error = e.what(), close(j);
 }
 
 bool Engine::maybe_rotate_prefill(size_t idx) {

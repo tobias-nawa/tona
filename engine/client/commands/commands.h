@@ -36,6 +36,8 @@ struct Services {
     Control* control = nullptr;
     std::function<ServerView()> status;                                  // GET /status once
     std::function<std::vector<Check>(const install::Settings&)> doctor;  // facts and checks
+    // tona doctor --answers: five questions to the loaded model, a verdict each; empty in tests that do not ask
+    std::function<std::vector<Check>()> answers;
     std::function<Offer()> offer;  // the offer, with the installed flags in the catalog
     std::function<std::vector<install::ModelInfo>()> catalog;
     // The error line the last start left in the server log; empty when none or when the log ends otherwise

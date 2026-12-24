@@ -9,12 +9,12 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/diag/route_wait.h"
 #include "backends/cuda/lookahead.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/price_track.h"
-#include "backends/cuda/route_wait.h"
 #include "backends/cuda/weights.h"
 #include "core/backend.h"
 #include "cpu/experts/experts.h"
@@ -54,6 +54,8 @@ public:
     void copy_route_d2h(const int* d_exp_ids, const float* d_exp_w, const int8_t* d_xq, const void* d_xmeta, int nb,
                         cudaStream_t compute_st);
     Lookahead& lookahead() { return la_; }
+    // The copy stream has nothing queued: no copy reads a pinned expert (the tier may give a layer back)
+    bool copies_idle() const { return cudaStreamQuery(copy_stream_.get()) == cudaSuccess; }
     cudaEvent_t route_event() const { return ev_route_; }
     // The calibrated prices at the load of the CPU measured while running
     // The calibrated prices of the wait mode of the pool, hot ones where the layers are shorter than the team parks
@@ -109,8 +111,8 @@ private:
     RouteWait route_wait_;  // TONA_ROUTE_WAIT=1 (route_wait.h)
     PriceTracker price_;    // the measured load of the CPU as a scale on its calibrated prices (price_track.h)
     PrefetchGate pf_gate_;  // the prefetch pauses while a copy costs more than a third of a layer (prefetch_gate.h)
-    int pf_max_ = 0;        // TONA_CUDA_PREFETCH: experts copied ahead per layer (0: off)
-    int pf_rank_ = 8;       // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at
+    int pf_max_ = 0;        // TONA_PREFETCH: experts copied ahead per layer (0: off)
+    int pf_rank_ = 8;       // TONA_PREFETCH_RANK: candidates per token that are looked at
     std::vector<uint8_t> pf_mask_, pf_seen_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;

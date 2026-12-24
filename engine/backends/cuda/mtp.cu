@@ -14,6 +14,7 @@
 #include "backends/cuda/mtp.h"
 #include "backends/cuda/q35_shape_check.h"
 #include "base/env.h"
+#include "core/image_rows.h"
 #include "gguf/quant.h"
 
 namespace tona::cuda {
@@ -77,18 +78,7 @@ MtpEngine::MtpEngine(const Qwen35MoeModel& m, const Weights& w, Scratch& sc, con
     slots_.resize(seqs);
     step_graphs_.resize(seqs);
     fill_graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX);
-    const size_t kv_bytes = static_cast<size_t>(max_ctx_) * layout_.kv_half_one;
-    for (int s = 0; s < seqs; ++s) {
-        slots_[s].kv_k.alloc(kv_bytes);
-        slots_[s].kv_v.alloc(kv_bytes);
-        slots_[s].hlast.alloc(d * sizeof(float));
-        slots_[s].hlast_saved.alloc(d * sizeof(float));
-        slots_[s].hout.alloc(d * sizeof(float));
-        slots_[s].hlast.zero(st);
-        slots_[s].hlast_saved.zero(st);
-        slots_[s].hout.zero(st);
-        alloc_bytes_ += 2 * kv_bytes + 3 * d * sizeof(float);
-    }
+    alloc_bytes_ += alloc_slot(0, st);  // the other slots allocate when a conversation uses them (alloc_slot)
 }
 
 void MtpEngine::init_head(const Qwen35MoeModel& m, cudaStream_t st) {
@@ -297,10 +287,13 @@ void MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
     const int64_t pos0 = req.pos0;
     const bool kv_only = req.kv_only;
     if (nb < 1 || nb > backend::BMAX || pos0 + nb > max_ctx_) throw std::runtime_error("CUDA MTP: pass out of range");
+    ensure_kv(slot, pos0 + nb, st);
     const size_t d_bytes = static_cast<size_t>(h_.d) * sizeof(float);
     uint8_t hv[backend::BMAX] = {};
+    int32_t ids[backend::BMAX];
     for (int b = 0; b < nb; ++b) {
-        if (req.toks[b] < 0 || static_cast<uint32_t>(req.toks[b]) >= h_.vocab) {
+        ids[b] = backend::table_id(req.toks[b]);
+        if (ids[b] < 0 || static_cast<uint32_t>(ids[b]) >= h_.vocab) {
             throw std::runtime_error("CUDA MTP: token outside vocabulary");
         }
         hv[b] = (req.hs[b] != nullptr) ? 1 : 0;
@@ -315,7 +308,7 @@ void MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
     sp.nb = nb;
     cuda_check(cudaMemcpyAsync(m_step_.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "mtp step");
     cuda_check(
-        cudaMemcpyAsync(m_toks_.raw(), req.toks, static_cast<size_t>(nb) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
+        cudaMemcpyAsync(m_toks_.raw(), ids, static_cast<size_t>(nb) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
         "mtp toks");
     cuda_check(cudaMemcpyAsync(m_hvalid_.raw(), hv, static_cast<size_t>(nb), cudaMemcpyHostToDevice, st), "mtp hvalid");
 
@@ -385,6 +378,7 @@ backend::MtpPick MtpEngine::step(int slot, int32_t tok, cudaStream_t st) {
     if (sl.trk.nb == 0) throw std::logic_error("CUDA MTP: mtp_step without a fill");
     const int64_t pos0 = sl.trk.next_pos();
     if (pos0 >= max_ctx_) throw std::runtime_error("CUDA MTP: context full");
+    ensure_kv(slot, pos0 + 1, st);
     if (tok < 0 || static_cast<uint32_t>(tok) >= h_.vocab) throw std::runtime_error("CUDA MTP: token outside vocab");
 
     kern::StepParams sp{};

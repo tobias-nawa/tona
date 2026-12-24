@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
+#include "core/memory/budget.h"
 #include "gguf/quant.h"
 
 namespace tona::cuda {
@@ -74,7 +75,8 @@ void NhWeights::upload_arena_f32(const TensorInfo& t, size_t& off, DevBuf& out) 
     off += align_up(n * sizeof(float));
 }
 
-void NhWeights::bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base, size_t& off, DevMat& out) {
+void NhWeights::bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base, size_t& off, DevMat& out,
+                                  const std::vector<int>& slot_experts) {
     nh_require_data(t);
     out.type = t.type;
     out.k = t.dims[0];
@@ -86,7 +88,8 @@ void NhWeights::bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base,
     if (alloc_b == 0) return;
     uint8_t* dst = base + off;
     out.buf.bind(dst, alloc_b);
-    stage_h2d(dst, t.data, alloc_b);
+    upload_expert_slots(t.data, dst, static_cast<size_t>(out.exp_bytes), slots, slot_experts,
+                        [&](uint8_t* d, const uint8_t* sp, size_t n) { stage_h2d(d, sp, n); });
     off += align_up(alloc_b);
 }
 
@@ -180,48 +183,86 @@ void NhWeights::upload_moe(const NemotronLayer& src, int moe_idx, size_t& w_off,
     const bool in_borrow = (borrow_layers_ > 0 && moe_idx >= n_moe - borrow_layers_);
     uint8_t* base = in_borrow ? borrow_arena_.as<uint8_t>() : weight_arena_.as<uint8_t>();
     size_t& eoff = in_borrow ? b_off : w_off;
-    bind_expert_arena(*src.moe.up_exps, dst.slots, base, eoff, dst.up_exps);
-    bind_expert_arena(*src.moe.down_exps, dst.slots, base, eoff, dst.down_exps);
+    const std::vector<int> picked = seed_.slot_experts(static_cast<size_t>(moe_idx), dst.slots);
+    bind_expert_arena(*src.moe.up_exps, dst.slots, base, eoff, dst.up_exps, picked);
+    bind_expert_arena(*src.moe.down_exps, dst.slots, base, eoff, dst.down_exps, picked);
+}
+
+// The host tier of one MoE block: its up and down experts in one pinned buffer, or read from the model file
+static size_t nh_block_bytes(const MoeWeights& w) { return w.up_exps->bytes + w.down_exps->bytes; }
+
+void NhWeights::point_host_exps(const NemotronHMoeModel& m, uint32_t blk, bool pinned) {
+    const MoeWeights& w = m.layers()[blk].moe;
+    NhHostMoeExps& he = layers_[blk].moe.host_exps;
+    if (!pinned) {
+        he.up = w.up_exps->data;
+        he.down = w.down_exps->data;
+        host_blk_[static_cast<size_t>(layers_[blk].moe_idx)].reset();  // after the pointers: no task names it
+        return;
+    }
+    PinnedBuf& buf = host_blk_[static_cast<size_t>(layers_[blk].moe_idx)];
+    buf.alloc(align_up(w.up_exps->bytes) + align_up(w.down_exps->bytes));
+    uint8_t* p = buf.as<uint8_t>();
+    std::memcpy(p, w.up_exps->data, w.up_exps->bytes);
+    std::memcpy(p + align_up(w.up_exps->bytes), w.down_exps->data, w.down_exps->bytes);
+    he.up = p;
+    he.down = p + align_up(w.up_exps->bytes);
 }
 
 void NhWeights::pin_host_experts(const NemotronHMoeModel& m) {
-    size_t total = 0;
-    for (uint32_t blk : moe_blocks_) {
-        const NemotronLayer& L = m.layers()[blk];
-        total += align_up(L.moe.up_exps->bytes) + align_up(L.moe.down_exps->bytes);
-    }
-    if (plan_.base.pin_experts && total > 0) {
-        host_exps_buf_.alloc(total);
-        pinned_bytes_ += host_exps_buf_.bytes();
-    }
-    size_t off = 0;
-    for (uint32_t blk : moe_blocks_) {
-        const NemotronLayer& L = m.layers()[blk];
+    std::vector<backend::PinPiece> pieces;
+    for (size_t i = 0; i < moe_blocks_.size(); ++i)
+        pieces.push_back({static_cast<int64_t>(nh_block_bytes(m.layers()[moe_blocks_[i]].moe)), seed_.layer_use(i)});
+    std::vector<bool> pin_set(pieces.size(), false);
+    if (plan_.base.pin_experts)
+        pin_set = backend::pin_start_set(pieces, static_cast<int64_t>(plan_.base.pin_expert_bytes));
+    host_blk_.resize(moe_blocks_.size());
+    for (size_t i = 0; i < moe_blocks_.size(); ++i) {
+        const uint32_t blk = moe_blocks_[i];
+        const MoeWeights& w = m.layers()[blk].moe;
         NhHostMoeExps& he = layers_[blk].moe.host_exps;
-        he.t_up = L.moe.up_exps->type;
-        he.t_down = L.moe.down_exps->type;
-        he.up_eb = L.moe.up_exps->bytes / L.n_expert;
-        he.down_eb = L.moe.down_exps->bytes / L.n_expert;
-        he.up_rb = he.up_eb / L.moe.up_exps->dims[1];
-        he.down_rb = he.down_eb / L.moe.down_exps->dims[1];
-        if (host_exps_buf_.as<uint8_t>()) {
-            uint8_t* p = host_exps_buf_.as<uint8_t>();
-            std::memcpy(p + off, L.moe.up_exps->data, L.moe.up_exps->bytes);
-            he.up = p + off;
-            off += align_up(L.moe.up_exps->bytes);
-            m.gguf().drop(*L.moe.up_exps);
-            std::memcpy(p + off, L.moe.down_exps->data, L.moe.down_exps->bytes);
-            he.down = p + off;
-            off += align_up(L.moe.down_exps->bytes);
-            m.gguf().drop(*L.moe.down_exps);
-        } else {
-            he.up = L.moe.up_exps->data;
-            he.down = L.moe.down_exps->data;
+        he.t_up = w.up_exps->type;
+        he.t_down = w.down_exps->type;
+        he.up_eb = w.up_exps->bytes / m.layers()[blk].n_expert;
+        he.down_eb = w.down_exps->bytes / m.layers()[blk].n_expert;
+        he.up_rb = he.up_eb / w.up_exps->dims[1];
+        he.down_rb = he.down_eb / w.down_exps->dims[1];
+        point_host_exps(m, blk, pin_set[i]);
+        if (pin_set[i]) {
+            pinned_any_ = true;
+            pinned_bytes_ += host_blk_[i].bytes();
+            m.gguf().drop(*w.up_exps);
+            m.gguf().drop(*w.down_exps);
         }
     }
+    all_pinned_ = std::find(pin_set.begin(), pin_set.end(), false) == pin_set.end();
+    if (!plan_.base.pin_experts) return;
+    HostExpsTier::Hooks hooks;
+    hooks.release = [this, &m, blks = moe_blocks_](uint32_t i) { point_host_exps(m, blks[i], false); };
+    hooks.reload = [this, &m, blks = moe_blocks_](uint32_t i) {
+        try {
+            point_host_exps(m, blks[i], true);
+        } catch (const std::exception&) {
+            point_host_exps(m, blks[i], false);
+            return false;
+        }
+        return true;
+    };
+    tier_.start(std::move(pieces), pin_set, seed_.active(), std::move(hooks),
+                static_cast<int64_t>(backend::free_ram_bytes()));
+}
+
+void NhWeights::ram_tick(bool idle, bool copies_idle) { tier_.tick(idle, copies_idle); }
+
+static backend::ExpertLayout moe_block_layout(const NemotronHMoeModel& m) {
+    std::vector<uint32_t> n_exp;
+    for (uint32_t i = 0; i < m.moe_shape().n_layer; ++i)
+        n_exp.push_back(static_cast<uint32_t>(m.moe_weights(i).up_exps->dims[2]));
+    return backend::ExpertLayout(std::move(n_exp));
 }
 
 NhWeights::NhWeights(const NemotronHMoeModel& m, const NhOffloadPlan& plan) : plan_(plan) {
+    seed_ = ExpertSeed(!plan_.base.resident, moe_block_layout(m), plan_.base.profile_path, "CUDA experts");
     alloc_borrow_arena(m);
     const size_t w_bytes = measure_weight_arena(m);
     weight_arena_.alloc(w_bytes);
@@ -267,7 +308,7 @@ NhWeights::NhWeights(const NemotronHMoeModel& m, const NhOffloadPlan& plan) : pl
     if (!resident()) pin_host_experts(m);
     stage_buf_.reset();
     for (const TensorInfo& t : m.gguf().tensors()) {
-        if (resident() || experts_pinned() || t.name.find("_exps") == std::string::npos) m.gguf().drop(t);
+        if (resident() || all_pinned_ || t.name.find("_exps") == std::string::npos) m.gguf().drop(t);
     }
 }
 

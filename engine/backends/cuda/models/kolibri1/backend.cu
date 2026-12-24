@@ -8,6 +8,7 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/kolibri1/kernels_sparse.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/kolibri1/runner.h"
@@ -61,7 +62,10 @@ public:
         kolibri::kolibri_check_shapes(m.hp());
         const int seqs = kolibri_seqs_from_env();
         const kolibri::KolibriSeqLayout sl = kolibri::compute_kolibri_seq_layout(m.hp(), max_ctx_);
-        const OffloadLimits lim = kolibri_read_limits(dev_, max_ctx_, seqs);
+        OffloadLimits lim = kolibri_read_limits(dev_, max_ctx_, seqs);
+        choose_seq_step(
+            lim, [&](const OffloadLimits& l) { return kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, l); },
+            nullptr, kContextLossShare);
         const kolibri::KolibriOffloadPlan op = kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, lim);
         if (!op.base.dense_fits) {
             throw std::runtime_error(cuda_refusal_text("Kolibri 1", op.base.fixed_vram_bytes, op.base.usable_vram_bytes,
@@ -87,7 +91,12 @@ public:
         return forward_multi(&s, &nb, 1, tokens);
     }
 
+    // Pinned experts back to the system under RAM pressure, and again when it is gone: only while the compute and copy
+    // streams are idle, so no copy reads the layer that goes (pin/host_exps_tier.h)
+    void ram_tick(bool idle) { w_->ram_tick(idle, run_->host_reads_idle()); }
+
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        ram_tick(false);
         const float* lg = run_->forward(slots, n, k, tok);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
@@ -123,6 +132,7 @@ public:
 
     int prefill_chunk() const override { return run_->prefill_chunk(); }
     void reset() override { run_->reset(); }
+    bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
     void recover() override { run_->recover(); }
     int64_t pos() const override { return run_->cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
@@ -151,7 +161,12 @@ public:
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
     void use_slot(int s) override { run_->use_slot(s); }
-    bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes); }
+    bool slot_active(int s) const override { return run_->slot_active(s); }
+    bool deactivate_slot(int s) override { return run_->deactivate_slot(s); }
+    bool vram_tick() override {
+        ram_tick(true);
+        return vram_tick_.tick(info_.vram_bytes);
+    }
     bool take_park_request() override { return vram_tick_.take_park_request(); }
 
     void draft(int, const float*, int) override { kolibri_unsupported("the DFlash drafter"); }

@@ -144,6 +144,8 @@ struct KolibriOffloadPlan {
     size_t one_exp_bytes = 0;  // gate + up + down for one expert (256-aligned)
 };
 
+inline OffloadPlan& base_of(KolibriOffloadPlan& p) { return p.base; }  // found by choose_seq_step (kv_plan.h)
+
 inline KolibriOffloadPlan plan_kolibri_offload_vram(const WeightPlan& wp, const Kolibri1Hparams& h,
                                                     const KolibriSeqLayout& sl, const OffloadLimits& lim) {
     KolibriOffloadPlan out{};
@@ -152,9 +154,11 @@ inline KolibriOffloadPlan plan_kolibri_offload_vram(const WeightPlan& wp, const 
     out.one_exp_bytes = align256(wp.expert_bytes);
     p.n_expert = static_cast<int>(h.n_expert);
 
-    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const size_t n_seq = 1 + static_cast<size_t>(lim.count().extra());
     // Live + saved state blob per slot + owning NVFP4 KV caches
-    const size_t state_kv = n_seq * (2 * sl.state_bytes + sl.kv_total_bytes);
+    const double kv_share = static_cast<double>(backend::counted_cells(lim.count(), lim.max_ctx)) /
+                            static_cast<double>(std::max<int64_t>(1, lim.max_ctx));
+    const size_t state_kv = n_seq * 2 * sl.state_bytes + static_cast<size_t>(sl.kv_total_bytes * kv_share);
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
@@ -171,7 +175,7 @@ inline KolibriOffloadPlan plan_kolibri_offload_vram(const WeightPlan& wp, const 
         return out;
     }
 
-    plan_host_tier(wp, lim, p);
+    plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
     p.fixed_vram_bytes = emb_vram + wp.dense + state_kv + kKolibriScratchBytes;
     p.dense_fits = p.fixed_vram_bytes <= usable;

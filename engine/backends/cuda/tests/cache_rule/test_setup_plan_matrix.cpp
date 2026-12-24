@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <string>
 
+#include "backends/cuda/cache_rule/ornith_cache.h"
+#include "backends/cuda/cache_rule/ornith_price.h"
 #include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/inkling2/ik_geometry.h"
@@ -23,9 +25,12 @@
 #include "backends/cuda/plan.h"
 #include "core/context_plan.h"
 #include "core/memory/kv_rows.h"
+#include "core/memory/start_terms.h"
 #include "core/model_memory.h"
 #include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"
+#include "core/setup/ornith_geometry.h"
+#include "core/setup/ornith_plan.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_plan.h"
 #include "models/ministral3/kv_format.h"
@@ -74,6 +79,7 @@ in::Settings setup_of(const std::string& backend, const std::string& model, doub
     in::Settings s;
     s.backend = backend, s.model = model;
     s.vram_gb = std::floor((card_gb * kMemoryOfCard - 1.0) * 10) / 10;
+    s.vram_total_gb = card_gb * kMemoryOfCard;
     s.ram_gb = 58, s.seqs = seqs;
     s.drafter = model == kOrnith ? "mtp" : "dflash";
     s.seqs = in::fit_agents(backend, s, seqs);
@@ -272,15 +278,15 @@ void test_inkling_shape_is_the_hyperparameters() {
     EXPECT(f.loop_count == static_cast<int>(h.loop_count));
 }
 
-// The lowering on the whole F16 cache (split off, TONA_KV_FORMAT=f16): 2 agents of 262,144 positions need
-// 2 * 262144 * 20480 B = 10.7 GB for the cache alone and do not fit a 12 GB card next to the dense weights
+// The lowering on the whole F16 cache (split off, TONA_KV_FORMAT=f16): 262,144 positions need 262144 * 20480 B =
+// 5.4 GB for the cache alone and do not fit a 6 GB card next to the dense weights
 void test_lowering() {
     const tona::Qwen35Hparams hp = ornith_hp();
     const SeqLayout sl = compute_seq_layout(hp, false);
     const tona::WeightPlan wp = ornith_weights();
-    in::Settings s = setup_of("cuda", kOrnith, 12, 2);
-    OffloadLimits lim = limits_of(s, 12);
-    lim.max_ctx = 262144, lim.seqs = 2;
+    in::Settings s = setup_of("cuda", kOrnith, 6, 1);
+    OffloadLimits lim = limits_of(s, 6);
+    lim.max_ctx = 262144, lim.seqs = 1;
     KvPlanOptions off;
     off.mode = KvSplitMode::kOff, off.int8 = false;
     const auto plan = [&](const OffloadLimits& l) { return plan_offload_vram_split(wp, hp, sl, l, off); };
@@ -290,11 +296,11 @@ void test_lowering() {
     OffloadLimits more = lim;
     more.max_ctx += kFitCtxGrain * 2;
     EXPECT(!plan(more).dense_fits || more.max_ctx > 262144);
-    OffloadLimits fits = limits_of(s, 12);
+    OffloadLimits fits = limits_of(s, 6);
     fits.max_ctx = 16384, fits.seqs = 1;  // 16,384 * 20480 B = 0.3 GB
     plan_lowering_ctx(fits, plan, [](const OffloadPlan& p) { return p.dense_fits; });
     EXPECT(fits.max_ctx == 16384);
-    OffloadLimits none = limits_of(s, 12);
+    OffloadLimits none = limits_of(s, 6);
     none.max_ctx = 262144, none.free_vram = 1 * kGiB, none.vram_cap_bytes = 0;
     const OffloadPlan nope = plan_lowering_ctx(none, plan, [](const OffloadPlan& p) { return p.dense_fits; });
     EXPECT(!nope.dense_fits && none.max_ctx == 262144);
@@ -314,6 +320,25 @@ void test_split_keeps_the_request_the_lowering_would_cut() {
     const OffloadPlan op = plan_lowering_ctx(lim, plan, [](const OffloadPlan& p) { return p.dense_fits; });
     EXPECT(op.dense_fits && lim.max_ctx == 262144 && op.max_ctx == 262144);
     EXPECT(op.kv_pinned_bytes <= 2ull * 262144 * 11520);
+}
+
+// The text the setup shows for two agents is the case the engine's start log names, from the same function
+void test_second_chat_case_agrees() {
+    const tona::Qwen35Hparams hp = ornith_hp();
+    const SeqLayout sl = compute_seq_layout(hp, true);
+    const tona::WeightPlan wp = ornith_weights();
+    for (const int card : {8, 12, 16, 24}) {
+        const in::Settings s = setup_of("cuda", kOrnith, card, 2);
+        OffloadLimits lim = limits_of(s, card);
+        lim.max_ctx = s.ctx, lim.seqs = 2;
+        const KvPlanOptions opt;
+        const auto plan = [&](const OffloadLimits& l) { return plan_offload_vram_split(wp, hp, sl, l, opt); };
+        const auto c = choose_seq_step(lim, plan, nullptr, tona::kContextLossShare, false);
+        const std::string note = in::ornith_second_chat_note("cuda", s);
+        std::printf("card %d GB: engine \"%s\", setup \"%s\"\n", card, tona::backend::second_chat_text(c),
+                    note.c_str());
+        EXPECT(note.ends_with(tona::backend::second_chat_text(c)));
+    }
 }
 
 }  // namespace
@@ -358,6 +383,58 @@ void test_split_policy_is_the_planners() {
 #endif
 }
 
+// The setup's number for the Ornith family on auto is what the engine's rule gives for the same card, or less: with the
+// link the card reports (the setup's start value) and with a link the engine measured at least as high. The shape of
+// the file is the one the engine takes from the hyperparameters.
+void test_ornith_rule_setup_not_above_engine() {
+    const tona::Qwen35Hparams hp = ornith_hp();
+    const tona::Qwen35Hparams file = in::ornith_hparams();
+    EXPECT(hp.n_layer == file.n_layer && hp.n_expert == file.n_expert && hp.n_expert_used == file.n_expert_used);
+    EXPECT(hp.n_head_kv == file.n_head_kv && hp.head_dim == file.head_dim && hp.expert_ff == file.expert_ff);
+    const tona::WeightPlan wp = in::ornith_weights();
+    EXPECT(wp.experts == wp.expert_bytes * hp.n_layer * hp.n_expert);
+    const SeqLayout sl = compute_seq_layout(hp, kKvInt8Default);
+    const tona::qwen35moe::MissCurve curve{{100, 0.40}, {160, 0.15}};  // made up: the logic, not the numbers
+    for (const double card : {8.0, 12.0, 16.0, 24.0}) {
+        for (const int agents : {1, 2}) {
+            in::Settings s = setup_of("cuda", kOrnith, card, agents);
+            s.ctx_auto = true;
+            const int64_t shown = in::ornith_rule_ctx(s, agents, 262144, curve);
+            for (const double measured_gbs : {10.0, 12.0}) {  // the start value of the setup, a faster link
+                OrnithCacheInput eng;
+                eng.weights = &wp, eng.hp = &hp, eng.layout = &sl, eng.limits = limits_of(s, card);
+                eng.limits.max_ctx = 262144, eng.limits.seqs = agents;
+                // an idle card as the engine sees it: the driver's context taken, its own startup reserve
+                eng.limits.free_vram =
+                    static_cast<size_t>(card * static_cast<double>(kGiB)) - tona::backend::kCudaContextBytes;
+                eng.limits.vram_cap_bytes = 0;
+                eng.limits.reserve_vram = cuda_startup_reserve_bytes(
+                    eng.limits.free_vram, static_cast<size_t>(card * static_cast<double>(kGiB)), false, false);
+                eng.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, measured_gbs * 1e9, measured_gbs * 1e9);
+                eng.curve = curve;
+                const size_t whole = eng.limits.free_vram;
+                const size_t step = eng.weights->expert_bytes * eng.hp->n_layer / 4;  // finer than the setup's steps
+                // the free memory is known within a range; the engine gets any value in it
+                eng.limits.free_vram =
+                    static_cast<size_t>(std::max(0.0, s.vram_gb * 1e9 - tona::backend::kCudaContextBytes));
+                int64_t lowest = 1 << 30;
+                for (size_t f = eng.limits.free_vram; f <= whole; f += step) {
+                    OrnithCacheInput at = eng;
+                    at.limits.free_vram = f;
+                    at.limits.reserve_vram =
+                        cuda_startup_reserve_bytes(f, static_cast<size_t>(card * kGiB), false, false);
+                    const auto pick = ornith_choose(at);
+                    lowest = std::min<int64_t>(lowest, pick.ctx);
+                    EXPECT(in::kv_shown_ctx(s, static_cast<int>(shown)) <= pick.ctx);  // shown rounded down, never more
+                }
+                std::printf("card %g agents %d link %g: setup %lld, lowest engine pick %lld (vram %.1f)\n", card,
+                            agents, measured_gbs, (long long)shown, (long long)lowest, s.vram_gb);
+            }
+            EXPECT(shown <= 262144);
+        }
+    }
+}
+
 int main() {
     return tona::test::run("setup_plan_matrix", [] {
         test_layouts_from_the_hyperparameters();
@@ -367,7 +444,9 @@ int main() {
         test_inkling_shape_is_the_hyperparameters();
         test_lowering();
         test_split_keeps_the_request_the_lowering_would_cut();
+        test_second_chat_case_agrees();
         test_hip_ornith_mtp_layer_stays_in_vram();
         test_split_policy_is_the_planners();
+        test_ornith_rule_setup_not_above_engine();
     });
 }

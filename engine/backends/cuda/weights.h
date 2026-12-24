@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/expert_seed.h"
+#include "backends/cuda/pin/host_exps_tier.h"
 #include "backends/cuda/plan.h"
 #include "models/qwen35moe/qwen35moe.h"
 
@@ -91,21 +93,27 @@ public:
     size_t pinned_bytes() const { return pinned_bytes_; }
     bool experts_pinned() const { return experts_pinned_; }
     int slots_per_layer() const { return slots_per_layer_; }
+    // The profile's most picked experts start in the slots (empty without a profile: index order)
+    const ExpertSeed& expert_seed() const { return seed_; }
     bool resident() const { return resident_; }
     uint8_t* borrow_arena() const { return borrow_arena_.as<uint8_t>(); }
     size_t borrow_arena_bytes() const { return borrow_arena_.bytes(); }
     int borrow_layers() const { return borrow_layers_; }
     int borrow_pool_layers() const { return borrow_pool_layers_; }
+    // Pinned experts back to the system under RAM pressure, and again when it is gone (pin/host_exps_tier.h)
+    void ram_tick(bool idle, bool copies_idle);
 
 private:
     uint8_t* arena_take(size_t bytes);
     void alloc_weight_arena(const Qwen35MoeModel& m, const OffloadPlan& plan);
     DevMat upload_mat(const TensorInfo& t);
     DevMat upload_mat_mapped(const TensorInfo& t);
-    DevMat upload_exps_arena(const TensorInfo& t, int slots);
-    DevMat upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst);
+    DevMat upload_exps_arena(const TensorInfo& t, int slots, size_t layer);
+    DevMat upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst, size_t layer);
     DevBuf upload_f32(const TensorInfo& t);
     void setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool pin);
+    void finish_host_tier(const Qwen35MoeModel& m, const OffloadPlan& plan, PinSet pins,
+                          const std::vector<bool>& pin_set);
     void upload_mtp(const Qwen35Mtp& src);
     void alloc_borrow_arena(const Qwen35MoeModel& m, const OffloadPlan& plan);
 
@@ -127,6 +135,8 @@ private:
     size_t pinned_bytes_ = 0;
     bool experts_pinned_ = false;
     int slots_per_layer_ = 0;
+    ExpertSeed seed_;
+    HostExpsTier tier_;
     int borrow_layers_ = 0;
     int borrow_pool_layers_ = 0;
     bool resident_ = true;

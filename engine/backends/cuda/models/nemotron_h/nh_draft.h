@@ -25,7 +25,8 @@ namespace tona::cuda {
 
 class NhDrafter {
 public:
-    static constexpr int kWindow = 1024;  // positions injected after a prefill: the attention window of the drafter
+    static constexpr int kWindow =
+        static_cast<int>(kNhDrafterWindow);  // positions injected after a prefill: the attention window of the drafter
     static constexpr int kMaxRows = 8;
 
     NhDrafter(const Gguf& draft, const NhWeights& w, const LcEmbed& emb, cudaStream_t st);

@@ -91,6 +91,12 @@ void test_nvfp4_pack_matches_ref() {
            1e-4f * std::max(1.0f, std::fabs(static_cast<float>(ref_dot))));
 }
 
+// A RAM cap below the experts pins the layers that fit, and no embedding
+void check_partial_pin(const KolibriOffloadPlan& part, size_t experts) {
+    EXPECT(part.base.dense_fits && part.base.pin_experts && !part.base.host_embd);
+    EXPECT(part.base.pin_expert_bytes > 0 && part.base.pin_expert_bytes < experts);
+}
+
 void test_kolibri_layout_and_plan() {
     const Kolibri1Hparams h = kolibri_hp();
     const KolibriSeqLayout sl = compute_kolibri_seq_layout(h, 32768);
@@ -131,8 +137,7 @@ void test_kolibri_layout_and_plan() {
 
     lim.free_vram = 15850ull * 1024 * 1024;
     lim.ram_cap_bytes = 16ull * 1024 * 1024 * 1024;
-    const KolibriOffloadPlan no_pin = plan_kolibri_offload_vram(wp, h, sl, lim);
-    EXPECT(no_pin.base.dense_fits && !no_pin.base.pin_experts && !no_pin.base.host_embd);
+    check_partial_pin(plan_kolibri_offload_vram(wp, h, sl, lim), wp.experts);
 
     lim.forced_slots = 32;
     const KolibriOffloadPlan forced = plan_kolibri_offload_vram(wp, h, sl, lim);

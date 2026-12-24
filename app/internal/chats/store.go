@@ -65,6 +65,16 @@ type Message struct {
 	Time           time.Time    `json:"time"`
 	Stopped        bool         `json:"stopped,omitempty"`
 	Ended          string       `json:"ended,omitempty"` // "length" or "loop": the engine cut the answer off (not the user)
+	Usage          *Usage       `json:"usage,omitempty"` // context use and speed of the last engine step of this answer
+}
+
+// Usage is shown under an answer: Prompt+Completion tokens of Ctx (the window of the model at that time, 0 unknown),
+// and the decode speed in tokens per second (0 unknown).
+type Usage struct {
+	Prompt     int     `json:"prompt"`
+	Completion int     `json:"completion"`
+	Ctx        int     `json:"ctx,omitempty"`
+	PerSecond  float64 `json:"per_second,omitempty"`
 }
 
 // Citation records a local document page or note referenced by an assistant turn (#639).
