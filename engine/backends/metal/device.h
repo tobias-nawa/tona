@@ -40,6 +40,8 @@ public:
     void release(Buf& b);  // shared storage, zeroed
     // Read by the server's thread too (backend info for the unload rule) while the engine allocates
     uint64_t allocated() const { return allocated_.load(std::memory_order_relaxed); }
+    // Bytes of buffers that were freed again (the trial builds of auto_ctx.h); floats() counts up only
+    void uncount(uint64_t bytes) { allocated_ -= std::min<uint64_t>(bytes, allocated()); }
     // GPU memory other programs held when this device was made, before any buffer of ours; -1: not readable
     int64_t others_in_use() const { return others_in_use_; }
     // Before a pass (keepalive.h)

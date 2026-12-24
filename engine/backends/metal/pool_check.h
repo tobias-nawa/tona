@@ -27,6 +27,24 @@ struct PoolUse {
     int64_t ctx = 0, per_pos = 0;  // the context and its bytes per position, for the context that would fit
 };
 
+// test only: the working set of a smaller Mac, to try its plan on this one
+inline int64_t test_working_set(int64_t working_set) {
+    const int64_t mb = env::integer("TONA_TEST_METAL_WORKING_SET_MB", 0);
+    return mb > 0 ? mb << 20 : working_set;
+}
+
+inline int64_t pool_bytes(int64_t working_set) {
+    const double ram_gb = backend::total_ram_bytes() / 1e9;
+    return inkling::unified_pool_bytes(working_set, (int64_t)backend::total_ram_bytes(),
+                                       (int64_t)(backend::effective_ram_reserve_gb(backend::priority(), ram_gb) * 1e9));
+}
+
+// What a start may hold: the pool less other programs (at least an idle desktop) and the margin
+inline int64_t usable_bytes(int64_t working_set, int64_t others) {
+    return backend::unified_usable_bytes(pool_bytes(test_working_set(working_set)), others,
+                                         backend::vram_reserve_bytes(backend::priority()));
+}
+
 // Above the line where other programs and the margin leave room (core/memory/unified_pool.h) a start still runs, so a
 // context set by hand is honored; one line says by how much it is over and what would fit
 inline void warn_if_slow(const PoolUse& u, int64_t pool) {
@@ -60,12 +78,8 @@ inline void warn_if_slow(const PoolUse& u, int64_t pool) {
 inline void refuse_if_pool_short(const PoolUse& in) {
     if (env::integer("TONA_METAL_POOL_CHECK", 1) == 0) return;
     PoolUse u = in;
-    // test only: the working set of a smaller Mac, to try its plan on this one
-    if (const int64_t mb = env::integer("TONA_TEST_METAL_WORKING_SET_MB", 0); mb > 0) u.working_set = mb << 20;
-    const double ram_gb = backend::total_ram_bytes() / 1e9;
-    const int64_t pool =
-        inkling::unified_pool_bytes(u.working_set, (int64_t)backend::total_ram_bytes(),
-                                    (int64_t)(backend::effective_ram_reserve_gb(backend::priority(), ram_gb) * 1e9));
+    u.working_set = test_working_set(u.working_set);
+    const int64_t pool = pool_bytes(u.working_set);
     if (!inkling::unified_pool_short(u.needed, pool)) return warn_if_slow(u, pool);
     backend::MemoryRefusal r;
     r.model = u.model;
