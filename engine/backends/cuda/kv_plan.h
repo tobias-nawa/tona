@@ -109,7 +109,7 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
     int64_t hot = opt.hot_cells >= 0 ? opt.hot_cells / 256 * 256 : (split.mtp_host ? 0 : split.hot);
     const size_t ram = detail::kv_cold_ram_budget(lim);
     for (int round = 0; round < 3; ++round) {
-        OffloadLimits head;
+        OffloadLimits head = lim;
         const size_t cold = detail::limits_for_head(sh, lim, hot, ram, head);
         Plan p = plan_fn(head);
         OffloadPlan& pb = base_of(p);

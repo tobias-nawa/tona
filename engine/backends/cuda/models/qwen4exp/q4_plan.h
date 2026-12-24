@@ -140,7 +140,8 @@ inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h, bool kv_int8 = false)
 }
 
 inline size_t estimate_q4_mtp_vram(size_t mtp_weights_bytes, const WeightPlan& wp, const Hparams& h,
-                                   const Q4SeqLayout& sl, backend::SeqCount seqs, int64_t max_ctx) {
+                                   const Q4SeqLayout& sl, backend::SeqCount seqs, const OffloadLimits& lim) {
+    const int64_t max_ctx = lim.max_ctx;
     if (mtp_weights_bytes == 0) return 0;
     constexpr size_t kTruncRows = 41500 + 8192;
     const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
@@ -150,7 +151,8 @@ inline size_t estimate_q4_mtp_vram(size_t mtp_weights_bytes, const WeightPlan& w
     const size_t mtp_kv = static_cast<size_t>(cells) * (sl.kv_k_one() + sl.kv_v_one());
     const size_t n_blk = static_cast<size_t>(cells / std::max<uint32_t>(1, h.idx_block) + n_seq);
     const size_t mtp_pool = (n_blk + n_seq * h.idx_block) * h.idx_dim * sizeof(float);
-    const size_t growth_peak = kv_head_growth_peak_bytes(max_ctx, sl.kv_k_one());  // plane by plane, see grow_kv_pair
+    const size_t growth_peak =
+        kv_head_growth_peak_bytes(max_ctx, sl.kv_k_one(), lim.env.kv_step_init);  // plane by plane, see grow_kv_pair
     return mtp_weights_bytes + trunc_head + mtp_kv + growth_peak + mtp_pool + (32ull * 1024 * 1024);
 }
 
@@ -362,8 +364,7 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     p.prefill_chunk = choose_q4_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     const size_t pf_res =
         (p.prefill_chunk > 0) ? estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes, 1) : 0;
-    const size_t mtp_b =
-        lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.count(), lim.max_ctx) : 0;
+    const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.count(), lim) : 0;
     // Resident prefill never copies experts over PCIe, so sweep = 1 avoids dead multi-chunk lane/stage VRAM.
     if (try_plan_resident(wp, state_kv, pf_res, mtp_b, lim, p)) {
         p.sweep_chunks = 1;
@@ -379,7 +380,7 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
     const size_t first_fixed = emb_vram + wp.dense + state_first + (128ull * 1024 * 1024);
-    const size_t mtp_first = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, 1, lim.max_ctx) : 0;
+    const size_t mtp_first = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, 1, lim) : 0;
     const size_t base_fixed = reserve_with_first_mtp(p, first_fixed, mtp_first, extra_kv, mtp_b - mtp_first, usable);
     p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;

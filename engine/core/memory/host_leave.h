@@ -8,6 +8,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 
@@ -17,6 +18,15 @@
 namespace tona::backend {
 
 inline constexpr double kHostFloorGb = 4.5;  // research/measurements/2026-10-27-ram-limit.md (CUDA host headroom)
+
+// Host RAM kept unpinned for page cache, prompt stashing, and desktop apps: scales continuously with machine RAM and
+// TONA_PRIORITY (stash_reserve_gb_for) above the 4.5 GB floor (research/measurements/2026-10-27-ram-limit.md); 0 bytes
+// of RAM (unknown) give the floor. `test_gb`: test_stash_reserve_gb(), read once by a caller that asks many times.
+inline double host_headroom_bytes(double total_ram_bytes, Priority prio, double test_gb) {
+    if (total_ram_bytes <= 0.0) return kHostFloorGb * 1e9;
+    const double res_gb = stash_reserve_gb_for(prio, total_ram_bytes / 1e9, test_gb);
+    return std::max(kHostFloorGb * 1e9, res_gb > 0.0 ? std::floor(res_gb * 1e9) : 0.0);
+}
 
 // What Tona holds in RAM besides the pinned experts, under the TONA_RAM_GB cap (MemoryMax of the service): slack of the
 // process, the stash of saved conversations and the page cache next to the pins (PLE rows, reloading). The page cache
