@@ -393,7 +393,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         embed_chunk(req, off, nt, pos0, st);
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
             run_layer(req, l, nt, pos0, st);
-            tap_layer_rows(tap_, static_cast<int>(l), {pos0, nt, d, m_.H}, st);
+            tap_layer_rows(tap_, static_cast<int>(l), {pos0, nt, static_cast<int>(h_.d), m_.H}, st);
             yield_after_layer(req, ys, st, l, nt);
         }
         if (req.mtp) run_mtp_kv_batch(req.slot, nt, pos0, *req.mtp, st);
