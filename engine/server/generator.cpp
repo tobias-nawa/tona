@@ -166,8 +166,8 @@ std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int3
     s.last = init_stream_first_token(s);
     if (smp.logprobs >= 0) s.lp.last = token_logprob(last_logits_.data(), m_.dims().vocab, s.last, smp.logprobs);
     // Thinking budget: count tokens in the <think> block; when it runs out, think_force_ follows in passes of at most
-    // n_draft + 1 tokens. The check is per accepted token, so a pass overshoots by at most 8 tokens (in SGLang drafts
-    // slipped past the logit processor: budget 200, ~1400 tokens, SGLang issue 25536)
+    // n_draft + 1 tokens. The check is per accepted token and cut_at_think_budget ends a block where the budget runs
+    // out (in SGLang drafts slipped past the logit processor: budget 200, ~1400 tokens, SGLang issue 25536)
     std::tie(s.think_left, s.think_carry) =
         think_counters(think_end_ >= 0 ? smp.think_budget : -1, !smp.start_in_think && think_open_ >= 0);
     if (FILE* dl = draft_log()) std::fprintf(dl, "R\n"), std::fflush(dl);

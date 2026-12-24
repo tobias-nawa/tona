@@ -426,6 +426,7 @@ private:
     std::vector<Stream*> begin_pass(const std::vector<Stream*>& live);
     std::vector<Stream*> draft_all(const std::vector<Stream*>& go, int cap, bool share);
     void count_think(Stream& s, int32_t token);
+    void cut_at_think_budget(Stream& s, int& a, int32_t& next) const;
     // Reweights d for the token after cursor c when it carries the mark; commit: the context counts as used
     void mark_dist(Stream& s, const watermark::Cursor& c, Dist& d, bool commit) const;
     static void mark_stats(Stream& s, const Dist& before, int32_t token);
