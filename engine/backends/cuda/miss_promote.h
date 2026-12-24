@@ -44,13 +44,13 @@ void calibration_weights(PlanT& lp, int n, int nb, int t) {
 // The three tensors of one expert (gate, up, down) from pinned host memory into a slot of the layer's VRAM arena
 template <class DevMoeT, class HostExpsT>
 void copy_expert_gud(const DevMoeT& dm, const HostExpsT& he, int e, int slot, cudaStream_t cst) {
-    cuda_check(cudaMemcpyAsync(dm.gate_exps.mut_ptr() + static_cast<int64_t>(slot) * he.gate_eb,
+    cuda_check(cudaMemcpyAsync(dm.gate_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.gate_exps.exp_bytes,
                                he.gate + static_cast<int64_t>(e) * he.gate_eb, he.gate_eb, cudaMemcpyHostToDevice, cst),
                "promote gate");
-    cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * he.up_eb,
+    cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.up_exps.exp_bytes,
                                he.up + static_cast<int64_t>(e) * he.up_eb, he.up_eb, cudaMemcpyHostToDevice, cst),
                "promote up");
-    cuda_check(cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * he.down_eb,
+    cuda_check(cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.down_exps.exp_bytes,
                                he.down + static_cast<int64_t>(e) * he.down_eb, he.down_eb, cudaMemcpyHostToDevice, cst),
                "promote down");
 }

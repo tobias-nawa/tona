@@ -94,8 +94,10 @@ void Weights::alloc_weight_arena(const Qwen35MoeModel& m, const OffloadPlan& pla
         need += s.kind == Qwen35LayerKind::DeltaNet ? deltanet_bytes(s.dn) : attn_bytes(s.attn);
         if (resident_) {
             need += mat_bytes(s.moe.gate_exps) + mat_bytes(s.moe.up_exps) + mat_bytes(s.moe.down_exps);
+        } else if (slot_pool_ && l < slot_pool_layers_) {
+            // its slots are pages of the pool
         } else if (block_.units() == 0 || l < borrow_first) {
-            const size_t n = static_cast<size_t>(slots_per_layer_);
+            const size_t n = static_cast<size_t>(slots_of(l));
             need += align256(n * bytes_per_expert(s.moe.gate_exps)) + align256(n * bytes_per_expert(s.moe.up_exps)) +
                     align256(n * bytes_per_expert(s.moe.down_exps));
         }
@@ -278,12 +280,44 @@ void Weights::upload_mtp(const Qwen35Mtp& src) {
     has_mtp_ = true;
 }
 
+// The experts of one layer: whole when resident, else the slots (pages of the pool, the borrowed block, or the arena)
+void Weights::upload_layer_exps(const Qwen35MoeModel& m, uint32_t l, uint32_t borrow_first, DevLayer& dl, bool pinned) {
+    const MoeWeights& src = m.layers()[l].moe;
+    if (resident_) {
+        dl.moe.gate_exps = upload_mat(*src.gate_exps);
+        dl.moe.up_exps = upload_mat(*src.up_exps);
+        dl.moe.down_exps = upload_mat(*src.down_exps);
+        return;
+    }
+    if (slot_pool_ && l < slot_pool_layers_) {
+        upload_exps_pool(src, dl.moe, l);
+    } else if (block_.units() > 0 && l >= borrow_first && borrow_arena_.raw()) {
+        uint8_t* base = borrow_arena_.as<uint8_t>();
+        size_t borrow_off = block_.offset_of(static_cast<int>(l));
+        auto take = [&](const TensorInfo& ti) {
+            uint8_t* p = base + borrow_off;
+            borrow_off += align256(static_cast<size_t>(slots_of(l)) * bytes_per_expert(&ti));
+            return upload_exps_slice(ti, slots_of(l), p, l);
+        };
+        dl.moe.gate_exps = take(*src.gate_exps);
+        dl.moe.up_exps = take(*src.up_exps);
+        dl.moe.down_exps = take(*src.down_exps);
+    } else {
+        dl.moe.gate_exps = upload_exps_arena(*src.gate_exps, slots_of(l), l);
+        dl.moe.up_exps = upload_exps_arena(*src.up_exps, slots_of(l), l);
+        dl.moe.down_exps = upload_exps_arena(*src.down_exps, slots_of(l), l);
+    }
+    setup_host_exps(src, dl.host_exps, pinned);
+    drop_layer_exps(m.gguf(), src, pinned);
+}
+
 Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
     : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
     const Qwen35Hparams& h = m.hp();
     seed_ = ExpertSeed(!plan.resident, backend::ExpertLayout::uniform(h.n_layer, h.n_expert), plan.profile_path,
                        "CUDA experts");
     alloc_borrow_arena(m, plan);
+    start_slot_pool(m, plan, h.n_layer - static_cast<uint32_t>(block_.units()));
     alloc_weight_arena(m, plan);
     tok_embd_ = plan.host_embd ? upload_mat_mapped(*m.tok_embd()) : upload_mat(*m.tok_embd());
     output_norm_ = upload_f32(*m.output_norm());
@@ -319,30 +353,7 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
             if (src.attn.k_norm) dl.attn.k_norm = upload_f32(*src.attn.k_norm);
         }
         dl.moe.router = upload_mat(*src.moe.router);
-        if (resident_) {
-            dl.moe.gate_exps = upload_mat(*src.moe.gate_exps);
-            dl.moe.up_exps = upload_mat(*src.moe.up_exps);
-            dl.moe.down_exps = upload_mat(*src.moe.down_exps);
-        } else {
-            if (block_.units() > 0 && l >= borrow_first && borrow_arena_.raw()) {
-                uint8_t* base = borrow_arena_.as<uint8_t>();
-                size_t borrow_off = block_.offset_of(static_cast<int>(l));
-                auto take = [&](const TensorInfo& ti) {
-                    uint8_t* p = base + borrow_off;
-                    borrow_off += align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(&ti));
-                    return upload_exps_slice(ti, slots_per_layer_, p, l);
-                };
-                dl.moe.gate_exps = take(*src.moe.gate_exps);
-                dl.moe.up_exps = take(*src.moe.up_exps);
-                dl.moe.down_exps = take(*src.moe.down_exps);
-            } else {
-                dl.moe.gate_exps = upload_exps_arena(*src.moe.gate_exps, slots_per_layer_, l);
-                dl.moe.up_exps = upload_exps_arena(*src.moe.up_exps, slots_per_layer_, l);
-                dl.moe.down_exps = upload_exps_arena(*src.moe.down_exps, slots_per_layer_, l);
-            }
-            setup_host_exps(src.moe, dl.host_exps, pin_set[l]);
-            drop_layer_exps(m.gguf(), src.moe, pin_set[l]);
-        }
+        upload_layer_exps(m, l, borrow_first, dl, pin_set[l]);
         dl.moe.shexp_gate_inp = upload_f32(*src.moe.shexp_gate_inp);
         dl.moe.shexp_gate = upload_mat(*src.moe.shexp_gate);
         dl.moe.shexp_up = upload_mat(*src.moe.shexp_up);
