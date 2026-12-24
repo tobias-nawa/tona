@@ -7,10 +7,10 @@ every `no` for a reason.
 
 | Feature | AMD | NVIDIA | Mac |
 |---|---|---|---|
-| Give back the memory of an idle conversation when the desktop needs it | yes | no | no |
-| Second conversation costs no memory until it is used | yes | no | no |
+| Give back the memory of an idle conversation when the desktop needs it | yes | yes | no |
+| Second conversation costs no memory until it is used | yes | yes | no |
 | Elastic expert slot pool that returns VRAM to the driver between passes | yes | no | no |
-| Shrink the warm expert tier when other programs need RAM | no | no | yes |
+| Shrink the warm expert tier when other programs need RAM | yes | no | yes |
 | Planner split of missed experts between the CPU and a copy, with the measured CPU price | yes | yes | no |
 | Prefetch pauses while a copy costs more than a share of a layer | no | yes | no |
 | Context and weights planned against the unified working set | no | no | yes |
@@ -18,20 +18,19 @@ every `no` for a reason.
 | KV row format of the Ornith family read from one table | no | yes | no |
 | Memory the load takes outside the plan, measured at start and kept for the next start | yes | yes | no |
 | First cells of the KV cache in VRAM, the rest in pinned RAM | no | yes | no |
-| The expert profile fills the cache at start | yes | no | yes |
+| The expert profile fills the cache at start | yes | yes | yes |
 | Text embeddings on the graphics card | no | yes | no |
 | The queue or clock is kept awake across an idle gap | yes | no | yes |
+| KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context | no | yes | no |
+| Plans count a second conversation by its first KV step and state, never out of the first one's context | no | yes | no |
 
 ## Reasons for no
 
-- Give back the memory of an idle conversation when the desktop needs it, cuda: the monitor raises the request but no class frees a slot, so nothing is given back (#1638)
 - Give back the memory of an idle conversation when the desktop needs it, metal: unified memory; the arena governor answers memory pressure for experts only (#1638 for idle conversations)
-- Second conversation costs no memory until it is used, cuda: every slot of TONA_SEQS is allocated at load (#1638)
 - Second conversation costs no memory until it is used, metal: every slot is allocated at load (#1638)
-- Elastic expert slot pool that returns VRAM to the driver between passes, cuda: off by default on AMD; ported when it is on by default there and measured (#1638)
+- Elastic expert slot pool that returns VRAM to the driver between passes, cuda: the slot pool is fixed after load; vram_tick.h only asks to park idle conversations (#1638)
 - Elastic expert slot pool that returns VRAM to the driver between passes, metal: unified memory, there is no VRAM pool to shrink
-- Shrink the warm expert tier when other programs need RAM, hip: the pinned tier is not shrunk when other programs need RAM; the 1 Hz pressure hook only evicts checkpoints (#1638)
-- Shrink the warm expert tier when other programs need RAM, cuda: same as AMD (#1638)
+- Shrink the warm expert tier when other programs need RAM, cuda: the pinned expert tier of the offload engine has no governor and gives no layer back under RAM pressure (#1638)
 - Planner split of missed experts between the CPU and a copy, with the measured CPU price, metal: experts live in one unified arena, there is no CPU against copy choice
 - Prefetch pauses while a copy costs more than a share of a layer, hip: the fixed cap of 8 per layer is the measured optimum on AMD (lever audit); no gate needed so far
 - Prefetch pauses while a copy costs more than a share of a layer, metal: the arena lookahead has its own rule (TONA_METAL_ARENA_AHEAD)
@@ -44,7 +43,10 @@ every `no` for a reason.
 - Memory the load takes outside the plan, measured at start and kept for the next start, metal: the Mac measures the cost of a context with two trial builds at every start (backends/metal/auto_ctx.h)
 - First cells of the KV cache in VRAM, the rest in pinned RAM, hip: Ornith and Bolt have it, the Coder pins the whole cache (#1638)
 - First cells of the KV cache in VRAM, the rest in pinned RAM, metal: unified memory
-- The expert profile fills the cache at start, cuda: only Inkling reads a profile; Ornith, Bolt and Coder start with an empty cache (#1638)
 - Text embeddings on the graphics card, hip: the embedding runs on the CPU (#1638)
 - Text embeddings on the graphics card, metal: the embedding runs on the CPU (#1638)
 - The queue or clock is kept awake across an idle gap, cuda: not measured on NVIDIA at request level (#1638)
+- KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context, hip: only Inkling plans by the loss share (models/inkling/vram_plan.h); Ornith and Bolt place cells by kv_place.h and the Coder pins the whole cache (#1638)
+- KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context, metal: the context comes from the trial builds of auto_ctx.h; no cell is traded for an expert slot, so no curve of slots exists (#1638)
+- Plans count a second conversation by its first KV step and state, never out of the first one's context, hip: the plan counts one conversation; a further chat grows its cache at run time out of what is free (mega_kv_dyn.cpp) (#1638)
+- Plans count a second conversation by its first KV step and state, never out of the first one's context, metal: the plan counts one conversation; further slots are allocated at load (#1638)

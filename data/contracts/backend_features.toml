@@ -4,28 +4,28 @@
 title = "Give back the memory of an idle conversation when the desktop needs it"
 shared = ["core/memory/vram_monitor.h"]
 hip = "yes: backends/hip/runtime/mega.h :: take_park_request"
-cuda = "no: the monitor raises the request but no class frees a slot, so nothing is given back (#1638)"
+cuda = "yes: backends/cuda/models/qwen35moe/runner_state.cu :: deactivate_slot"
 metal = "no: unified memory; the arena governor answers memory pressure for experts only (#1638 for idle conversations)"
 
 [features.cold_slots]
 title = "Second conversation costs no memory until it is used"
-shared = ["core/memory/slot_patch.h"]
+shared = ["core/memory/slot_patch.h", "core/memory/slot_life.h"]
 hip = "yes: backends/hip/runtime/mega_seq.cpp :: TONA_LAZY_SLOTS"
-cuda = "no: every slot of TONA_SEQS is allocated at load (#1638)"
+cuda = "yes: backends/cuda/models/qwen35moe/runner.h :: SlotLife"
 metal = "no: every slot is allocated at load (#1638)"
 
 [features.vram_governor]
 title = "Elastic expert slot pool that returns VRAM to the driver between passes"
 shared = ["core/memory/vram_governor.h", "core/memory/va_ledger.h"]
 hip = "yes: backends/hip/runtime/mega_build_slots.cpp :: TONA_VRAM_GOVERNOR"
-cuda = "no: off by default on AMD; ported when it is on by default there and measured (#1638)"
+cuda = "no: the slot pool is fixed after load; vram_tick.h only asks to park idle conversations (#1638)"
 metal = "no: unified memory, there is no VRAM pool to shrink"
 
 [features.ram_governor]
 title = "Shrink the warm expert tier when other programs need RAM"
-shared = ["core/memory/ram_governor.h"]
-hip = "no: the pinned tier is not shrunk when other programs need RAM; the 1 Hz pressure hook only evicts checkpoints (#1638)"
-cuda = "no: same as AMD (#1638)"
+shared = ["core/memory/ram_governor.h", "core/memory/give_back_order.h"]
+hip = "yes: backends/hip/runtime/pin/mega_pin_tier.cpp :: RamGovernorConfig"
+cuda = "no: the pinned expert tier of the offload engine has no governor and gives no layer back under RAM pressure (#1638)"
 metal = "yes: backends/metal/arena_purge.mm :: RamGovernorConfig"
 
 [features.cpu_expert_price]
@@ -79,9 +79,9 @@ metal = "no: unified memory"
 
 [features.expert_profile_seed]
 title = "The expert profile fills the cache at start"
-shared = ["core/experts/expert_profile.h"]
+shared = ["core/experts/expert_profile.h", "core/experts/slot_seed.h"]
 hip = "yes: backends/hip/runtime/mega_experts.cpp :: TONA_EXPERT_PROFILE"
-cuda = "no: only Inkling reads a profile; Ornith, Bolt and Coder start with an empty cache (#1638)"
+cuda = "yes: backends/cuda/expert_seed.h :: slot_seed"
 metal = "yes: backends/metal/arena.mm :: expert_profile"
 
 [features.gpu_embedding]
@@ -97,3 +97,17 @@ shared = []
 hip = "yes: backends/hip/platform/clock_hold.h :: clock_hold"
 cuda = "no: not measured on NVIDIA at request level (#1638)"
 metal = "yes: backends/metal/keepalive.h :: TONA_METAL_KEEPALIVE_MS"
+
+[features.cache_rule]
+title = "KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context"
+shared = ["core/memory/cache_rule.h"]
+hip = "no: only Inkling plans by the loss share (models/inkling/vram_plan.h); Ornith and Bolt place cells by kv_place.h and the Coder pins the whole cache (#1638)"
+cuda = "yes: backends/cuda/cache_rule/cache_choice.h :: CacheRule"
+metal = "no: the context comes from the trial builds of auto_ctx.h; no cell is traded for an expert slot, so no curve of slots exists (#1638)"
+
+[features.second_chat_plan]
+title = "Plans count a second conversation by its first KV step and state, never out of the first one's context"
+shared = ["core/memory/second_chat.h", "core/memory/seq_kv_terms.h"]
+hip = "no: the plan counts one conversation; a further chat grows its cache at run time out of what is free (mega_kv_dyn.cpp) (#1638)"
+cuda = "yes: backends/cuda/kv_plan.h :: choose_seq_step"
+metal = "no: the plan counts one conversation; further slots are allocated at load (#1638)"
