@@ -98,6 +98,9 @@ int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOption
     be.stash(snap);
     const bool sizes = sizes_as_announced(be, snap);
     const Run stay = continue_with(be, first, n, o.steps, vocab, nullptr);
+    backend::HostSnap end_stay;  // the conversation at its end, to compare the bytes of the two histories
+    be.save_state();
+    be.stash(end_stay);
 
     be.use_slot(1);
     be.reset();
@@ -107,6 +110,12 @@ int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOption
     be.unstash(snap);
     if (static_cast<size_t>(be.pos()) != a.size()) throw std::runtime_error("switch: unstash lands at the wrong place");
     const Run back = continue_with(be, first, n, o.steps, vocab, &stay.trunk);
+    backend::HostSnap end_back;
+    be.save_state();
+    be.stash(end_back);
+    // Entries the head computed again after the switch are the bytes it computed the first time (the rows from
+    // the saved valid on are zero in a snapshot, so checkpoints of one prefix can share the head's planes)
+    const bool same_bytes = end_stay.state == end_back.state && end_stay.kv == end_back.kv;
 
     const bool same_tokens = stay.trunk == back.trunk;
     const bool same_picks = stay.picks == back.picks;
@@ -114,12 +123,12 @@ int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOption
     const bool no_stale = stay.passes_and_stale.stale == 0 && back.passes_and_stale.stale == 0;
     std::fprintf(stderr,
                  "MTP switch: %zu prompt tokens, %d tokens after; picks %s, head passes %lld without the switch and "
-                 "%lld after it, entries with h = 0: %lld and %lld\n",
+                 "%lld after it, entries with h = 0: %lld and %lld, snapshot bytes at the end %s\n",
                  a.size(), n, same_picks ? "equal" : "DIFFER", static_cast<long long>(stay.passes_and_stale.passes),
                  static_cast<long long>(back.passes_and_stale.passes),
                  static_cast<long long>(stay.passes_and_stale.stale),
-                 static_cast<long long>(back.passes_and_stale.stale));
-    return sizes && same_tokens && same_picks && same_passes && no_stale ? 0 : 1;
+                 static_cast<long long>(back.passes_and_stale.stale), same_bytes ? "equal" : "DIFFER");
+    return sizes && same_tokens && same_picks && same_passes && no_stale && same_bytes ? 0 : 1;
 }
 
 }  // namespace tona::check
