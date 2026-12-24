@@ -52,7 +52,23 @@ no request was below 55 tok/s (lowest 56.0), now 3 of 10 pressured requests were
 batch: context 262,144 with 77 expert slots then, 140,000 with 81 slots now, another processor, and a build beside the
 series now, so the table shows a slower pressured 130K decode but not its cause (not measured).
 
-Decision: open. The series passes its rule, but the 130K decode under pressure is about 12% below the series of
-2026-11-15 and one request ran at 48.5 tok/s (the old rule was none below 50). It is compared against rc.8 (42479e27)
-in the same night: 130K only, with and without pressure, order rc.8, batch, batch, rc.8, same context and settings, at
-most 6 pairs, on a quiet machine with no build beside it. The result goes into this file.
+### Comparison with rc.8 on the quiet machine
+
+rc.8 (42479e27) against the batch (6d8fc609): 130K only, one server start per block, order old, new, new, old, old, new,
+new, old, context 140,000 and the same settings, no build beside it. rc.8 loads with 78 to 79 expert slots per layer, the
+batch with 81. The first request of a block has 129,943 prompt tokens and 200 output tokens in both.
+
+| First request, **decode** tok/s | rc.8 | Batch | Paired difference | Mean [95% interval] |
+|---|---|---|---|---|
+| no pressure | 62.9, 70.2, 66.1, 64.4 | 69.8, 70.9, 63.7, 67.4 | +11.0%, +1.0%, -3.6%, +4.7% | +3.3% [-6.6, +13.1] |
+| page cache | 61.0, 61.7, 59.6, 62.1 | 59.2, 61.9, 57.6, 63.2 | -3.0%, +0.3%, -3.4%, +1.8% | -1.1% [-5.0, +2.9] |
+
+No first request was below 55 tok/s, and neither program repeats the 53.3 tok/s of the series above. The build beside that
+series is the likely cause; it was not measured separately. Four follow-up questions per block under pressure ran at
+55.6 tok/s (rc.8) and 54.1 tok/s (batch), but not at the same depth: rc.8 had condensed the chat to 2,198 to 4,239 prompt
+tokens, the batch kept all 130,184 to 131,495.
+
+Quiet check before the run: 1.1 GiB of 15.9 GiB VRAM held by others, 1 page swapped in 1 s. The check after it is missing.
+
+Decision: pass. The 12% gap to 2026-11-15 is outside the interval and does not come from the batch. The interval still
+allows a loss of up to 5% under pressure; a bound of 2% needs about 12 pairs at this spread.
