@@ -35,7 +35,7 @@ __device__ __forceinline__ float block_sum(float v, float* red) {
 }
 
 // One block per row of x [rows][d]: y = (x - mean) / sqrt(var + eps) * w + b, as F16 for the next matrix product
-__global__ void k_layer_norm_half(const float* x, const float* w, const float* b, Half* y, int d, float eps) {
+static __global__ void k_layer_norm_half(const float* x, const float* w, const float* b, Half* y, int d, float eps) {
     __shared__ float red[32];
     const float* xr = x + size_t(blockIdx.x) * d;
     float s = 0;
@@ -61,7 +61,7 @@ struct QkvArgs {
 
 // Grid: one block per patch, kRowThreads threads. Bias, rotary in the rotate_half form (pair i with i + hd / 2, the
 // oracle's fused multiply-adds) and the scale of q, in one pass.
-__global__ void k_qkv_post(QkvArgs a) {
+static __global__ void k_qkv_post(QkvArgs a) {
     const int tok = blockIdx.x, E = a.heads * a.hd, pairs = a.hd / 2;
     const float* y = a.y + size_t(tok) * 3 * E;
     Half* out = a.out + size_t(tok) * 3 * E;
@@ -83,7 +83,7 @@ __global__ void k_qkv_post(QkvArgs a) {
     for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < (count); i += int64_t(gridDim.x) * blockDim.x)
 
 // x += y + bias, column of element i is i % cols (the residual add after the attention and after the MLP)
-__global__ void k_bias_residual(float* x, const float* y, const float* bias, int64_t count, int cols) {
+static __global__ void k_bias_residual(float* x, const float* y, const float* bias, int64_t count, int cols) {
     TONA_READER_GRID_STRIDE(i, count) x[i] += y[i] + bias[i % cols];
 }
 
@@ -95,12 +95,12 @@ __device__ __forceinline__ float activate(Act a, float v) {
 }
 
 // out = act(y + bias) as F16
-__global__ void k_bias_act_half(const float* y, const float* bias, Half* out, int64_t count, int cols, Act act) {
+static __global__ void k_bias_act_half(const float* y, const float* bias, Half* out, int64_t count, int cols, Act act) {
     TONA_READER_GRID_STRIDE(i, count) out[i] = to_half(activate(act, y[i] + bias[i % cols]));
 }
 
 // out = y + bias (F32 rows for the language model)
-__global__ void k_bias_out(const float* y, const float* bias, float* out, int64_t count, int cols) {
+static __global__ void k_bias_out(const float* y, const float* bias, float* out, int64_t count, int cols) {
     TONA_READER_GRID_STRIDE(i, count) out[i] = y[i] + bias[i % cols];
 }
 
@@ -124,7 +124,7 @@ struct TextRow {
 
 // y = x / sqrt(mean(x^2) + eps) * w as F16. Grid: one block per output row; rows (may be null) names the row of x each
 // output row reads, so the last row of every chunk can be taken without a copy.
-__global__ void k_rms_norm_half(const float* x, const int* rows, const float* w, Half* y, int d, float eps) {
+static __global__ void k_rms_norm_half(const float* x, const int* rows, const float* w, Half* y, int d, float eps) {
     __shared__ float red[32];
     const float* xr = x + size_t(rows ? rows[blockIdx.x] : blockIdx.x) * d;
     float s = 0;
@@ -146,7 +146,7 @@ struct TextQkvArgs {
 
 // Grid: one block per row, kRowThreads threads. Bias, M-RoPE (pair i of a head takes the time, row or column position
 // by its section, rotate_half form) and the cache write of k (rotated) and v.
-__global__ void k_text_qkv(TextQkvArgs a) {
+static __global__ void k_text_qkv(TextQkvArgs a) {
     const TextRow r = a.info[blockIdx.x];
     const int half = a.hd / 2, kvd = a.n_kv * a.hd, qd = a.n_head * a.hd;
     const size_t row = blockIdx.x;
@@ -191,7 +191,7 @@ __device__ __forceinline__ int cache_row_of(const TextAttnArgs& a, int seq, int 
 
 // Grid (rows, n_head), kRowThreads threads, dynamic shared memory 4 bytes per visible position (the largest at + 1).
 // Causal attention of one row and one head over the sequence's cache: scores, softmax, weighted values, all F32.
-__global__ void k_text_attention(TextAttnArgs a) {
+static __global__ void k_text_attention(TextAttnArgs a) {
     extern __shared__ float sc[];
     __shared__ float red[32];
     __shared__ float qv[128];
@@ -238,12 +238,12 @@ __global__ void k_text_attention(TextAttnArgs a) {
 }
 
 // out = silu(gate) * up as F16
-__global__ void k_silu_mul_half(const float* gate, const float* up, Half* out, int64_t count) {
+static __global__ void k_silu_mul_half(const float* gate, const float* up, Half* out, int64_t count) {
     TONA_READER_GRID_STRIDE(i, count) out[i] = to_half(gate[i] / (1.0f + __expf(-gate[i])) * up[i]);
 }
 
 // x += y
-__global__ void k_add_residual(float* x, const float* y, int64_t count) {
+static __global__ void k_add_residual(float* x, const float* y, int64_t count) {
     TONA_READER_GRID_STRIDE(i, count) x[i] += y[i];
 }
 
