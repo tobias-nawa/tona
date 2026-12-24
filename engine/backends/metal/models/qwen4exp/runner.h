@@ -80,6 +80,11 @@ public:
     void stash_head(backend::HostSnap& s) const;
     const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;
     std::vector<MtpPlane> mtp_planes(const Slot& s, int64_t pos) const;
+    // The MTP part of a stash at one position: it grows with the position, so this names its layout (the prompt
+    // cache's fingerprint, dring_bytes)
+    size_t mtp_part_bytes() const {
+        return has_mtp() ? mtp_stash_bytes(mtp_hlast_floats(), mtp_planes(*slots_[0], 1)) : 0;
+    }
     size_t mtp_hlast_floats() const { return (size_t)m_.hp().n_hc * m_.hp().d; }
     void unstash(const backend::HostSnap& s);
     bool snap_fits(const backend::HostSnap& s) const;
