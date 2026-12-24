@@ -111,3 +111,10 @@ shared = ["core/memory/second_chat.h", "core/memory/seq_kv_terms.h"]
 hip = "no: the plan counts one conversation; a further chat grows its cache at run time out of what is free (mega_kv_dyn.cpp) (#1638)"
 cuda = "yes: backends/cuda/kv_plan.h :: choose_seq_step"
 metal = "no: the plan counts one conversation; further slots are allocated at load (#1638)"
+
+[features.cache_block_loan]
+title = "The conversation cache is one block that a page reader may borrow; the live rows wait in RAM and return to the same addresses"
+shared = ["core/memory/state_block.h"]
+hip = "yes: backends/hip/runtime/inkling/lend.hip :: lend_scratch"
+cuda = "yes: backends/cuda/cache_rule/state_block_copy.h :: BlockLoan"
+metal = "no: the memory is shared with the CPU, a reader allocates beside the cache (#1638)"
