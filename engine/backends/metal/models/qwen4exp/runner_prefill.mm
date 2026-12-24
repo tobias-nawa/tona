@@ -82,7 +82,8 @@ void Runner::by_layer(SeqState& st, const PassIn& in) {
                                  return enc;
                              }};
         for (uint32_t part = 0; part < layers + 2; part++) {
-            if ((stopped = stop_before(part, cbs, part_end))) break;
+            stopped = stop_before(part, cbs, part_end);
+            if (stopped) break;
             cb = prefill_cb();
             enc = [cb computeCommandEncoder];
             if (cb_log_) enc.label = [NSString stringWithFormat:@"layer %u", part];
@@ -167,8 +168,12 @@ bool Runner::test_cancel(int kind) {
 }
 
 // What a cancelled buffer was: its part, GPU time, tokens and position, and the reason
-std::string Runner::cancel_text(id<MTLCommandBuffer> cb, int kind, bool injected, const Pass::SliceRec* rec, int nb) {
-    std::string why = injected ? "TONA_METAL_TEST_CANCEL" : cb.error.description.UTF8String;
+std::string Runner::cancel_text(id<MTLCommandBuffer> cb, int kind, bool injected, const Pass::SliceRec* rec,
+                                int nb) const {
+    // the caller passes a buffer with an error or an injected cancel; the fallback only keeps a nil text out of
+    // std::string
+    const char* text = injected ? "TONA_METAL_TEST_CANCEL" : cb.error.description.UTF8String;
+    std::string why = text ? text : "unknown error";
     if (cb_log_ && !injected) why += ", running: " + faulted_encoders(cb.error);
     const char* part = kind == 4 ? "indexer" : kind == 1 ? "attention" : "layer";
     return std::string(part) + " command buffer (" + std::to_string((int)((cb.GPUEndTime - cb.GPUStartTime) * 1e3)) +

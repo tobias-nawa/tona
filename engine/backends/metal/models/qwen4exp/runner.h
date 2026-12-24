@@ -132,7 +132,7 @@ private:
     AttnSliceSizer* slice_of(int kind, size_t (&next)[2], Pass::SliceRec& rec);
     struct ChunkStats;
     bool test_cancel(int kind);
-    std::string cancel_text(id<MTLCommandBuffer> cb, int kind, bool injected, const Pass::SliceRec* rec, int nb);
+    std::string cancel_text(id<MTLCommandBuffer> cb, int kind, bool injected, const Pass::SliceRec* rec, int nb) const;
     void log_chunk(const ChunkStats& k, const std::vector<id<MTLCommandBuffer>>& cbs, int nb, const ChunkTimes& t);
     static int prefill_cut(const char* name);
     id<MTLCommandBuffer> prefill_cb() const;

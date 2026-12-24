@@ -14,6 +14,7 @@
 #include "backends/metal/kernels/params.h"
 #include "models/kv_int8.h"
 #include "models/tests/kv_row_golden.h"
+#include "testing/test_guard.h"
 
 namespace {
 
@@ -67,7 +68,7 @@ void check_read(Device& dev, uint32_t bits, const uint8_t* row, size_t row_n) {
     }
     for (size_t path = 0; path < 2; path++)
         for (size_t i = 0; i < n; i++) {
-            const int head = (int)(i / (2 * gold::kHd)), d = (int)(i % gold::kHd);
+            const int head = (int)(i / (size_t{2} * gold::kHd)), d = (int)(i % gold::kHd);
             const bool is_v = (i / gold::kHd) % 2 == 1;
             const float want = tona::kv8::read_value(row, {gold::kNkv, gold::kHd, f}, head, is_v, d);
             if (out.f32()[path * n + i] != want) {
@@ -98,7 +99,7 @@ void check(Device& dev, uint32_t bits, const uint8_t* want, size_t want_n) {
 
 }  // namespace
 
-int main() {
+static int test_main() {
     Device dev;
     check(dev, 8, gold::kRowK8V8, sizeof gold::kRowK8V8);
     check(dev, 4, gold::kRowK4V4, sizeof gold::kRowK4V4);
@@ -107,4 +108,8 @@ int main() {
     if (g_fail != 0) return 1;
     std::printf("ink_kv_row: ok\n");
     return 0;
+}
+
+int main() {
+    return tona::test::guard("ink_kv_row", [] { return test_main(); });
 }

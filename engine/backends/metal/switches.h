@@ -3,8 +3,9 @@
 // Shared pass constants and environment switches used across all Metal model architectures.
 #pragma once
 #include <algorithm>
+#include <climits>
 #include <cstdint>
-#include <cstdio>
+#include <cstdlib>
 
 #include "backends/metal/attn_slice.h"
 #include "base/env.h"
@@ -40,10 +41,17 @@ struct TestCancel {
     int kind = -1, chunk = 0, left = 0;
 };
 inline TestCancel test_cancel_from_env() {
-    TestCancel t;
-    if (const char* v = env::text("TONA_METAL_TEST_CANCEL"))
-        if (std::sscanf(v, "%d:%d:%d", &t.kind, &t.chunk, &t.left) != 3) t = TestCancel{};
-    return t;
+    const char* p = env::text("TONA_METAL_TEST_CANCEL");
+    if (!p) return {};
+    int got[3] = {};
+    for (int i = 0; i < 3; i++) {  // three integers separated by ':'; anything else: no test cancel
+        char* end = nullptr;
+        const long n = std::strtol(p, &end, 10);
+        if (end == p || n < INT_MIN || n > INT_MAX || (i < 2 && *end != ':')) return {};
+        got[i] = static_cast<int>(n);
+        p = end + (i < 2 ? 1 : 0);
+    }
+    return {got[0], got[1], got[2]};
 }
 inline bool fuse_add_from_env() { return env::integer("TONA_METAL_FUSE_ADD", 1) != 0; }
 // TONA_METAL_PREFILL_TILED=0: dense prefill attention through attend_t (Ornith) and attend_flat (Bolt) instead of the

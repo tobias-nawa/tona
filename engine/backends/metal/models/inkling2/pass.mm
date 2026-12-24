@@ -330,12 +330,14 @@ void Pass::attn_inputs(Dispatch& d, const Inkling2Layer& L, const Inkling2Visit&
         depth_mix(d, {blocks_, cur_, ain_, L.attn_res_query, n_blocks_, L.local ? 1u : 3u, nb});
         if (L.local && v.messages) {
             bar(d);
-            d.run("inkling_copy2", {in0, in1, in2}, d_dim * unb, n1(ceil_div(d_dim * unb, 256)), n1(256));
+            d.run("inkling_copy2", {in0, in1, in2}, uint64_t{d_dim} * unb, n1(ceil_div(uint64_t{d_dim} * unb, 256)),
+                  n1(256));
         }
     } else {
         copy(d, cur_, in0, d_dim * unb);
         if (!L.local || v.messages)
-            d.run("inkling_copy2", {cur_, in1, in2}, d_dim * unb, n1(ceil_div(d_dim * unb, 256)), n1(256));
+            d.run("inkling_copy2", {cur_, in1, in2}, uint64_t{d_dim} * unb, n1(ceil_div(uint64_t{d_dim} * unb, 256)),
+                  n1(256));
     }
     bar(d);
     if (v.messages) {

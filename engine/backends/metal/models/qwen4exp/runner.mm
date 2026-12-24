@@ -366,7 +366,8 @@ bool Runner::kv_reserve(int64_t positions) {
     const size_t layers = s.st.kv_k.size(), n_qsa = std::max<size_t>(layout_.n_qsa, 1);
     auto fits = [&](int64_t cap) {
         const size_t grow = (kv_bytes_at(cap) - kv_bytes_at(have)) * layers / n_qsa;
-        return (double)(grow + kv_bytes_at(cap) / n_qsa) <= backend::free_ram_bytes();
+        const size_t take = grow + kv_bytes_at(cap) / n_qsa;  // whole bytes per layer, as before
+        return static_cast<double>(take) <= backend::free_ram_bytes();
     };
     // Never below a quarter of the present rows more: each new row then costs at most 4 copied rows, so the copies
     // stay linear in the positions instead of one copy of everything per pass
