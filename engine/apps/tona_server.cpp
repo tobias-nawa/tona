@@ -27,6 +27,7 @@
 #endif
 #include "base/progress.h"
 #include "base/runtime_env.h"
+#include "base/unknown_env.h"
 #include "core/registry.h"
 #include "media/image/image_encoder.h"
 #include "models/model_registry.h"
@@ -383,6 +384,7 @@ static int run(int argc, char** argv) {
     if (const int early = handle_cli_action(argc, argv); early >= 0) return early;
     ServerContext ctx;
     if (const int rc = tona::server::parse_server_options(argc, argv, ctx.opt)) return rc;
+    tona::env::report_unknown(stderr);
     ctx.opt.server_version = tona::server::detect_server_version(argv[0]);
     const ServerOptions& opt = ctx.opt;
     if (opt.model_path.empty()) {

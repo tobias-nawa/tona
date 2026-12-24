@@ -32,6 +32,8 @@ under `research/`, the code of the engine, and measured speeds.
 
 ### Added
 
+- `tona-server` names a `TONA_*` setting that nothing reads (a typo or an old name) in one line at the start, with the
+  close match when there is one, instead of ignoring it silently.
 - Project memory (off by default): `tona memory on` keeps your lasting rules and decisions of a project and brings them into new chats of that project; `tona memory` lists, adds, deletes and switches it, and `[tona:no-memory]` starts a clean helper chat.
 - The app has a page for project memory: switch it on per project, see what Tona kept, delete single entries or all of
   them. It says when Lookback is off.

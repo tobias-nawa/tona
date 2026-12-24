@@ -17,6 +17,8 @@ Most users configure Tona through `tona setup` or the Settings page of `tona`. T
 `TONA_*` variables are read through `engine/base/env.h`, once per process. Unset or empty means the default. A
 non-number prints `TONA_X: "abc" is not a number, using <default>` and uses the default. Flags are on when set, non-empty
 and not `0`. Measurement switches and test hooks are listed at the end ([Diagnostics and tests](#diagnostics-and-tests)).
+`tona-server` prints one line at the start for each `TONA_*` variable that no code reads (a typo or an old name), with the
+close match when there is one, and goes on; the line holds the name, never the value.
 
 ## backend
 
@@ -160,9 +162,7 @@ checks of [verification.md](../contribute/verification.md).
 
 | Macro | Default | Meaning |
 |---|---|---|
-| `TONA_MEGA_WAVES` | 16 | Waves per block of `k_mega`; 2 blocks of 8 deadlocked next to the desktop. |
 | `CHAIN_WAVES` | 8 (CMake `TONA_CHAIN_WAVES`) | `amdgpu_waves_per_eu` cap of the matvec chain and `k_mega`. |
-| `TONA_DN_CW` | 8 | DeltaNet state columns per wave in `op_dn_recur`; 16 spills registers. |
 | `MEGA_TIMEOUT_MS` | 1000 | Compile-time default of `TONA_MEGA_TIMEOUT_MS`. |
 
 ## gpu (matvec, ops)
