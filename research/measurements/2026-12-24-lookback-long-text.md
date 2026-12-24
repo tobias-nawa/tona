@@ -61,7 +61,7 @@ Build with `7d5e1abe` (candidate head `4372aed0`), window 131,072, same 253,246-
 | 20-name request | not measured | 8,660 tokens computed in 2.1 s |
 | Lowest free VRAM | 2,418 MiB | 2,373 MiB |
 
-The 20-name question gave 13 right numbers and wrote "unknown" for the other 7 (indigo, quartz, umber, velvet, lotus, tundra, ember); it invented none. One run; not repeated. The cause of the 7 is not settled in this pass.
+The 20-name question gave 13 right numbers and wrote "unknown" for the other 7 (indigo, quartz, umber, velvet, lotus, tundra, ember); it invented none. One run; not repeated. Cause, found on the host with this exact text, question and window: a long section had a cap of recall_frac / recall_sections of the window (4,369 tokens), a passage was a sixteenth of that cap, so the cap held about 16 passages whatever the room was (host: 16 passages, 15 of 20 names; the card's tokenizer counts more per byte, so 13). With the whole room (13,107 tokens) the passages grew with the cap and the host still found 14 of 20. A further name (quartz) was left out by the picks because 12 or more passages hold a similar word (quarter), which lowered its weight below the floor.
 
 ## Test conditions
 
@@ -69,3 +69,22 @@ The 20-name question gave 13 right numbers and wrote "unknown" for the other 7 (
 - Each start ran behind the memory slot, the verify lock and the GPU queue; free VRAM before each start 15,180 MiB.
   `tools/quiet_check.py` was not run around the starts (the queue held the card exclusively); the host tests ran at
   nice 15 with other builds active.
+
+## Host check of the fix (no card run)
+
+Same text (837,723 characters, ember 1.3% to tundra 97.0%), question and window 131,072 on the host, tokens as bytes / 3.3 (the
+result was the same at 2.5):
+
+| Build | Names found of 20 | Passages | Recall room |
+|---|---|---|---|
+| Second pass build | 15 | 16 | 4,344 |
+| Passage size from the share, cap from the free room | 19 | 22 | 5,954 |
+| Plus the exact holders of a name | 20 | 23 | 6,234 |
+
+Eight single questions (cedar, glacier, heron, kelp, ember, quartz, tundra, moss) give the same prompt as before for
+seven; the single for tundra takes one more passage (5,314 to 5,589 tokens) with the exact-holder step, because the word
+"answer" of the question stands in one passage of the text. Without that step all eight are byte for byte as before and
+the 20-name question gives 19. The synthetic tests give 20 of 20 at 131,072; the room of a full question leaves the next
+question uncompacted at windows of 32,768, 65,536, 131,072 and 262,144 (prompt at most 11,406 of 262,144); three long
+texts that all hold the names each get a third of the room (13,081 of 13,107 tokens); scoring 250,020 tokens takes about
+28 ms at one thread.
