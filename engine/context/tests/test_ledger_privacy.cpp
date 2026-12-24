@@ -270,7 +270,7 @@ void test_store_without_words_loads() {
     sums[1] = SectionSummary{"Old summary.", 0, true, "", ""};
     sums[2] = SectionSummary{"New summary.", 0, true, "", ""};
     for (size_t i = 0; i < 5 * kMaxSummarySearchWords; i++) sums[2].search_words.push_back("w" + std::to_string(i));
-    sums[2].search_words.push_back(std::string(kMaxSearchWordBytes + 1, 'z'));
+    sums[2].search_words.emplace_back(kMaxSearchWordBytes + 1, 'z');
     Ledger ledger;
     CHECK(persist.save(77, sums, ledger));
     std::unordered_map<uint64_t, SectionSummary> back;

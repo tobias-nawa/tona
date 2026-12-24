@@ -3,6 +3,7 @@
 // A server that accepts connections and answers late is busy, not "not running": three stubs (refused, answers after
 // 5 s, never answers) against the status fetch, the agent launcher check and the wait for a busy server.
 #include <atomic>
+#include <stdexcept>
 #ifndef _WIN32
 #include <fcntl.h>
 #include <unistd.h>
@@ -65,6 +66,13 @@ using Sock = SOCKET;
 using Sock = int;
 #endif
 
+// A socket that is open: the tests do not go on with -1
+Sock open_socket() {
+    const Sock s = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (static_cast<int>(s) < 0) throw std::runtime_error("socket() failed");
+    return s;
+}
+
 void set_nonblocking(Sock s) {
 #ifdef _WIN32
     u_long on = 1;
@@ -85,7 +93,7 @@ void test_a_full_accept_queue_is_busy_not_down() {
         ::close(s);
 #endif
     };
-    Sock listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    Sock listener = open_socket();
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -96,14 +104,14 @@ void test_a_full_accept_queue_is_busy_not_down() {
     const int port = ntohs(addr.sin_port);
     std::vector<Sock> held;
     for (int i = 0; i < 8; ++i) {  // more than the queue holds (backlog 1 holds one or two); the sockets stay open
-        Sock c = ::socket(AF_INET, SOCK_STREAM, 0);
+        Sock c = open_socket();
         set_nonblocking(c);
         sockaddr_in to = addr;
-        ::connect(c, reinterpret_cast<sockaddr*>(&to), sizeof to);
+        [[maybe_unused]] const int started = ::connect(c, reinterpret_cast<sockaddr*>(&to), sizeof to);  // pending
         fd_set w;
         FD_ZERO(&w);
         FD_SET(c, &w);
-        timeval tv{0, 300 * 1000};
+        timeval tv{0, 300000};
         ::select(static_cast<int>(c) + 1, nullptr, &w, nullptr, &tv);
         held.push_back(c);
     }

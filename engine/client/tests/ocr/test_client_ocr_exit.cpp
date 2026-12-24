@@ -11,8 +11,8 @@ using namespace tona::client;
 int main() {
     return tona::test::run("client_ocr_exit", [] {
         const std::string dll = detail::describe_silent_parse_exit(static_cast<int>(0xC0000142u));
-        EXPECT(dll.find("0xC0000142") != std::string::npos);
-        EXPECT(dll.find("signed-in desktop session") != std::string::npos);
+        EXPECT(dll.contains("0xC0000142"));
+        EXPECT(dll.contains("signed-in desktop session"));
         EXPECT(detail::describe_silent_parse_exit(7) == "exit code 7");
     });
 }

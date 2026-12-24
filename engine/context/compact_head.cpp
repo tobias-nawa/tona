@@ -297,8 +297,7 @@ bool holds_long_user_text(const RecallCand& c, size_t cap, const TokenCounter& c
     return false;
 }
 
-// What one candidate brings back: the passages of a long user text that the request names (live: chosen again for each
-// request), else the section whole or clipped
+// What one candidate brings back: the named passages of a long user text (live), else the section whole or clipped
 struct RecallPart {
     std::string text;
     bool live = false;
@@ -322,6 +321,7 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
     const size_t cap = std::max<size_t>(budget / p.recall_sections, 1);
     const auto cands = recall_candidates(snap, msgs, cut);
     std::vector<const std::vector<std::string>*> docs;
+    docs.reserve(cands.size());
     for (const auto& c : cands) docs.push_back(c.terms);
     std::vector<std::vector<std::string>> requests;
     RecallOptions ro = recall_options(p);
@@ -331,8 +331,8 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
     }
     const std::string request = current_request(msgs);
     auto hits = recall_hits(docs, request, p.recall_cover, 2, ro);
-    std::vector<bool> is_long;
-    for (const auto& c : cands) is_long.push_back(holds_long_user_text(c, cap, count));
+    std::vector<bool> is_long(cands.size());
+    for (size_t i = 0; i < cands.size(); i++) is_long[i] = holds_long_user_text(cands[i], cap, count);
     add_spread_hits(hits, docs, is_long, request, p, ro);
     size_t added = 0;
     std::string live_text;

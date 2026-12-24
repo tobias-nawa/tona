@@ -13,6 +13,7 @@
 #include "context/rank.h"
 #include "context/session.h"
 #include "context/summary.h"
+#include "testing/test_guard.h"
 
 namespace {
 
@@ -208,18 +209,30 @@ void test_search_words_as_fallback() {
 }
 
 // The words are added to the summary answer: a missing, broken, or oversized list never costs the summary
-void test_summary_survives_the_words() {
+std::string summary_head() {
+    return R"({"add":[],"supersede":[],"resolve":[],"section_summary":"Set the retry limit.")";
+}
+
+std::vector<std::string> kept_words(const std::string& raw) {
     Ledger ledger;
-    const std::string head = R"({"add":[],"supersede":[],"resolve":[],"section_summary":"Set the retry limit.")";
-    const auto keeps = [&](const std::string& raw) {
-        const auto d = ledger.apply_json_diff(raw, 1);
-        CHECK(d.parsed_json && d.section_summary == "Set the retry limit.");
-        return d.search_words;
-    };
+    const auto d = ledger.apply_json_diff(raw, 1);
+    CHECK(d.parsed_json && d.section_summary == "Set the retry limit.");
+    return d.search_words;
+}
+
+void test_summary_survives_the_words() {
+    const std::string head = summary_head();
+    const auto keeps = kept_words;
     CHECK(keeps(head + "}").empty());                                        // no words
     CHECK(keeps(head + R"(,"words_en":"retry, backoff"})").empty());         // not a list
     CHECK(keeps(head + R"(,"words_en":[1,null,{"a":2}]})").empty());         // no strings
     CHECK(keeps(head + R"(,"words_en":["retry","backoff"]})").size() == 2);  // whole answer
+}
+
+// A list is bounded: by its length, by the bytes of a word, and a word that stands in both lists counts once
+void test_word_lists_are_bounded() {
+    const std::string head = summary_head();
+    const auto keeps = kept_words;
     std::string many = head + R"(,"words_en":[)";
     for (size_t i = 0; i < 3 * kMaxDiffSearchWords; i++) many += (i ? ",\"w" : "\"w") + std::to_string(i) + "\"";
     many += ",\"" + std::string(kMaxSearchWordBytes + 1, 'x') + "\"]}";
@@ -229,10 +242,14 @@ void test_summary_survives_the_words() {
     CHECK(both == std::vector<std::string>({"limit", "Wiederholung", "Retry"}));  // a list is bounded
     const std::string long_word = R"(,"words_en":[")" + std::string(kMaxSearchWordBytes + 1, 'y') + R"(","ok"]})";
     CHECK(keeps(head + long_word) == std::vector<std::string>({"ok"}));  // a word over the byte bound is dropped
-    // Per section, over all chunks: at most kMaxSummarySearchWords words of kMaxSearchWordBytes bytes
+}
+
+// Per section, over all chunks: at most kMaxSummarySearchWords words of kMaxSearchWordBytes bytes
+void test_words_of_all_chunks_are_bounded() {
     std::vector<std::string> all;
     for (int chunk = 0; chunk < 6; chunk++) {
         std::vector<std::string> more;
+        more.reserve(kMaxDiffSearchWords);
         for (size_t i = 0; i < kMaxDiffSearchWords; i++)
             more.push_back("c" + std::to_string(chunk) + "w" + std::to_string(i));
         merge_search_words(all, more);
@@ -253,23 +270,30 @@ void test_summary_request_is_unchanged() {
           "3605923868d84d5e1dc8effbed8f2f9c46f4cadbb7d1cb91f222ee7679f892c1");
 }
 
-// The second call: the conversation goes on (request, the answer as the model's turn, the instruction), asks once for
-// English and once for the user's language, and its schema needs both lists
-void test_words_call() {
-    const auto req = summary_request({{"user", "Set the retry limit to 5.", "", {}}}, "", 1000);
-    const std::string sample = "- Setz das Limit auf 5.\n";
-    const auto next = words_request(req, "{\"section_summary\":\"x\"}", sample);
-    CHECK(next.size() == req.size() + 2);
-    for (size_t i = 0; i < req.size(); i++) CHECK(next[i].content == req[i].content);  // the cached prefix
-    CHECK(next[req.size()].role == "assistant" && next[req.size()].content == "{\"section_summary\":\"x\"}");
-    const std::string& ask = next.back().content;
-    CHECK(next.back().role == "user" && ask.contains(kWordsEn) && ask.contains(kWordsUser));
+// The instruction of the second call: asks once for English and once for the user's language, and its schema needs both
+void check_words_ask(const std::vector<Message>& req, const Message& last, const std::string& sample) {
+    const std::string& ask = last.content;
+    CHECK(last.role == "user" && ask.contains(kWordsEn) && ask.contains(kWordsUser));
     CHECK(ask.contains(std::to_string(kMaxDiffWordsPerList)) && ask.contains(sample));
     CHECK(!ask.contains("German") && !ask.contains("Deutsch"));
     CHECK(!words_request(req, "{}", "").back().content.contains("How the user writes"));
     const json schema = words_json_schema();
     CHECK(schema["required"].size() == 2 && schema["properties"].size() == 2);
-    // The answer is added to the summary answer; the summary stays, a broken answer changes nothing
+}
+
+// The second call: the conversation goes on (request, the answer as the model's turn, the instruction)
+void test_words_call() {
+    const auto req = summary_request({{"user", "Set the retry limit to 5.", "", {}}}, "", 1000);
+    const std::string sample = "- Setz das Limit auf 5.\n";
+    const auto next = words_request(req, R"({"section_summary":"x"})", sample);
+    CHECK(next.size() == req.size() + 2);
+    for (size_t i = 0; i < req.size(); i++) CHECK(next[i].content == req[i].content);  // the cached prefix
+    CHECK(next[req.size()].role == "assistant" && next[req.size()].content == R"({"section_summary":"x"})");
+    check_words_ask(req, next.back(), sample);
+}
+
+// The answer is added to the summary answer; the summary stays, a broken answer changes nothing
+void test_words_answer_joins_the_summary() {
     const std::string summary = R"({"add":[],"supersede":[],"resolve":[],"section_summary":"S."})";
     Ledger ledger;
     const auto d =
@@ -277,6 +301,10 @@ void test_words_call() {
     CHECK(d.section_summary == "S." && d.search_words == std::vector<std::string>({"wdh", "retry", "backoff"}));
     CHECK(with_words(summary, R"({"words_en":["retry")") == summary && with_words("{cut", "{}") == "{cut");
     CHECK(kWordsAnswerTokens >= kMaxDiffSearchWords * 4);
+}
+
+// The language sample of the user's own messages
+void test_user_language_sample() {
     const std::vector<Message> chat = {{"user", "Bitte  setz das\nLimit auf 5.", "", {}},
                                        {"assistant", "ok", "", {}},
                                        {"user", "<system-reminder>date</system-reminder>", "", {}},
@@ -303,10 +331,8 @@ void test_summary_retry_request() {
     CHECK(kSummaryOnlyTokens >= kSummaryWords * 2);
 }
 
-// Zero changed answers: wherever the sections' own words find a hit, the fallback returns the same hits, in the same
-// order with the same cover, whatever search words the sections carry
-void test_fallback_changes_no_plain_answer() {
-    const std::vector<std::string> vocab = {"retry", "limit", "parser", "report", "export", "cache", "token", "queue"};
+// Six sections of three words each, with search words of their own
+std::vector<std::vector<std::string>> fallback_sections(const std::vector<std::string>& vocab) {
     std::vector<std::vector<std::string>> secs(6);
     for (size_t i = 0; i < secs.size(); i++) {
         for (size_t k = 0; k < 3; k++) secs[i].push_back(vocab[(i * 3 + k * 5) % vocab.size()]);
@@ -316,54 +342,78 @@ void test_fallback_changes_no_plain_answer() {
                          {vocab[(i + 1) % vocab.size()], "general" + std::to_string(i), "term" + std::to_string(i % 2)},
                          TermOptions{});
     }
+    return secs;
+}
+
+struct FallbackCounts {
+    size_t checked = 0;  // questions the plain words answer: the fallback must give the same hits
+    size_t rescued = 0;  // hits the fallback adds to questions the plain words leave empty
+};
+
+void tally_fallback(const std::vector<const std::vector<std::string>*>& docs, const std::string& q,
+                    const RecallOptions& plain, const RecallOptions& fall, FallbackCounts& counts) {
+    const auto want = recall_hits(docs, q, 0.5, 2, plain);
+    const auto got = recall_hits(docs, q, 0.5, 2, fall);
+    if (want.empty()) {
+        counts.rescued += got.size();
+        return;
+    }
+    counts.checked++;
+    CHECK(got.size() == want.size());
+    for (size_t i = 0; i < want.size() && i < got.size(); i++) {
+        CHECK(got[i].cand == want[i].cand && got[i].cover == want[i].cover);
+    }
+}
+
+// Zero changed answers: wherever the sections' own words find a hit, the fallback returns the same hits, in the same
+// order with the same cover, whatever search words the sections carry
+void test_fallback_changes_no_plain_answer() {
+    const std::vector<std::string> vocab = {"retry", "limit", "parser", "report", "export", "cache", "token", "queue"};
+    const auto secs = fallback_sections(vocab);
     std::vector<const std::vector<std::string>*> docs;
+    docs.reserve(secs.size());
     for (const auto& d : secs) docs.push_back(&d);
     RecallOptions plain, fall;
     plain.search_terms = false;
     fall.search_fallback = true;
-    size_t checked = 0, rescued = 0;
+    FallbackCounts counts;
     for (size_t a = 0; a < vocab.size(); a++) {
         for (size_t b = 0; b < vocab.size(); b++) {
             for (const char* extra : {"", " general1", " term0"}) {
-                const std::string q = vocab[a] + " " + vocab[b] + extra;
-                const auto want = recall_hits(docs, q, 0.5, 2, plain);
-                const auto got = recall_hits(docs, q, 0.5, 2, fall);
-                if (want.empty()) {
-                    rescued += got.size();
-                    continue;
-                }
-                checked++;
-                CHECK(got.size() == want.size());
-                for (size_t i = 0; i < want.size() && i < got.size(); i++) {
-                    CHECK(got[i].cand == want[i].cand && got[i].cover == want[i].cover);
-                }
+                tally_fallback(docs, vocab[a] + " " + vocab[b] + extra, plain, fall, counts);
             }
         }
     }
-    CHECK(checked > 20);
-    CHECK(rescued > 0);  // the words do answer something the plain words do not
+    CHECK(counts.checked > 20);
+    CHECK(counts.rescued > 0);  // the words do answer something the plain words do not
 }
 
 }  // namespace
 
 int main() {
-    test_defaults_are_the_plain_words();
-    test_identifier_parts();
-    test_stemming_maps_forms_to_one_word();
-    test_unicode_words();
-    test_words_that_start_alike();
-    test_words_of_most_requests_count_less();
-    test_search_words_of_a_diff();
-    test_current_request_and_request_sets();
-    test_cover_counts_known_words_only();
-    test_search_words_match_exactly_only();
-    test_store_indexes_with_the_options();
-    test_search_words_as_fallback();
-    test_fallback_changes_no_plain_answer();
-    test_summary_survives_the_words();
-    test_summary_request_is_unchanged();
-    test_words_call();
-    test_summary_retry_request();
-    std::puts("recall_words: ok");
-    return 0;
+    return tona::test::guard("recall_words", [] {
+        test_defaults_are_the_plain_words();
+        test_identifier_parts();
+        test_stemming_maps_forms_to_one_word();
+        test_unicode_words();
+        test_words_that_start_alike();
+        test_words_of_most_requests_count_less();
+        test_search_words_of_a_diff();
+        test_current_request_and_request_sets();
+        test_cover_counts_known_words_only();
+        test_search_words_match_exactly_only();
+        test_store_indexes_with_the_options();
+        test_search_words_as_fallback();
+        test_fallback_changes_no_plain_answer();
+        test_summary_survives_the_words();
+        test_word_lists_are_bounded();
+        test_words_of_all_chunks_are_bounded();
+        test_summary_request_is_unchanged();
+        test_words_call();
+        test_words_answer_joins_the_summary();
+        test_user_language_sample();
+        test_summary_retry_request();
+        std::puts("recall_words: ok");
+        return 0;
+    });
 }

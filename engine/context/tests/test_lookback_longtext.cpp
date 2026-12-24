@@ -151,8 +151,8 @@ void test_small_window_returns_the_named_passage() {
         const Compacted c = serve(store, conversation(doc, question(k)), p);
         CHECK(c.prompt_tokens <= effective_ctx(p));
         const std::string sent = sent_text(c);
-        CHECK(sent.find(std::string("part number ") + shelf_code(k)) != std::string::npos);
-        CHECK(sent.find("exists and is not shown") != std::string::npos);
+        CHECK(sent.contains(std::string("part number ") + shelf_code(k)));
+        CHECK(sent.contains("exists and is not shown"));
         std::printf("question %zu: %zu tokens of recall room, prompt %zu\n", k, c.recalled.tokens, c.prompt_tokens);
     }
 }
@@ -167,7 +167,7 @@ void test_several_names_in_one_question() {
         const Compacted c = serve(store, conversation(doc, question_for(names)), p);
         const std::string sent = sent_text(c);
         size_t found = 0;
-        for (size_t k = 0; k < names; k++) found += sent.find("part number " + shelf_code(k)) != std::string::npos;
+        for (size_t k = 0; k < names; k++) found += sent.contains("part number " + shelf_code(k));
         std::printf("%zu names in one question: %zu found, %zu tokens of recall room\n", names, found,
                     c.recalled.tokens);
         CHECK(found == names);
@@ -193,7 +193,7 @@ void test_answer_in_a_later_passage() {
     }
     SessionStore store(4, 6000);
     const Compacted c = serve(store, conversation(doc, "When was the invoice for pine paid?"), p);
-    CHECK(sent_text(c).find("settlement day 20261224") != std::string::npos);
+    CHECK(sent_text(c).contains("settlement day 20261224"));
     std::printf("one name in five passages: %zu tokens of recall room\n", c.recalled.tokens);
 }
 
@@ -207,7 +207,7 @@ void test_unrelated_question_brings_nothing() {
                                 "Wie ist die Hauptstadt von Frankreich?"};
     for (const char* q : asks) {
         const Compacted c = serve(store, conversation(doc, q), p);
-        CHECK(sent_text(c).find("exists and is not shown") == std::string::npos);
+        CHECK(!sent_text(c).contains("exists and is not shown"));
     }
 }
 
@@ -259,11 +259,12 @@ void test_three_long_texts_share_the_room() {
 // A name that many passages hold in a similar form (quarter) and one holds as it is (quartz) is not lost
 void test_name_beside_similar_words() {
     std::vector<std::vector<std::string>> docs;
-    for (size_t i = 0; i < 12; i++) docs.push_back({"number", "part", "quarter", "shelf"});
+    docs.assign(12, {"number", "part", "quarter", "shelf"});
     docs.push_back({"number", "part", "quartz", "shelf"});
     docs.push_back({"glacier", "number", "part", "shelf"});
     for (auto& d : docs) std::sort(d.begin(), d.end());
     std::vector<const std::vector<std::string>*> ptrs;
+    ptrs.reserve(docs.size());
     for (const auto& d : docs) ptrs.push_back(&d);
     RecallOptions opts;
     opts.shared_start = true;
@@ -274,42 +275,50 @@ void test_name_beside_similar_words() {
     CHECK(quartz);
 }
 
+struct SpreadCase {
+    const char* label;
+    size_t facts[3];  // facts held by each text
+    std::vector<size_t> asked;
+};
+
+std::string spread_question(const std::vector<size_t>& asked) {
+    std::string q = "Compare the part numbers of the shelves";
+    for (size_t i = 0; i < asked.size(); i++) q += (i ? ", " : " ") + shelf_name(asked[i]);
+    return q + ".";
+}
+
+void run_spread_case(const SpreadCase& k, const CompactParams& p) {
+    const size_t each = p.n_ctx * 7 / 10;
+    std::vector<Message> msgs;
+    for (size_t part = 0; part < 3; part++) {
+        std::string text = "Text " + std::to_string(part) + ".\n\n";
+        text += k.facts[part] ? make_text(each, k.facts[part], part * 7) : make_text(each, 0);
+        msgs.push_back({"user", text, "", {}});
+        msgs.push_back({"assistant", "Read.", "", {}});
+    }
+    std::vector<size_t> asked = k.asked;
+    const size_t all = asked.empty() ? k.facts[0] + k.facts[1] + k.facts[2] : 0;
+    for (size_t i = 0; i < all; i++) asked.push_back(i);
+    msgs.push_back({"user", spread_question(asked), "", {}});
+    SessionStore store(4, 6000);
+    const Compacted c = serve(store, msgs, p);
+    const std::string sent = sent_text(c);
+    size_t found = 0;
+    for (const size_t i : asked) found += sent.contains("part number " + shelf_code(i));
+    const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(effective_ctx(p)));
+    std::printf("names over three texts, %s: %zu of %zu found, room %zu of %zu tokens\n", k.label, found, asked.size(),
+                c.recalled.tokens, budget);
+    CHECK(found == asked.size());
+    CHECK(c.recalled.tokens <= budget);
+}
+
 // Three pasted texts that hold different things and one question that names things in all of them: each text comes back
 void test_names_spread_over_three_texts() {
     CompactParams p;
     p.n_ctx = 131072;
-    const size_t each = p.n_ctx * 7 / 10;
-    struct Case {
-        const char* label;
-        size_t facts[3];  // facts held by each text
-        std::vector<size_t> asked;
-    };
-    const Case cases[] = {{"7/7/7", {7, 7, 7}, {}}, {"20/0/0", {20, 0, 0}, {}}, {"one each", {7, 7, 7}, {0, 7, 14}}};
-    for (const Case& k : cases) {
-        std::vector<Message> msgs;
-        for (size_t part = 0; part < 3; part++) {
-            std::string text = "Text " + std::to_string(part) + ".\n\n";
-            text += k.facts[part] ? make_text(each, k.facts[part], part * 7) : make_text(each, 0);
-            msgs.push_back({"user", text, "", {}});
-            msgs.push_back({"assistant", "Read.", "", {}});
-        }
-        std::vector<size_t> asked = k.asked;
-        const size_t all = asked.empty() ? k.facts[0] + k.facts[1] + k.facts[2] : 0;
-        for (size_t i = 0; i < all; i++) asked.push_back(i);
-        std::string q = "Compare the part numbers of the shelves";
-        for (size_t i = 0; i < asked.size(); i++) q += (i ? ", " : " ") + shelf_name(asked[i]);
-        msgs.push_back({"user", q + ".", "", {}});
-        SessionStore store(4, 6000);
-        const Compacted c = serve(store, msgs, CompactParams(p));
-        const std::string sent = sent_text(c);
-        size_t found = 0;
-        for (const size_t i : asked) found += sent.find("part number " + shelf_code(i)) != std::string::npos;
-        const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(effective_ctx(p)));
-        std::printf("names over three texts, %s: %zu of %zu found, room %zu of %zu tokens\n", k.label, found,
-                    asked.size(), c.recalled.tokens, budget);
-        CHECK(found == asked.size());
-        CHECK(c.recalled.tokens <= budget);
-    }
+    const SpreadCase cases[] = {
+        {"7/7/7", {7, 7, 7}, {}}, {"20/0/0", {20, 0, 0}, {}}, {"one each", {7, 7, 7}, {0, 7, 14}}};
+    for (const SpreadCase& k : cases) run_spread_case(k, p);
 }
 
 // A question that matches nothing brings nothing, also with three long texts in the chat
@@ -339,7 +348,7 @@ void test_passage_scoring_time() {
     const std::string out = recall_passages(one.data(), one.size(), {q2, cap, cap}, p, RecallOptions{}, tok);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::printf("passage scoring of %zu tokens: %.1f ms, %zu tokens back\n", tok(doc), ms, tok(out));
-    CHECK(out.find(std::string("part number ") + shelf_code(2)) != std::string::npos);
+    CHECK(out.contains(std::string("part number ") + shelf_code(2)));
     CHECK(tok(out) <= cap);
 }
 
