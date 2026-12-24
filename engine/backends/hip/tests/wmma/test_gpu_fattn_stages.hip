@@ -152,11 +152,12 @@ constexpr Stage kStages[] = {{"partial scores", PT, 0},
 
 // The values of row `row` of one stage in one step (the accumulators: the second plane follows the first)
 template <int HD>
-std::vector<float> row_values(const float* step, const Stage& s, int row, bool second) {
+std::vector<float> row_values(const float* step, const Stage& s, int row, bool second, int valid) {
     std::vector<float> v;
     if (s.kind == PT)
         for (int p = 0; p < 8; p++)
-            for (int c = 0; c < fa::CC; c++) v.push_back(step[(p * 16 + row) * fa::CC + c]);
+            for (int c = 0; c < valid; c++)
+                v.push_back(step[(p * 16 + row) * fa::CC + c]);  // masked cells hold other K
     if (s.kind == PS)
         for (int c = 0; c < fa::CC; c++) v.push_back(step[s.off + row * fa::CC + c]);
     if (s.kind == VEC) v.push_back(step[s.off + row]);
@@ -180,18 +181,19 @@ struct Finding {
 };
 
 template <int HD>
-Finding first_difference(const Run& packed, const Run& single, int token, int row_p, int row_s) {
+Finding first_difference(const Run& packed, const Run& single, int token, int row_p, int row_s, int64_t n_cells) {
     const int steps_w1 = single.steps;
     Finding f;
     for (int st = 0; st < packed.steps && !f.found; st++) {
         const int sw = std::min(st, steps_w1 - 1);  // after its last cell a token's accumulator must stay as it was
         const float* ps = &packed.tap[(size_t)st * tap_floats<HD>()];
         const float* ss = &single.tap[(size_t)sw * tap_floats<HD>()];
+        const int valid = (int)std::clamp<int64_t>(n_cells - (int64_t)sw * fa::CC, 0, fa::CC);
         for (size_t k = 0; k < 7 && !f.found; k++) {
             if (st >= steps_w1 && k < 6) continue;  // past its cells only the accumulator is compared
             const bool second = k == 6;
-            const std::vector<float> a = row_values<HD>(ps, kStages[k], row_p, second);
-            const std::vector<float> b = row_values<HD>(ss, kStages[k], row_s, second);
+            const std::vector<float> a = row_values<HD>(ps, kStages[k], row_p, second, valid);
+            const std::vector<float> b = row_values<HD>(ss, kStages[k], row_s, second, valid);
             for (size_t i = 0; i < a.size() && !f.found; i++)
                 if (bits(a[i]) != bits(b[i])) {
                     f.found = true;
@@ -254,7 +256,7 @@ int run_case(const Cache& cache, std::mt19937& rng, const Case& cs) {
         const int tail1[16] = {};
         const Run single = run_tile<HD>(cache, single_inputs<HD>(cs, qs, t), tail1, cs.pos0 + t + 1);
         for (int h = 0; h < cs.g; h++) {
-            const Finding f = first_difference<HD>(packed, single, t, t * cs.g + h, h);
+            const Finding f = first_difference<HD>(packed, single, t, t * cs.g + h, h, cs.pos0 + t + 1);
             if (!f.found) continue;
             std::printf("  HD %d, g %d, nt %d, pos0 %lld, %s pad rows: %s\n", HD, cs.g, cs.nt, (long long)cs.pos0,
                         cs.fill_pad ? "filled" : "zero", f.text.c_str());
