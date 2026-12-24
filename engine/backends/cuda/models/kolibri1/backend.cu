@@ -14,6 +14,7 @@
 #include "backends/cuda/models/kolibri1/runner.h"
 #include "backends/cuda/models/kolibri1/weights.h"
 #include "backends/cuda/refusal.h"
+#include "backends/cuda/vision_lend.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -66,11 +67,13 @@ public:
         choose_seq_step(
             lim, [&](const OffloadLimits& l) { return kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, l); },
             nullptr, kContextLossShare);
-        const kolibri::KolibriOffloadPlan op = kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, lim);
+        kolibri::KolibriOffloadPlan op = kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, lim);
         if (!op.base.dense_fits) {
             throw std::runtime_error(cuda_refusal_text("Kolibri 1", op.base.fixed_vram_bytes, op.base.usable_vram_bytes,
                                                        lim.reserve_vram, dev_));
         }
+        // The page reader may borrow the slots of the last layers between passes; resident weights have none to lend
+        if (!op.base.resident && op.base.slots_per_layer > 0) op.base.lend_bytes = allow_loan(loan_, 0, o);
         w_ = std::make_unique<kolibri::KolibriWeights>(m, op);
         run_ = std::make_unique<kolibri::KolibriRunner>(dev_, *w_, m, max_ctx_, seqs);
         vram_tick_.init(dev_);
@@ -95,7 +98,22 @@ public:
     // streams are idle, so no copy reads the layer that goes (pin/host_exps_tier.h)
     void ram_tick(bool idle) { w_->ram_tick(idle, run_->host_reads_idle()); }
 
+    // The slots of the last layers are free for the page reader between passes; their cached experts are dropped and
+    // refill by misses
+    void* lend_scratch(size_t bytes) override {
+        return loan_.lend(bytes, w_->borrow_arena(), w_->lend_arena_bytes(), [&] {
+            cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
+            const LendBlock& b = w_->lend_block();
+            const int k = b.units_for(bytes);
+            log_lend(bytes, k);
+            run_->evict_layers(b.evict_start(k), k);
+        });
+    }
+    size_t lend_capacity() const override { return w_->lend_arena_bytes(); }
+    void return_scratch() override { loan_.give_back(); }
+
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        loan_.check_pass();
         ram_tick(false);
         const float* lg = run_->forward(slots, n, k, tok);
         stats_.launches += k;
@@ -108,6 +126,7 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        loan_.check_pass();
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
         if (run_->prefill_chunk() > 0) {
             run_->prefill(tokens, n, nll, &prefill_abort());
@@ -203,6 +222,7 @@ private:
     std::unique_ptr<kolibri::KolibriWeights> w_;
     std::unique_ptr<kolibri::KolibriRunner> run_;
     CudaVramTicker vram_tick_;
+    backend::ScratchLoan loan_;
     backend::PassCosts pass_costs_{};
     backend::Info info_;
     backend::Stats stats_;

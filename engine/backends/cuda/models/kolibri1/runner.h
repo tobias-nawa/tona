@@ -149,6 +149,9 @@ public:
     bool host_reads_idle() const {
         return cudaStreamQuery(stream_.get()) == cudaSuccess && (!offload_ || offload_->copies_idle());
     }
+    void evict_layers(int first, int count) {
+        if (offload_) offload_->evict_layers(first, count);
+    }
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
