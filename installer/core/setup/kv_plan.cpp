@@ -484,14 +484,16 @@ std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s
                                 ctx / 1024, agents, agents == 1 ? "agent" : "agents")});
     if (const std::string t = second_chat_note(backend, s); !t.empty()) n.push_back({false, t});
     const int most = kv_max_agents(backend, s.model);
-    if (agents < most && ctx >= kContextFloor) {
-        const double each = vram_ctx_max(backend, s, agents + 1);
+    // One cache for all chats (Inkling, Ministral): another agent costs no context, so the hint stays out
+    Settings more = s;
+    more.seqs = agents + 1;
+    const double each = engine_plans(s.model) ? kv_expected_ctx(backend, more) : vram_ctx_max(backend, s, agents + 1);
+    if (agents < most && ctx >= kContextFloor && (each < ctx || !engine_plans(s.model)))
         n.push_back(
             {false, std::format("{} agents would each get about {}K{}; set the agents in the setup to change it "
                                 "(a card with more memory holds more)",
                                 agents + 1, static_cast<int>(each / 1024),
                                 each < kAgentContextMin ? ", too little for a coding agent" : "")});
-    }
     return n;
 }
 
