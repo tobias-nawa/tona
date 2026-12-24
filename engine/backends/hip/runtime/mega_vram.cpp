@@ -39,6 +39,7 @@ void log_governor_rebase(int64_t free_bytes) {
 
 bool Mega::vram_tick() {
     loan_.check_pass();  // every pass and every prefill group starts here: none while the image encoder holds slots
+    pin_tier_.tick(*this);
     ElasticPool& P = elastic_;
     const bool elastic_active = P.on() && P.governing();
     if (!vram_tick_should_poll(elastic_active, env::flag("TONA_DETERMINISTIC"))) return false;

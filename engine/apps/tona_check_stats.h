@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -64,6 +66,15 @@ inline std::string interval_text(const std::vector<double>& d, bool strict = fal
     const auto [lo, hi] = block_interval(d);
     std::snprintf(buf, sizeof buf, "95%% interval over %zu blocks of 64 tokens [%+.5f, %+.5f]", nb, lo, hi);
     return buf;
+}
+
+// The prompt argument "@FILE" reads the text from FILE: a command-line argument is limited to 128 KiB, about 35,000
+// tokens of code, and the long-context checks need 60,000 to 100,000
+inline std::string read_prompt_arg(const std::string& arg) {
+    if (arg.empty() || arg[0] != '@') return arg;
+    std::ifstream f(arg.substr(1), std::ios::binary);
+    if (!f) throw std::runtime_error("cannot read " + arg.substr(1));
+    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
 }
 
 // TONA_CHECK_NLL=FILE: one line "pos nll" per prefilled position, the input of scripts/nll-pair.py, so two settings of

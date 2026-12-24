@@ -382,7 +382,7 @@ int Generator::choose_slot(const std::vector<int32_t>& prompt, const std::vector
         return !p.empty() && p.size() <= prompt.size() && std::equal(p.begin(), p.end(), prompt.begin()) ? p.size() : 0;
     };
     for (int s = 0; s < backend_.seqs(); s++) {
-        if (std::find(busy.begin(), busy.end(), s) != busy.end()) continue;
+        if (std::find(busy.begin(), busy.end(), s) != busy.end() || avail_.failed(s)) continue;
         size_t len = 0;
         bool empty = true;
         if (backend_.slot_active(s)) {
@@ -398,9 +398,11 @@ int Generator::choose_slot(const std::vector<int32_t>& prompt, const std::vector
 }
 
 void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
-    const int best = choose_slot(prompt, busy);
+    if (busy.empty()) avail_.retry_all();
+    int best = choose_slot(prompt, busy);
+    while (best >= 0 && !avail_.activate(backend_, best)) best = choose_slot(prompt, busy);
+    if (best < 0 && avail_.any_failed(backend_.seqs())) throw SlotUnavailable();
     if (best < 0) throw std::runtime_error("no free slot");
-    backend_.use_slot(best);
     slot_used_[best] = ++clock_;
     chat.adopt(best);
     // Before the request starts: the prompt and the first block must fit into the KV the backend can still allocate

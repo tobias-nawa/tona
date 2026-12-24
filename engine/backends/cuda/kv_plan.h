@@ -9,9 +9,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <functional>
 
 #include "backends/cuda/plan.h"
 #include "core/memory/kv_place.h"
+#include "core/memory/second_chat.h"
+#include "models/context_floors.h"
 
 namespace tona::cuda {
 
@@ -30,6 +34,7 @@ struct KvPlanOptions {
     KvSplitMode mode = KvSplitMode::kAuto;
     double vram_gb = -1.0;       // TONA_KV_VRAM_GB: the VRAM of the cache in GB (>= 0 sets the budget)
     bool int8 = kKvInt8Default;  // TONA_KV_FORMAT=int8|f16
+    int64_t hot_cells = -1;      // cells of every layer in VRAM, by the cache rule (ornith_cache.h); < 0: by the policy
 };
 
 inline OffloadPlan& base_of(OffloadPlan& p) { return p; }
@@ -60,7 +65,7 @@ inline size_t kv_cold_ram_budget(const OffloadLimits& lim) {
 // expert pinning may use. Returns the pinned bytes of the cold cells.
 inline size_t limits_for_head(const KvShape& sh, const OffloadLimits& lim, int64_t hot, size_t ram,
                               OffloadLimits& out) {
-    const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
+    constexpr size_t seqs = 1;  // the cold cells are the first conversation's: the others start in the hot head
     const backend::KvLayout lay{sh.n_main, 0, lim.max_ctx, sh.row};
     out = lim;
     out.kv_hot = hot;
@@ -69,6 +74,16 @@ inline size_t limits_for_head(const KvShape& sh, const OffloadLimits& lim, int64
     out.free_ram_bytes = saturating_sub(lim.free_ram_bytes, cold);
     if (lim.ram_cap_bytes > 0) out.ram_cap_bytes = std::max<size_t>(1, saturating_sub(lim.ram_cap_bytes, cold));
     return cold;
+}
+
+// Whether the cache is split at all: forced by a setting or by the cache rule's head (a head that holds the whole
+// context is no split), or because the whole cache does not fit, or because it leaves the experts fewer slots than a
+// token uses
+inline bool wants_split(const KvShape& sh, const OffloadPlan& wb, const OffloadLimits& lim, const KvPlanOptions& opt) {
+    if (opt.hot_cells >= lim.max_ctx) return false;
+    const bool forced = opt.mode == KvSplitMode::kAlways || opt.vram_gb >= 0.0 || opt.hot_cells >= 0;
+    const bool starved = sh.min_slots > 0 && !wb.resident && wb.slots_per_layer < sh.min_slots;
+    return !wb.dense_fits || forced || starved;
 }
 
 }  // namespace detail
@@ -82,12 +97,9 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
     Plan whole = plan_fn(lim);
     const OffloadPlan& wb = base_of(whole);
     if (opt.mode == KvSplitMode::kOff || sh.n_main == 0 || lim.max_ctx <= 0) return whole;
-    const bool forced = opt.mode == KvSplitMode::kAlways || opt.vram_gb >= 0.0;
-    // A cache that fits whole but leaves the experts fewer slots than a token uses is split as well: the experts first
-    const bool starved = sh.min_slots > 0 && !wb.resident && wb.slots_per_layer < sh.min_slots;
-    if (wb.dense_fits && !forced && !starved) return whole;
+    if (!detail::wants_split(sh, wb, lim, opt)) return whole;
 
-    const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
+    constexpr size_t seqs = 1;  // one conversation at the full context (core/memory/seq_kv_terms.h)
     const backend::KvLayout lay{sh.n_main, sh.n_mtp, lim.max_ctx, sh.row, sh.mtp_row};
     const size_t budget =
         opt.vram_gb >= 0.0
@@ -97,7 +109,7 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
     // The MTP buffers never go to RAM on CUDA (plan_offload_vram counts them in the fixed VRAM): a budget below them
     // leaves no head, instead of a head that takes the whole budget with the MTP buffers allocated on top of it
     const backend::KvSplit split = backend::KvSplit::plan(lay, budget);
-    int64_t hot = split.mtp_host ? 0 : split.hot;
+    int64_t hot = opt.hot_cells >= 0 ? opt.hot_cells / 256 * 256 : (split.mtp_host ? 0 : split.hot);
     const size_t ram = detail::kv_cold_ram_budget(lim);
     for (int round = 0; round < 3; ++round) {
         OffloadLimits head;
@@ -115,12 +127,37 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
     return whole;
 }
 
+// The cells each further conversation reserves (lim.seq_step): the first KV step if a lone chat stays inside the loss
+// budget with it, else half, else none and the others take turns (core/memory/second_chat.h). Logs which case holds.
+// plan_fn(limits) is the model's own planner; step_ms is its price by slots, null while no curve is measured.
+template <class PlanFn>
+backend::SecondChat choose_seq_step(OffloadLimits& lim, PlanFn&& plan_fn, const std::function<double(int)>& step_ms,
+                                    double budget, bool log = true) {
+    if (lim.seqs <= 1) return {lim.seq_step};
+    // A reserve that moves the lone chat's KV off the card (a split the lone chat would not have) is no reserve: the
+    // lone chat keeps the placement it has alone
+    int64_t hot_alone = -1;
+    const auto slots_of = [&](int64_t step) {
+        OffloadLimits l = lim;
+        l.seq_step = step;
+        auto p = plan_fn(l);
+        const OffloadPlan& b = base_of(p);
+        if (step == 0) hot_alone = b.kv_hot;
+        return b.dense_fits && b.kv_hot == hot_alone ? b.slots_per_layer : 0;
+    };
+    const backend::SecondChat c = backend::choose_second_chat(slots_of, step_ms, budget, lim.seq_step);
+    lim.seq_step = c.step;
+    if (log)
+        std::fprintf(stderr, "second chat: %s (reserve %lld cells; a lone chat keeps %d of %d slots per layer)\n",
+                     backend::second_chat_text(c), static_cast<long long>(c.step), slots_of(c.step), slots_of(0));
+    return c;
+}
+
 // The Ornith family (qwen35moe): attention layers of equal rows, an MTP layer per sequence
 inline OffloadPlan plan_offload_vram_split(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
                                            const OffloadLimits& lim, const KvPlanOptions& opt = {}) {
-    const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
-    const KvShape sh{static_cast<size_t>(sl.n_attn) * seqs,
-                     (lim.enable_mtp && wp.mtp > 0) ? seqs : 0,
+    const KvShape sh{static_cast<size_t>(sl.n_attn),
+                     (lim.enable_mtp && wp.mtp > 0) ? size_t{1} : 0,
                      sl.kv_k_one() + sl.kv_v_one(),
                      sl.kv_row(),
                      2 * sl.kv_half_one,

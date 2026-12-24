@@ -5,6 +5,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <stdexcept>
 #include <string>
@@ -93,7 +94,7 @@ inline bool ik_keep_fp8(const IkVramBudget& b, const tona::inkling::VramBudget& 
 // The planner of HIP (models/inkling/vram_plan.h) decides context and expert placement, so both backends give the same
 // plan at the same free memory: all experts in VRAM when they fit with the wanted context, else the offload when it
 // holds more context. CUDA keeps its 2048-position floor and its host-mapping checks.
-inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
+inline IkVramPlan plan_ik_vram_at(const IkVramBudget& b) {
     constexpr int64_t kMinCtx = 2048;
     const int64_t base = b.dense_weights + b.state_and_work + b.drafter_vram;
     const int64_t room = b.free_vram - b.reserve - base;
@@ -148,6 +149,39 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
             std::move(p.vram_experts),
             fp8,
             ring_parts};
+}
+
+// The same plan, with one more rule for "auto": what a request of N positions gets is never less than N when a request
+// of the native context gets N or more. The ring of the host experts is sized for the bytes the cache and the ring
+// share, and those are zero where the context is at its request, so a request that is met can plan a larger ring than
+// the larger request did; the plan of the larger request holds at the smaller context too (the cache only needs less),
+// so it stands.
+inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
+    const auto bigger = [&](const std::exception_ptr& refusal) {
+        IkVramBudget top = b;
+        top.wanted_ctx = 0;  // the native context
+        IkVramPlan t = plan_ik_vram_at(top);
+        if (t.max_ctx < b.wanted_ctx) {
+            if (refusal) std::rethrow_exception(refusal);
+            throw std::logic_error("no larger plan");
+        }
+        t.max_ctx = b.wanted_ctx;
+        return t;
+    };
+    if (!b.auto_ctx || b.wanted_ctx <= 0) return plan_ik_vram_at(b);
+    std::exception_ptr refusal;
+    try {
+        IkVramPlan p = plan_ik_vram_at(b);
+        if (p.max_ctx >= b.wanted_ctx) return p;
+        try {
+            return bigger(nullptr);
+        } catch (const std::logic_error&) {
+            return p;
+        }
+    } catch (const std::runtime_error&) {
+        refusal = std::current_exception();
+    }
+    return bigger(refusal);
 }
 
 // Per-call token stride of IkCudaBackend::prefill(). Under TONA_DETERMINISTIC=1 without NLL, stay in narrow passes

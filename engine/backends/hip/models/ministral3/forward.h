@@ -15,6 +15,7 @@
 #include "backends/hip/kernels/matvec/matvec.h"
 #include "models/ministral3/kv_format.h"
 #include "models/ministral3/ministral3.h"
+#include "models/ministral3/vram_geometry.h"
 
 namespace tona::gpu::ministral3 {
 
@@ -83,19 +84,17 @@ public:
     tona::kv8::StateFormat kv_state_format() const { return kv_fmt_; }
     tona::kv8::RowFormat kv_row_format() const { return tona::kv8::row_format_of(kv_fmt_); }
     void rope_and_store(uint32_t l, int n, int64_t pos, const int64_t* pos_dev);
+    static tona::ministral3::BufferShape shape_of(const Mistral3Hparams& h) {
+        return {h.d, h.n_head, h.n_head_kv, h.head_dim, h.d_ff, h.n_rot, h.n_layer, h.vocab};
+    }
     static size_t fp8_weight_scratch_bytes(const Mistral3Hparams& h) {
-        const size_t qd = (size_t)h.n_head * h.head_dim;
-        const size_t kvd = (size_t)h.n_head_kv * h.head_dim;
-        return std::max<size_t>({(size_t)h.d * h.d_ff, (size_t)h.d * qd, (size_t)h.d * 2 * kvd});
+        return (size_t)tona::ministral3::hip_fp8_weight_scratch_bytes(shape_of(h));
     }
     static size_t scratch_per_token_bytes(const Mistral3Hparams& h, bool fp8) {
-        const size_t qd = (size_t)h.n_head * h.head_dim;
-        const size_t kvd = (size_t)h.n_head_kv * h.head_dim;
-        const size_t max_in = std::max<size_t>({h.d, qd, h.d_ff});
-        return (2 * h.d + qd + 2 * kvd + 2 * h.d_ff) * 4 + max_in * (sizeof(_Float16) + (fp8 ? 1 : 0)) + (fp8 ? 4 : 0);
+        return (size_t)tona::ministral3::hip_scratch_per_token_bytes(shape_of(h), fp8);
     }
     static size_t scratch_bytes(const Mistral3Hparams& h, int chunk, bool fp8) {
-        return (size_t)std::max(1, chunk) * scratch_per_token_bytes(h, fp8) + (fp8 ? fp8_weight_scratch_bytes(h) : 0);
+        return (size_t)tona::ministral3::hip_scratch_bytes(shape_of(h), chunk, fp8);
     }
 
 private:

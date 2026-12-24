@@ -28,9 +28,11 @@ struct Start {
     int64_t mapped;  // the weights file
     mt::CtxCost cost;
 };
-// research/measurements/2026-12-24-mac-auto-context.md, trial builds
-constexpr Start kStarts[] = {{"ornith-1.5-35b-a3b", 21703000000, {972000000, 22528}},
-                             {"nemotron-bolt-74b-a9b-24gb", 22010000000, {1406000000, 8192}}};
+// research/measurements/2026-12-24-mac-auto-context.md, trial builds with the F16 cache; the bytes per position of the
+// int8 planes are the planes alone (backends/metal/kv_q8.h), as the F16 trial matched the F16 planes to the byte:
+// Ornith 10 layers and the MTP layer, Bolt 8 layers, 2 planes of 2 KV heads of hd * 9 / 8 bytes
+constexpr Start kStarts[] = {{"ornith-1.5-35b-a3b", 21703000000, {972000000, 11 * 2 * 2 * 256 * 9 / 8}},
+                             {"nemotron-bolt-74b-a9b-24gb", 22010000000, {1406000000, 8 * 2 * 2 * 128 * 9 / 8}}};
 
 in::Hardware mac(double ram_gib) {
     in::Hardware h;

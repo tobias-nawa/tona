@@ -32,6 +32,7 @@ import dataclasses
 import math
 import os
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -61,6 +62,12 @@ NOISE_FACTOR = 2
 PREFILL_RECORDED = {"coder": 0.313}
 # A fault must show at this multiple of the float rounding bound (the 1% faults seen are 10^4 times above it)
 FAULT_FACTOR = 100
+# The prefill layer check: the test fault of the prefill attention scale; the layers of a clean run stay within
+# PREFILL_EVEN times the floor (Ornith mini: 0.94 to 1.05 of it), the layers a 1.1 scale moves rise by PREFILL_LIFT
+# (1.6 and 1.5 on the Ornith mini)
+PREFILL_ATTN_FAULT = 1.1
+PREFILL_EVEN = 1.25
+PREFILL_LIFT = 1.3
 CALIBRATION_PROMPTS = (
     *mini_token_check.PROMPTS,
     "Explain in three sentences why the sky is blue.",
@@ -220,10 +227,60 @@ def check_tap_layers(a: argparse.Namespace, model: str) -> tuple[int, str]:
     return (0 if not over and caught else 1), text
 
 
+def prefill_layers(exe: str, model: str, attn_scale: float | None, tmp: str) -> dict[int, float]:
+    """Median deviation per layer of tona-check --layers prefill: the prompt goes through the card's prefill, the oracle
+    takes the card's residual of each token as the input of every layer. `attn_scale` is the test fault of the card's
+    prefill attention (TONA_TAP_FAULT_ATTN_SCALE, honored only with the tap file)."""
+    tap = os.path.join(tmp, "tap-prefill.bin")
+    env = dict(os.environ, TONA_TAP_OUT=tap, TONA_MEGA_HC_BF16="1", TONA_DETERMINISTIC="1")
+    if attn_scale is not None:
+        env["TONA_TAP_FAULT_ATTN_SCALE"] = str(attn_scale)
+    if os.path.exists(tap):
+        os.remove(tap)
+    cmd = [exe, model, PROMPT, "--backend", "hip", "-n", "0", "--layers", "prefill"]
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    text = r.stdout + r.stderr
+    if r.returncode or not LAYER_WIDTH.search(text):
+        raise RuntimeError("tona-check --layers prefill failed: " + text.strip()[-300:])
+    return {int(m[1]): float(m[2]) for m in LAYER_LINE.finditer(text)}
+
+
+def prefill_verdict(clean: dict[int, float], faulty: dict[int, float], linear: list[int]) -> tuple[bool, str]:
+    """(ok, text): a clean run is even over the layers, and the fault lifts layers that have no linear mixer only."""
+    floor = statistics.median(clean[k] for k in linear if k in clean)
+    uneven = [k for k in clean if clean[k] > PREFILL_EVEN * floor]
+    moved = [k for k in clean if k in faulty and faulty[k] > PREFILL_LIFT * clean[k]]
+    wrong = [k for k in moved if k in linear]
+    ok = not uneven and not wrong and bool(moved)
+    text = (
+        f"prefill layer check ({'ok' if ok else 'FAILED'}): floor {floor:.1e}, "
+        f"worst layer {max(clean.values()) / floor:.2f} times it"
+        f"{', layers ' + str(uneven) + ' above ' + str(PREFILL_EVEN) if uneven else ''}; "
+        f"an attention scale of {PREFILL_ATTN_FAULT} lifts layers {moved} by more than {PREFILL_LIFT}"
+        f"{', among them linear layers ' + str(wrong) if wrong else ''}"
+    )
+    return ok, text
+
+
+def check_prefill_layers(a: argparse.Namespace, model: str) -> tuple[int, str]:
+    """The layers of the prompt through the prefill against the oracle. The 8-bit prefill matrices put the same relative
+    deviation on every layer of a mini (the floor, the median over the layers with a linear mixer); a prefill attention
+    scale of 1.1 must lift at least one layer above the floor by PREFILL_LIFT and no layer with a linear mixer."""
+    linear = linear_layers(gguf_info.read_gguf(model)["kv"])
+    with tempfile.TemporaryDirectory(dir=a.build) as tmp:
+        exe = os.path.join(a.build, "tona-check")
+        clean = prefill_layers(exe, model, None, tmp)
+        faulty = prefill_layers(exe, model, PREFILL_ATTN_FAULT, tmp)
+    ok, text = prefill_verdict(clean, faulty, linear)
+    return (0 if ok else 1), text
+
+
 def layer_check(a: argparse.Namespace, model_id: str, model: str) -> tuple[int, str]:
     """(failures, text) of the layer check of a model on the backend; a model without one says so."""
     if model_id in TAP_LAYERS.get(a.backend, ()):
-        return check_tap_layers(a, model)
+        failed, line = check_tap_layers(a, model)
+        failed_pf, line_pf = check_prefill_layers(a, model)
+        return failed + failed_pf, line + "; " + line_pf
     if a.backend == "hip" and model_id == "inkling":
         return check_inkling(a, model)
     program = LAYER_PROGRAMS.get(a.backend, {}).get(model_id)

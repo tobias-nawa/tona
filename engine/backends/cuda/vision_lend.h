@@ -15,6 +15,13 @@
 
 namespace tona::cuda {
 
+// The limits the cache rule plans with: the whole encoder kept free, since the loan is known only after the plan (on a
+// card where the loan is granted the rule can give up a little context for it)
+inline OffloadLimits with_vision_reserved(OffloadLimits lim, const backend::CreateOptions& o) {
+    lim.reserve_vram += static_cast<size_t>(std::max<int64_t>(o.vision_vram_bytes, 0));
+    return lim;
+}
+
 template <class Plan>
 struct VisionPlan {
     Plan op;

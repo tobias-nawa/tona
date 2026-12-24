@@ -6,9 +6,11 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/cache_rule/ornith_cache.h"
 #include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/host_read.h"
 #include "backends/cuda/kv_env.h"
 #include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/kv_plan.h"
@@ -26,6 +28,7 @@
 #include "core/memory/budget.h"
 #include "core/memory/kv_pool.h"
 #include "models/model_registry.h"
+#include "models/qwen35moe/miss_curve_data.h"
 
 namespace tona::cuda {
 
@@ -58,6 +61,39 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     return lim;
 }
 
+// The plan with the image encoder beside the model: kept free only where the arena of the borrowed layers cannot take
+// it. The second chat is decided inside, on the limits of each try.
+VisionPlan<OffloadPlan> plan_with_images(const Qwen35MoeModel& m, const SeqLayout& sl, const KvPlanOptions& kv_opt,
+                                         const OffloadLimits& lim, const backend::CreateOptions& o) {
+    const auto plan_fn = [&](const OffloadLimits& l) {
+        return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt);
+    };
+    return plan_with_vision<OffloadPlan>(
+        lim, o,
+        [&](OffloadLimits& l) {
+            choose_seq_step(l, plan_fn, nullptr, kContextLossShare);
+            return plan_lowering_ctx(l, plan_fn, [](const OffloadPlan& p) { return p.dense_fits; });
+        },
+        [&](const OffloadPlan& p) { return borrow_arena_min_bytes(p, m.plan().expert_bytes); });
+}
+
+// Where the KV cells lie and, with the context on auto (TONA_CTX_AUTO), how far it goes (ornith_cache.h); the rates are
+// this card's: its memory bandwidth and the rate its kernels read mapped host memory at, measured once
+void apply_cache_rule(const Qwen35MoeModel& m, const DeviceInfo& dev, const SeqLayout& sl, OffloadLimits& lim,
+                      KvPlanOptions& opt) {
+    if (dev.integrated) return;
+    const WeightPlan wp = m.plan();
+    OrnithCacheInput in;
+    in.weights = &wp, in.hp = &m.hp(), in.layout = &sl, in.limits = lim, in.options = opt;
+    in.step =
+        ornith_step_shape(wp, m.hp(), sl.kv_row(), dev.bw_gbps * 1e9, host_read_bytes_per_s(), host_copy_bytes_per_s());
+    in.curve = qwen35moe::kOrnithMissCurve;
+    const bool ctx_auto = env::integer("TONA_CTX_AUTO", 0) != 0;
+    const int64_t asked = lim.max_ctx;
+    if (!ornith_apply(in, ctx_auto, lim, opt)) return;
+    log_cache_choice(asked, lim, opt);
+}
+
 class CudaBackend final : public backend::Backend {
 public:
     CudaBackend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
@@ -70,24 +106,20 @@ public:
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();
-        const KvPlanOptions kv_opt =
-            kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
+        KvPlanOptions kv_opt = kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
         const SeqLayout sl = compute_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
-        const auto vp = plan_with_vision<OffloadPlan>(
-            lim, o,
-            [&](OffloadLimits& l) {
-                return plan_lowering_ctx(
-                    l, [&](const OffloadLimits& x) { return plan_offload_vram_split(m.plan(), m.hp(), sl, x, kv_opt); },
-                    [](const OffloadPlan& p) { return p.dense_fits; });
-            },
-            [&](const OffloadPlan& p) { return borrow_arena_min_bytes(p, m.plan().expert_bytes); });
+        OffloadLimits rule_lim = with_vision_reserved(lim, o);
+        apply_cache_rule(m, dev_, sl, rule_lim, kv_opt);
+        lim.max_ctx = rule_lim.max_ctx;
+        const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
+        const auto vp = plan_with_images(m, sl, kv_opt, lim, o);
         const OffloadPlan& op = vp.op;
         lim = vp.lim;
         loan_.allow(vp.lend);
-        note_lowered_ctx("CUDA backend", o.max_ctx, lim.max_ctx, seqs);
+        note_lowered_ctx("CUDA backend", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
         if (!op.dense_fits) {
@@ -100,6 +132,7 @@ public:
             cudaMemGetInfo(&f, &t);
             return f;
         };
+        op.profile_path = o.profile_path;
         w_ = std::make_unique<Weights>(m, op);
         vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<Runner>(dev_, *w_, m,
@@ -193,6 +226,11 @@ public:
     }
 
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_->kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
+    }
     void reset() override {
         run_->reset();
         sync_kv_pool();
@@ -230,7 +268,16 @@ public:
 
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
-    void use_slot(int s) override { run_->use_slot(s); }
+    void use_slot(int s) override {
+        run_->use_slot(s);
+        sync_kv_pool();
+    }
+    bool slot_active(int s) const override { return run_->slot_active(s); }
+    bool deactivate_slot(int s) override {
+        if (!run_->deactivate_slot(s)) return false;
+        sync_kv_pool();
+        return true;
+    }
     bool vram_tick() override {
         const bool active = vram_tick_.tick(info_.vram_bytes, run_->stream());
         if (active) {
@@ -317,7 +364,8 @@ private:
     }
 
     void sync_kv_pool() {
-        for (int s = 0; s < run_->seqs(); ++s) kv_pool_.set_slot_state(s, true, run_->slot_kv_bytes(s), 0);
+        for (int s = 0; s < run_->seqs(); ++s)
+            kv_pool_.set_slot_state(s, run_->slot_active(s), run_->slot_kv_bytes(s), 0);
     }
 
     DeviceInfo dev_;

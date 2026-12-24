@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -31,11 +32,17 @@ int64_t fit_context(const Mistral3Model& m, int64_t wanted) {
         free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
     const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), total);
     const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, free_b, 0);
-    const int64_t scratch = (int64_t)Forward::scratch_bytes(m.hp(), 512, true);
+    const int64_t scratch = (int64_t)Forward::scratch_bytes(m.hp(), (int)tona::ministral3::kHipPlanChunk, true);
     const int64_t fixed = (int64_t)Forward::weight_bytes(m) + scratch + reserve;
     const int64_t avail = free_vram - fixed;
     const int64_t row = (int64_t)Forward::kv_row_bytes(m.hp());
     const int64_t fit = avail > 0 ? avail / row : 0;
+    std::fprintf(
+        stderr,
+        "ministral3: %.0f MiB free after the runtime, reserve %.0f MiB, weights %.0f MiB, work buffers %.0f MiB, "
+        "%lld B per position: %lld positions fit\n",
+        (double)free_vram / 1048576.0, (double)reserve / 1048576.0, (double)Forward::weight_bytes(m) / 1048576.0,
+        (double)scratch / 1048576.0, (long long)row, (long long)fit);
     if (fit < 256) {
         backend::MemoryRefusal r;
         r.model = "Ministral 3";

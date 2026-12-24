@@ -181,23 +181,21 @@ inline size_t slot_init_vram_bytes(const std::vector<SlotBuf>& bufs) {
     return bytes;
 }
 
-// VRAM bytes deferred by slots that are currently Cold.
+// VRAM bytes that slots currently Cold commit when they start: their state and first steps, not their full ceiling.
 inline size_t cold_slot_vram_bytes(const std::vector<SlotBuf>& bufs, const SlotTable& table) {
     const int cold = table.seqs() - table.active_count();
-    return cold > 0 ? (size_t)cold * slot_vram_bytes(bufs) : 0;
+    return cold > 0 ? (size_t)cold * slot_init_vram_bytes(bufs) : 0;
 }
 
-// Total uncommitted VRAM across all slots up to max_ctx: active slots' uncommitted VMM growth plus cold slots' full
-// ceiling. Reserved out of immovable expert slots (or placed into elastic generations when TONA_VRAM_GOVERNOR=1).
+// VRAM the plan keeps out of the immovable expert slots: the first conversation's uncommitted growth up to the full
+// context, plus what each further conversation commits when it starts. Those grow later out of the free memory and
+// take turns when it is gone (core/memory/seq_kv_terms.h), so a second conversation costs no expert slots.
 inline size_t deferred_vram_bytes(const std::vector<SlotBuf>& bufs, const SlotTable& table) {
     size_t bytes = cold_slot_vram_bytes(bufs, table);
-    for (int s = 0; s < table.seqs() && s < SMAX; s++) {
-        if (!table.is_active(s)) continue;
-        for (const SlotBuf& b : bufs) {
-            if (b.host[0]) continue;
-            const size_t cur = b.active_bytes(s);
-            if (b.bytes > cur) bytes += b.bytes - cur;
-        }
+    for (const SlotBuf& b : bufs) {
+        if (b.host[0] || !table.is_active(0)) continue;
+        const size_t cur = b.active_bytes(0);
+        if (b.bytes > cur) bytes += b.bytes - cur;
     }
     return bytes;
 }

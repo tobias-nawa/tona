@@ -247,6 +247,15 @@ void Mega::ensure_kv_capacity(int s, int64_t needed_pos) {
     sync_kv_pool();
 }
 
+bool Mega::kv_reserve(int64_t positions) {
+    const int s = cur_slot_;
+    const auto fits = [&] {
+        const GrowthPlan plan = scan_growth(seq_bufs_, kv_vmm_, s, positions);
+        return !plan.need_host && plan.vmm_need == 0;
+    };
+    return backend::kv_try_reserve(fits, [&] { ensure_kv_capacity(s, positions); });
+}
+
 void Mega::shrink_slot_kv(int s) {
     if (!slot_table_.is_active(s)) return;
     const ShrinkPlan plan = scan_shrink(seq_bufs_, kv_vmm_, s);

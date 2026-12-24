@@ -31,7 +31,10 @@ public:
         if (lent_) throw std::logic_error("backend: a pass while the image encoder holds the borrowed arena");
     }
     struct Prefill {
-        explicit Prefill(ScratchLoan& l) : l_(l) { ++l_.prefilling_; }
+        explicit Prefill(ScratchLoan& l) : l_(l) {
+            l_.check_pass();  // before anything of the prefill moves memory
+            ++l_.prefilling_;
+        }
         ~Prefill() { --l_.prefilling_; }
         Prefill(const Prefill&) = delete;
         Prefill& operator=(const Prefill&) = delete;

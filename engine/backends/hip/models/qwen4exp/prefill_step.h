@@ -35,6 +35,7 @@ private:
 
     void embed_chunk(int j);
     void feature_taps(uint32_t l);
+    void tap_layer(uint32_t l);
     void ple_step();
     bool qsa_layer(const PfLayer& F, bool tail);
     void select_blocks(const PfLayer& F, const QsaBufs& b);

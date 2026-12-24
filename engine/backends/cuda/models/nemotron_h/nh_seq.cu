@@ -8,6 +8,7 @@
 #include "backends/cuda/attn_calib.h"
 #include "backends/cuda/kernels/attn.h"
 #include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv_realloc.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/models/nemotron_h/nh_seq.h"
 #include "backends/cuda/offload_split.h"
@@ -63,6 +64,45 @@ void nh_fill_cpu_weights(const int* ids, const float* ew, const std::vector<int>
 
 }  // namespace
 
+// The attention layers of one model have the same cell size; the steps need that (one size per growth)
+bool nh_kv_steps(const NhSeqLayout& l) {
+    return l.n_attn > 0 &&
+           std::all_of(l.kv_k_cell.begin(), l.kv_k_cell.end(), [&](size_t c) { return c == l.kv_k_cell[0]; }) &&
+           std::all_of(l.kv_v_cell.begin(), l.kv_v_cell.end(), [&](size_t c) { return c == l.kv_v_cell[0]; });
+}
+
+bool ensure_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st) {
+    if (needed_pos <= s.kv_cap || !nh_kv_steps(l)) return false;
+    const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
+    if (new_cap <= s.kv_cap) return false;
+    const int64_t live_pos = std::min(s.kv_cap, backend::live_kv_pos({s.pos, s.snap_pos, s.has_saved}));
+    const size_t cells = static_cast<size_t>(std::min(new_cap, s.kv_hot));
+    const size_t live = static_cast<size_t>(std::clamp<int64_t>(live_pos, 0, s.kv_hot));
+    const KvGrowSpec spec{l.n_attn,
+                          new_cap,
+                          cells * l.kv_k_cell[0],
+                          live * l.kv_k_cell[0],
+                          cells * l.kv_v_cell[0],
+                          live * l.kv_v_cell[0]};
+    const bool vram_grows = !s.kv_k.empty() && s.kv_k[0].bytes() < spec.new_bytes;
+    grow_kv_layers(
+        s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); },
+        [st](DevBuf& dst, const DevBuf& src, size_t bytes, bool is_k) {
+            cuda_check(cudaMemcpyAsync(dst.raw(), src.raw(), bytes, cudaMemcpyDeviceToDevice, st),
+                       is_k ? "grow nh kv_k" : "grow nh kv_v");
+            cuda_check(cudaStreamSynchronize(st), "grow nh kv sync");
+        });
+    return vram_grows;
+}
+
+bool shrink_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t max_ctx) {
+    if (!nh_kv_steps(l)) return false;
+    const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    const size_t cells = static_cast<size_t>(std::min(init_cap, s.kv_hot));
+    const KvShrinkSpec spec{init_cap, cells * l.kv_k_cell[0], cells * l.kv_v_cell[0]};
+    return shrink_kv_layers(s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); });
+}
+
 NhSeqState make_nh_seq(const NemotronHparams&, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st) {
     NhSeqState s;
     init_nh_views(s.live, layout, st);
@@ -72,8 +112,9 @@ NhSeqState make_nh_seq(const NemotronHparams&, const NhSeqLayout& layout, int64_
     s.kv_v.resize(layout.n_attn);
     s.kv_hot = std::max<int64_t>(0, layout.kv_hot);
     s.kv_row8 = layout.kv_row8;
+    s.kv_cap = nh_kv_steps(layout) ? backend::kv_step_init(max_ctx, kv_step_init_env()) : max_ctx;
     for (uint32_t i = 0; i < layout.n_attn; ++i) {
-        const size_t cells = static_cast<size_t>(std::min(max_ctx, s.kv_hot));
+        const size_t cells = static_cast<size_t>(std::min(s.kv_cap, s.kv_hot));
         s.kv_k[i].alloc(cells * layout.kv_k_cell[i]);
         s.kv_v[i].alloc(cells * layout.kv_v_cell[i]);
     }
@@ -222,6 +263,7 @@ NhOffloadEngine::NhOffloadEngine(const NhWeights& w, const NemotronHparams& h)
     for (size_t i = 0; i < nm; ++i) {
         const NhDevMoe& dm = w_.layers()[w_.moe_blocks()[i]].moe;
         caches_.emplace_back(static_cast<int>(dm.n_expert), dm.slots);
+        w_.expert_seed().seed_cache(caches_.back(), i);
     }
     const size_t B = backend::BMAX;
     work_cap_ = B * std::max<uint32_t>(1, w_.plan().max_n_used);

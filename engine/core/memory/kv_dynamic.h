@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <vector>
 
 #include "core/memory/va_ledger.h"
@@ -219,5 +220,20 @@ private:
     size_t committed_total_ = 0;
     VaLedger ledger_;
 };
+
+// Backend::kv_reserve for a KV that grows in steps: runs `grow` between passes, where a failed allocation is not an
+// error of the running pass. `fits` tells whether the wanted positions are in the KV; a throw from `grow` (out of
+// memory) is swallowed because the KV keeps what it had (kv_realloc.h, mega_kv_dyn.cpp). The caller then ends the
+// answer as "length" or refuses the request before it starts, and the conversation stays intact.
+template <class Fits, class Grow>
+bool kv_try_reserve(Fits&& fits, Grow&& grow) {
+    if (fits()) return true;
+    try {
+        grow();
+    } catch (const std::exception&) {
+        return fits();
+    }
+    return fits();
+}
 
 }  // namespace tona::backend

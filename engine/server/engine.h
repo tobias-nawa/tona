@@ -95,6 +95,8 @@ private:
     std::shared_ptr<Job> pop_slice_admit(const Job& prefilling, int best_act_prio);
     void admit_at_slice_boundary(const Job& prefilling);
     bool prefill_job(Job& j, const std::vector<int>& busy);
+    void admit_failed(Job& j, const std::exception& e, const std::vector<int>& busy);
+    void requeue_job(Job& j);  // back to the head of the queue: no slot has memory for it now
     bool prefill_failed(Job& j, const std::exception& e, bool had_slot);
     PrefillInfo prefill_with_images(Job& j);
     bool interrupted(const Job& j);

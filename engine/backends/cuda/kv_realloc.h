@@ -9,7 +9,13 @@
 #include <utility>
 #include <vector>
 
+#include "base/env.h"
+#include "core/memory/kv_dynamic.h"
+
 namespace tona::cuda {
+
+// First step of a KV that grows in steps (TONA_KV_STEP_INIT; core/memory/kv_dynamic.h)
+inline int64_t kv_step_init_env() { return env::integer("TONA_KV_STEP_INIT", backend::kDefaultKvStepInit); }
 
 // The V tensor has the size of the K tensor unless v_* says otherwise: the int8 cache keeps K and V in one row of the K
 // tensor and gives V no bytes
@@ -82,6 +88,19 @@ bool shrink_kv_layers(std::vector<Buf>& kv_k, std::vector<Buf>& kv_v, int64_t& k
     }
     kv_cap = spec.init_cap;
     return true;
+}
+
+// Grows the K and V buffers of one head that holds a whole [positions, row] F16 plane each (the MTP heads): the new
+// pair is allocated first, so a failed allocation leaves the old pair as it was
+template <typename Buf, typename AllocFn, typename CopyFn>
+void grow_kv_pair(Buf& k, Buf& v, size_t new_bytes, size_t live_bytes, AllocFn&& alloc_fn, CopyFn&& copy_fn) {
+    if (k.bytes() >= new_bytes && v.bytes() >= new_bytes) return;
+    Buf nk = alloc_fn(new_bytes);
+    Buf nv = alloc_fn(new_bytes);
+    if (live_bytes > 0 && k.raw() != nullptr) copy_fn(nk, k, live_bytes);
+    if (live_bytes > 0 && v.raw() != nullptr) copy_fn(nv, v, live_bytes);
+    k = std::move(nk);
+    v = std::move(nv);
 }
 
 }  // namespace tona::cuda

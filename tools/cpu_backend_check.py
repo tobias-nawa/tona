@@ -13,8 +13,10 @@ build is unoptimized.
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -36,6 +38,30 @@ def check(tona_check: str, model: str, model_id: str, steps: int = STEPS, prompt
     return r.returncode == 0
 
 
+def nll_only_check(tona_check: str, model: str, model_id: str) -> bool:
+    """TONA_CHECK_NLL_ONLY=SEG: the nll of every prompt token but the last of each segment, the same values for any
+    segment size (the state carries over between segments)."""
+    prompt = PROMPT * 6
+    rows = {}
+    for seg in (20, 1000):
+        out = tempfile.mkdtemp(prefix="nllonly")
+        path = os.path.join(out, "nll.txt")
+        env = dict(os.environ, OMP_NUM_THREADS="4", TONA_CHECK_NLL=path, TONA_CHECK_NLL_ONLY=str(seg))
+        cmd = [tona_check, model, prompt, "--backend", "cpu"]
+        r = subprocess.run(cmd, check=False, capture_output=True, text=True, env=env)
+        if r.returncode != 0 or not os.path.exists(path):
+            print(f"{model_id}: nll-only FAILED (segment {seg})", r.stderr.strip()[-300:], sep="\n  ")
+            return False
+        with open(path, encoding="utf-8") as f:
+            rows[seg] = {int(a): float(b) for a, b in (ln.split() for ln in f)}
+        shutil.rmtree(out)
+    split, whole = rows[20], rows[1000]
+    ok = len(whole) == max(whole) + 1 > 20 and 0 < len(split) < len(whole) and set(split) <= set(whole)
+    ok = ok and all(i % 20 != 19 for i in split) and all(abs(split[i] - whole[i]) < 1e-3 for i in split)
+    print(f"{model_id}: nll-only {'ok' if ok else 'FAILED'} ({len(split)} of {len(whole)} rows in segments of 20)")
+    return ok
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--build", default=os.path.join(make_mini_model.ROOT, "work", "build", "cpu"))
@@ -48,7 +74,8 @@ def main() -> int:
     ids = [m for m in a.only.split(",") if m in mini_token_check.MODELS]
     if not ids:
         raise SystemExit(f"--only names no mini model (known: {', '.join(mini_token_check.MODELS)})")
-    results = [check(exe, mini_token_check.build_model(m, a.models, reuse=True), m, a.steps, a.prompt) for m in ids]
+    models = {m: mini_token_check.build_model(m, a.models, reuse=True) for m in ids}
+    results = [check(exe, models[m], m, a.steps, a.prompt) and nll_only_check(exe, models[m], m) for m in ids]
     print("cpu backend check:", "identical" if all(results) else "FAILED")
     return 0 if all(results) else 1
 

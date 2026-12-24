@@ -13,6 +13,7 @@
 
 #include "backends/hip/kernels/matvec/matvec.h"
 #include "backends/hip/platform/vram_sysfs.h"
+#include "core/memory/start_terms.h"
 
 namespace tona::gpu::inkling {
 
@@ -81,7 +82,11 @@ public:
 
     // One block is a 512th of the card: the unused tail is then below 0.2 % of it, and a buffer of 1/1024 of the
     // card or more is its own allocation
-    static size_t block_bytes_for(size_t card_bytes) { return std::max<size_t>(card_bytes / 512, 4 * kSliceAlign); }
+    static size_t block_bytes_for(size_t card_bytes) {
+        return std::max<size_t>(
+            static_cast<size_t>(tona::backend::hip_arena_block_bytes(static_cast<int64_t>(card_bytes))),
+            4 * kSliceAlign);
+    }
 
 private:
     static size_t round_up(size_t v, size_t a) { return (v + a - 1) / a * a; }
