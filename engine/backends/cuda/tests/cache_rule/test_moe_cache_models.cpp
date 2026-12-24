@@ -240,12 +240,52 @@ void expect_split_start_on_16gb(const CacheChoiceInput& on) {
 // docs/backends/cuda.md); the speed promise holds all the same. `make_on` builds the input with the head's price and
 // hands it to `visit` while its model stays alive.
 using Visit = std::function<void(const CacheChoiceInput&)>;
+
+// The walk over the free memory without the shortcut of tona::backend::detail::reach_of: every point priced in full
+template <class Choose>
+HeadChoice unpruned(const CacheChoiceInput& in, Choose choose) {
+    return tona::backend::detail::best_at_or_below(
+        in, tona::backend::detail::most_agents(in), choose,
+        [](const CacheChoiceInput&, int64_t) { return tona::backend::detail::Reach::kMore; });
+}
+
+// The shortcut must give the very choice of the full walk, with the head as a variant and without, at the same point
+void expect_same_as_unpruned(const char* model, int card, int seqs, const CacheChoiceInput& on) {
+    const HeadChoice full =
+        unpruned(on, [](const CacheChoiceInput& at) { return choose_with_head(at, without_head(at), false); });
+    const HeadChoice cut = tona::backend::detail::best_at_or_below(
+        on, tona::backend::detail::most_agents(on),
+        [](const CacheChoiceInput& at) { return choose_with_head(at, without_head(at), false); },
+        [](const CacheChoiceInput& at, int64_t best) { return tona::backend::detail::reach_with_head(at, best); });
+    const HeadChoice plain_full = unpruned(on, [](const CacheChoiceInput& at) {
+        return HeadChoice{tona::backend::detail::choose_here(at), true, 0.0, 0.0, 0};
+    });
+    const HeadChoice plain_cut = tona::backend::detail::best_at_or_below(
+        on, tona::backend::detail::most_agents(on),
+        [](const CacheChoiceInput& at) {
+            return HeadChoice{tona::backend::detail::choose_here(at), true, 0.0, 0.0, 0};
+        },
+        [](const CacheChoiceInput& at, int64_t best) { return tona::backend::detail::reach_here(at, best); });
+    const auto same = [](const HeadChoice& a, const HeadChoice& b) {
+        return a.placement.ctx == b.placement.ctx && a.placement.hot == b.placement.hot &&
+               a.placement.slots == b.placement.slots && a.head == b.head && a.free_vram == b.free_vram &&
+               a.seqs == b.seqs;
+    };
+    if (!same(full, cut) || !same(plain_full, plain_cut))
+        std::printf("  SHORTCUT DIFFERS %s card %d, %d agent(s): head variant %lld vs %lld cells, plain %lld vs %lld\n",
+                    model, card, seqs, static_cast<long long>(cut.placement.ctx),
+                    static_cast<long long>(full.placement.ctx), static_cast<long long>(plain_cut.placement.ctx),
+                    static_cast<long long>(plain_full.placement.ctx));
+    EXPECT(same(full, cut));
+    EXPECT(same(plain_full, plain_cut));
+}
 void expect_head_promise(const char* model, const std::function<void(int, int, const Visit&)>& make_on) {
     int checked = 0;
     for (int card = 6000; card <= 32000; card += 1000) {
         for (int seqs = 1; seqs <= 3; ++seqs) {
             make_on(card, seqs, [&](const CacheChoiceInput& on) {
                 const HeadChoice h = choose_head_placement(on);
+                if (card % 3000 == 0) expect_same_as_unpruned(model, card, seqs, on);  // 9 cards: the full walk is slow
                 if (h.placement.slots <= 0 || h.placement.ctx <= tona::kSmallestOfferedCtx) return;
                 CacheChoiceInput at = on;
                 at.limits.max_ctx = tona::kSmallestOfferedCtx;
