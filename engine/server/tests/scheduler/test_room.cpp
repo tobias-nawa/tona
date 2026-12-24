@@ -80,6 +80,30 @@ private:
     int blocker_ = -1;
 };
 
+// The same buffer on a backend whose slots swap their device state (slot_state_swap): counts how often a pass runs on
+// another slot than the one before
+class SwapBackend : public RegionBackend {
+public:
+    using RegionBackend::RegionBackend;
+    bool slot_state_swap() const override { return swap_; }
+    void keep_one_device_state(bool on) { swap_ = on; }
+    // The second swap fails before anything moved, as a stalled copy does
+    void load_slot() override {
+        loads_++;
+        if (fail_second_ && loads_ == 2) throw std::runtime_error("swap failed");
+    }
+    bool fail_second_ = false;
+    const float* forward(const int32_t* tok, int nb) override {
+        if (slot() != last_) swaps++, last_ = slot();
+        return RegionBackend::forward(tok, nb);
+    }
+    std::atomic<int> swaps{0}, loads_{0};
+
+private:
+    bool swap_ = true;
+    int last_ = 0;
+};
+
 struct Harness {
     tona::test::TempDir dir{"room"};
     std::unique_ptr<tona::ModelBase> model;
@@ -160,6 +184,86 @@ void test_the_lower_priority_waits(Harness& h) {
     EXPECT(got_m == want_main && got_s == want_sub);
 }
 
+// Two answers on a swapping backend take turns by the turn time, not pass by pass: the shorter answer than a turn ends
+// without a swap in between, and a request of a better role takes the turn at once
+void test_turns_on_a_swapping_backend(Harness& h) {
+    const std::vector<int32_t> pa = {1, 2, 3, 4}, pb = {5, 4, 3, 2};
+    const std::string want_a = solo(h, pa, 60), want_b = solo(h, pb, 60);
+    tona::test::set_env("TONA_AUTO_PREEMPT", "1");
+    tona::test::unset_env("TONA_PREEMPT_QUANTUM_MS");
+    SwapBackend be(512);
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    auto a = make_job(pa, 60, "main"), b = make_job(pb, 60, "main");
+    eng.submit(a);
+    eng.submit(b);
+    std::string got_a, got_b;
+    std::thread ta([&] { got_a = collect(*a); }), tb([&] { got_b = collect(*b); });
+    ta.join(), tb.join();
+    EXPECT(a->error.empty() && b->error.empty());
+    EXPECT(got_a == want_a && got_b == want_b);
+    EXPECT(be.swaps.load() <= 3);  // one per answer and one back, not one per pass (about 120)
+
+    SwapBackend be2(512);
+    Generator gen2(*h.model, be2, nullptr, *h.tok, *h.chat);
+    Engine eng2(gen2, *h.tok);
+    auto sj = make_job(pa, 60, "subagent"), mj = make_job(pb, 60, "main");
+    std::atomic<bool> sent{false};
+    be2.on_forward = [&](int, int64_t pos) {
+        if (pos >= 8 && !sent.exchange(true)) eng2.submit(mj);
+    };
+    eng2.submit(sj);
+    std::string got_sub, got_main;
+    std::thread ts([&] { got_sub = collect(*sj); });
+    while (!sent.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    got_main = collect(*mj);
+    ts.join();
+    EXPECT(sj->error.empty() && mj->error.empty());
+    EXPECT(got_sub == want_a && got_main == want_b);
+}
+
+// A backend that runs both chats in one step (no state swap): the turn scheduler stays out of it, the chats still
+// alternate pass by pass as before, and each answer equals its own
+void test_no_turns_without_a_swap(Harness& h) {
+    const std::vector<int32_t> pa = {1, 2, 3, 4}, pb = {5, 4, 3, 2};
+    const std::string want_a = solo(h, pa, 60), want_b = solo(h, pb, 60);
+    tona::test::set_env("TONA_AUTO_PREEMPT", "1");
+    tona::test::unset_env("TONA_PREEMPT_QUANTUM_MS");
+    SwapBackend be(512);
+    be.keep_one_device_state(false);
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    auto a = make_job(pa, 60, "main"), b = make_job(pb, 60, "main");
+    eng.submit(a);
+    eng.submit(b);
+    std::string got_a, got_b;
+    std::thread ta([&] { got_a = collect(*a); }), tb([&] { got_b = collect(*b); });
+    ta.join(), tb.join();
+    EXPECT(a->error.empty() && b->error.empty());
+    EXPECT(got_a == want_a && got_b == want_b);
+    EXPECT(be.loads_.load() == 0);  // the turn scheduler never touched this backend
+}
+
+// A swap that fails: that chat ends without output, so it starts over, and both answers equal their own
+void test_a_failed_swap_leaves_a_defined_state(Harness& h) {
+    const std::vector<int32_t> pa = {1, 2, 3, 4}, pb = {5, 4, 3, 2};
+    const std::string want_a = solo(h, pa, 60), want_b = solo(h, pb, 60);
+    tona::test::set_env("TONA_AUTO_PREEMPT", "1");
+    tona::test::unset_env("TONA_PREEMPT_QUANTUM_MS");
+    SwapBackend be(512);
+    be.fail_second_ = true;
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    auto a = make_job(pa, 60, "main"), b = make_job(pb, 60, "main");
+    eng.submit(a);
+    eng.submit(b);
+    std::string got_a, got_b;
+    std::thread ta([&] { got_a = collect(*a); }), tb([&] { got_b = collect(*b); });
+    ta.join(), tb.join();
+    EXPECT(a->error.empty() && b->error.empty());
+    EXPECT(got_a == want_a && got_b == want_b);
+}
+
 }  // namespace
 
 int main() {
@@ -168,5 +272,8 @@ int main() {
         Harness h;
         test_two_long_conversations_share_a_small_buffer(h);
         test_the_lower_priority_waits(h);
+        test_turns_on_a_swapping_backend(h);
+        test_no_turns_without_a_swap(h);
+        test_a_failed_swap_leaves_a_defined_state(h);
     });
 }

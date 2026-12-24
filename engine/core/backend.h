@@ -85,6 +85,12 @@ public:
     // After a kv_reserve that failed: the slot whose rows are in the way (it holds the memory the current slot needs),
     // else -1. The caller may park that slot if no stream runs on it and ask again (server/generator.cpp)
     virtual int kv_blocker() const { return -1; }
+    // The slots share one set of device state that use_slot swaps through the host on the first pass of another slot
+    // (the recurrent state of Inkling: about 0.1 s). The server then runs one slot at a time in turns instead of one
+    // pass per slot, and does not interleave a prefill with the decode of another conversation.
+    virtual bool slot_state_swap() const { return false; }
+    // Makes the state of the current slot resident now instead of at its next pass, so a swap can be timed
+    virtual void load_slot() {}
     virtual void reset() = 0;            // back to position 0
     virtual void recover() { reset(); }  // after an error in a pass: make the state usable again
     virtual int64_t pos() const = 0;

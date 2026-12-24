@@ -169,6 +169,7 @@ public:
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
     // Time of the last parks and resumes (the turn of a conversation follows it, scheduler/turn_length.h)
     const SwitchMeter& switch_meter() const { return switch_meter_; }
+    SwitchMeter& switch_meter() { return switch_meter_; }
     int seqs() const { return avail_.usable(backend_.seqs()); }  // slots with storage or able to get it
     void use_slot(int s) { backend_.use_slot(s); }
     void restore_slot(int slot) noexcept;              // for scope guards: use_slot can throw, a destructor must not

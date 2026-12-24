@@ -87,6 +87,12 @@ private:
     void admit_pending();
     bool quitting() const;
     std::vector<Stream*> live_streams() const;
+    // The streams that take a pass now: all of them, or on a backend whose slots swap state (slot_state_swap) only
+    // those of the slot whose turn it is; the turn passes on by priority and the measured switch time (engine_turn.cpp)
+    std::vector<Stream*> turn_streams();
+    Act* pick_turn();
+    Act* next_turn(Act* cur);
+    int turn_slot_ = -1;
     std::vector<int> busy_slots() const;
     void step(const std::vector<Stream*>& live);
     void close(Job& j);
@@ -111,6 +117,7 @@ private:
     void record(const Job& j, double tpp);
     std::string decode_diag(const Act& a) const;
     void fail_all(const std::exception& e);
+    void fail_act(Act& a, const std::exception& e);
     void prune_cancelled_parked();
     int pick_preempt_victim(const Job& incoming) const;
     int64_t turn_ms() const;

@@ -42,7 +42,7 @@ Engine::Engine(Generator& gen, const tona::Tokenizer& tok)
       yield_ms_(tona::env::number("TONA_PREFILL_YIELD_MS", kPrefillYieldMs)),
       auto_preempt_(tona::env::integer("TONA_AUTO_PREEMPT", 1) != 0),
       slice_admit_(tona::env::integer("TONA_PREFILL_SLICE_ADMIT", 1) != 0),
-      interleave_(tona::env::integer("TONA_PREFILL_INTERLEAVE", 1) != 0),
+      interleave_(tona::env::integer("TONA_PREFILL_INTERLEAVE", 1) != 0 && !gen.backend().slot_state_swap()),
       explicit_yield_ms_(tona::env::text("TONA_PREFILL_YIELD_MS") != nullptr),
       hold_(HoldController::from_env(gen.backend())) {
     init_idle_recal();
@@ -132,7 +132,7 @@ void Engine::loop() {
         }
         if (act_.empty()) continue;
         make_room();
-        step(live_streams());
+        step(turn_streams());
     }
     stopped_idle_ = act_.empty() && prefills_.empty();
     cleanup_prefills();
@@ -142,22 +142,24 @@ void Engine::loop() {
 // After an exception in a pass: reset all involved slots; requests without output start over, the others get the error
 void Engine::fail_all(const std::exception& e) {
     fprintf(stderr, "%s Pass failed: %s\n", hms().c_str(), e.what());
-    for (auto& a : act_) {
-        gen_.use_slot(a->st->slot);
-        gen_.recover();
-        Job& j = *a->job;
-        if (j.out_tokens == 0 && !j.cancel && j.attempt++ == 0) {
-            j.live_state = 0;
-            std::lock_guard lk(mu_);
-            std::erase(cur_, a->job);
-            q_.push_front(a->job);
-        } else {
-            j.error = e.what();
-            close(j);
-        }
-        a->st->done = true, a->job.reset();
-    }
+    for (auto& a : act_) fail_act(*a, e);
     act_.clear();
+}
+
+void Engine::fail_act(Act& a, const std::exception& e) {
+    gen_.use_slot(a.st->slot);
+    gen_.recover();
+    Job& j = *a.job;
+    if (j.out_tokens == 0 && !j.cancel && j.attempt++ == 0) {
+        j.live_state = 0;
+        std::lock_guard lk(mu_);
+        std::erase(cur_, a.job);
+        q_.push_front(a.job);
+    } else {
+        j.error = e.what();
+        close(j);
+    }
+    a.st->done = true, a.job.reset();
 }
 
 // One pass over the running conversations, finish the ones that are done
@@ -219,14 +221,14 @@ void Engine::yield_slice(const Job& j, double window_ms) {
     const auto t0 = std::chrono::steady_clock::now();
     while (!act_.empty() &&
            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < until_ms)
-        step(live_streams());
+        step(turn_streams());
 }
 
 // A long prompt next to running conversations (or when another real request already waits on a multi-slot server):
 // in slices of about TONA_PREFILL_YIELD_MS (default 1000, kPrefillYieldMs), with decode and slice-boundary admission
 // in between. A truly solo prompt runs in one go so single-client layered prefill keeps full speed.
 void Engine::install_yield(const Job& j, int best_prio) {
-    if (!prefilling_slots_.empty() || yield_ms_ <= 0) return;
+    if (!prefilling_slots_.empty() || yield_ms_ <= 0 || gen_.backend().slot_state_swap()) return;
     const bool has_active = !act_.empty() && j.prio() >= best_prio;
     bool has_waiting = false;
     if (act_.empty() && slice_admit_ && !j.warm && gen_.seqs() > 1 && j.spans.empty() && j.prio() > 0) {
