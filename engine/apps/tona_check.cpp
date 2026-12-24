@@ -90,7 +90,7 @@ bool parse_mtp_option(Options& o, const std::string& a, const std::string& v) {
 Options parse(int argc, char** argv) {
     if (argc < 3)
         throw std::invalid_argument("usage: tona-check MODEL.gguf \"PROMPT\" [--backend NAME] [-n N] [--ctx N]");
-    Options o{argv[1], argv[2]};
+    Options o{argv[1], tona::check::read_prompt_arg(argv[2])};
     for (int i = 3; i + 1 < argc; i += 2) {
         const std::string a = argv[i], v = argv[i + 1];
         if (a == "--backend")
