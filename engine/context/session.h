@@ -89,6 +89,12 @@ struct Recalled {
     std::vector<uint64_t> keys;
     std::string text;
     size_t tokens = 0;
+    // Sections too long to come back whole return the passages the current request names (compact_passage.h). They are
+    // chosen again for every request: `live` lists their keys (also in `keys`), and `text` is the settled part
+    // (`settled_chars` bytes, `settled_tokens` tokens) followed by their passages.
+    std::vector<uint64_t> live;
+    size_t settled_chars = 0;
+    size_t settled_tokens = 0;
 };
 
 struct ArchiveEntry {

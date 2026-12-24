@@ -31,6 +31,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/shape.cpp
     ${CMAKE_CURRENT_LIST_DIR}/last_resort.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compact_head.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/compact_passage.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compactor.cpp
     ${CMAKE_CURRENT_LIST_DIR}/private_file.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_types.cpp
@@ -81,6 +82,10 @@ tona_unit_test(ledger_dup
 
 tona_unit_test(lookback_shape
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_shape.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(lookback_longtext
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_longtext.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
 tona_unit_test(lookback_ladder

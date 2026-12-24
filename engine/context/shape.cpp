@@ -17,9 +17,10 @@ constexpr size_t kGrowthDecayDiv = 8;
 
 }  // namespace
 
-void ShapeState::observe(size_t raw_tokens) {
-    if (last_raw > 0 && raw_tokens > last_raw) {
-        growth = std::max(raw_tokens - last_raw, growth - growth / kGrowthDecayDiv);
+void ShapeState::observe(size_t raw_tokens, size_t user_tokens) {
+    const size_t model_tokens = raw_tokens > user_tokens ? raw_tokens - user_tokens : 0;
+    if (last_raw > 0 && model_tokens > last_model) {
+        growth = std::max(model_tokens - last_model, growth - growth / kGrowthDecayDiv);
     } else {
         growth -= growth / kGrowthDecayDiv;
     }
@@ -27,6 +28,7 @@ void ShapeState::observe(size_t raw_tokens) {
     const size_t step = raw_tokens > last_raw && last_raw > 0 ? raw_tokens - last_raw : 0;
     mean_growth = mean_growth + step / kGrowthDecayDiv - mean_growth / kGrowthDecayDiv;
     last_raw = raw_tokens;
+    last_model = model_tokens;
 }
 
 Thresholds derive_thresholds(size_t eff, size_t growth, const CompactParams& p) {

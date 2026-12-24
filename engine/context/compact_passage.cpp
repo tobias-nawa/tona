@@ -1,0 +1,139 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+#include "context/compact_passage.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <numeric>
+
+namespace tona::context {
+
+namespace {
+
+// One passage is a sixteenth of the room it can fill, so that the room holds the best passages of several places of the
+// text and not one block (a room of 8,700 tokens gives passages of about 540 tokens, some thirty lines).
+constexpr size_t kPassagesPerRoom = 16;
+// The bytes per token are read from this many bytes of the text: long enough to hold prose, code and numbers alike
+constexpr size_t kSampleBytes = 16384;
+
+struct Passage {
+    std::string text;
+    double at = 0.0;  // share of the text before this passage
+};
+
+size_t content_bytes(const Message* first, size_t n) {
+    size_t b = 0;
+    for (size_t i = 0; i < n; i++) b += first[i].content.size();
+    return b;
+}
+
+double bytes_per_token(const Message* first, size_t n, const TokenCounter& count) {
+    std::string sample;
+    for (size_t i = 0; i < n && sample.size() < kSampleBytes; i++) sample += first[i].content.substr(0, kSampleBytes);
+    sample.resize(std::min(sample.size(), kSampleBytes));
+    const size_t t = sample.empty() ? 0 : count(sample);
+    return t == 0 ? 1.0 : std::max(1.0, static_cast<double>(sample.size()) / static_cast<double>(t));
+}
+
+// A cut that keeps UTF-8 sequences whole and prefers a space
+size_t safe_cut(const std::string& s, size_t from, size_t want) {
+    size_t end = std::min(s.size(), from + want);
+    if (end == s.size()) return end;
+    size_t back = end;
+    while (back > from + 1 && s[back] != ' ' && s[back] != '\n') back--;
+    if (back > from + want / 2) return back + 1;
+    while (end < s.size() && (static_cast<unsigned char>(s[end]) & 0xC0) == 0x80) end++;
+    return end;
+}
+
+std::vector<Passage> split_passages(const Message* first, size_t n, size_t target_bytes) {
+    std::vector<Passage> out;
+    const double total = static_cast<double>(std::max<size_t>(content_bytes(first, n), 1));
+    size_t seen = 0;
+    Passage cur;
+    const auto flush = [&] {
+        if (!cur.text.empty()) out.push_back(std::move(cur));
+        cur = Passage{};
+    };
+    for (size_t i = 0; i < n; i++) {
+        const std::string& s = first[i].content;
+        size_t pos = 0;
+        while (pos < s.size()) {
+            size_t eol = s.find('\n', pos);
+            eol = eol == std::string::npos ? s.size() : eol + 1;
+            if (eol - pos > target_bytes) {  // a line longer than a passage
+                flush();
+                eol = safe_cut(s, pos, target_bytes);
+            } else if (cur.text.size() + (eol - pos) > target_bytes) {
+                flush();
+            }
+            if (cur.text.empty()) cur.at = static_cast<double>(seen + pos) / total;
+            cur.text.append(s, pos, eol - pos);
+            pos = eol;
+        }
+        seen += s.size();
+        if (cur.text.size() >= target_bytes) flush();
+    }
+    flush();
+    return out;
+}
+
+}  // namespace
+
+bool exceeds_room(const Message* first, size_t n, size_t cap_tokens, const TokenCounter& count) {
+    const size_t bytes = content_bytes(first, n);
+    if (bytes <= cap_tokens) return false;
+    return static_cast<double>(bytes) / bytes_per_token(first, n, count) > static_cast<double>(cap_tokens);
+}
+
+std::string recall_passages(const Message* first, size_t n, const PassageAsk& ask, const CompactParams& p,
+                            const RecallOptions& options, const TokenCounter& count) {
+    const size_t cap_tokens = ask.cap_tokens;
+    const std::string& request = ask.request;
+    if (cap_tokens == 0) return {};
+    const double bpt = bytes_per_token(first, n, count);
+    const size_t unit = std::max<size_t>(cap_tokens / kPassagesPerRoom, 1);
+    const auto passages = split_passages(first, n, static_cast<size_t>(static_cast<double>(unit) * bpt));
+    std::vector<std::vector<std::string>> terms;
+    terms.reserve(passages.size());
+    std::vector<const std::vector<std::string>*> docs;
+    docs.reserve(passages.size());
+    for (const auto& ps : passages) {
+        const std::vector<Message> one = {{"user", ps.text, "", {}}};
+        terms.push_back(section_terms(one, 0, 1, p.recall_words));
+    }
+    for (const auto& t : terms) docs.push_back(&t);
+    RecallOptions opts = options;
+    opts.search_fallback = false;
+    opts.requests = nullptr;
+    const auto hits = recall_hits(docs, request, p.recall_cover, 2, opts);
+    if (hits.empty()) return {};
+    // Passages that cover the request far less than the best one are noise next to it
+    const double floor = hits.front().cover * p.recall_cover;
+    std::vector<size_t> chosen;
+    size_t used = 0;
+    for (const auto& h : hits) {
+        if (h.cover < floor) break;
+        const size_t t = count(passages[h.cand].text);
+        if (used + t > cap_tokens) continue;
+        used += t;
+        chosen.push_back(h.cand);
+    }
+    if (chosen.empty()) return {};
+    std::sort(chosen.begin(), chosen.end());
+    std::string out =
+        "### Earlier section (a longer text: only the passages that match the request follow; the rest of the text "
+        "exists and is not shown)\n";
+    for (const size_t c : chosen) {
+        char head[64];
+        snprintf(head, sizeof head, "[passage at %d%% of the text]\n",
+                 static_cast<int>(std::lround(passages[c].at * 100.0)));
+        out += head;
+        out += passages[c].text;
+        if (out.back() != '\n') out += '\n';
+    }
+    return out;
+}
+
+}  // namespace tona::context

@@ -58,7 +58,8 @@ struct ShapeState {
     // Message hash -> token count of the placeholder that replaces the message (frozen once chosen).
     std::unordered_map<uint64_t, size_t> masked;
     size_t last_raw = 0;     // unmasked history tokens at the previous request
-    size_t growth = 0;       // peak of the per-request growth with decay, tokens
+    size_t growth = 0;       // peak of the per-request growth with decay, tokens (what the model and its tools add)
+    size_t last_model = 0;   // history tokens at the previous request without the user's own messages
     size_t mean_growth = 0;  // running mean of the per-request growth, tokens (the cost of a turn)
     uint64_t recall_at = 0;  // hash of the message the recalled block sits before
     size_t batches = 0;      // mask batches so far
@@ -89,7 +90,9 @@ struct ShapeState {
     LadderStats ladder;  // cumulative
     ShapeStats stats() const { return {masked_total, rereads, batches, ladder}; }
     // Records the unmasked history size of the current request and updates the growth estimate.
-    void observe(size_t raw_tokens);
+    // `user_tokens` of them are the user's own messages: a pasted text arrives once and says nothing about what the
+    // next request adds, so it does not enter the growth estimate (the answers and tool outputs that repeat do).
+    void observe(size_t raw_tokens, size_t user_tokens = 0);
 };
 
 struct Thresholds {
