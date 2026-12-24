@@ -96,6 +96,20 @@ set_target_properties(test_ministral3_stop PROPERTIES RUNTIME_OUTPUT_DIRECTORY $
 add_test(NAME ministral3_stop COMMAND test_ministral3_stop)
 set_tests_properties(ministral3_metal ministral3_metal_f16 ministral3_stop PROPERTIES LABELS gpu)
 
+# The stop inside a chunk on the mini Bolt model (the model file is written by tools/make_mini_model.py into the
+# build directory by the fixture test)
+add_executable(test_bolt_stop ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_bolt_stop.cpp)
+target_include_directories(test_bolt_stop PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_bolt_stop PRIVATE tona_cpu tona_backend tona_backend_metal)
+set_target_properties(test_bolt_stop PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME bolt_stop_file
+         COMMAND python3 ${PROJECT_SOURCE_DIR}/../tools/make_mini_model.py --arch nemotron_h_moe
+                 --from-header ${PROJECT_SOURCE_DIR}/../data/mini-models/bolt.header.gguf.xz
+                 --out ${CMAKE_CURRENT_BINARY_DIR}/mini-bolt)
+add_test(NAME bolt_stop COMMAND test_bolt_stop ${CMAKE_CURRENT_BINARY_DIR}/mini-bolt/mini-bolt.gguf)
+set_tests_properties(bolt_stop_file PROPERTIES FIXTURES_SETUP mini_bolt LABELS gpu)
+set_tests_properties(bolt_stop PROPERTIES FIXTURES_REQUIRED mini_bolt LABELS gpu)
+
 add_executable(test_metal_fp16_audit ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_metal_fp16_audit.mm)
 target_include_directories(test_metal_fp16_audit PRIVATE ${PROJECT_SOURCE_DIR})
 target_compile_options(test_metal_fp16_audit PRIVATE -fobjc-arc)
