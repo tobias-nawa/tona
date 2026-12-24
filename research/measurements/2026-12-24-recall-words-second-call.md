@@ -47,12 +47,34 @@ answer in only 3 of 8 repeats. Non-deterministic run on 10 sections: summary 1.6
 106 of 200 sections with words have German words (user sample in German), but the exact match needs the model's compound to
 equal the one in the question. "below threshold" and "no shared word" are the two ways a query misses.
 
-## Cut summaries (open)
+## Cut summaries and the retry
 
-16 of 114 summaries (14%) of Ornith are cut at 1,024 tokens (26 of 228 in this run). In 14 of the 16, the loop is inside the
-text of the first `add` item; the grammar writes `add` before `section_summary`, so the summary was never written. The
-loop guard does not fire for them: its bound is 4,096 periodic tokens and these calls end at 1,024. A section with a cut
-answer gets its extractive digest; the parser reads none of the 16 as a summary, so no looped text reaches the index.
+16 of 114 summaries (14%) of Ornith are cut at 1,024 tokens (26 of 228 in the run above). In 14 of the 16 the loop is inside
+the text of the first `add` item; the grammar writes `add` before `section_summary`, so the summary was never written. The
+loop guard does not fire for them: its bound is 4,096 periodic tokens and these calls end at 1,024. Without a retry a
+section with a cut answer gets its extractive digest; the parser reads none of the 16 as a summary, so no looped text reaches
+the index. A rescue of the text before the loop was tried on the 16 recorded answers and found nothing, because no summary
+text exists in them.
+
+Decision: when a summary answer is cut or does not parse, one more call asks the same conversation for `section_summary` alone
+(`kSummaryOnlyTokens` = 60 words at 3 tokens plus 16 for the frame = 196). No ledger items come from it. Whole answers keep
+request, answer and path.
+
+Run: set 4, 6 sessions, Ornith, German sample, the same server and settings as above. 17 of 228 sections needed the retry
+(7.5%); 17 of 17 retries were whole JSON (none cut again), 1.0 s and 39 tokens on average. All 17 summaries were read against
+their section (messages and the Edit calls): each is true; the renames, test counts, failing tests and the planted values
+(beehive interval, shift length, booking limit) match the section. One is loosely worded (2/30: "rates-in-CSV note not added
+to ledger"). The 3 first sections of a session (`ledgerd` start) read as the opening goal.
+
+| Class | Without retry | With retry |
+|---|---|---|
+| xlang_en/ask, xlang_en/task | 27.8%, 16.7% | 38.9%, 16.7% |
+| role/ask, role/task | 95.2%, 59.5% | 95.2%, 59.5% |
+| xlang_de/ask, xlang_de/task | 0.0%, 0.0% | 0.0%, 0.0% |
+| false alarms none/general, none/new (30 each) | 0, 0 | 0, 0 |
+
+Changed answers where the plain search hits: 0 of 274, 16 newly answered (as without the retry). The difference in xlang_en
+between the two runs is the run to run spread of the words, not an effect of the retry.
 
 ## Test conditions
 
