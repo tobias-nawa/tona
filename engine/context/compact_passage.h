@@ -5,6 +5,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "context/compactor.h"
 #include "context/rank.h"
@@ -26,5 +27,13 @@ struct PassageAsk {
 };
 std::string recall_passages(const Message* first, size_t n, const PassageAsk& ask, const CompactParams& p,
                             const RecallOptions& options, const TokenCounter& count);
+
+// Adds to `hits` the sections with a long text that a request names together: the greedy step of recall_steps over
+// them, so that a question about three pasted texts takes each of them although none holds half of the request alone.
+// Nothing is added unless together they hold `recall_cover` of the request. `docs[i]` are the terms of candidate i and
+// `is_long[i]` tells whether it brings passages.
+void add_spread_hits(std::vector<RecallHit>& hits, const std::vector<const std::vector<std::string>*>& docs,
+                     const std::vector<bool>& is_long, const std::string& request, const CompactParams& p,
+                     const RecallOptions& options);
 
 }  // namespace tona::context

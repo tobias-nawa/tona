@@ -274,6 +274,59 @@ void test_name_beside_similar_words() {
     CHECK(quartz);
 }
 
+// Three pasted texts that hold different things and one question that names things in all of them: each text comes back
+void test_names_spread_over_three_texts() {
+    CompactParams p;
+    p.n_ctx = 131072;
+    const size_t each = p.n_ctx * 7 / 10;
+    struct Case {
+        const char* label;
+        size_t facts[3];  // facts held by each text
+        std::vector<size_t> asked;
+    };
+    const Case cases[] = {{"7/7/7", {7, 7, 7}, {}}, {"20/0/0", {20, 0, 0}, {}}, {"one each", {7, 7, 7}, {0, 7, 14}}};
+    for (const Case& k : cases) {
+        std::vector<Message> msgs;
+        for (size_t part = 0; part < 3; part++) {
+            std::string text = "Text " + std::to_string(part) + ".\n\n";
+            text += k.facts[part] ? make_text(each, k.facts[part], part * 7) : make_text(each, 0);
+            msgs.push_back({"user", text, "", {}});
+            msgs.push_back({"assistant", "Read.", "", {}});
+        }
+        std::vector<size_t> asked = k.asked;
+        const size_t all = asked.empty() ? k.facts[0] + k.facts[1] + k.facts[2] : 0;
+        for (size_t i = 0; i < all; i++) asked.push_back(i);
+        std::string q = "Compare the part numbers of the shelves";
+        for (size_t i = 0; i < asked.size(); i++) q += (i ? ", " : " ") + shelf_name(asked[i]);
+        msgs.push_back({"user", q + ".", "", {}});
+        SessionStore store(4, 6000);
+        const Compacted c = serve(store, msgs, CompactParams(p));
+        const std::string sent = sent_text(c);
+        size_t found = 0;
+        for (const size_t i : asked) found += sent.find("part number " + shelf_code(i)) != std::string::npos;
+        const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(effective_ctx(p)));
+        std::printf("names over three texts, %s: %zu of %zu found, room %zu of %zu tokens\n", k.label, found,
+                    asked.size(), c.recalled.tokens, budget);
+        CHECK(found == asked.size());
+        CHECK(c.recalled.tokens <= budget);
+    }
+}
+
+// A question that matches nothing brings nothing, also with three long texts in the chat
+void test_unrelated_question_with_three_texts() {
+    CompactParams p;
+    p.n_ctx = 131072;
+    std::vector<Message> msgs;
+    for (size_t part = 0; part < 3; part++) {
+        msgs.push_back({"user", make_text(p.n_ctx * 7 / 10, 7, part * 7), "", {}});
+        msgs.push_back({"assistant", "Read.", "", {}});
+    }
+    msgs.push_back({"user", "Which holiday traditions exist in Portugal at the end of the year?", "", {}});
+    SessionStore store(4, 6000);
+    const Compacted c = serve(store, msgs, p);
+    CHECK(c.recalled.tokens == 0);
+}
+
 // Scoring 250K tokens by passages at request time
 void test_passage_scoring_time() {
     CompactParams p;
@@ -302,6 +355,8 @@ int main() {
     test_full_room_starts_no_second_compaction();
     test_three_long_texts_share_the_room();
     test_name_beside_similar_words();
+    test_names_spread_over_three_texts();
+    test_unrelated_question_with_three_texts();
     test_passage_scoring_time();
     std::printf("test_lookback_longtext: all checks passed\n");
     return 0;

@@ -156,4 +156,27 @@ std::string recall_passages(const Message* first, size_t n, const PassageAsk& as
     return out;
 }
 
+void add_spread_hits(std::vector<RecallHit>& hits, const std::vector<const std::vector<std::string>*>& docs,
+                     const std::vector<bool>& is_long, const std::string& request, const CompactParams& p,
+                     const RecallOptions& options) {
+    std::vector<const std::vector<std::string>*> longs;
+    std::vector<size_t> at;
+    for (size_t i = 0; i < docs.size(); i++) {
+        if (!is_long[i]) continue;
+        longs.push_back(docs[i]);
+        at.push_back(i);
+    }
+    if (longs.size() < 2) return;
+    RecallOptions opts = options;
+    opts.search_fallback = false;
+    const auto picks = recall_steps(longs, request, 2, p.recall_cover, opts);
+    double held = 0.0;
+    for (const auto& h : picks) held += h.cover;
+    if (held < p.recall_cover) return;
+    for (const auto& h : picks) {
+        const auto same = [&](const RecallHit& o) { return o.cand == at[h.cand]; };
+        if (std::none_of(hits.begin(), hits.end(), same)) hits.push_back({at[h.cand], h.cover, h.matched});
+    }
+}
+
 }  // namespace tona::context
