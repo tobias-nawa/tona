@@ -51,7 +51,9 @@ PREFILL_ENV = {"ministral": {"TONA_M3_FP8": "0"}}
 # The layer checks: backend -> model -> test program of the build directory that takes the model file
 LAYER_PROGRAMS = {"hip": {"ministral": "test_gpu_ministral3_layers"}}
 # Models whose mega program writes a tap (TONA_TAP_OUT): tona-check --layers compares each layer on the card's own input
-TAP_LAYERS = {"hip": ("coder", "ornith", "bolt")}
+TAP_LAYERS = {"hip": ("coder", "ornith", "bolt"), "cuda": ("coder", "ornith", "bolt")}
+# Backends whose decode pass taps the residual too (the layer check of one token at a time)
+TAP_DECODE = ("hip",)
 LAYER_LINE = re.compile(r"^Layer (\d+): median ([0-9.e+-]+)", re.M)
 LAYER_WIDTH = re.compile(r"^Layers: width (\d+)", re.M)
 NOISE_FACTOR = 2
@@ -227,17 +229,18 @@ def check_tap_layers(a: argparse.Namespace, model: str) -> tuple[int, str]:
     return (0 if not over and caught else 1), text
 
 
-def prefill_layers(exe: str, model: str, attn_scale: float | None, tmp: str) -> dict[int, float]:
+def prefill_layers(exe: str, model: str, backend: str, attn_scale: float | None, tmp: str) -> dict[int, float]:
     """Median deviation per layer of tona-check --layers prefill: the prompt goes through the card's prefill, the oracle
     takes the card's residual of each token as the input of every layer. `attn_scale` is the test fault of the card's
     prefill attention (TONA_TAP_FAULT_ATTN_SCALE, honored only with the tap file)."""
     tap = os.path.join(tmp, "tap-prefill.bin")
     env = dict(os.environ, TONA_TAP_OUT=tap, TONA_MEGA_HC_BF16="1", TONA_DETERMINISTIC="1")
+    env["TONA_CUDA_PREFILL_MIN"] = "1"  # the CUDA prefill of a short prompt runs pass by pass, which has no tap
     if attn_scale is not None:
         env["TONA_TAP_FAULT_ATTN_SCALE"] = str(attn_scale)
     if os.path.exists(tap):
         os.remove(tap)
-    cmd = [exe, model, PROMPT, "--backend", "hip", "-n", "0", "--layers", "prefill"]
+    cmd = [exe, model, PROMPT, "--backend", backend, "-n", "0", "--layers", "prefill"]
     r = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
     text = r.stdout + r.stderr
     if r.returncode or not LAYER_WIDTH.search(text):
@@ -269,8 +272,8 @@ def check_prefill_layers(a: argparse.Namespace, model: str) -> tuple[int, str]:
     linear = linear_layers(gguf_info.read_gguf(model)["kv"])
     with tempfile.TemporaryDirectory(dir=a.build) as tmp:
         exe = os.path.join(a.build, "tona-check")
-        clean = prefill_layers(exe, model, None, tmp)
-        faulty = prefill_layers(exe, model, PREFILL_ATTN_FAULT, tmp)
+        clean = prefill_layers(exe, model, a.backend, None, tmp)
+        faulty = prefill_layers(exe, model, a.backend, PREFILL_ATTN_FAULT, tmp)
     ok, text = prefill_verdict(clean, faulty, linear)
     return (0 if ok else 1), text
 
@@ -278,8 +281,10 @@ def check_prefill_layers(a: argparse.Namespace, model: str) -> tuple[int, str]:
 def layer_check(a: argparse.Namespace, model_id: str, model: str) -> tuple[int, str]:
     """(failures, text) of the layer check of a model on the backend; a model without one says so."""
     if model_id in TAP_LAYERS.get(a.backend, ()):
-        failed, line = check_tap_layers(a, model)
         failed_pf, line_pf = check_prefill_layers(a, model)
+        if a.backend not in TAP_DECODE:
+            return failed_pf, line_pf + "; the decode pass has no tap on " + a.backend
+        failed, line = check_tap_layers(a, model)
         return failed + failed_pf, line + "; " + line_pf
     if a.backend == "hip" and model_id == "inkling":
         return check_inkling(a, model)

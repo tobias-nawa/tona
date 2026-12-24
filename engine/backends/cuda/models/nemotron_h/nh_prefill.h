@@ -15,6 +15,7 @@
 #include "backends/cuda/models/nemotron_h/nh_seq.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/prefill_tap.h"
 #include "core/image_rows.h"
 
 namespace tona::cuda {
@@ -48,6 +49,7 @@ public:
     void run(const NhPrefillRunReq& req, cudaStream_t st);
 
 private:
+    backend::PrefillTapSink tap_;  // TONA_TAP_OUT (test): the residual after each block of the prefill
     struct RawMat {
         uint32_t type = 0;
         const uint8_t* ptr = nullptr;
@@ -122,6 +124,7 @@ private:
     const NhWeights& w_;
     NemotronHparams h_;
     int chunk_size_ = 0;
+    StageTimer prof_;  // TONA_PREFILL_STAGES=1: GPU time per stage of a Bolt prefill chunk (prefill_stages.h)
     int64_t max_ctx_ = 0;
     uint32_t max_nkv_ = 1;
     bool borrow_ = false;

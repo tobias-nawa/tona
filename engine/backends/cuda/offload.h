@@ -9,12 +9,12 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/diag/route_wait.h"
 #include "backends/cuda/lookahead.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/price_track.h"
-#include "backends/cuda/route_wait.h"
 #include "backends/cuda/weights.h"
 #include "core/backend.h"
 #include "cpu/experts/experts.h"

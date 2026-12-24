@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/diag/route_wait.h"
 #include "backends/cuda/kv_cold.h"
 #include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
@@ -16,7 +17,6 @@
 #include "backends/cuda/offload.h"
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/price_track.h"
-#include "backends/cuda/route_wait.h"
 #include "core/backend_types.h"
 #include "cpu/experts/experts.h"
 #include "models/qwen4exp/qwen4exp.h"

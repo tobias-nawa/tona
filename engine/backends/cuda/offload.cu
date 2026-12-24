@@ -4,11 +4,11 @@
 #include <chrono>
 #include <cstring>
 
+#include "backends/cuda/diag/route_trace.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/offload.h"
 #include "backends/cuda/offload_split.h"
 #include "backends/cuda/prefetch_filter.h"
-#include "backends/cuda/route_trace.h"
 #include "base/env.h"
 
 namespace tona::cuda {
