@@ -415,7 +415,8 @@ inline VramPlan plan_vram(const VramBudget& b) {
             }
         };
         VramPlan best;
-        int64_t lo = kSmallestOfferedCtx, hi = b.wanted_ctx;
+        // Both ends on the grain, so that a step always lies strictly between them (a request may lie off the grain)
+        int64_t lo = kSmallestOfferedCtx, hi = (b.wanted_ctx + kHostCtxGrain - 1) / kHostCtxGrain * kHostCtxGrain;
         if (hi > lo && fits(lo, best)) {
             while (hi - lo > kHostCtxGrain) {
                 const int64_t mid = (lo + hi) / 2 / kHostCtxGrain * kHostCtxGrain;

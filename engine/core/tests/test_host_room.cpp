@@ -130,6 +130,14 @@ void test_largest_context_on_the_grain() {
         EXPECT(short_of_ram);  // one grain more would no longer fit
         b.free_host_ram = 0, b.floor_host_ram = 0;
     }
+    // requests off the grain, less than two grains above the result: the search ends
+    for (const int64_t asked : {98305, 99999, 100000, 100351}) {
+        b.wanted_ctx = 98304, b.free_host_ram = 0, b.floor_host_ram = 0;
+        const auto room = static_cast<int64_t>(plan_vram(b).host_expert_bytes);
+        b.wanted_ctx = asked, b.free_host_ram = room, b.floor_host_ram = room + 1'000'000'000;
+        const VramPlan p = plan_vram(b);
+        EXPECT(p.host_short_bytes == 0 && p.max_ctx >= 98304 - kHostCtxGrain && p.max_ctx <= asked);
+    }
 }
 
 }  // namespace
