@@ -339,11 +339,11 @@ size_t reader_arena_bytes(const mineru::ReaderBuild& b) {
     return static_cast<size_t>((reader::tower_bytes(b) + 255) / 256 * 256 + reader::text_bytes(b));
 }
 
-// The card reads pages only when asked for (TONA_READER_GPU=1) until its memory comes from the engine (lent between
-// passes); without it the reader stays on the CPU path
+// The card reads pages unless TONA_READER_GPU=0; its memory comes from the engine (lent between passes), so a chat
+// keeps the card
 bool reader_probe(std::string& why) {
-    if (!env::flag("TONA_READER_GPU")) {
-        why = "TONA_READER_GPU is not set";
+    if (env::integer("TONA_READER_GPU", 1) == 0) {
+        why = "TONA_READER_GPU=0";
         return false;
     }
     return probe(why);

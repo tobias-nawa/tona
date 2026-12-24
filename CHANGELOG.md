@@ -142,8 +142,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - The experts and cold cache cells that stay in main memory follow one rule on NVIDIA and AMD cards: the free memory
   keeps the engine's reserve and a RAM limit keeps the engine's own bytes. On a 32 GB machine at the balanced setting the
   plan is 16.0 instead of 12.6 GB of pinned experts.
-- The page reader (OCR of PDFs) runs on the graphics card by default on AMD cards; it borrows memory from the chat model,
-  makes room when a chat needs the card, and continues there afterwards.
+- The page reader (OCR of PDFs) runs on the graphics card by default on AMD and NVIDIA cards; it borrows memory from the
+  chat model, makes room when a chat needs the card, and continues there afterwards.
 
 ### Changed
 
