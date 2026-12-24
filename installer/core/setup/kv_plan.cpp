@@ -168,7 +168,7 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
 static void hip_engine_terms(const Settings& s, tona::inkling::VramBudget& b) {
     const backend::ShippedExpertProfile& shipped = backend::inkling_mini_profile();
     const InklingFiles& f = kInklingFiles;
-    b.runtime_bytes = inkling::kHipRuntimeBytes;
+    b.runtime_bytes = inkling::kHipRuntimeBytes + inkling::kHipPlanShortfallBytes;
     b.auto_ctx = s.ctx_auto;
     b.cold_share = backend::default_pick_order(shipped.key, shipped, [](const std::string&) {}).cold_share;
     // the price of an expert in host RAM: the card's memory rate and its link (the engine measures both at its start;
@@ -281,9 +281,8 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
 
 namespace {
 
-// The request that makes the engine give its largest context: what the HIP planner lowers by itself is asked at the
-// top; the CUDA planner takes the full-VRAM layout only for a request that fits, so the largest fitting one is searched
-// with the planner itself (never below the request of the top)
+// The request that makes the engine give its largest context: HIP lowers by itself, so it is asked at the top; CUDA
+// takes the full-VRAM layout only for a request that fits, so the largest fitting one is searched (never below the top)
 int engine_request(const std::string& backend, const Settings& s) {
     const int64_t at_top = kv_engine_ctx(backend, s, kTopContext);
     if (at_top == 0 && kv_engine_ctx(backend, s, kContextBottom) == 0) return kContextBottom;

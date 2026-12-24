@@ -197,7 +197,9 @@ void test_measured_16gb_card() {
         s.drafter = c.drafter ? in::default_drafter(s.model, s) : "none";
         EXPECT(c.drafter == (s.drafter != "none"));
         const double got = static_cast<double>(in::kv_engine_ctx("hip", s, 262144, c.row));
-        EXPECT(std::abs(got - static_cast<double>(c.measured)) <= 0.03 * static_cast<double>(c.measured));
+        // below what the engine gave, by at most 5 %: the fit takes 78 to 85 MiB of positions off the plan since these
+        // starts, and the setup counts it (kHipPlanShortfallBytes), so it is never above
+        EXPECT(got <= static_cast<double>(c.measured) && got >= 0.95 * static_cast<double>(c.measured));
     }
 }
 
@@ -221,11 +223,11 @@ void test_inkling_default_format_per_platform() {
     // "auto" (the setup's default): the engine takes the context at which every expert fits (or the smallest offered
     // one) plus what 2.9 % of decode speed pays for on top of the loss there, priced per layer and visit on the card's
     // memory and link (vram_plan.h plan_exact_context), and never less than a smaller card gets
-    // Windows plans with 124 MiB of runtime memory (13 + 111), Linux with 169 MiB (kHipRuntimeBytes): more positions
+    // Windows plans with 124 MiB of runtime memory (13 + 111), Linux with 169 MiB (kHipRuntimeBytes) and the fit's 104
     constexpr bool win = tona::inkling::kHipLateRuntimeBytes > 0;
-    const Want want[] = {{8, win ? 91663 : 91302, 79967, 262144},
-                         {12, win ? 114004 : 113594, 94270, 262144},
-                         {16, 262144, win ? 211569 : 209474, 262144},
+    const Want want[] = {{8, win ? 91663 : 90827, win ? 79967 : 79689, 262144},
+                         {12, win ? 114004 : 112226, 94270, 262144},
+                         {16, 262144, win ? 211569 : 204633, 262144},
                          {24, 262144, 262144, 262144},
                          {32, 262144, 262144, 262144}};
     for (const Want& w : want) {
@@ -257,7 +259,10 @@ void test_inkling_on_16_gb() {
     in::Settings s = settings("hip", "inkling-2-mini-iq3_s", 16, 64, 1);
     s.ctx = in::plan_kv_context("hip", s);
     const int shown = in::kv_expected_ctx("hip", s);
-    EXPECT(shown == 262144);  // 4 bit rows (the HIP default): the card holds the model's whole native context
+    // 4 bit rows (the HIP default): the card holds nearly the model's whole native context; the engine's fit takes 78
+    // to 85 MiB of positions off the plan, so the shown one is a little below it (measured 255,913 to 256,455 of
+    // 262,144)
+    EXPECT(shown <= 262144 && shown >= 0.97 * 262144);
     EXPECT(shown >= in::kv_engine_ctx("hip", s, 262144));
     // TONA_KV_FORMAT=int8 on the same card: the context of the int8 row, below the native one
     const int64_t int8_ctx = in::kv_engine_ctx("hip", s, 262144, 18432);
