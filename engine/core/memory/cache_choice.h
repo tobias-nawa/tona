@@ -103,14 +103,24 @@ inline CacheChoiceInput without_head(const CacheChoiceInput& plain) {
     return off;
 }
 
+namespace detail {
+
+// The base of the head as a variant: the faster start of both at the base context; 0: neither fits
+inline double head_base_ms(const CacheModel& m_on, const CacheModel& m_off, int64_t max_ctx) {
+    const double ms_on = base_price(cache_rule(), m_on, max_ctx), ms_off = base_price(cache_rule(), m_off, max_ctx);
+    if (ms_on > 0.0 && ms_off > 0.0) return std::min(ms_on, ms_off);
+    return std::max(ms_on, ms_off);
+}
+
+}  // namespace detail
+
 // `on` carries the price with the drafter, `off` the plain one and the plan without the head
 inline HeadChoice choose_with_head(const CacheChoiceInput& on, const CacheChoiceInput& off, bool by_number) {
     const CacheRule rule = detail::cache_rule();
     const CacheModel m_on = detail::cache_model(on), m_off = detail::cache_model(off);
     const double ms_on = detail::base_price(rule, m_on, on.limits.max_ctx);
     const double ms_off = detail::base_price(rule, m_off, on.limits.max_ctx);
-    double base_ms = std::max(ms_on, ms_off);  // the faster start at the base context; 0: neither fits
-    if (ms_on > 0.0 && ms_off > 0.0) base_ms = std::min(ms_on, ms_off);
+    const double base_ms = detail::head_base_ms(m_on, m_off, on.limits.max_ctx);
     const auto pick = [&](const CacheModel& m) {
         return by_number ? place_cache(rule, m, on.limits.max_ctx, base_ms)
                          : choose_cache(rule, m, on.limits.max_ctx, base_ms);
@@ -195,11 +205,21 @@ HeadChoice best_at_or_below(const CacheChoiceInput& in, int most, Choose choose)
 // The cells that stay in VRAM for the context `found` (made on a smaller card or for more agents) on the card and for
 // the agents of `in`: the placement of that context by number (cache_rule.h place_cache), so the limits of the card
 // itself hold. The card has the memory the context was made for and more, so the context stays; no start there:
-// `found` as it is.
-inline CachePlacement settle_here(const CacheChoiceInput& in, const CachePlacement& found) {
+// `found` as it is. `base_ms` is the base the context was made against, on the card it was made for: the loss limit of
+// that choice, which a start with more slots meets as well. The own base of this larger card is faster and would
+// refuse the context the smaller card was allowed.
+inline CachePlacement settle_here(const CacheChoiceInput& in, const CachePlacement& found, double base_ms) {
     CacheChoiceInput at = in;
     at.limits.max_ctx = found.ctx;
-    const CachePlacement p = place_cache(cache_rule(), cache_model(at), found.ctx);
+    const CacheRule rule = cache_rule();
+    const CacheModel m = cache_model(at);
+    CachePlacement p = place_cache(rule, m, found.ctx, base_ms);
+    // The cells the smaller card kept may lie outside the candidates of this card (its policy and price kinks differ),
+    // so there may be no admissible one among them: the found cells with this card's slots keep the limit too
+    if (p.slots <= 0 || p.short_ms > base_ms / (1.0 - rule.loss_share) * (1.0 + 1e-9)) {
+        const int slots = m.slots(found.ctx, found.hot);
+        if (slots > 0) p = price_of(rule, m.price, found.ctx, found.hot, slots);
+    }
     return p.slots > 0 && p.ctx == found.ctx ? p : found;
 }
 
@@ -217,7 +237,9 @@ inline CachePlacement choose_placement(const CacheChoiceInput& in, size_t* made_
     if (made_at_free != nullptr) *made_at_free = c.free_vram;
     if (made_for_seqs != nullptr) *made_for_seqs = c.seqs;
     if (c.free_vram == in.limits.free_vram && c.seqs == in.limits.seqs) return c.placement;
-    return detail::settle_here(in, c.placement);
+    CacheChoiceInput made = in;  // the point the context was made at: its base is the limit
+    made.limits.free_vram = c.free_vram, made.limits.seqs = c.seqs;
+    return detail::settle_here(in, c.placement, base_ms_of(made));
 }
 
 // The head as a variant, with the same guarantee: the best choice at this free memory and below
@@ -225,8 +247,13 @@ inline HeadChoice choose_head_placement(const CacheChoiceInput& on) {
     HeadChoice c = detail::best_at_or_below(on, detail::most_agents(on), [](const CacheChoiceInput& at) {
         return choose_with_head(at, without_head(at), false);
     });
-    if (c.free_vram != on.limits.free_vram || c.seqs != on.limits.seqs)
-        c.placement = detail::settle_here(c.head ? on : without_head(on), c.placement);
+    if (c.free_vram != on.limits.free_vram || c.seqs != on.limits.seqs) {
+        CacheChoiceInput made = on;  // the point the context was made at: the faster base of both variants is the limit
+        made.limits.free_vram = c.free_vram, made.limits.seqs = c.seqs;
+        const double base_ms = detail::head_base_ms(detail::cache_model(made), detail::cache_model(without_head(made)),
+                                                    made.limits.max_ctx);
+        c.placement = detail::settle_here(c.head ? on : without_head(on), c.placement, base_ms);
+    }
     return c;
 }
 
