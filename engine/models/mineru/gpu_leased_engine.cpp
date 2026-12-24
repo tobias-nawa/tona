@@ -39,7 +39,28 @@ public:
     }
     ~LeasedEngine() override { host_->on_take_back({}); }
 
-    void begin_page() override { on_cpu_ = false, batch_on_card_ = false; }
+    // The page starts on the card when it is free: the parts are built here, so the group size is known before the
+    // first read (max_seqs() only reports it)
+    void begin_page() override {
+        on_cpu_ = false, batch_on_card_ = false;
+        region_card_ms_ = region_cpu_ms_ = card_ms_ = cpu_ms_ = 0;
+        first_region_ = true;
+        on_card(nullptr, [](GpuParts&, CardCtx&) { return true; });
+    }
+
+    // Between two groups of regions, never inside one: a page that went to the CPU because a chat came asks for the
+    // card again when no chat runs or waits and the groups left are worth it. Worth it: the card time of the rest plus
+    // the last lend and return is below the CPU time of the rest, both from this page's own groups. The CPU time is
+    // measured first (a group that ran on the CPU), the card time is not needed (a page that never was on the card).
+    void begin_region(int calls_left) override {
+        close_region();
+        if (!on_cpu_ || cpu_ms_ <= 0 || calls_left < 1) return;
+        if (!host_->wait_free(std::chrono::milliseconds(0))) return;
+        const double lend = lend_ms_ + host_->return_ms();
+        if (card_ms_ * calls_left + lend >= cpu_ms_ * calls_left) return;
+        on_cpu_ = false;
+        on_card(nullptr, [](GpuParts&, CardCtx&) { return true; });
+    }
 
     std::vector<float> encode_image(const PreparedImage& img, const std::atomic<bool>* cancel) override {
         auto rows = encode_images({&img}, cancel);
@@ -47,6 +68,7 @@ public:
     }
     std::vector<std::vector<float>> encode_images(const std::vector<const PreparedImage*>& imgs,
                                                   const std::atomic<bool>* cancel) override {
+        const Spent spent(*this);
         std::vector<TowerImage> in;
         for (const PreparedImage* p : imgs) in.push_back({p->grid_h, p->grid_w, first_frame_patches(*p, vision_)});
         std::vector<float> rows;
@@ -72,6 +94,7 @@ public:
     }
     void reset() override { reset_seqs(1); }
     void reset_seqs(int n) override {
+        const Spent spent(*this);
         batch_on_card_ = on_card(nullptr, [&](GpuParts& p, CardCtx&) {
             if (p.text) p.text->reset(n);
             return p.text != nullptr;
@@ -80,12 +103,14 @@ public:
     }
     void embed(int32_t token, float* out) const override { cpu_->embed(token, out); }
     const std::vector<float>& forward(const float* emb, int n, const Pos3* pos) override {
+        const Spent spent(*this);
         if (!batch_on_card_) return cpu_->forward(emb, n, pos);
         const std::vector<const float*> r = forward_seqs({{0, n, emb, pos}});
         single_.assign(r[0], r[0] + n_vocab());
         return single_;
     }
     std::vector<const float*> forward_seqs(const std::vector<SeqChunk>& chunks) override {
+        const Spent spent(*this);
         if (!batch_on_card_) return cpu_->forward_seqs(chunks);
         std::vector<const float*> out;
         const bool ran = host_->run([&](CardCtx&) {
@@ -103,17 +128,30 @@ public:
     size_t n_vocab() const override { return n_vocab_; }  // the CPU engine does not report one
     // The page asks before its first call how many sequences it may run at once: the parts are built for that answer
     // (the lent range may only hold fewer than planned), so this builds them
-    int max_seqs() const override {
-        auto* self = const_cast<LeasedEngine*>(this);
-        if (!on_cpu_ && built_seqs_ == 0) self->on_card(nullptr, [](GpuParts&, CardCtx&) { return true; });
-        return on_cpu_ ? 1 : built_seqs_;
-    }
+    int max_seqs() const override { return on_cpu_ || built_seqs_ < 1 ? 1 : built_seqs_; }
     void drop_gpu() override {
         on_cpu_ = true, batch_on_card_ = false;
         host_->run([&](CardCtx&) { drop_parts(); });
     }
 
 private:
+    // The time of the calls of one group, on the side that ran them
+    struct Spent {
+        explicit Spent(LeasedEngine& e) : e_(e), t0_(Clock::now()), card_(!e.on_cpu_) {}
+        ~Spent() { (card_ && !e_.on_cpu_ ? e_.region_card_ms_ : e_.region_cpu_ms_) += ms_since(t0_); }
+        LeasedEngine& e_;
+        Clock::time_point t0_;
+        bool card_;
+    };
+    // A group that ran wholly on one side gives its time to that side (the first group of a page, the layout call,
+    // is of another size and counts for neither)
+    void close_region() {
+        const bool card_only = region_card_ms_ > 0 && region_cpu_ms_ == 0,
+                   cpu_only = region_cpu_ms_ > 0 && region_card_ms_ == 0;
+        if (!first_region_ && card_only) card_ms_ = region_card_ms_;
+        if (!first_region_ && cpu_only) cpu_ms_ = region_cpu_ms_;
+        first_region_ = false, region_card_ms_ = region_cpu_ms_ = 0;
+    }
     // The rows of all images in order, cut per image
     std::vector<std::vector<float>> split_rows(const std::vector<float>& rows,
                                                const std::vector<const PreparedImage*>& imgs) const {
@@ -157,12 +195,14 @@ private:
     bool build(CardCtx& card) {
         std::vector<ReaderShape> shapes = {{GpuPlacement::Resident, max_seqs_}, {GpuPlacement::Streamed, max_seqs_}};
         for (int seqs = max_seqs_ / 2; seqs >= 1; seqs /= 2) shapes.push_back({GpuPlacement::Streamed, seqs});
+        const auto t0 = Clock::now();
         for (const ReaderShape& shape : shapes) {
             const GpuArena arena = card.lend(bytes_(shape));
             if (arena.bytes == 0) continue;
             try {
                 parts_ = make_(arena, shape);
                 built_seqs_ = shape.seqs;
+                lend_ms_ = ms_since(t0);
                 std::fprintf(stderr, "MinerU: reader on the card: %.0f MB lent, %d sequences, tower %s\n",
                              static_cast<double>(arena.bytes) / 1e6, shape.seqs,
                              shape.placement == GpuPlacement::Resident ? "resident" : "streamed");
@@ -188,6 +228,10 @@ private:
     GpuParts parts_;  // built in the lent range; dropped on the card's thread when the host takes it back
     int built_seqs_ = 0;
     bool on_cpu_ = false, batch_on_card_ = false;
+    // This page's own times per group (ms): the card's, the CPU's, and the one group in progress; the cost of the last
+    // lend (all pages)
+    double card_ms_ = 0, cpu_ms_ = 0, region_card_ms_ = 0, region_cpu_ms_ = 0, lend_ms_ = 0;
+    bool first_region_ = true;
     double encode_ms_ = 0;  // the CPU's time of the last image encode, the bound of the wait for the card
     std::vector<float> single_;
 };

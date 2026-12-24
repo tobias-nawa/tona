@@ -43,6 +43,8 @@ public:
     virtual void on_take_back(std::function<void()> drop) = 0;
     // Blocks up to `max` until the card is free; true: it is
     virtual bool wait_free(std::chrono::milliseconds max) = 0;
+    // The time the last return of the lent range took (0: not measured), for the decision to ask for the card again
+    virtual double return_ms() const { return 0; }
 };
 
 // What a range holds: where the tower weights sit and how many sequences the text cache is sized for
