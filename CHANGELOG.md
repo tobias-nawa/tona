@@ -75,6 +75,12 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - The status shows the drafter the engine really runs, and says why it runs none when one was asked for.
 - Setup recommends only models that fit the machine, and counts the memory of Ministral 3 on a Mac from the same
   buffers the engine counts at its start.
+- Long prompts are read faster, with the same answers token for token on NVIDIA and AMD (prefill, RTX 5060 Ti and
+  RX 9060 XT, both 16 GB). Ornith on NVIDIA: 128K tokens in 86 s instead of 160 s, 32K in 15.0 s instead of 22.5 s.
+  Ministral 3 on NVIDIA: 90K tokens in 104 s instead of 129 s, 32K in 22.9 s instead of 26.1 s. Ornith on AMD: 2.6%
+  less time at 32K and 2.2% at 128K.
+- On a Mac, Ministral 3 reads a prompt of 47K tokens 18 to 19% faster (prefill, M1 Max), with 99.8 to 99.9% of the next
+  tokens unchanged.
 - With part of Inkling 2 Mini in the computer's memory, a prompt of 20,905 tokens is read in 15.6 to 15.8 s instead of
   40.7 to 41.1 s (-61%), with 4 GB of the 16 GB card held, for 0.7% less context and one expert slot per layer less.
 - On NVIDIA cards a chat stored on the SSD answers its next request after 2.03 s instead of 17.13 s (Inkling 2 Mini,
