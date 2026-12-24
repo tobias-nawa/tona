@@ -115,6 +115,7 @@ void Forward::alloc_slots(int64_t max_ctx) {
     const size_t per_slot = hist * (2 * kv + 2 * d);
     const uint32_t n_core = h_.loop_end - h_.loop_start;
     slots_.resize(h_.n_visits());
+    carve_kv(max_ctx);
     hist_floats_ = per_slot * slots_.size();
     hist_ = alloc(hist_floats_), hist_snap_ = alloc(hist_floats_);
     hist_steps_ = alloc((size_t)kVerify * hist_floats_);
@@ -125,9 +126,10 @@ void Forward::alloc_slots(int64_t max_ctx) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         const size_t cells = h_.is_local(il) ? h_.window + (size_t)chunk_ : (size_t)max_ctx;
         const bool int8 = kv8_ && !h_.is_local(il);
-        s.K = int8 ? nullptr : reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
-        s.V = int8 ? nullptr : reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
-        s.K8 = int8 ? alloc_kv8(cells) : nullptr;
+        const bool global = !h_.is_local(il);
+        s.K = int8 ? nullptr : reinterpret_cast<_Float16*>(global ? kv_carve(cells * kv / 2) : alloc(cells * kv / 2));
+        s.V = int8 ? nullptr : reinterpret_cast<_Float16*>(global ? kv_carve(cells * kv / 2) : alloc(cells * kv / 2));
+        s.K8 = int8 ? reinterpret_cast<uint8_t*>(kv_carve(cells * kv8_row() / sizeof(float))) : nullptr;
     }
 }
 
