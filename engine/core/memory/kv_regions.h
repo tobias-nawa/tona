@@ -117,6 +117,15 @@ public:
         }
     }
 
+    // Would the owner get `need` rows (placed first if it has none)? Nothing changes: the question runs on a copy. A
+    // move down to a free start counts as room, an owner whose rows are in the way does not.
+    bool fits(int owner, int64_t need) const {
+        KvRegions c = *this;
+        if (!c.find(owner) && !c.place(owner)) return false;
+        const KvGrow::Kind k = c.grow(owner, need).kind;
+        return k == KvGrow::Ok || k == KvGrow::Move;
+    }
+
 private:
     int64_t total_, align_;
     std::vector<KvSeg> segs_;

@@ -247,6 +247,7 @@ public:
     }
 
     bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
+    bool kv_fits(int slot, int64_t positions) const override { return run_->kv_fits(slot, positions); }
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
     bool supports_prefill_layer_yield() const override { return pf_ && pf_->available(); }
     double prefill_pause_ms() const override { return PrefillYieldHook::pause_ms(); }

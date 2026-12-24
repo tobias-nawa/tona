@@ -152,6 +152,7 @@ public:
     int prefill_chunk() const override { return run_->prefill_chunk(); }
     void reset() override { run_->reset(); }
     bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
+    bool kv_fits(int slot, int64_t positions) const override { return run_->kv_fits(slot, positions); }
     void recover() override { run_->recover(); }
     int64_t pos() const override { return run_->cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }

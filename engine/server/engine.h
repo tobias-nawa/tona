@@ -141,7 +141,9 @@ private:
     int64_t turn_ms() const;
     bool turn_over(const Act& v) const;
     bool park_act(size_t idx);
-    int best_parked_idx() const;
+    // The parked conversation to bring back next: the best by role and time among those whose rows fit now (Generator::
+    // resume_fits). With nothing running every one fits by definition: it comes back and reports its own failure.
+    int best_parked_idx();
     bool resume_parked(size_t idx);
     bool admit_with_free_slot();
     // Other streams run and `j` would displace a conversation that is written to the SSD first: it waits

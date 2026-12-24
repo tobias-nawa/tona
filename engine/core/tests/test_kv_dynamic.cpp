@@ -364,6 +364,38 @@ void test_kv_blocker_slot() {
     EXPECT(kv_blocker_slot({7, 7, 7}, 1) == 0);  // equal holders: the lowest slot
 }
 
+// The VRAM a step needs at once: nothing inside the cells held or past the hot cells, else the new cells of all layers
+// plus the old plane of one layer
+void test_kv_grow_vram_bytes() {
+    using tona::backend::kv_grow_vram_bytes;
+    using tona::backend::KvGrowTerms;
+    constexpr int64_t kMax = 1 << 20, kStep = 16384;
+    const auto terms = [&](int64_t cur, int64_t hot) { return KvGrowTerms{cur, hot, kMax, kStep, 10, 3, 5}; };
+    EXPECT(kv_grow_vram_bytes(terms(kStep, kMax), 100) == 0);         // inside the cells held
+    EXPECT(kv_grow_vram_bytes(terms(kStep, kMax), kStep) == 0);       // exactly the cells held
+    EXPECT(kv_grow_vram_bytes(terms(kStep, kStep), kStep + 1) == 0);  // all hot cells held already
+    // one step doubles to 32768 cells: 10 layers x 16384 new cells x 8 bytes, plus one old K plane of 16384 x 5
+    EXPECT(kv_grow_vram_bytes(terms(kStep, kMax), kStep + 1) == 10 * 16384 * 8 + 16384 * 5);
+    EXPECT(kv_grow_vram_bytes(terms(0, kMax), 10) == 10 * 16384 * 8);  // the first step, nothing old
+    // a hot limit of 20000 cuts the new cells to 20000 - 16384
+    EXPECT(kv_grow_vram_bytes(terms(kStep, 20000), kStep + 1) == 10 * (20000 - 16384) * 8 + 16384 * 5);
+    // a slot that holds nothing: the first step in full, then the growth with one old plane beside the new ones
+    EXPECT(kv_grow_vram_bytes(terms(0, kMax), 10) == 10 * 16384 * 8);  // inside the first step: just that step
+    EXPECT(kv_grow_vram_bytes(terms(0, kMax), 100000) ==               // 131072 cells for a snapshot of 100K
+           10 * 16384 * 8 + 10 * (131072 - 16384) * 8 + 16384 * 5);
+    // the room is taken: free VRAM below that does not fit, after the release (free grows) it does
+    const size_t need = kv_grow_vram_bytes(terms(0, kMax), 100000);
+    const size_t free_taken = need / 2, free_released = need + (size_t{1} << 20);
+    int asked = 0;
+    EXPECT(!tona::backend::kv_bytes_fit(need, [&] { return ++asked, free_taken; }));
+    EXPECT(tona::backend::kv_bytes_fit(need, [&] { return ++asked, free_released; }));
+    EXPECT(asked == 2);
+    EXPECT(tona::backend::kv_bytes_fit(0, [&] { return ++asked, size_t{0}; }) &&
+           asked == 2);  // nothing needed: no call
+    EXPECT(kv_grow_vram_bytes(terms(0, 20000), 100000) == 10 * 16384 * 8 + 10 * (20000 - 16384) * 8 + 16384 * 5);
+    EXPECT(kv_grow_vram_bytes(terms(kMax, kMax), 5 * kMax) == 0);  // past max counts as max
+}
+
 }  // namespace
 
 int main() {
@@ -377,5 +409,6 @@ int main() {
     test_stepped_and_vmm_slot_accounting();
     test_live_kv_pos();
     test_kv_blocker_slot();
+    test_kv_grow_vram_bytes();
     return tona::test::finish("kv_dynamic");
 }

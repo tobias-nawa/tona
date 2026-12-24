@@ -40,6 +40,43 @@ inline int64_t kv_next_step(int64_t cur_cells, int64_t needed_cells, int64_t max
     return std::min(cap, max_cells);
 }
 
+// Read-only form of the growth of a KV that allocates in steps (the CUDA runners, ensure_seq_kv and its twins): the
+// VRAM bytes a conversation holding `cur_cap` cells needs at once to hold `needed_pos` positions. The first `hot` cells
+// of each of `layers` attention layers lie in VRAM (k_one and v_one bytes per cell), the rest is pinned RAM and takes
+// none. The layers grow one plane at a time, so the old plane of one layer lives beside the new ones (the peak of
+// kv_growth_peak_cells). Positions past max_ctx count as max_ctx; positions inside the cells held need nothing.
+struct KvGrowTerms {
+    int64_t cur_cap = 0, hot = 0, max_ctx = 0, init_step = kDefaultKvStepInit;
+    int layers = 0;
+    size_t k_one = 0, v_one = 0;
+    int old_planes =
+        1;  // old planes alive beside the new ones: 1 when the layers grow one by one, all when in one buffer
+};
+
+// cur_cap 0 is a slot that holds nothing yet: it takes its first step (init_step cells) and then grows to the cells it
+// needs, so the bytes of the first step count in full and its planes live beside the new ones while they are copied.
+inline size_t kv_grow_vram_bytes(const KvGrowTerms& t, int64_t needed_pos) {
+    if (t.layers <= 0) return 0;
+    const bool cold = t.cur_cap <= 0;
+    if (!cold && needed_pos <= t.cur_cap) return 0;
+    const int64_t start = cold ? kv_step_init(t.max_ctx, t.init_step) : t.cur_cap;
+    const int64_t want = std::min(needed_pos, t.max_ctx);
+    const int64_t next = want > start ? kv_next_step(start, want, t.max_ctx, t.init_step) : start;
+    const int64_t old_cells = std::min(start, t.hot), new_cells = std::min(next, t.hot);
+    const size_t layers = static_cast<size_t>(t.layers), cell = t.k_one + t.v_one;
+    const size_t grown = new_cells > old_cells ? static_cast<size_t>(new_cells - old_cells) : 0;
+    const size_t old_alive =
+        grown > 0 ? static_cast<size_t>(t.old_planes) * static_cast<size_t>(old_cells) * std::max(t.k_one, t.v_one) : 0;
+    if (cold) return layers * static_cast<size_t>(old_cells) * cell + layers * grown * cell + old_alive;
+    return layers * grown * cell + old_alive;
+}
+
+// Whether `need` bytes are free. `free_now` (a driver call) is asked only when something is needed at all.
+template <class FreeNow>
+bool kv_bytes_fit(size_t need, FreeNow&& free_now) {
+    return need == 0 || static_cast<size_t>(free_now()) >= need;
+}
+
 // The most cells one plane holds just before it is replaced in the growth up to max_cells: the old plane that lives
 // next to the new one while it is copied. A planner adds this many cells of one plane to the final size; the sum is the
 // highest the buffer needs at once when it grows plane by plane (kv_growth_peak_cells is the one function the plan

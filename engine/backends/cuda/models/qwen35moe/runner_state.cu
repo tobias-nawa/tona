@@ -164,6 +164,18 @@ bool Runner::kv_reserve(int64_t positions) {
     return ok;
 }
 
+bool Runner::kv_fits(int s, int64_t positions) const {
+    if (s < 0 || s >= seqs()) return true;
+    const bool cold = !life_.active(s);  // a parked chat that comes back needs its rows at once, not the first step
+    const SeqState& st = slots_[s];
+    const backend::KvGrowTerms t{
+        cold ? 0 : st.kv_cap, layout_.kv_hot,    max_ctx_, kv_step_init_env(), static_cast<int>(layout_.n_attn),
+        layout_.kv_k_one(),   layout_.kv_v_one()};
+    size_t need = backend::kv_grow_vram_bytes(t, positions) + (cold ? 3 * layout_.recurrent : 0);
+    if (mtp_) need += mtp_->kv_fits_bytes(s, positions);
+    return backend::kv_bytes_fit(need, [] { return device_free_vram(); });
+}
+
 void Runner::reset() {
     clear_seq(slots_[cur_slot_], stream_.get());
     try {

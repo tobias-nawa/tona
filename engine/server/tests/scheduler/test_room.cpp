@@ -47,6 +47,8 @@ public:
         }
     }
     int kv_blocker() const override { return blocker_; }
+    bool kv_fits(int slot, int64_t positions) const override { return !no_fit_ && regions_.fits(slot, positions); }
+    bool no_fit_ = false;  // the room check always says no: only an idle engine brings a parked chat back
     bool slot_active(int s) const override { return PreemptBackend::slot_active(s) && (s == 0 || regions_.find(s)); }
 
     bool deactivate_slot(int s) override {
@@ -199,6 +201,95 @@ void test_the_lower_priority_waits(Harness& h) {
     EXPECT(got_m == want_main && got_s == want_sub);
 }
 
+// The chat of the lower role runs first and reaches the border of its region while the main chat, that came later,
+// holds the rows behind it: it parks itself and comes back when the main chat has left the rows. Both answers equal the
+// answers they have alone, and the parks are counted: it does not come back to fail again and again.
+void test_a_background_asker_parks_and_comes_back(Harness& h) {
+    const std::vector<int32_t> pm = {2, 3, 4, 5}, ps = {1, 2, 3, 4};
+    const std::string want_main = solo(h, pm, 80), want_sub = solo(h, ps, 90);
+    tona::test::set_env("TONA_AUTO_PREEMPT", "1");
+    tona::test::set_env("TONA_PREEMPT_QUANTUM_MS", "0");
+    tona::test::set_env("TONA_PARKED_PING_MS", "10");
+    RegionBackend be(128);
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    auto m = make_job(pm, 80, "main"), s = make_job(ps, 90, "subagent");
+    std::atomic<bool> sent{false};
+    be.on_forward = [&](int, int64_t pos) {  // the main chat arrives while the background chat answers
+        if (pos >= 8 && !sent.exchange(true)) eng.submit(m);
+    };
+    eng.submit(s);
+    std::string got_m, got_s;
+    std::thread ts([&] { got_s = collect(*s); });
+    while (!sent.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    std::thread tm([&] { got_m = collect(*m); });
+    tm.join(), ts.join();
+    EXPECT(m->error.empty() && s->error.empty());
+    EXPECT(got_m == want_main && got_s == want_sub);
+    EXPECT(be.stash_calls.load() >= 1 && be.stash_calls.load() <= 4);  // parked, not parked again and again
+}
+
+// The same with a room check that never says yes: the background chat comes back only because nothing runs any more
+void test_a_parked_chat_comes_back_when_the_engine_is_idle(Harness& h) {
+    const std::vector<int32_t> pm = {2, 3, 4, 5}, ps = {1, 2, 3, 4};
+    const std::string want_main = solo(h, pm, 80), want_sub = solo(h, ps, 90);
+    tona::test::set_env("TONA_AUTO_PREEMPT", "1");
+    tona::test::set_env("TONA_PREEMPT_QUANTUM_MS", "0");
+    tona::test::set_env("TONA_PARKED_PING_MS", "10");
+    RegionBackend be(128);
+    be.no_fit_ = true;
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    auto m = make_job(pm, 80, "main"), s = make_job(ps, 90, "subagent");
+    std::atomic<bool> sent{false};
+    be.on_forward = [&](int, int64_t pos) {
+        if (pos >= 8 && !sent.exchange(true)) eng.submit(m);
+    };
+    eng.submit(s);
+    auto done = std::async(std::launch::async, [&] {
+        while (!sent.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return std::make_pair(collect(*m), collect(*s));
+    });
+    if (done.wait_for(std::chrono::seconds(20)) != std::future_status::ready) {
+        EXPECT(false);  // a parked chat waits for ever while nothing runs
+        std::_Exit(1);
+    }
+    const auto got = done.get();
+    EXPECT(m->error.empty() && s->error.empty());
+    EXPECT(got.first == want_main && got.second == want_sub);
+    EXPECT(be.stash_calls.load() >= 1);  // it really was parked
+}
+
+// A chat cancelled while it is parked ends, and the chat that held the rows still gives its own answer
+void test_a_chat_cancelled_while_parked_ends(Harness& h) {
+    const std::vector<int32_t> pm = {2, 3, 4, 5}, ps = {1, 2, 3, 4};
+    const std::string want_main = solo(h, pm, 80);
+    tona::test::set_env("TONA_AUTO_PREEMPT", "1");
+    tona::test::set_env("TONA_PREEMPT_QUANTUM_MS", "0");
+    tona::test::set_env("TONA_PARKED_PING_MS", "10");
+    RegionBackend be(128);
+    be.no_fit_ = true;
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    auto m = make_job(pm, 80, "main"), s = make_job(ps, 90, "subagent");
+    std::atomic<bool> sent{false};
+    be.on_forward = [&](int slot, int64_t pos) {
+        if (pos >= 8 && !sent.exchange(true)) eng.submit(m);
+        if (slot == 1 && pos >= 40) s->cancel = true;  // the main chat is at 40: the background chat sits parked
+    };
+    eng.submit(s);
+    auto done = std::async(std::launch::async, [&] {
+        while (!sent.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return std::make_pair(collect(*m), collect(*s));
+    });
+    if (done.wait_for(std::chrono::seconds(20)) != std::future_status::ready) {
+        EXPECT(false);
+        std::_Exit(1);
+    }
+    const auto got = done.get();
+    EXPECT(m->error.empty() && got.first == want_main);
+}
+
 // Two answers on a swapping backend take turns by the turn time, not pass by pass: the shorter answer than a turn ends
 // without a swap in between, and a request of a better role takes the turn at once
 void test_turns_on_a_swapping_backend(Harness& h) {
@@ -308,6 +399,9 @@ int main() {
         test_turns_on_a_swapping_backend(h);
         test_no_turns_without_a_swap(h);
         test_a_failed_swap_leaves_a_defined_state(h);
+        test_a_background_asker_parks_and_comes_back(h);
+        test_a_parked_chat_comes_back_when_the_engine_is_idle(h);
+        test_a_chat_cancelled_while_parked_ends(h);
         test_a_blocker_that_gives_nothing_back_ends_the_asker(h);
     });
 }

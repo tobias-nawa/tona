@@ -13,6 +13,7 @@
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
+#include "core/memory/host_leave.h"
 
 namespace tona::gpu {
 
@@ -195,6 +196,31 @@ int64_t live_pos_of(const SeqHost& h, const backend::KvLivePosInput& cur, bool i
     return backend::live_kv_pos({h.pos, h.snap_pos, h.snap_valid, cur.mtp_active, h.mtp.pos, h.mtp.nb});
 }
 
+// The bytes the buffers of slot `s` would add to hold `positions`, in VRAM and in pinned RAM, from what the slot holds
+// (nothing for a cold slot) and by the steps ensure_kv_capacity takes
+struct KvNeed {
+    size_t vram = 0, host = 0;
+};
+
+KvNeed kv_need_of(const std::vector<SeqBuf>& bufs, int s, bool active, int64_t positions, int64_t step_init) {
+    KvNeed n;
+    for (const SeqBuf& b : bufs) {
+        const int64_t want = b.geo.cells_for_pos(positions);
+        if (b.kind == backend::SlotBufKind::VmmDevice) {
+            const size_t held = active ? b.cur_bytes[s] : 0, full = b.geo.bytes_for_cells(want);
+            n.vram += full > held ? full - held : 0;
+        } else if (b.kind == backend::SlotBufKind::SteppedHost) {
+            const int64_t cap = active ? b.cap_cells[s] : 0;
+            const size_t next = b.geo.bytes_for_cells(backend::kv_next_step(cap, want, b.geo.max_cells, step_init));
+            const size_t held = active ? b.cur_bytes[s] : 0;
+            n.host += next > held ? next - held : 0;
+        } else if (!active) {  // a fixed buffer is allocated whole when the slot starts
+            (b.host[0] ? n.host : n.vram) += b.bytes;
+        }
+    }
+    return n;
+}
+
 }  // namespace
 
 void Mega::init_kv_dynamic() {
@@ -280,6 +306,18 @@ int Mega::kv_blocker() const {
         }
     }
     return backend::kv_blocker_slot(back, cur_slot_);
+}
+
+// Room for `positions` on slot s without changing anything: the VRAM the growth commits stays above the headroom (what
+// the elastic experts could give back is not counted, so a parked chat may wait a little longer than needed) and the
+// pinned RAM stays inside what the machine leaves (core/memory/host_leave.h)
+bool Mega::kv_fits(int s, int64_t positions) const {
+    if (s < 0 || s >= n_seqs_) return true;
+    const bool active = slot_table_.is_active(s);
+    KvNeed n = kv_need_of(seq_bufs_, s, active, std::min(positions, max_ctx_), kv_step_init_);
+    if (!active) n.host += state_bytes();  // the pinned snapshot of the slot (alloc_slot_buffers)
+    if (kv_pool_.vram_needed_for_growth(n.vram, vram_free_sysfs()) > 0) return false;
+    return n.host == 0 || static_cast<int64_t>(n.host) <= backend::host_room_now(backend::free_ram_bytes()).leave_floor;
 }
 
 void Mega::shrink_slot_kv(int s) {

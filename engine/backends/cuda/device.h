@@ -367,4 +367,22 @@ inline DeviceInfo init_device() {
     return d;
 }
 
+// The free memory of the card, asked from the driver at most once in kFreeVramFreshMs: the room check of a parked chat
+// runs before every pass, and a pass lasts far longer, so one answer serves it. A stale answer errs only toward a
+// resume that fails its reserve and parks again.
+inline size_t device_free_vram() {
+    constexpr int64_t kFreeVramFreshMs = 2;
+    static std::atomic<int64_t> asked_ms{-(int64_t{1} << 40)};
+    static std::atomic<size_t> last{0};
+    const int64_t now =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    if (now - asked_ms.load(std::memory_order_relaxed) < kFreeVramFreshMs) return last.load(std::memory_order_relaxed);
+    size_t free_bytes = 0, total_bytes = 0;
+    cuda_check(cudaMemGetInfo(&free_bytes, &total_bytes), "cudaMemGetInfo");
+    last.store(free_bytes, std::memory_order_relaxed);
+    asked_ms.store(now, std::memory_order_relaxed);
+    return free_bytes;
+}
+
 }  // namespace tona::cuda

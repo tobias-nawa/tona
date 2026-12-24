@@ -27,6 +27,13 @@ size_t MtpEngine::alloc_slot(int s, cudaStream_t st) {
     return k_bytes + v_bytes + 3 * d * sizeof(float);
 }
 
+size_t MtpEngine::kv_fits_bytes(int s, int64_t positions) const {
+    const int64_t cap = slots_[s].kv_cap;
+    const backend::KvGrowTerms t{cap, INT64_MAX,          max_ctx_,          kv_step_init_env(),
+                                 1,   layout_.kv_k_one(), layout_.kv_v_one()};
+    return backend::kv_grow_vram_bytes(t, positions) + (cap > 0 ? 0 : 3 * h_.d * sizeof(float));
+}
+
 void MtpEngine::ensure_kv(int s, int64_t needed_pos, cudaStream_t st) {
     MtpSlot& sl = slots_[s];
     if (needed_pos <= sl.kv_cap) return;
