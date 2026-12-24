@@ -27,6 +27,7 @@
 #include "core/setup/kv_head.h"
 #include "core/setup/ministral_cuda.h"
 #include "core/setup/ministral_geometry.h"
+#include "core/setup/ministral_hip.h"
 #include "core/setup/second_chat_plan.h"
 #include "models/context_floors.h"
 #include "models/inkling/host_read_price.h"
@@ -162,15 +163,13 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
 
 }  // namespace
 
-// What the HIP engine plans with beyond the card's bytes: the device memory its runtime takes before the engine ever
-// ran (the engine measures it after the probe, the setup has to count it), "auto" when the user left the context there,
-// and the share of the router's picks that the experts missing from VRAM take (the profile that ships with the model,
-// read as the engine reads it, so the loss and the positions agree)
-static void hip_engine_terms(const Settings& s, tona::inkling::VramBudget& b) {
+// What the HIP engine plans with beyond the card's bytes: its runtime and arena ends (the setup counts what the engine
+// measures after its probe), "auto" when the user left the context there, and the share of the router's picks that the
+// missing experts take (the profile that ships with the model, read as the engine reads it)
+static void hip_engine_terms(const Settings& s, int64_t card, tona::inkling::VramBudget& b) {
     const backend::ShippedExpertProfile& shipped = backend::inkling_mini_profile();
     const InklingFiles& f = kInklingFiles;
-    b.runtime_bytes = inkling::kHipRuntimeBytes + inkling::kHipPlanShortfallBytes;
-    b.auto_ctx = s.ctx_auto;
+    b.runtime_bytes = backend::kHipRuntimeBytes + backend::hip_plan_shortfall_bytes(card), b.auto_ctx = s.ctx_auto;
     b.cold_share = backend::default_pick_order(shipped.key, shipped, [](const std::string&) {}).cold_share;
     // the price of an expert in host RAM: the card's memory rate and its link (the engine measures both at its start;
     // the setup takes the card's table row and the link it reports, the reference card's when unknown)
@@ -226,10 +225,11 @@ int64_t ministral_metal_ctx(const Settings& s, int64_t pool, int64_t wanted) {
     return ministral3::metal_planned_ctx(load, pool, 0, wanted, 1);  // the margin is in the room
 }
 
-// Ministral: the Mac and CUDA formulas, elsewhere what the weights and the reserve leave
+// Ministral: the Mac, CUDA and HIP formulas, elsewhere what the weights and the reserve leave
 int64_t other_engine_ctx(const std::string& backend, const Settings& s, int64_t card, int64_t wanted) {
     if (backend == "metal" && s.model == "ministral-3-14b") return ministral_metal_ctx(s, card, wanted);
     if (backend == "cuda" && s.model == "ministral-3-14b") return ministral_cuda_ctx(s, card, wanted);
+    if (backend == "hip" && s.model == "ministral-3-14b") return ministral_hip_ctx(s, card, wanted);
     const ModelMemoryProfile& mem = model_memory_of(s);
     return std::min<int64_t>(
         wanted, std::max<int64_t>(0, (card - static_cast<int64_t>((mem.vram_base_gb + engine_reserve_gb(s)) * GB)) /
@@ -262,7 +262,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
             return cuda_engine_ctx(s, card - tona::backend::kCudaContextBytes, reserve, wanted,
                                    row_bytes > 0 ? row_bytes : row.pos_bytes, cuda_pass);
         tona::inkling::VramBudget b;
-        if (backend == "hip") hip_engine_terms(s, b);
+        if (backend == "hip") hip_engine_terms(s, card, b);
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
         if (unified) b.non_expert_weights += inkling::metal_embedding_bytes(f.shape);  // mapped with the weights
         b.fixed_buffers = fixed_buffer_bytes(f, unified, s.vram_gb);

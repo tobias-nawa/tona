@@ -15,6 +15,7 @@
 #include "backends/hip/platform/hip_device.h"
 #include "backends/hip/platform/vram_sysfs.h"
 #include "core/memory/start_outside.h"
+#include "core/memory/start_terms.h"
 #include "gguf/gguf.h"
 #include "models/inkling/vram_constants.h"
 
@@ -47,12 +48,14 @@ inline backend::OutsideKey outside_key(const Gguf& g, int64_t total_vram, bool w
 
 // The bytes of an earlier start taken off `free_vram`, with the line that says so; 0 when nothing is stored (the
 // constants of vram_constants.h are the plan then)
-inline uint64_t take_outside_off(const backend::OutsideKey& k, int64_t reserve, int64_t& free_vram) {
+inline uint64_t take_outside_off(const backend::OutsideKey& k, int64_t reserve, int64_t card_total,
+                                 int64_t& free_vram) {
     const uint64_t stored =
         backend::outside_read(backend::outside_store_dir(), k, (uint64_t)std::max<int64_t>(0, reserve));
-    // the setup counts kHipPlanShortfallBytes beside the runtime for this load: a measure above that is not used
-    const uint64_t outside = backend::outside_counted(
-        stored, static_cast<uint64_t>(tona::inkling::kHipLateRuntimeBytes + tona::inkling::kHipPlanShortfallBytes));
+    // the setup counts hip_plan_shortfall_bytes beside the runtime for this load: a measure above that is not used
+    const uint64_t outside =
+        backend::outside_counted(stored, static_cast<uint64_t>(tona::backend::kHipLateRuntimeBytes +
+                                                               tona::backend::hip_plan_shortfall_bytes(card_total)));
     if (outside == 0) return 0;
     free_vram -= std::min<int64_t>(static_cast<int64_t>(outside), free_vram);
     std::fprintf(stderr, "VRAM plan: %.0f MiB outside our buffers counted from an earlier start of this model\n",

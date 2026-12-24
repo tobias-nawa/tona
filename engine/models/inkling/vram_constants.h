@@ -59,26 +59,6 @@ inline constexpr int kCudaReferenceLinkGen = 4, kCudaReferenceLinkWidth = 8;
 inline constexpr double kHipReferenceDeviceGbs = 315.0;
 inline constexpr int kHipReferenceLinkGen = 5, kHipReferenceLinkWidth = 16;
 inline constexpr double kHipCopyLinkShare = 55.7 / 63.015;
-// HIP: device memory that the runtime takes after the planner's first reading and before the cache is sized, which the
-// engine does not see in its probe. Windows: the probe's empty kernel loads 13 MiB, and 111 MiB more are taken before
-// the weights are in (the same 111 MiB with 7.1 GB and with 4.2 GB of weights, so no per-byte cost); measured
-// 2026-12-23 on a Radeon Pro V710 (gfx1101), AMD HIP SDK. Linux: the probe's first launch loads everything (169 MiB,
-// measured on an RX 9060 XT, gfx1200, ROCm 7), so nothing is left. Cause not proven: the gap was 8,101 and 8,089
-// positions (110.7 and 110.6 MiB) with 7.09 and 4.18 GB of weights and 3.33 and 6.23 GB of pinned host memory, so it is
-// not a per-byte cost, not pinned memory and not allocation rounding (the block counts differ); the memory all programs
-// hold is logged after the probe, the weights and the buffers at every start ("VRAM: all programs hold ...") to settle
-// it.
-#ifdef _WIN32
-inline constexpr int64_t kHipLateRuntimeBytes = 111ll << 20;
-#else
-inline constexpr int64_t kHipLateRuntimeBytes = 0;
-#endif
-// HIP: the whole runtime figure the setup plans with before the engine ever ran (probe plus late part)
-#ifdef _WIN32
-inline constexpr int64_t kHipRuntimeBytes = (13ll << 20) + kHipLateRuntimeBytes;
-#else
-inline constexpr int64_t kHipRuntimeBytes = 169ll << 20;
-#endif
 // CUDA Inkling: bytes of cache that the engine's start gives up against its own plan, so that what the setup shows is
 // not above what the engine gives. Planned against given positions, in MiB at 22,528 B per position: 26.4 idle, 24.0
 // int8 start, 18.8 with 2 GiB held (the work buffers are 450 against 448 MiB planned, 2 of them). The rest has no cause
@@ -87,17 +67,6 @@ inline constexpr int64_t kHipRuntimeBytes = 169ll << 20;
 // the loss cap does not change with the card's bytes.
 // TODO(#1636): find the allocation that the plan does not count and replace this term.
 inline constexpr int64_t kCudaPlanShortfallBytes = 32ll << 20;
-// HIP Linux: device bytes that the engine's fit takes off the plan (the setup counts them as runtime memory), and that
-// the setup's own plan lies above the engine's by. Six Inkling starts on an RX 9060 XT (ROCm 7, 2026-12-23 and 24):
-// "the fit lowered the context" by 78, 78, 78, 85, 85 and 84 MiB, and the setup's plan was 12 MiB above the engine's
-// plan in the start with the card as the setup saw it: 97 MiB, rounded up to 104. Windows counts the same bytes in
-// kHipLateRuntimeBytes, so the term is 0 there. The cause is open (see kHipLateRuntimeBytes).
-// TODO(#1636): find the allocation that the plan does not count and replace this term.
-#ifdef _WIN32
-inline constexpr int64_t kHipPlanShortfallBytes = 0;
-#else
-inline constexpr int64_t kHipPlanShortfallBytes = 104ll << 20;
-#endif
 // Host RAM left to the system when experts are mapped from the file
 inline constexpr int64_t kHostHeadroomBytes = 1024ll << 20;
 

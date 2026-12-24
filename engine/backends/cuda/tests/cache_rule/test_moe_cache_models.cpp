@@ -11,6 +11,7 @@
 
 #include "backends/cuda/models/nemotron_h/nh_cache.h"
 #include "backends/cuda/models/qwen4exp/q4_cache.h"
+#include "core/memory/start_terms.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 #include "models/qwen4exp/qwen4exp.h"
 #include "testing/test_support.h"
@@ -20,10 +21,14 @@ namespace {
 using namespace tona::cuda;
 constexpr int64_t kMiB = 1 << 20;
 
+// The limits of a start on a card of `card_mib` with nothing else on it: the driver's context off the free memory and
+// the engine's own reserve function (plan.h), the MTP head counted as the engine does (read_limits)
 OffloadLimits limits_of(int card_mib, int seqs, int64_t ctx) {
     OffloadLimits lim;
-    lim.max_ctx = ctx, lim.seqs = seqs, lim.enable_mtp = false;
-    lim.free_vram = static_cast<size_t>(card_mib) * kMiB, lim.reserve_vram = 512 * kMiB;
+    lim.max_ctx = ctx, lim.seqs = seqs, lim.enable_mtp = true;
+    const size_t total = static_cast<size_t>(card_mib) * kMiB;
+    lim.free_vram = total - static_cast<size_t>(tona::backend::kCudaContextBytes);
+    lim.reserve_vram = cuda_startup_reserve_bytes(lim.free_vram, total, false, false);
     lim.free_ram_bytes = size_t{200} << 30, lim.total_ram_bytes = size_t{256} << 30;
     return lim;
 }
@@ -37,16 +42,31 @@ void expect_sane(const tona::backend::CachePlacement& c, const tona::backend::Ca
     EXPECT(c.slots > 0 || c.ctx == 0);
 }
 
+// What q4_mtp_weight_bytes (qwen4exp/q4_weights.cu) counts: every tensor of the head but the shared embedding and
+// output
+size_t mtp_weight_bytes(const char* path, const tona::Hparams& hp) {
+    const tona::MtpHead head(path, hp);
+    size_t total = 0;
+    for (const auto& t : head.gguf.tensors())
+        if (t.name != "token_embd.weight" && t.name != "output.weight") total += t.bytes;
+    return total;
+}
+
 void test_qwen4exp(const char* path) {
     const tona::Qwen4ExpModel m(path);
     const tona::WeightPlan wp = m.plan();
     const Q4SeqLayout sl = compute_q4_seq_layout(m.hp(), true);
+    // The head the engine loads with --mtp (TONA_TEST_QWEN4_MTP_GGUF): its weights come off the card before the slots
+    const char* mtp_path = std::getenv("TONA_TEST_QWEN4_MTP_GGUF");
+    const size_t mtp_bytes = mtp_path ? mtp_weight_bytes(mtp_path, m.hp()) : 0;
+    if (!mtp_path) std::puts("qwen4exp: TONA_TEST_QWEN4_MTP_GGUF not set, the head is not counted");
     for (const int card : {12000, 15850, 24000}) {
         for (const int seqs : {1, 2}) {
             Q4CacheInput i;
             i.weights = &wp, i.hp = &m.hp(), i.layout = &sl;
             i.shape = {
                 static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
+            i.mtp_weight_bytes = mtp_bytes;
             i.limits = limits_of(card, seqs, 262144);
             i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert), sl.kv_row(), 448e9, 10e9, 8e9);
             i.curve = curve_of(static_cast<int>(m.hp().n_expert));
