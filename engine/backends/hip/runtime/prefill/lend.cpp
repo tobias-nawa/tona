@@ -4,10 +4,12 @@
 // borrow_slots) and gives them back with pf_return_loans, which reloads the pinned experts; the encoder takes them for
 // one image the same way. Safety rules are those of Backend::lend_scratch: engine thread, no pass, no prefill.
 #include <algorithm>
+#include <cstdio>
 #include <stdexcept>
 #include <utility>
 
 #include "backends/hip/runtime/mega.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 
@@ -30,6 +32,8 @@ void* Mega::lend_scratch(size_t bytes) {
             LC.slots = sv.slots, LC.slot_bytes = sv.slot_bytes, LC.off_up = sv.off_up, LC.off_down = sv.off_down;
         }
         slot_map_dirty_ = true;
+        if (env::text("TONA_VRAM_LOG"))
+            std::fprintf(stderr, "Image encoder: %.0f MB lent from the slots of the last %u layers\n", bytes / 1e6, k);
     });
 }
 
