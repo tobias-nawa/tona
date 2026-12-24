@@ -367,4 +367,11 @@ inline DeviceInfo init_device() {
     return d;
 }
 
+// The free memory of the card now: the read-only question behind Backend::kv_fits
+inline size_t device_free_vram() {
+    size_t free_bytes = 0, total_bytes = 0;
+    cuda_check(cudaMemGetInfo(&free_bytes, &total_bytes), "cudaMemGetInfo");
+    return free_bytes;
+}
+
 }  // namespace tona::cuda

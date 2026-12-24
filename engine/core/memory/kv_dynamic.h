@@ -49,6 +49,8 @@ struct KvGrowTerms {
     int64_t cur_cap = 0, hot = 0, max_ctx = 0, init_step = kDefaultKvStepInit;
     int layers = 0;
     size_t k_one = 0, v_one = 0;
+    int old_planes =
+        1;  // old planes alive beside the new ones: 1 when the layers grow one by one, all when in one buffer
 };
 
 inline size_t kv_grow_vram_bytes(const KvGrowTerms& t, int64_t needed_pos) {
@@ -57,7 +59,7 @@ inline size_t kv_grow_vram_bytes(const KvGrowTerms& t, int64_t needed_pos) {
     const int64_t old_cells = std::min(t.cur_cap, t.hot), new_cells = std::min(next, t.hot);
     if (new_cells <= old_cells) return 0;
     return static_cast<size_t>(t.layers) * static_cast<size_t>(new_cells - old_cells) * (t.k_one + t.v_one) +
-           static_cast<size_t>(old_cells) * std::max(t.k_one, t.v_one);
+           static_cast<size_t>(t.old_planes) * static_cast<size_t>(old_cells) * std::max(t.k_one, t.v_one);
 }
 
 // The most cells one plane holds just before it is replaced in the growth up to max_cells: the old plane that lives

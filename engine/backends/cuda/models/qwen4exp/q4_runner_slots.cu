@@ -43,6 +43,15 @@ bool Q4Runner::kv_reserve(int64_t positions) {
     return ok;
 }
 
+bool Q4Runner::kv_fits(int s, int64_t positions) const {
+    if (s < 0 || s >= seqs() || !life_.active(s)) return true;  // a cold slot takes its first step when it starts
+    const Q4SeqState& st = slots_[s];
+    const backend::KvGrowTerms t{
+        st.kv_cap,          st.kv_hot,         max_ctx_, kv_step_init_env(), static_cast<int>(layout_.n_qsa),
+        layout_.kv_k_one(), layout_.kv_v_one()};
+    return device_free_vram() >= backend::kv_grow_vram_bytes(t, positions);
+}
+
 size_t Q4Runner::alloc_slot_storage(int s) {
     try {
         slots_[s] = make_q4_seq(h_, layout_, max_ctx_, stream_.get());

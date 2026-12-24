@@ -164,6 +164,15 @@ bool Runner::kv_reserve(int64_t positions) {
     return ok;
 }
 
+bool Runner::kv_fits(int s, int64_t positions) const {
+    if (s < 0 || s >= seqs() || !life_.active(s)) return true;  // a cold slot takes its first step when it starts
+    const SeqState& st = slots_[s];
+    const backend::KvGrowTerms t{
+        st.kv_cap,          st.kv_hot,         max_ctx_, kv_step_init_env(), static_cast<int>(layout_.n_attn),
+        layout_.kv_k_one(), layout_.kv_v_one()};
+    return device_free_vram() >= backend::kv_grow_vram_bytes(t, positions);
+}
+
 void Runner::reset() {
     clear_seq(slots_[cur_slot_], stream_.get());
     try {

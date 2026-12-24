@@ -260,6 +260,7 @@ public:
         sync_kv_pool();
         return ok;
     }
+    bool kv_fits(int slot, int64_t positions) const override { return run_->kv_fits(slot, positions); }
     bool supports_prefill_layer_yield() const override { return pf_ && pf_->available(); }
     double prefill_pause_ms() const override { return PrefillYieldHook::pause_ms(); }
     void set_prefill_yield(const backend::PrefillYield& y) override { pf_yield_.set(y); }
