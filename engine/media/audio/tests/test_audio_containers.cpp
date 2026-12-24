@@ -411,6 +411,12 @@ void test_caps_and_malformed() {
     EXPECT(decode_aiff_caf_pcm16k(cut, kMaxDecodedSamples).ok());
 }
 
+#if defined(_WIN32)
+constexpr bool kWindows = true;
+#else
+constexpr bool kWindows = false;
+#endif
+
 uint32_t next_rand(uint32_t& state) {
     state = state * 1664525U + 1013904223U;
     return state >> 8;
@@ -418,35 +424,37 @@ uint32_t next_rand(uint32_t& state) {
 
 // Under a sanitizer each decode costs 20 times more: a quarter of the rounds, every format and every seed still runs;
 // the normal build keeps all of them
-int mutation_rounds() {
-    if (tona::test::kAddressSanitized) return 100;
-    return 400;
+int mutation_rounds() { return tona::test::kAddressSanitized ? 100 : 400; }
+
+// An AAC round on Windows starts the helper process (about 60 ms, the others microseconds): an eighth of the rounds
+int rounds_for(int kind) { return kWindows && kind >= 3 ? mutation_rounds() / 8 : mutation_rounds(); }
+
+// Small cap: a mutated file must fail or finish fast, and never allocate beyond it.
+AudioResult<std::vector<float>> decode_mutated(const std::string& m, int kind) {
+    constexpr size_t kCap = 1 << 16;
+#if defined(_WIN32) || defined(__APPLE__)
+    // AAC goes through the system decoder here (Media Foundation, AudioToolbox), with the same small cap
+    if (kind == 4) return decode_platform_pcm16k(m, "a.m4a", AudioContainer::Mp4M4a, kCap);
+    if (kind == 3) return decode_platform_pcm16k(m, "a.aac", AudioContainer::AacAdts, kCap);
+#else
+    const AacLoadOptions in_process{{}, true, false, {}};
+    if (kind == 4) return decode_aac_mp4(m, kCap, in_process);
+    if (kind == 3) return decode_aac_adts(m, kCap, in_process);
+#endif
+    if (kind == 2) return decode_webm_pcm16k(m, kCap);
+    if (kind == 1) return decode_aiff_caf_pcm16k(m, kCap);
+    return decode_mp4_pcm16k(m, kCap);
 }
 
 void mutate_and_decode(const std::string& original, int kind, uint32_t seed) {
     uint32_t state = seed;
-    const int rounds = mutation_rounds();
+    const int rounds = rounds_for(kind);
     for (int round = 0; round < rounds; round++) {
         std::string m = original;
         const int flips = 1 + static_cast<int>(next_rand(state) % 6);
         for (int f = 0; f < flips; f++) m[next_rand(state) % m.size()] = static_cast<char>(next_rand(state));
         if (round % 4 == 0) m.resize(next_rand(state) % m.size());
-        // Small cap: a mutated file must fail or finish fast, and never allocate beyond it.
-#if defined(_WIN32) || defined(__APPLE__)
-        // AAC goes through the system decoder here (Media Foundation, AudioToolbox), with the same small cap
-        const auto r = kind == 4   ? decode_platform_pcm16k(m, "a.m4a", AudioContainer::Mp4M4a, 1 << 16)
-                       : kind == 3 ? decode_platform_pcm16k(m, "a.aac", AudioContainer::AacAdts, 1 << 16)
-                       : kind == 2 ? decode_webm_pcm16k(m, 1 << 16)
-                       : kind == 1 ? decode_aiff_caf_pcm16k(m, 1 << 16)
-                                   : decode_mp4_pcm16k(m, 1 << 16);
-#else
-        const AacLoadOptions in_process{{}, true, false, {}};
-        const auto r = kind == 4   ? decode_aac_mp4(m, 1 << 16, in_process)
-                       : kind == 3 ? decode_aac_adts(m, 1 << 16, in_process)
-                       : kind == 2 ? decode_webm_pcm16k(m, 1 << 16)
-                       : kind == 1 ? decode_aiff_caf_pcm16k(m, 1 << 16)
-                                   : decode_mp4_pcm16k(m, 1 << 16);
-#endif
+        const auto r = decode_mutated(m, kind);
         if (r.ok()) {
             EXPECT(r.value.size() <= (1U << 16));
             for (float x : r.value) EXPECT(std::isfinite(x));

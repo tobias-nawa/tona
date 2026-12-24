@@ -28,6 +28,7 @@
 
 #include "media/audio/aac_isolate.h"
 #include "media/audio/aac_system.h"
+#include "media/audio/aac_win_desktop.h"
 #include "media/audio/container_decode.h"
 #include "media/audio/tests/win_helper_precondition.h"
 #include "testing/test_support.h"
@@ -122,6 +123,9 @@ void test_what_the_child_may_do() {
                             {"probe_reg", {}},
                             {"probe_env", {}},
                             {"probe_handles", {}},
+                            {"probe_clipboard", {}},
+                            {"probe_atoms", {}},
+                            {"probe_windows", {}},
                             {"probe_mem", {}}};
     for (const Probe& p : probes) {
         const iso::Outcome out = run_child(p.mode, kKeep, 20000, p.arg);
@@ -223,6 +227,105 @@ void test_shipped_helper() {
     EXPECT(aac_system_available());
 }
 
+// Rights the container SID holds on `object` through entries naming it (not through ALL APPLICATION PACKAGES).
+DWORD rights_of_container(HANDLE object, PSID sid) {
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (GetSecurityInfo(object, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, &sd) !=
+        ERROR_SUCCESS) {
+        return 0;
+    }
+    DWORD rights = 0;
+    for (DWORD i = 0; dacl != nullptr && i < dacl->AceCount; i++) {
+        void* ace = nullptr;
+        if (!GetAce(dacl, i, &ace)) continue;
+        const auto* a = static_cast<ACCESS_ALLOWED_ACE*>(ace);
+        if (a->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+            EqualSid(const_cast<PSID>(static_cast<const void*>(&a->SidStart)), sid)) {
+            rights |= a->Mask;
+        }
+    }
+    LocalFree(sd);
+    return rights;
+}
+
+// Replaces the DACL of `object` by one entry: the current user, all rights (what a service or ssh session has).
+bool only_the_user(HANDLE object) {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    DWORD len = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &len);
+    std::vector<char> buf(len);
+    const bool got = GetTokenInformation(token, TokenUser, buf.data(), len, &len) != 0;
+    CloseHandle(token);
+    if (!got) return false;
+    EXPLICIT_ACCESS_W ea{};
+    ea.grfAccessPermissions = GENERIC_ALL;
+    ea.grfAccessMode = SET_ACCESS;
+    BuildTrusteeWithSidW(&ea.Trustee, reinterpret_cast<TOKEN_USER*>(buf.data())->User.Sid);
+    PACL acl = nullptr;
+    if (SetEntriesInAclW(1, &ea, nullptr, &acl) != ERROR_SUCCESS) return false;
+    const DWORD rc =
+        SetSecurityInfo(object, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, acl, nullptr);
+    LocalFree(acl);
+    return rc == ERROR_SUCCESS;
+}
+
+// One exit code 0xC0000142 switches the helper off only while none has ever worked; afterwards it fails one file.
+void test_dll_init_failure_is_remembered_only_before_the_first_success() {
+    using iso::win::remember_no_helper;
+    EXPECT(remember_no_helper(0xC0000142, false));
+    EXPECT(!remember_no_helper(0xC0000142, true));
+    EXPECT(!remember_no_helper(0, false) && !remember_no_helper(3, false));
+    // A hostile helper that chooses the code after the probes have worked costs that file, not the later ones.
+    EXPECT(run_child("probe_confined") == iso::Outcome::Ok);
+    EXPECT(run_child("dllfail") == iso::Outcome::Unavailable);
+    EXPECT(run_child("probe_confined") == iso::Outcome::Ok);
+}
+
+// A session whose window station and desktop do not name the container (a service, ssh, or CI job): the server adds the
+// container SID with the two smallest rights, nothing else, and the helper decodes. When the lists cannot be changed,
+// the call ends at once with "unavailable" and does not wait.
+void test_session_without_desktop_access() {
+    const HWINSTA old_station = GetProcessWindowStation();
+    const HDESK old_desktop = GetThreadDesktop(GetCurrentThreadId());
+    const std::wstring name = L"TonaAacTest" + std::to_wstring(GetCurrentProcessId());
+    const HWINSTA station =
+        CreateWindowStationW(name.c_str(), 0, WINSTA_ALL_ACCESS | READ_CONTROL | WRITE_DAC, nullptr);
+    if (station == nullptr || !SetProcessWindowStation(station)) {
+        std::fprintf(stderr, "note: cannot create a window station here, the no-desktop check is skipped\n");
+        return;
+    }
+    const HDESK desktop = CreateDesktopW(L"d", nullptr, nullptr, 0, GENERIC_ALL | READ_CONTROL | WRITE_DAC, nullptr);
+    EXPECT(desktop != nullptr && SetThreadDesktop(desktop));
+    EXPECT(only_the_user(station) && only_the_user(desktop));
+    iso::win::AppContainer ac;
+    EXPECT(ac.open(std::filesystem::path(program("tona_aac_win_child.exe")).wstring()));
+    EXPECT(!iso::win::allows(station, ac.sid(), iso::win::kStationRights));
+    EXPECT(iso::win::allow_container_on_desktop(ac));
+    EXPECT(iso::win::allows(station, ac.sid(), iso::win::kStationRights));
+    EXPECT(rights_of_container(station, ac.sid()) == iso::win::kStationRights);
+    EXPECT(rights_of_container(desktop, ac.sid()) == iso::win::kDesktopRights);
+    const auto t0 = std::chrono::steady_clock::now();
+    EXPECT(run_child("probe_confined") == iso::Outcome::Ok);
+    EXPECT(run_child("probe_clipboard") == iso::Outcome::Ok);
+    EXPECT(run_child("probe_atoms") == iso::Outcome::Ok);  // the child added an atom to the job's table ...
+    EXPECT(GlobalFindAtomW(L"tona.aac.probe") == 0);       // ... which is not the one of this session
+    EXPECT(seconds_since(t0) < 20.0);
+    // No right to change the list (no WRITE_DAC on the handle): the helper cannot start, and the answer is immediate.
+    const HDESK locked =
+        CreateDesktopW(L"locked", nullptr, nullptr, 0, DESKTOP_READOBJECTS | DESKTOP_CREATEWINDOW, nullptr);
+    EXPECT(locked != nullptr && SetThreadDesktop(locked));
+    const auto t1 = std::chrono::steady_clock::now();
+    EXPECT(run_child("probe_confined") == iso::Outcome::Unavailable);
+    EXPECT(seconds_since(t1) < 2.0);
+    SetThreadDesktop(old_desktop);
+    SetProcessWindowStation(old_station);
+    CloseDesktop(locked);
+    CloseDesktop(desktop);
+    CloseWindowStation(station);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -230,6 +333,8 @@ int main(int argc, char** argv) {
     return tona::test::run("test_aac_win_isolation", [&] {
         test_what_the_child_may_do();
         test_hostile_helper_ends_the_call();
+        test_dll_init_failure_is_remembered_only_before_the_first_success();
+        test_session_without_desktop_access();
         test_shipped_helper();
         if (!dir.empty()) test_decoding_and_damaged_files(dir);
     });

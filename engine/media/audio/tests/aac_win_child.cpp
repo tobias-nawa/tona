@@ -29,6 +29,8 @@ namespace {
 
 using tona::audio::aac::FrameHeader;
 
+constexpr const wchar_t* kProbeAtom = L"tona.aac.probe";
+
 void put(const void* p, size_t n) {
     DWORD w = 0;
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), p, static_cast<DWORD>(n), &w, nullptr);
@@ -172,6 +174,21 @@ bool no_other_handles() {
     return true;
 }
 
+// The window station and desktop the container was given (aac_win_desktop.h) carry no clipboard right, and the job's UI
+// limits keep its global atoms and its view of other windows to itself: the clipboard must be refused, the atom lands
+// in the job's own table (the test looks for it in its own), and no other program's window answers.
+bool clipboard_refused() { return OpenClipboard(nullptr) == FALSE; }
+
+bool atom_added() { return GlobalAddAtomW(kProbeAtom) != 0; }
+
+bool other_windows_unreachable() {
+    // The shell's window exists on every interactive desktop and is not on the one the helper runs on, or is not
+    // visible to the container; either way the helper must not get a handle to a window of another program.
+    HWND shell = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (shell == nullptr) return true;
+    return SendMessageTimeoutW(shell, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, nullptr) == 0;
+}
+
 bool in_confinement() {
     BOOL in_job = FALSE;
     HANDLE token = nullptr;
@@ -209,6 +226,7 @@ int hostile_answer(const std::string& m) {
         }
     }
     if (m == "die") ExitProcess(3);
+    if (m == "dllfail") ExitProcess(0xC0000142);
     if (m == "garbage") {
         const char junk[sizeof(FrameHeader)] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
         put(junk, sizeof junk);
@@ -233,9 +251,15 @@ int run(const std::string& m, const char* arg) {
     const struct {
         const char* name;
         bool (*fn)();
-    } probes[] = {{"probe_proc", process_refused},     {"probe_exec", dynamic_code_refused},
-                  {"probe_reg", registry_refused},     {"probe_env", environment_clean},
-                  {"probe_handles", no_other_handles}, {"probe_confined", in_confinement}};
+    } probes[] = {{"probe_proc", process_refused},
+                  {"probe_exec", dynamic_code_refused},
+                  {"probe_reg", registry_refused},
+                  {"probe_env", environment_clean},
+                  {"probe_handles", no_other_handles},
+                  {"probe_confined", in_confinement},
+                  {"probe_clipboard", clipboard_refused},
+                  {"probe_atoms", atom_added},
+                  {"probe_windows", other_windows_unreachable}};
     if (m == "probe_file") return finish(file_refused(wide(arg)));
     if (m == "probe_net") return finish(network_refused(static_cast<unsigned short>(std::atoi(arg))));
     for (const auto& p : probes) {

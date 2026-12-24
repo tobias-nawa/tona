@@ -217,6 +217,9 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     // Prevent DLL search-order hijacking from the current working directory.
     (void)SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    // Microsoft Learn (SetErrorMode): every program calls this at startup, so that no error dialog nobody sees hangs a
+    // service, and a child (the AAC helper) inherits it: a DLL that fails to load ends the child at once.
+    SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 #endif
     try {
         return run_app(argc, argv);

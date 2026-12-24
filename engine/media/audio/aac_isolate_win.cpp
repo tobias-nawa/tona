@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -34,11 +35,14 @@
 #include "media/audio/aac_isolate.h"
 #include "media/audio/aac_proto.h"
 #include "media/audio/aac_pump.h"
+#include "media/audio/aac_win_desktop.h"
 #include "media/audio/aac_win_sandbox.h"
 
 namespace tona::audio::isolate {
 
 namespace {
+
+std::atomic<bool> g_no_helper_here{false};  // this session cannot run the helper (see win::remember_no_helper)
 
 constexpr int kExitGraceMs = 2000;  // time a helper gets to exit after its closing record
 constexpr DWORD kCancelPollMs = 5;  // between two cancel requests for a write that does not end
@@ -102,6 +106,9 @@ bool start_child(const Job& job, const win::Limits& lim, Child& child) {
     if (!make_pipe(in_r, in_w) || !make_pipe(out_r, out_w)) return false;
     win::AppContainer ac;
     if (!ac.open(program)) return false;
+    if (!win::allow_container_on_desktop(ac)) {  // the helper inherits the window station and desktop of this thread
+        return false;  // not remembered: this thread's desktop may differ from the next one's, and the answer is quick
+    }
     win::Handle limited = win::make_job(lim);
     if (!limited.valid()) return false;
     const win::Stdio io{in_r.get(), out_w.get(), nul.get()};
@@ -221,8 +228,15 @@ Outcome exchange(Child& c, const Job& job, const Emit& on_frame, const Limits& l
     return result;
 }
 
+std::atomic<bool> g_helper_worked{false};  // some helper in this process has answered Ok
+
 // The helper's exit status refines what the exchange saw.
 Outcome with_exit_status(Outcome out, DWORD code) {
+    if (code ==
+        win::kStatusDllInitFailed) {  // see win::remember_no_helper: the session cannot run it, or one start did not
+        if (win::remember_no_helper(code, g_helper_worked)) g_no_helper_here = true;
+        return Outcome::Unavailable;
+    }
     if (code == static_cast<DWORD>(aac::kExitLibraryMissing)) return Outcome::LibraryMissing;
     if (code == static_cast<DWORD>(aac::kExitCannotIsolate)) return Outcome::Unavailable;
     if (out == Outcome::Ok && code != 0) return Outcome::Damaged;
@@ -241,6 +255,11 @@ std::string default_helper() {
 }
 
 Outcome run(const Job& job, const Emit& on_frame, const Limits& limits) {
+    // The error mode belongs to the whole process and a child inherits it (Microsoft Learn, SetErrorMode). tona sets it
+    // at its start; a program that does not (the tests) gets it once, before its first helper, with the same flags.
+    static std::once_flag mode_once;
+    std::call_once(mode_once, [] { SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX); });
+    if (g_no_helper_here) return Outcome::Unavailable;
     std::wstring program;
     std::error_code ec;
     if (!wide_path(job.helper, program) || !std::filesystem::is_regular_file(program, ec)) return Outcome::Unavailable;
@@ -249,7 +268,9 @@ Outcome run(const Job& job, const Emit& on_frame, const Limits& limits) {
     const Outcome out = exchange(child, job, on_frame, limits);
     // A helper that had to be killed after a good closing record is not trusted.
     if (out == Outcome::Ok && !child.left_in_time) return Outcome::Damaged;
-    return with_exit_status(out, child.exit_code);
+    const Outcome final_out = with_exit_status(out, child.exit_code);
+    if (final_out == Outcome::Ok) g_helper_worked = true;
+    return final_out;
 }
 
 }  // namespace tona::audio::isolate
