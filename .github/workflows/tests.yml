@@ -946,7 +946,7 @@ jobs:
         run: cmake -S engine -B build/win-eng -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL "-DOPENSSL_ROOT_DIR=$env:OPENSSL_ROOT_DIR"
       - name: Build
         shell: pwsh
-        run: cmake --build build/win-eng
+        run: cmake --build build/win-eng -- -k 0
       - name: Unit tests
         shell: pwsh
         run: ctest --test-dir build/win-eng -L unit --output-on-failure --no-tests=error
@@ -994,7 +994,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           cmake -S installer -B build/win-inst -G Ninja -DCMAKE_BUILD_TYPE=Release "-DOPENSSL_ROOT_DIR=$env:OPENSSL_ROOT_DIR"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build/win-inst
+          cmake --build build/win-inst -- -k 0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --test-dir build/win-inst --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -1177,7 +1177,7 @@ jobs:
       - name: Build (CUDA backend, tona-server, tona-check, tona-cuda-bench, device tests)
         shell: pwsh
         run: |
-          cmake --build build/win-cuda
+          cmake --build build/win-cuda -- -k 0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Unit tests (no device)
         shell: pwsh
