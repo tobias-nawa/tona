@@ -1,0 +1,23 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The context of the Ornith family on CUDA that the engine's cache rule gives for the card and the agents of the setup
+// (backends/cuda/ornith_cache.h), so the number the setup writes and shows is the one the engine would plan.
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "core/plan.h"
+#include "models/qwen35moe/miss_curve_data.h"
+
+namespace tona::install {
+
+// True where the engine plans the cache of this model on this backend with the rule
+bool ornith_rule_applies(const std::string& backend, const std::string& model);
+
+// The largest context up to `asked` per agent for `agents` conversations with the context left on auto; with the
+// context set by number the engine keeps it (placement only), so `asked` comes back unchanged
+int64_t ornith_rule_ctx(const Settings& s, int agents, int64_t asked,
+                        const tona::qwen35moe::MissCurve& curve = tona::qwen35moe::kOrnithMissCurve);
+
+}  // namespace tona::install

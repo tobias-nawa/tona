@@ -6,6 +6,7 @@
 // Host-only (no CUDA headers), unit-tested without a card.
 #pragma once
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -54,9 +55,26 @@ inline backend::CacheRule ornith_rule() { return {kSmallestOfferedCtx, kContextL
 
 }  // namespace detail
 
-// The context the request lowers to and the cells that stay in VRAM, for a context left on auto
+// The context the request lowers to and the cells that stay in VRAM, for a context left on auto. A larger card never
+// gets less than a smaller one: the loss is measured against the base context of the card at hand, and a card with more
+// slots at the base is stricter, so the plans of the smaller cards (in steps of an eighth of an expert slot of all
+// layers, the unit by which the placement changes) are tried too and the largest context wins. Their placements fit the
+// larger card, which only has more slots left.
 inline backend::CachePlacement ornith_choose(const OrnithCacheInput& in) {
-    return backend::choose_cache(detail::ornith_rule(), detail::ornith_model(in), in.limits.max_ctx);
+    constexpr int kStepsPerSlot = 8;
+    const size_t step =
+        std::max<size_t>(1, in.weights->expert_bytes * in.hp->n_layer / kStepsPerSlot);  // one slot of every layer
+    backend::CachePlacement best =
+        backend::choose_cache(detail::ornith_rule(), detail::ornith_model(in), in.limits.max_ctx);
+    OrnithCacheInput smaller = in;
+    while (smaller.limits.free_vram > smaller.limits.reserve_vram + step) {
+        smaller.limits.free_vram -= step;
+        const backend::CachePlacement c =
+            backend::choose_cache(detail::ornith_rule(), detail::ornith_model(smaller), in.limits.max_ctx);
+        if (c.slots <= 0) break;
+        if (c.ctx > best.ctx) best = c;
+    }
+    return best;
 }
 
 // The placement of a context that was asked for by number

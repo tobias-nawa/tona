@@ -27,6 +27,7 @@
 #include "core/setup/kv_head.h"
 #include "core/setup/ministral_cuda.h"
 #include "core/setup/ministral_geometry.h"
+#include "core/setup/ornith_plan.h"
 #include "models/context_floors.h"
 #include "models/inkling/host_read_price.h"
 #include "models/inkling/host_ring_plan.h"
@@ -312,8 +313,7 @@ static int ram_only_ctx(const std::string& backend, const Settings& s, int agent
     const int hot = static_cast<int>(std::min<int64_t>(kv_hot_cells(backend, s, agents), kTopContext));
     const int stepped = plan_context(
         {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents, false, hot});
-    // The floor is what the engine hands out with fewer experts pinned; a larger head can lift the stepped value
-    // above kContextFloor but below that floor, and a larger card never gets less
+    // The floor is what the engine hands out with fewer experts pinned; a larger card never gets less
     const int shared = std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
     return std::max(stepped, shared);
 }
@@ -339,7 +339,7 @@ int plan_kv_context(const std::string& backend, const Settings& s) {
     if (s.model.empty() && !s.models.empty()) return kTopContext;
     const kvrows::BackendRow& r = row_of(backend, s.model);
     const int agents = std::clamp(s.seqs, 1, kv_max_agents(backend, s.model));
-    if (!in_vram(r)) return ram_ctx(backend, s, agents);
+    if (!in_vram(r)) return static_cast<int>(ornith_rule_ctx(s, agents, ram_ctx(backend, s, agents)));
     if (engine_plans(s.model)) return engine_request(backend, s);
     const int fit = static_cast<int>(std::min<double>(kTopContext, vram_ctx_max(backend, s, agents)));
     return std::max(kContextBottom, fit / kContextGrain * kContextGrain);

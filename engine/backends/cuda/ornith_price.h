@@ -12,7 +12,9 @@
 #include <vector>
 
 #include "core/memory/cache_rule.h"
+#include "models/inkling/host_read_price.h"
 #include "models/qwen35moe/miss_curve.h"
+#include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::cuda {
 
@@ -36,7 +38,8 @@ struct StepShape {
     double pick_bytes = 0;      // expert bytes the picks of one token read (experts_per_token)
     double dense_bytes = 0;     // device weights every token reads
     double device_bytes_s = 0;  // the card's memory read rate that a decode pass reaches
-    double host_bytes_s = 0;    // what a kernel reads from mapped host memory (measured at the start, 0: unknown)
+    double host_bytes_s = 0;    // what a decode pass reaches reading missing experts from host memory (0: unknown)
+    double cell_bytes_s = 0;    // what the attention kernel reads of cold cells from host memory (0: as host_bytes_s)
     int n_expert = 0;
     int64_t kv_row = 0;  // bytes of one cell of all attention layers
 };
@@ -48,7 +51,23 @@ inline backend::StepPrice step_price(const StepShape& s, MissCurve curve) {
     const double resident_ms = (s.pick_bytes + s.dense_bytes) / s.device_bytes_s * 1e3;
     const double pick_ms = s.pick_bytes / host * 1e3;
     return {[=, c = std::move(curve)](int slots) { return resident_ms + pick_ms * miss_rate(c, slots, s.n_expert); },
-            static_cast<double>(s.kv_row) / host * 1e3};
+            static_cast<double>(s.kv_row) / (s.cell_bytes_s > 0 ? s.cell_bytes_s : host) * 1e3};
+}
+
+// The shape of a step from the weights of the file and the two rates of the card: its memory rate and the rate a kernel
+// reads mapped host memory at (measured at the start by the engine, the link the card reports in the setup). A decode
+// pass reaches kDecodeBandwidthShare of each for the picks; the attention kernel reads cold cells at the full rate.
+inline StepShape ornith_step_shape(const WeightPlan& wp, const Qwen35Hparams& hp, size_t kv_row, double device_bytes_s,
+                                   double host_read_bytes_s) {
+    StepShape s;
+    s.pick_bytes = static_cast<double>(wp.experts_per_token);
+    s.dense_bytes = static_cast<double>(wp.dense);
+    s.device_bytes_s = device_bytes_s * inkling::kDecodeBandwidthShare;
+    s.host_bytes_s = host_read_bytes_s * inkling::kDecodeBandwidthShare;
+    s.cell_bytes_s = host_read_bytes_s;
+    s.n_expert = static_cast<int>(hp.n_expert);
+    s.kv_row = static_cast<int64_t>(kv_row);
+    return s;
 }
 
 }  // namespace tona::cuda

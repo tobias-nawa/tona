@@ -35,7 +35,7 @@ inline constexpr int64_t kAgentContextMinTokens = kSmallestOfferedCtx;
 
 // The decode speed a short chat may lose for more context than the card holds beside everything it could keep there
 // (Inkling: experts moved to host RAM; Ornith: cache cells that take expert slots). The total against the base context,
-// not once per lever. Tobias decided that context is worth more than speed: 10 %.
+// not once per lever. Decision: 10 %, because a longer context is worth more to a user than the last tenth of speed.
 inline constexpr double kContextLossShare = 0.10;
 
 }  // namespace tona
