@@ -12,10 +12,13 @@
 #include <string>
 
 #include "core/catalog.h"
+#include "core/context_plan.h"
 #include "core/flow.h"
+#include "core/memory/kv_rows.h"
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
+#include "core/room.h"
 #include "core/setup/kv_plan.h"
 #include "core/speed.h"
 #include "core/sys.h"
@@ -135,6 +138,27 @@ double resident_gb(const std::string& model) {
     return mem.vram_base_gb + mem.experts_gb;
 }
 
+double kv_row(const Settings& s) { return kv_bytes_per_pos("metal", s.model, s.drafter); }
+
+// The models whose weights stay whole in the GPU, the only ones TONA_RAM_GB does not bind; the arena models (qwen4exp:
+// the Coder and Qwen4) are the ones with the indexer's rows in graphics memory (core/memory/kv_rows.h)
+bool holds_weights(const Settings& s) {
+    const kvrows::Model& m = kvrows::model_of(s.model);
+    return m.id == s.model && m.metal.vram_only_bytes == 0 && priority_from_id(s.priority) != Priority::Work;
+}
+
+// The room as the engine counts it at its start: the RAM less its reserve, not the RAM share of "desktop"
+Settings engine_room(const Settings& s) {
+    Settings p = s;
+    if (s.ram_total_gb > 0) p.ram_gb = engine_ram_limit_gb(s.ram_total_gb);
+    return p;
+}
+
+// What Tona holds with every agent's context full: weights and buffers, and the cache of the planned context
+double full_context_gb(const Settings& s) {
+    return resident_gb(s.model) + kv_row(s) * static_cast<double>(s.ctx) * std::max(1, s.seqs) / GB;
+}
+
 int macos_major(const Hardware& h) {
     const std::string v = h.distro_name.substr(std::min(h.distro_name.size(), std::string("macOS ").size()));
     return v.empty() || !std::isdigit(static_cast<unsigned char>(v[0])) ? 0 : std::stoi(v);
@@ -164,6 +188,7 @@ public:
             });
         }
         s.ram_gb = engine_ram_limit_gb(h.ram_total / GB);
+        s.ram_total_gb = h.ram_total / GB;
         if (const Gpu* g = pick(h)) {
             s.vram_gb = std::floor(static_cast<double>(g->vram_total) / GB * 10) / 10;
             s.vram_used_gb = static_cast<double>(std::max<int64_t>(0, g->vram_used)) / GB;  // others' GPU memory now
@@ -182,14 +207,24 @@ public:
     // no longer reserve full max_ctx upfront. The Metal server reads no VRAM limit.
     Limits limits() const override { return {kMaxAgents, {}, true, false}; }
 
-    // "auto": the experts and dense weights first (every GB of KV cache takes a GB of the expert arena, and an expert
-    // read from the SSD costs decode speed), then the largest context for all agents in the room that is left. The
-    // room is the smaller of the GPU working set the setup reads (what Apple lets the GPU hold) and the RAM limit
-    // (total less the share kept for other programs), so a Mac that runs other work keeps its headroom. Where not
-    // even the first step fits, the floor of 32K stays, the context of every Mac measurement.
+    // "auto". The models that keep all their weights in the GPU (all but the Coder and Qwen4, whose experts the arena
+    // streams from the SSD) plan in the room the engine checks its start against (unified_room_gb, the RAM less the
+    // engine's reserve): the RAM share of "desktop" does not bind them, the engine loads their weights whole.
+    // Decision: with priority "work" the share still limits their cache, because that user put the other programs
+    // first. The arena models plan in the share, which the arena keeps (arena.mm reads TONA_RAM_GB). Where not even the
+    // first step fits, the floor of 32K stays, the context of every Mac measurement.
     int auto_context(const Settings& s) const override {
-        const double room_gb = s.vram_gb > 0 ? unified_room_gb(s) : s.ram_gb;
-        return plan_context({room_gb, resident_gb(s.model), kv_bytes_per_pos("metal", s.model, s.drafter), s.seqs});
+        if (s.vram_gb <= 0) return plan_context({s.ram_gb, resident_gb(s.model), kv_row(s), s.seqs});
+        // nothing fits: the floor stays written, the model is not offered (check() says why) and the engine refuses it
+        if (holds_weights(s)) return std::max(kContextFloor, kv_unified_context(engine_room(s), resident_gb(s.model)));
+        return plan_context({unified_room_gb(s), resident_gb(s.model), kv_row(s), s.seqs});
+    }
+
+    // A model that keeps its weights in the GPU takes its weights, buffers and the cache of the planned context
+    // whatever TONA_RAM_GB says: the written value is that, so it claims no limit the engine does not keep
+    double written_ram_gb(const Settings& s) const override {
+        if (s.vram_gb <= 0 || !holds_weights(s) || s.ctx <= 0) return s.ram_gb;
+        return std::ceil(full_context_gb(s) * 10) / 10;
     }
 
     // The offer data's rates are the reference PC's. The Mac's own measurements, scaled to this chip, are these; a
@@ -245,6 +280,33 @@ public:
 }  // namespace
 
 double metal_resident_gb(const std::string& model) { return resident_gb(model); }
+
+std::string metal_memory_text(const Settings& s) {
+    const kvrows::Model& m = kvrows::model_of(s.model);
+    if (s.backend != "metal" || s.vram_gb <= 0 || m.id != s.model || m.metal.vram_only_bytes != 0) return {};
+    if (!holds_weights(s)) {
+        const double weights = resident_gb(s.model);
+        if (weights <= s.ram_gb) return {};
+        return std::format(
+            "RAM limit        {:g} GB (page cache included)\n                 The model's weights alone take "
+            "{:.1f} GB, more than the {:g} GB this priority leaves Tona, so the context stays at {}.\n",
+            s.ram_gb, weights, s.ram_gb, context_text(s.ctx));
+    }
+    // Inkling's cache grows with the conversation (stepped KvPool, models/inkling2/backend.mm); Ornith, Bolt and
+    // Ministral allocate the cache of the whole context when they load. Both numbers in GiB, the unit macOS names
+    // the RAM in (a 32 GiB Mac reads "32 GB").
+    const double gib = 1073741824.0 / 1e9;
+    const double takes = full_context_gb(s) / gib, total = s.ram_total_gb / gib;
+    if (s.model.starts_with("inkling-"))
+        return std::format(
+            "Memory           Tona takes up to about {:.0f} of {:.0f} GB, more as a conversation gets "
+            "longer; about {:.0f} GB stay for other programs\n",
+            takes, total, total - takes);
+    return std::format(
+        "Memory           Tona takes about {:.0f} of {:.0f} GB while the model is loaded, about {:.0f} GB "
+        "stay for other programs\n",
+        takes, total, total - takes);
+}
 
 std::string metal_apple_model(const std::function<bool(const std::string&)>& installable) {
     if (installable("coder-dmt-164") && installable(drafter_entry_id("mtp", "coder-dmt-164"))) return "coder-dmt-164";
