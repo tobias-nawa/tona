@@ -9,6 +9,7 @@
 #include "context/client_compact.h"
 #include "context/extractor.h"
 #include "context/persist.h"
+#include "context/summary.h"
 
 namespace tona::context {
 
@@ -239,6 +240,7 @@ std::optional<SummaryWork> SessionStore::next_work() const {
         w.msgs.assign(last->msgs.begin() + static_cast<ptrdiff_t>(sec.first),
                       last->msgs.begin() + static_cast<ptrdiff_t>(sec.last));
         w.ledger = last->ledger;
+        w.user_sample = user_language_sample(last->msgs);
         return w;
     }
     return archived_work(*last);
@@ -289,6 +291,7 @@ std::optional<SummaryWork> SessionStore::archived_work(const Session& s) const {
         w.msgs = e.msgs;
         w.tokens = e.tokens;
         w.ledger = s.ledger;
+        w.user_sample = user_language_sample(s.msgs);
         return w;
     }
     return std::nullopt;

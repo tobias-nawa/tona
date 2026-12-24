@@ -99,6 +99,7 @@ bool set_option(Opts& o, const std::string& k, double v) {
         {"--contained", [&] { o.recall.contained = v != 0; }},
         {"--cover-known", [&] { o.recall.cover_known_only = v != 0; }},
         {"--unknown-weight", [&] { o.recall.unknown_weight = v; }},
+        {"--search-fallback", [&] { o.recall.search_fallback = v != 0; }},
         {"--request-weight", [&] { o.request_weight = v != 0; }},
     };
     const auto it = setters.find(k);
@@ -108,17 +109,15 @@ bool set_option(Opts& o, const std::string& k, double v) {
 }
 
 // Search-only words of a section go through the same term pipeline as its text
-void add_extra_terms(const json& cases, const context::TermOptions& words,
+void add_extra_terms(const json& cases, const context::TermOptions& ctx_words,
                      std::vector<std::vector<std::string>>& terms) {
     if (!cases.contains("extra_terms")) return;
     for (const auto& [key, list] : cases.at("extra_terms").items()) {
         const size_t idx = std::strtoul(key.c_str(), nullptr, 10);
         if (idx >= terms.size()) continue;
-        for (const auto& w : list) {
-            for (auto& t : context::terms(w.get<std::string>(), words)) terms[idx].push_back(std::move(t));
-        }
-        std::sort(terms[idx].begin(), terms[idx].end());
-        terms[idx].erase(std::unique(terms[idx].begin(), terms[idx].end()), terms[idx].end());
+        std::vector<std::string> words;
+        for (const auto& w : list) words.push_back(w.get<std::string>());
+        context::add_search_terms(terms[idx], words, ctx_words);
     }
 }
 

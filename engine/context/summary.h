@@ -21,6 +21,22 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
 // Tokens the model may write for one section summary (the max_tokens of the request)
 inline constexpr size_t kSummaryAnswerTokens = 1024;
 
+// Tokens the words call may write: kMaxDiffSearchWords words of about four tokens (the longest are identifiers) plus
+// the quote and comma around each, and the two keys with the braces.
+inline constexpr size_t kWordsAnswerTokens = kMaxDiffSearchWords * 6 + 16;
+
+// Up to kSampleMessages user messages of the session, spread from the first to the last, each clipped to
+// kSampleChars: the prompt cost is about kSampleMessages * kSampleChars / 4 tokens. Memory only, never stored.
+inline constexpr size_t kSampleMessages = 3;
+inline constexpr size_t kSampleChars = 160;
+std::string user_language_sample(const std::vector<Message>& msgs);
+
+// The second call of a section: the summary conversation goes on (the request, the model's answer, then a short
+// instruction), so that the section stays in the cache and only the instruction is computed. The model writes the terms
+// a person would type to find the section, once in English and once in the language of the sample.
+std::vector<Message> words_request(const std::vector<Message>& summary_request, const std::string& answer,
+                                   const std::string& user_sample);
+
 // The summary request of a chunk with the ledger listing clipped to what is left of the window (n_ctx) after the
 // request without a listing and the answer: the listing never makes the request too large for the window.
 std::vector<Message> summary_request_in(const std::vector<Message>& section, const Ledger& ledger,

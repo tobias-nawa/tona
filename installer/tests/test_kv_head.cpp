@@ -131,6 +131,12 @@ void test_reserved_rows() {
     g[0].vram_reserved = 0;
     in::apply_reserved_rows(g, "[N/A]\n", "[N/A]\n");
     EXPECT(g[0].vram_reserved == 0);
+    // nvidia-smi on Windows ends its lines with CR LF
+    in::apply_reserved_rows(g, "464\r\n", "");
+    EXPECT(g[0].vram_reserved == (464LL << 20));
+    g[0].vram_reserved = 0;
+    in::apply_reserved_rows(g, "", "15747\r\n");
+    EXPECT(g[0].vram_reserved == (464LL << 20));
 }
 
 int main() {

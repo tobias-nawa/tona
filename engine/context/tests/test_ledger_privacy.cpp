@@ -225,7 +225,7 @@ void test_search_words_of_chunks() {
     merge_search_words(split, {"=sk-ABCDEFGHIJKLMNOPQRSTUVWX"});
     CHECK(split.empty());
 
-    TempDir tmp("words");
+    TempDir tmp("words_en");
     auto persist = std::make_shared<PersistStore>(PersistConfig{true, tmp.path});
     SessionStore store(4, 20, 4 << 20, persist);
     std::vector<Message> msgs = history(0);
@@ -239,9 +239,9 @@ void test_search_words_of_chunks() {
     if (!work.has_value()) std::abort();
     const std::string d1 =
         R"({"add":[{"kind":"fact","text":"Chunk one fact retry_limit_41"}],"section_summary":"One.",)"
-        R"("search_words":["retry_limit_41","backoff"]})";
+        R"("words_en":["retry_limit_41","backoff"]})";
     const std::string d2 = std::string(R"({"add":[{"kind":"fact","text":"Chunk two fact )") + kSentence +
-                           R"("}],"section_summary":"Two.","search_words":["backoff","audit_v2.log","spool"]})";
+                           R"("}],"section_summary":"Two.","words_en":["backoff","audit_v2.log","spool"]})";
     SectionSummary sm{"One.\nTwo.", 0, true, "", ""};
     CHECK(store.store_summary_parts(work.value().session, work.value().key, sm, {d1, d2}));
     const std::string disk = dir_text(tmp.path);
@@ -260,6 +260,25 @@ void test_search_words_of_chunks() {
     const std::string after = dir_text(tmp.path);
     CHECK(!after.contains("audit_v2"));
     CHECK(after.contains("spool"));
+}
+
+// A store written before the words existed loads; the words of a damaged file stay within the bounds of a section
+void test_store_without_words_loads() {
+    TempDir tmp("nowords");
+    PersistStore persist(PersistConfig{true, tmp.path});
+    std::unordered_map<uint64_t, SectionSummary> sums;
+    sums[1] = SectionSummary{"Old summary.", 0, true, "", ""};
+    sums[2] = SectionSummary{"New summary.", 0, true, "", ""};
+    for (size_t i = 0; i < 5 * kMaxSummarySearchWords; i++) sums[2].search_words.push_back("w" + std::to_string(i));
+    sums[2].search_words.push_back(std::string(kMaxSearchWordBytes + 1, 'z'));
+    Ledger ledger;
+    CHECK(persist.save(77, sums, ledger));
+    std::unordered_map<uint64_t, SectionSummary> back;
+    Ledger loaded;
+    CHECK(persist.load(77, back, loaded));
+    CHECK(back.size() == 2 && back[1].text == "Old summary." && back[1].search_words.empty());
+    CHECK(back[2].text == "New summary." && back[2].search_words.size() == kMaxSummarySearchWords);
+    CHECK(dir_text(tmp.path).contains("Old summary."));
 }
 
 std::vector<Message> edit_result(const std::string& result) {
@@ -325,6 +344,7 @@ int main() {
         test_forget_erases_and_stays_gone();
         test_forget_scrubs_summaries();
         test_search_words_of_chunks();
+        test_store_without_words_loads();
         test_chunked_summary_keeps_finished_chunks();
         test_secrets_never_enter_the_ledger();
         std::printf("ledger_privacy ok\n");

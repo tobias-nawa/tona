@@ -41,6 +41,9 @@ under `research/`, the code of the engine, and measured speeds.
 - Lookback keeps long sessions going: it summarizes sections in chunks that survive a cancelled idle job, finds earlier
   sections by their words in any language, and keeps a ledger of your decisions. It changes the prompt only at a
   batch, learns the context limit of your client and compacts inside one very long turn.
+- Lookback finds statements in other languages more often from an English question: a second short call after the
+  summary writes search words in English and in the language you write in, and the search uses them only when the words
+  of the sections find nothing. A question in German about an English statement is not found yet.
 - Sampling: presence, frequency and repetition penalty, `min_p` and `logit_bias`. The server lists the request fields it
   accepts without effect in the header `X-Tona-Ignored-Fields` on every route and maps `output_config.format` to a JSON
   schema.

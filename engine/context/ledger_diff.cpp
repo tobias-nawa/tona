@@ -123,17 +123,41 @@ json ledger_diff_json_schema() {
             {"additionalProperties", false}};
 }
 
-// The optional "search_words": at most kMaxSearchWords short words, none that looks like a secret
+// The answer of the words call; the grammar needs both lists, so that the model writes them
+json words_json_schema() {
+    const json list = {{"type", "array"}, {"items", {{"type", "string"}}}};
+    return {{"type", "object"},
+            {"properties", {{kWordsEn, list}, {kWordsUser, list}}},
+            {"required", {kWordsEn, kWordsUser}},
+            {"additionalProperties", false}};
+}
+
+std::string with_words(const std::string& summary_answer, const std::string& words_answer) {
+    json doc = json::parse(summary_answer, nullptr, false);
+    const json words = json::parse(words_answer, nullptr, false);
+    if (!doc.is_object() || !words.is_object()) return summary_answer;
+    for (const char* key : {kWordsUser, kWordsEn}) {
+        if (words.contains(key) && words[key].is_array()) doc[key] = words[key];
+    }
+    return doc.dump();
+}
+
+// The word lists of an answer (the summary answer has none; the words call of the hook adds them): at most
+// kMaxDiffWordsPerList short words in each of "words_user" and "words_en", and the old optional "search_words", none
+// that looks like a secret, the user's list first, no word twice
 std::vector<std::string> parse_search_words(const json& doc) {
-    constexpr size_t kMaxSearchWords = 16;
-    constexpr size_t kMaxWordBytes = 48;
     std::vector<std::string> out;
-    if (!doc.contains("search_words") || !doc["search_words"].is_array()) return out;
-    for (const auto& w : doc["search_words"]) {
-        if (!w.is_string() || out.size() >= kMaxSearchWords) continue;
-        const std::string word = trim(w.get<std::string>());
-        if (word.empty() || word.size() > kMaxWordBytes || word.contains('\n') || contains_secret(word)) continue;
-        out.push_back(word);
+    for (const char* key : {kWordsUser, kWordsEn, "search_words"}) {
+        if (!doc.contains(key) || !doc[key].is_array()) continue;
+        std::vector<std::string> list;
+        for (const auto& w : doc[key]) {
+            if (!w.is_string() || list.size() >= kMaxDiffWordsPerList) continue;
+            const std::string word = trim(w.get<std::string>());
+            if (word.empty() || word.size() > kMaxSearchWordBytes || word.contains('\n') || contains_secret(word))
+                continue;
+            list.push_back(word);
+        }
+        merge_search_words(out, list);
     }
     return out;
 }
