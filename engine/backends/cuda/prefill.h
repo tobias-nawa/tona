@@ -18,6 +18,8 @@
 #include "backends/cuda/kernels/moe_tc_gemm.h"
 #include "backends/cuda/mtp.h"
 #include "backends/cuda/offload.h"
+#include "backends/cuda/prefill_early.h"
+#include "backends/cuda/prefill_stages.h"
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"
 #include "core/backend_types.h"
@@ -29,6 +31,12 @@ struct ExpBucket {
     std::vector<int32_t> toks;
     std::vector<float> ws;
     int offset = 0;
+};
+
+// A batch of expert tasks already on the device
+struct PreTasks {
+    kern::MoeTcTask* d = nullptr;
+    int n = 0;
 };
 
 struct RawMat {
@@ -118,15 +126,31 @@ private:
     void gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
     void run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_idx, int n_tok, cudaStream_t st);
     void run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx, int n_tok, int64_t pos0, cudaStream_t st);
+    void attn_out_proj(const DevAttn& at, float* attn_out, int n_tok, cudaStream_t st);
     void run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st);
     void run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, int sidx);
     void run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
     bool moe_tc_eligible(const DevMoe& moe, size_t n_vram_exps) const;
     int build_moe_tc_tasks(const std::vector<std::pair<int, int>>& experts, int& max_end, kern::MoeTcTask* tasks);
+    bool launch_tc_batch(const TcWeights& w, const PreTasks& t, cudaStream_t st);
+    bool preupload_tasks(const std::vector<std::vector<std::pair<int, int>>>& batches, cudaStream_t st);
+    std::vector<std::vector<std::pair<int, int>>> plan_tc_batches(const std::vector<std::pair<int, int>>& vram_exps,
+                                                                  const std::vector<std::pair<int, int>>& early_hit,
+                                                                  const std::vector<int>& host_exps) const;
     bool run_experts_tc(const TcWeights& w, const std::vector<std::pair<int, int>>& experts, cudaStream_t st);
     bool run_vram_experts_tc(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
-    bool run_staged_experts_tc(const DevMoe& moe, const std::vector<int>& host_exps, size_t base, size_t cnt,
-                               const uint8_t* raw, cudaStream_t st);
+    void run_staged_batch(const DevMoe& moe, const uint8_t* raw, const std::vector<std::pair<int, int>>& batch,
+                          cudaStream_t st);
+    void run_late_experts(const DevMoe& moe, const HostLayerExps& he, const std::vector<int>& host_exps,
+                          cudaStream_t st);
+    void early_init(size_t pool_bytes);
+    void early_destroy();
+    void early_begin(const PrefillReq& req);
+    void early_issue(uint32_t l, int n_tok, int visit);
+    void early_next(uint32_t l, int n_tok, int n_after);
+    void early_report() const;
+    void split_early(std::vector<int>& host_exps, std::vector<std::pair<int, int>>& hit);
+    void run_early_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& hit, cudaStream_t st);
     void enqueue_host_batch(const HostLayerExps& he, const std::vector<int>& host_exps, size_t start, size_t cnt,
                             int buf_idx);
     void build_buckets(uint32_t l, int n_tok, OffloadEngine* offload, std::vector<std::pair<int, int>>& vram_exps,
@@ -158,7 +182,20 @@ private:
     size_t stage_exp_stride_ = 0;
     cudaEvent_t ev_tasks_[2] = {};  // the host task list of region i is free again (its copy has run)
     int tasks_region_ = 0;
-    size_t tasks_cap_ = 0;  // entries of one region of h_moe_tasks_
+    EarlyBank early_;
+    CudaStream early_stream_;
+    OffloadEngine* early_offload_ = nullptr;
+    bool early_on_ = false;  // this request copies the streamed experts of the next layer early
+    int visit_ = 0;          // MoE layers run in this request, so the bank parity of the layer being run
+    uint32_t cur_layer_ = 0;
+    int early_after_ = 0;        // tokens of the next chunk, 0 when this is the last
+    std::vector<PreTasks> pre_;  // task lists of the batches of this layer, in run order
+    size_t pre_next_ = 0;
+    bool pre_active_ = false;
+    cudaEvent_t ev_pre_ = nullptr;  // the task lists of this layer are on the device: the early copy may start
+    StageTimer prof_;
+    bool stage_host_ = false;  // the experts being run are the streamed ones (labels of the stage table)
+    size_t tasks_cap_ = 0;     // entries of one region of h_moe_tasks_
     size_t stage_up_off_ = 0;
     size_t stage_down_off_ = 0;
 

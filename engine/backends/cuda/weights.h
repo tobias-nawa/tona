@@ -95,6 +95,7 @@ public:
     uint8_t* borrow_arena() const { return borrow_arena_.as<uint8_t>(); }
     size_t borrow_arena_bytes() const { return borrow_arena_.bytes(); }
     int borrow_layers() const { return borrow_layers_; }
+    int borrow_pool_layers() const { return borrow_pool_layers_; }
 
 private:
     uint8_t* arena_take(size_t bytes);
@@ -127,6 +128,7 @@ private:
     bool experts_pinned_ = false;
     int slots_per_layer_ = 0;
     int borrow_layers_ = 0;
+    int borrow_pool_layers_ = 0;
     bool resident_ = true;
 };
 

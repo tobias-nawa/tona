@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Tensor-Core FlashAttention-2 (mma.sync.aligned.m16n8k16) for plain GQA with HD = 128 (24 KiB smem, 4 blocks/SM).
+// Tensor-Core FlashAttention-2 (mma.sync.aligned.m16n8k16) for plain GQA with HD = 128 (24 KiB smem, 4 blocks/SM;
+// F16 caches use the cp.async kernel below, int8 caches the synchronous one).
 // Architecture-agnostic pure math (no ArchId or model headers); included by kernels/nh_ops.h.
 #pragma once
 #include <cuda_fp16.h>
@@ -195,15 +196,106 @@ static __global__ void __launch_bounds__(128, 4) k_gqa_prefill_tc_128(AttnPrefil
     tc_store_out_128(a, q_base, qh, warp * 16 + gid, tid, l_sum, o);
 }
 
+// F16 K/V tiles land in the swizzled shared layout by 16-byte cp.async, one tile ahead of the products (see the int8
+// kernel in flash_attn_tc.h). K and V each have one 8 KiB buffer: the next K loads during softmax and PV, the next V
+// during the following QK. Q sits in registers, so shared memory is 16 KiB per block. Three blocks per SM: the
+// register file (64 K registers per SM, CUDA programming guide, compute capability 12.x) allows 65536 / (3 x 128
+// threads) = 170 registers per thread, where four blocks (128) would spill.
+__device__ __forceinline__ void tc_issue_kv_128(const KvRef& kv, bool is_v, int kv_base, int cnt, int kvh,
+                                                __half* dst) {
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+        const int idx = threadIdx.x + i * 128;
+        const int r = idx >> 4;
+        const int c8 = (idx & 15) << 3;
+        const bool ok = r < cnt;
+        const __half* src = kv.f16(is_v, kv_base + (ok ? r : 0)) + static_cast<int64_t>(kvh) * 128 + c8;
+        cp16(&dst[tc_swz128(r, c8)], src, ok);
+    }
+}
+
+static __global__ void __launch_bounds__(128, 3) k_gqa_prefill_tc_128_f16(AttnPrefillArgs a) {
+    const int qh = blockIdx.x;
+    const int q_base = blockIdx.y * 64;
+    if (qh >= a.n_head || q_base >= a.n_tok) return;
+    const int kvh = qh / (a.n_head / a.n_kv);
+    const int warp = threadIdx.x >> 5;
+    const int lane = threadIdx.x & 31;
+    const int gid = lane >> 2;
+    const int tid = lane & 3;
+    __shared__ __align__(16) __half sm[64 * 128];  // Q at the start, then the K and V buffers
+    __half* kb = sm;
+    __half* vb = sm + 32 * 128;
+    tc_load_q_128(a, q_base, qh, sm);
+    __syncthreads();
+    uint32_t qf[8][4];
+    const int ar = warp * 16 + (lane & 15);
+    const int ac_off = (lane >> 4) << 3;
+#pragma unroll
+    for (int k = 0; k < 8; ++k) tc_ldm_x4(qf[k], tc_smem_u32(&sm[tc_swz128(ar, k * 16 + ac_off)]));
+    __syncthreads();
+    float o[16][4];
+#pragma unroll
+    for (int d = 0; d < 16; ++d) o[d][0] = o[d][1] = o[d][2] = o[d][3] = 0.0f;
+    float m_max[2] = {-INFINITY, -INFINITY};
+    float l_sum[2] = {0.0f, 0.0f};
+    const int kv_end = a.pos0 + min(a.n_tok, q_base + 64);
+    const int full_end = a.pos0 + q_base;
+    const int qpos0 = a.pos0 + q_base + warp * 16 + gid;
+    const KvRef kvr = kv_ref_of(a, a.n_kv, 128);
+    tc_issue_kv_128(kvr, false, 0, min(32, kv_end), kvh, kb);
+    cp_commit();
+    tc_issue_kv_128(kvr, true, 0, min(32, kv_end), kvh, vb);
+    cp_commit();
+    const int br_off = lane & 7;
+    const int bc_off = ((lane >> 3) & 1) << 3;
+    for (int kv_base = 0; kv_base < kv_end; kv_base += 32) {
+        const int nxt = kv_base + 32;
+        const int ncnt = min(32, kv_end - nxt);
+        cp_wait<1>();  // K of this tile; V may still be in flight
+        __syncthreads();
+        float s[4][4];
+#pragma unroll
+        for (int nt = 0; nt < 4; ++nt) s[nt][0] = s[nt][1] = s[nt][2] = s[nt][3] = 0.0f;
+#pragma unroll
+        for (int k = 0; k < 8; ++k) {
+#pragma unroll
+            for (int nt = 0; nt < 4; ++nt) {
+                uint32_t bf[2];
+                tc_ldm_x2(bf, tc_smem_u32(&kb[tc_swz128(nt * 8 + br_off, k * 16 + bc_off)]));
+                tc_mma_m16n8k16(s[nt], qf[k], bf);
+            }
+        }
+        __syncthreads();
+        if (nxt < kv_end) tc_issue_kv_128(kvr, false, nxt, ncnt, kvh, kb);
+        cp_commit();
+        cp_wait<1>();  // V of this tile; the next K may still be in flight
+        __syncthreads();
+        if (kv_base + 31 > full_end) tc_apply_causal(s, qpos0, kv_base, tid);
+        uint32_t p_frag[2][4];
+        tc_softmax_pack_128(s, m_max, l_sum, o, p_frag);
+        tc_pv_gemm_128(p_frag, vb, lane, o);
+        __syncthreads();
+        if (nxt < kv_end) tc_issue_kv_128(kvr, true, nxt, ncnt, kvh, vb);
+        cp_commit();
+    }
+    tc_store_out_128(a, q_base, qh, warp * 16 + gid, tid, l_sum, o);
+}
+
 #else
 
 static __global__ void k_gqa_prefill_tc_128(AttnPrefillArgs) {}
+
+static __global__ void k_gqa_prefill_tc_128_f16(AttnPrefillArgs) {}
 
 #endif
 
 inline void launch_gqa_prefill_tc_128(const AttnPrefillArgs& a, cudaStream_t st) {
     dim3 grid(a.n_head, (a.n_tok + 63) / 64);
-    k_gqa_prefill_tc_128<<<grid, 128, 0, st>>>(a);
+    if (a.kv_row8 == 0)
+        k_gqa_prefill_tc_128_f16<<<grid, 128, 0, st>>>(a);
+    else
+        k_gqa_prefill_tc_128<<<grid, 128, 0, st>>>(a);
 }
 
 }  // namespace tona::cuda::kern

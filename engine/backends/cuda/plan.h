@@ -173,7 +173,8 @@ struct OffloadPlan {
     int slots_per_layer = 0;
     int n_expert = 0;
     int prefill_chunk = 0;
-    int borrow_layers = 0;
+    int borrow_layers = 0;       // tail layers whose expert VRAM prefill borrows: the pool and the early-copy banks
+    int borrow_pool_layers = 0;  // of those, the layers the pool alone covers
     int ring_depth = 0;  // prefetch ring of the Coder prefill: buffers and experts in each (inside the prefill pool)
     int ring_experts = 0;
     int sweep_chunks = 1;  // chunks the prefill runs layer by layer (their residual streams stay in VRAM)
@@ -364,6 +365,25 @@ inline void try_borrow_prefill_pool(const WeightPlan& wp, const Qwen35Hparams& h
     }
 }
 
+// Bytes of one streamed expert in a prefill staging bank: its three matrices at 256 B alignment, plus the slack
+// PrefillEngine::alloc_buffers adds for the three offsets
+inline size_t early_bank_stride(size_t expert_bytes) { return ((expert_bytes + 255) & ~size_t{255}) + 768; }
+
+// Two banks of the experts one ordinary layer streams (n_expert - slots) come after the pool in the borrowed tail:
+// the copy of layer L+1 fills one while layer L runs from the other. The tail layers are borrowed only while a prefill
+// runs, so no expert slot and no context is given up; the borrow stops at max_borrow layers, and the engine sizes the
+// banks from what the arena holds.
+inline void add_early_bank_layers(const WeightPlan& wp, const Qwen35Hparams& h, int slots, OffloadPlan& p) {
+    p.borrow_pool_layers = p.borrow_layers;
+    const size_t one_layer = static_cast<size_t>(slots) * wp.expert_bytes;
+    const size_t misses = static_cast<size_t>(std::max(0, p.n_expert - slots));
+    if (one_layer == 0 || misses == 0) return;
+    const int max_borrow = std::max(1, static_cast<int>(h.n_layer / 4));
+    const size_t need = p.prefill_pool_bytes + 2 * misses * early_bank_stride(wp.expert_bytes);
+    p.borrow_layers = std::min(max_borrow, static_cast<int>((need + one_layer - 1) / one_layer));
+    p.borrow_layers = std::max(p.borrow_layers, p.borrow_pool_layers);
+}
+
 inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& h, size_t base_fixed,
                                      const OffloadLimits& lim, OffloadPlan& p) {
     const size_t per_slot = static_cast<size_t>(h.n_layer) * wp.expert_bytes;
@@ -371,6 +391,7 @@ inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& 
     // Borrowing overwrites tail expert VRAM during chunked prefill and relies on the offload engine to evict and
     // refill those slots; never borrow when all experts are resident (offload_ is absent).
     try_borrow_prefill_pool(wp, h, lim, slots, p);
+    if (p.borrow_prefill_scratch) add_early_bank_layers(wp, h, slots, p);
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
         p.prefill_scratch_bytes = p.prefill_pool_bytes;
         p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes + p.mtp_vram_bytes;

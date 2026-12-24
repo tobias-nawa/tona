@@ -296,6 +296,12 @@ void OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, 
 
 void OffloadEngine::sync_copies() { copy_stream_.sync(); }
 
+void OffloadEngine::evict_layers(int first, int count) {
+    sync_copies();
+    const int nl = static_cast<int>(caches_.size());
+    for (int l = std::max(0, first); l < std::min(nl, first + count); ++l) caches_[l].invalidate_all();
+}
+
 void OffloadEngine::evict_tail_layers(int n_tail) {
     sync_copies();
     const int nl = static_cast<int>(caches_.size());

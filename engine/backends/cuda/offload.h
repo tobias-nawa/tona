@@ -83,6 +83,7 @@ public:
 
     void sync_copies();
     void evict_tail_layers(int n_tail);
+    void evict_layers(int first, int count);
     int lookup_slot(uint32_t l, int exp_id) const { return caches_[l].lookup(exp_id); }
 
     const int* d_tok_map() const { return d_work_.as<int>(); }
