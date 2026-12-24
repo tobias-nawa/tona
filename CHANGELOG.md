@@ -48,6 +48,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   decisions far back in the chat are answered right; the old build found none of the 15 decisions beyond its cap.
   Shortening a long chat takes about a third of the processor time (42.2 to 14.7 s over 46 replayed sessions, same
   prompts).
+- Lookback finds statements in other languages more often from an English question: a second short call after the
+  summary writes search words in English and in the language you write in, and the search uses them only when the words
+  of the sections find nothing. A question in another language about an English statement is not better yet.
 - On NVIDIA cards Inkling 2 Mini reads a long prompt faster: on a 16 GB card with 4 GB held by other programs a prompt
   of 20,905 tokens takes 15.4 s instead of 20.2 s (prefill), and answers decode 8.8% slower in that case (interval
   4.6% to 12.8%, 8 prompts). The width of the pass is chosen by the total time it saves and costs.
