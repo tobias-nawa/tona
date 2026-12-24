@@ -73,12 +73,12 @@ void test_state_tag_and_fingerprint() {
         }
 }
 
-// The default of each platform when TONA_KV_FORMAT is unset, and the variable that overrides it on every platform: HIP
-// and Metal start with 4 bit, CUDA with int8 until its own proof is in (kv_platform.h)
+// The default of each platform when TONA_KV_FORMAT is unset, and the variable that overrides it on every platform: HIP,
+// CUDA and Metal start with 4 bit, the CPU reference with int8 (kv_platform.h)
 void test_platform_defaults_and_override() {
     tona::test::unset_env("TONA_KV_FORMAT");
     EXPECT(kv_format(KvPlatform::Hip) == KvFormat::Int4);
-    EXPECT(kv_format(KvPlatform::Cuda) == KvFormat::Int8);
+    EXPECT(kv_format(KvPlatform::Cuda) == KvFormat::Int4);
     EXPECT(kv_format(KvPlatform::Metal) == KvFormat::Int4);
     EXPECT(kv_format(KvPlatform::Cpu) == KvFormat::Int8);
     EXPECT(kv_format() == kv_default(build_platform()));
@@ -125,8 +125,8 @@ void test_choice_table() {
     using tona::kv8::Request;
     using tona::kv8::resolve;
     EXPECT(resolve(kFormats, KvPlatform::Hip, Request::Auto).format == KvFormat::Int4);
-    EXPECT(resolve(kFormats, KvPlatform::Cuda, Request::Auto).format == KvFormat::Int8);
-    EXPECT(resolve(kFormats, KvPlatform::Cuda, Request::Int4).format == KvFormat::Int4);
+    EXPECT(resolve(kFormats, KvPlatform::Cuda, Request::Auto).format == KvFormat::Int4);
+    EXPECT(resolve(kFormats, KvPlatform::Cuda, Request::Int8).format == KvFormat::Int8);
     const auto k = resolve(kFormats, KvPlatform::Metal, Request::K8V4);
     EXPECT(k.format == KvFormat::Int4);
     EXPECT(k.notice ==
