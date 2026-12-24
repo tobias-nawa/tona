@@ -104,11 +104,19 @@ struct MtpTrack {
     }
     // Restore point stashed earlier: made after a prompt, MTP caught up to pos - 1 with h at pos - 1 in the state
     void on_unstash(int64_t at_pos) { snap_valid = at_pos, snap_hlast_pos = at_pos - 1; }
-    // Restore point stashed without MTP KV/hidden state (CUDA, Metal): reset live and snapshot tracking so catch_up
-    // rebuilds MTP KV from position 0 instead of reading stale or uninitialized device buffers.
+    // Restore point stashed without MTP KV/hidden state (a trunk-only snapshot, Metal): reset live and snapshot
+    // tracking so catch_up rebuilds MTP KV from position 0 instead of reading stale or uninitialized device buffers.
     void on_unstash_reset() {
         on_reset();
         pos = 0, nb = 0, snap_valid = 0, snap_hlast_pos = -1;
+    }
+    // Restore point stashed with the head's KV and saved h (core/spec/mtp_stash.h): the tracker continues where it
+    // stood at the save, so the next fill computes only the entries after `snap_valid`
+    void on_unstash_with_head(int64_t at_pos, int64_t saved_valid, int64_t saved_hlast_pos) {
+        pos = 0, nb = 0;
+        snap_valid = std::clamp<int64_t>(saved_valid, 0, at_pos);
+        snap_hlast_pos = saved_hlast_pos < at_pos ? saved_hlast_pos : -1;
+        on_load(at_pos);
     }
     void on_reset() { valid = 0, hlast_pos = -1, tent = -1, scan = 0; }
 };

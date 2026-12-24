@@ -185,6 +185,7 @@ size_t feed_prompt(Run& r) {
 
 int mtp_check(backend::Backend& be, const Tokenizer& tok, const MtpOptions& o, size_t vocab) {
     if (!be.has_mtp()) throw std::runtime_error("--mtp: the backend has no MTP head");
+    if (o.prompt_mode == "switch") return mtp_switch_check(be, tok, o, vocab);
     Run r{be, o, vocab, {}, !o.golden.empty(), {}, {}, 0, {}};
     if (r.replay) r.g = load(o.golden);
     if (!r.replay) r.g.backend = be.info().name, r.g.seq = tok.encode(o.prompt), r.g.prompt = r.g.seq.size();

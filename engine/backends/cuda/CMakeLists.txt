@@ -32,6 +32,7 @@ add_library(tona_backend_cuda STATIC
     models/qwen35moe/runner.cu
     models/qwen35moe/runner_state.cu
     models/qwen35moe/mtp_slots.cu
+    models/qwen35moe/mtp_stash.cu
     attn_calib.cu
     backend.cu
     models/qwen35moe/backend.cu
@@ -41,6 +42,8 @@ add_library(tona_backend_cuda STATIC
     models/qwen4exp/q4_seq_promote.cu
     models/qwen4exp/q4_mtp.cu
     models/qwen4exp/q4_mtp_slots.cu
+    models/qwen4exp/q4_mtp_stash.cu
+    models/qwen4exp/q4_runner_stash.cu
     models/qwen4exp/q4_prefill.cu
     models/qwen4exp/q4_prefill_moe.cu
     models/qwen4exp/q4_prefill_ring.cu

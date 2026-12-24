@@ -215,36 +215,76 @@ void Runner::load_state() {
     fw_nb_[cur_slot_] = 0;
 }
 
-void Runner::stash(backend::HostSnap& out) const { stash_seq(slots_[cur_slot_], layout_, out, stream_.get()); }
+// The trunk's planes, then the K and V of the head: the order of stash_plane_bytes()
+std::vector<KvPlane> Runner::stash_planes(int64_t rows) const {
+    std::vector<KvPlane> planes = seq_kv_planes(slots_[cur_slot_], layout_);
+    if (mtp_) {
+        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, rows, stream_.get());
+        planes.insert(planes.end(), head.begin(), head.end());
+    }
+    return planes;
+}
+
+// The saved h and the tracker's integers behind the recurrent state
+void Runner::stash_head_part(backend::HostSnap& out) const {
+    const backend::HeadStashShape head = head_shape();
+    if (!head.present()) return;
+    out.state.resize(layout_.recurrent + head.fixed());
+    mtp_->stash_saved(cur_slot_, out.state.data() + layout_.recurrent, stream_.get());
+    cuda_check(cudaStreamSynchronize(stream_.get()), "stash head state sync");
+}
+
+void Runner::stash(backend::HostSnap& out) const {
+    const SeqState& s = slots_[cur_slot_];
+    stash_seq_head(s, layout_, out, stream_.get());
+    stash_head_part(out);
+    out.kv.resize(static_cast<size_t>(s.snap_pos) * (layout_.kv_row() + head_shape().row()));
+    kv_planes_read(stash_planes(s.snap_pos), static_cast<size_t>(s.snap_pos), out.kv.data(), stream_.get());
+}
 
 void Runner::stash_head(backend::HostSnap& out) const {
     stash_seq_head(slots_[cur_slot_], layout_, out, stream_.get());
+    stash_head_part(out);
 }
 
-std::vector<size_t> Runner::stash_plane_bytes() const { return kv_widths(layout_); }
+std::vector<size_t> Runner::stash_plane_bytes() const {
+    return backend::planes_with_head(kv_widths(layout_), head_shape());
+}
 
 const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
-    kv_plane_read(seq_kv_planes(slots_[cur_slot_], layout_).at(plane), row0, rows, scratch, stream_.get());
+    kv_plane_read(stash_planes(slots_[cur_slot_].snap_pos).at(plane), row0, rows, scratch, stream_.get());
     return scratch;
 }
 
 size_t Runner::stash_bytes() const {
     const SeqState& s = slots_[cur_slot_];
     if (!s.has_saved) return 0;
-    return layout_.recurrent + static_cast<size_t>(s.snap_pos) * layout_.kv_row();
+    return backend::stash_bytes_with(layout_.recurrent, static_cast<size_t>(s.snap_pos), layout_.kv_row(), 0,
+                                     head_shape());
 }
 
 void Runner::unstash(const backend::HostSnap& in) {
-    if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
+    const bool fits = snap_fits(in);
+    if (fits) ensure_kv_capacity(cur_slot_, in.pos);
     unstash_seq(slots_[cur_slot_], layout_, in, max_ctx_, stream_.get());
     fw_nb_[cur_slot_] = 0;
-    if (mtp_) {
+    if (!mtp_) return;
+    const bool with_head =
+        backend::classify_snapshot(in.state.size(), in.kv_size(), static_cast<size_t>(in.pos), layout_.recurrent,
+                                   layout_.kv_row(), head_shape()) == backend::HeadIn::kHead;
+    if (with_head) {
+        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, in.pos, stream_.get());
+        kv_planes_write(head, static_cast<size_t>(in.pos),
+                        in.kv_data() + static_cast<size_t>(in.pos) * layout_.kv_row(), stream_.get(),
+                        in.kv_view != nullptr);
+        mtp_->unstash_saved(cur_slot_, in.state.data() + layout_.recurrent, in.pos, stream_.get());
+    } else {
         mtp_->on_unstash(cur_slot_, stream_.get());
-        stream_.sync();
     }
+    stream_.sync();
 }
 
-bool Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_seq(layout_, in, max_ctx_); }
+bool Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_seq(layout_, in, max_ctx_, head_shape()); }
 
 void Runner::use_slot(int s) {
     if (s < 0 || s >= seqs()) throw std::logic_error("CUDA backend: slot index out of range");

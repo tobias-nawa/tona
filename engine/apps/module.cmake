@@ -40,7 +40,8 @@ target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_context to
     tona_backends ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 
 if(NOT APPLE OR TONA_BACKEND_METAL)
-    add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
+    add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp_switch.cpp)
     target_link_libraries(tona-check PRIVATE tona_cpu tona_backend tona_backends)
     add_executable(tona-gen ${CMAKE_CURRENT_LIST_DIR}/tona_gen.cpp)
     target_link_libraries(tona-gen PRIVATE tona_cpu tona_backends)

@@ -205,11 +205,12 @@ void stash_seq(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cu
     kv_planes_read(seq_kv_planes(s, l), static_cast<size_t>(s.snap_pos), out.kv.data(), st);
 }
 
-bool snap_fits_seq(const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx) {
+bool snap_fits_seq(const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
+                   const backend::HeadStashShape& head) {
     if (!backend::snap_pos_ok(in, max_ctx)) return false;
-    if (in.state.size() != l.recurrent) return false;
-    const size_t kv_total = static_cast<size_t>(in.pos) * l.kv_row();
-    return backend::snap_kv_pool_ok(in, kv_total, 0) && in.dring.empty();
+    const auto kind = backend::classify_snapshot(in.state.size(), in.kv_size(), static_cast<size_t>(in.pos),
+                                                 l.recurrent, l.kv_row(), head);
+    return kind != backend::HeadIn::kInvalid && in.pool.empty() && in.dring.empty();
 }
 
 void unstash_seq(SeqState& s, const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx, cudaStream_t st) {

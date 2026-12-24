@@ -13,6 +13,7 @@
 #include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
 #include "core/backend_types.h"
+#include "core/spec/mtp_stash.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::cuda {
@@ -81,6 +82,8 @@ std::vector<KvPlane> seq_kv_planes(const SeqState& s, const SeqLayout& l);
 void stash_seq_head(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cudaStream_t st);
 void stash_seq(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cudaStream_t st);
 void unstash_seq(SeqState& s, const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx, cudaStream_t st);
-bool snap_fits_seq(const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx);
+// head: what the snapshot may carry of the MTP head (core/spec/mtp_stash.h); none: the trunk only
+bool snap_fits_seq(const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
+                   const backend::HeadStashShape& head = {});
 
 }  // namespace tona::cuda

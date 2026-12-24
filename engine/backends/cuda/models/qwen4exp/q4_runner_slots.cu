@@ -90,14 +90,4 @@ void Q4Runner::reset() {
     stream_.sync();
 }
 
-void Q4Runner::unstash(const backend::HostSnap& in) {
-    if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
-    unstash_q4_seq(slots_[cur_slot_], h_, layout_, in, max_ctx_, stream_.get());
-    fw_nb_[cur_slot_] = 0;
-    if (mtp_) {
-        mtp_->on_unstash(cur_slot_, stream_.get());
-        stream_.sync();
-    }
-}
-
 }  // namespace tona::cuda

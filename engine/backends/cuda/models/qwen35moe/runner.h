@@ -44,6 +44,7 @@ public:
     std::vector<size_t> stash_plane_bytes() const;
     const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const;
     size_t stash_bytes() const;
+    backend::HeadStashShape head_shape() const { return mtp_ ? mtp_->stash_shape() : backend::HeadStashShape{}; }
     void unstash(const backend::HostSnap& in);
     bool snap_fits(const backend::HostSnap& in) const;
 
@@ -88,6 +89,8 @@ public:
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
+    std::vector<KvPlane> stash_planes(int64_t rows) const;  // the trunk's planes, then the head's
+    void stash_head_part(backend::HostSnap& out) const;
     void encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb);
     void encode_attn(int slot_idx, uint32_t l, uint32_t attn_idx, int nb);
     void encode_layer_pre(int slot_idx, uint32_t l, int nb, bool resident = false);
