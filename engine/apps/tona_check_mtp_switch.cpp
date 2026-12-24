@@ -3,7 +3,10 @@
 // tona-check --mtp ... --mtp-prompt switch: a conversation that leaves its slot and comes back (stash, another chat
 // on the slot, unstash) must continue like one that never left: the same trunk tokens, the same picks of the head,
 // the same number of head passes and no entry computed with h = 0. Before the head's rows went into the stash the
-// restore computed them again from position 0, pos / BMAX passes with h = 0 for all but the last.
+// restore computed them again from position 0, pos / BMAX passes with h = 0 for all but the last. With a real model
+// run it with TONA_MTP_DYN=0: the dynamic rows of a truncated head are shared by all chats, so the other chat's words
+// change the rows the head may propose and with them the picks (the target checks every token; a set per chat would
+// cost memory per chat for no measured gain).
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
