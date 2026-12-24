@@ -46,6 +46,48 @@ Before is `6bf125cb` (early expert copy), after is `b2a3ce83` (same plus this ch
 layer-set at 32K (10 layers x 0.22 s) against 2.6 s measured; at 128K it saves 53 s (10 x 5.35 s) against 54.5 s.
 Decode is untouched (the kernel is the prefill path).
 
+## Which models take the changed path (from the code)
+
+The changed kernel `k_gqa_prefill_tc_256_i8` runs when `launch_gqa_prefill_tc_256` is called with an int8 cache
+(`kv_row8 != 0`). Callers: `prefill.cu` (gguf arch `qwen35moe`) and `models/qwen4exp/q4_prefill.cu`, both only for head
+dim 256. The int8 cache is the CUDA default (`kKvInt8Default`), F16 only with `TONA_KV_FORMAT=f16`.
+
+| Model | Attention kernel on CUDA | Head dim | Path | Share of attention in a long prefill |
+|---|---|---:|---|---|
+| Ornith 1.5 35B A3B (`qwen35moe`) | `k_gqa_prefill_tc_256` | 256 | int8 (changed); F16 with `TONA_KV_FORMAT=f16` | 25% of the 32K prefill (4.4 s of 17.7 s), 64% at 128K (this file and the stage table) |
+| Coder models of arch `qwen35moe` (file not on the machine) | same | 256 | int8 (changed) | not measured |
+| Qwen4 35B A3B (`qwen4exp`) | `k_gqa_prefill_tc_256` only while `pos0 + n_tok` is at most `idx_top_k` (2,048); longer uses the sparse kernel | 256 | int8 (changed) for the first 2,048 tokens only | about 0.04% (17 ms of 45 s at 32K, from 441 ms x (2,048 / 32,768)^2 x 10 layers) |
+| Bolt (`nemotron_h`) | `k_gqa_prefill_tc_128` | 128 | other kernel, not changed | not measured |
+| Ministral 3 14B | `k_gqa_prefill_tc_128` | 128 | other kernel; CUDA default cache is K8V4, not int8 | not measured |
+| Inkling 2 | own kernels (`ik_attn_tc.h`) | 128 | other kernel, not changed | not measured |
+| Bienenelfe (`kolibri1`) | own sliding and sparse kernels | 128 | other kernel, not changed | not measured |
+
+## Result on the other model on the machine with the changed path (Qwen4 35B A3B Q4_K_M, MTP drafter loaded, TONA_DETERMINISTIC=1)
+
+Before `6bf125cb`, after `b2a3ce83`. The farm was running its test build at 16 jobs during these runs (load average
+about 17), so the times carry its noise; the proof here is tokens and no loss beyond the spread.
+
+| Prompt | Before (s) | After (s) | Answer tokens |
+|---|---|---|---|
+| 4K (4,098) | 5.9 | 6.0 | identical (dcadbcd84011584c) |
+| 32K (32,767), ABBA | 45.5, 47.0 | 44.7, 45.6 | identical (f6d0e069899eabfa) |
+
+No loss: the spread between runs of one arm (1.5 s) is larger than the difference between arms (1.1 s). As the table
+above says, only the first 2,048-token pass of Qwen4 uses the changed kernel, so no gain is expected or seen. The
+Ornith results (above) are the proof for the gain; Coder, Bolt, Ministral, Inkling and Bienenelfe either use other
+kernels or have no file on the machine, so there is nothing to run for them.
+
+## F16 path (verdict by arithmetic, no code)
+
+The old kernel with an F16 cache (Ornith or Coder with `TONA_KV_FORMAT=f16`) is 18.4 TFLOP/s at 32K and 16.8 at 128K
+(measurement of the limits), with the same staging share (no-loads row: 47 TFLOP/s). `cp.async` helps there as much or
+more: the tile is already half, so it lands in shared memory in its final layout with no dequantization stage (12% of
+the int8 kernel) and no raw buffers. Shared memory is the limit: Q in registers frees 32 KB, K and V tiles of 16 KB
+each double staged would be 64 KB per block (one block per SM, half the warps). A single-buffered K and V (32 KB per
+block, two blocks per SM) still overlaps the load of the next K with softmax and PV, and the next V with the next QK,
+so a gain of the same order is expected. It matters only for models that run F16 by choice (not the CUDA default).
+The 128-wide kernels (Bolt, Ministral, granite) have their own staging and are a separate question.
+
 ## Prior art
 
 - CUDA programming guide, "Using LDGSTS": sizes 4, 8, 16 B, 16 B bypasses L1, best at 128 B alignment. The rows here
