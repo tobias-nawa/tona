@@ -6,19 +6,18 @@
 // With --widths SEED, the same tokens then run again in passes of random width (1 ... BMAX) with a random number of
 // them accepted (commit(m < nb) rolls the rest back), a save point / load and a stash round trip on the way, and on
 // up to two slots at once when the backend has them (TONA_SEQS); every logit row must equal the width-1 run bitwise
-// (the contract of TONA_DETERMINISTIC).
+// (the contract of TONA_DETERMINISTIC). TONA_CHECK_NLL_ONLY=SEG: only the prefill nll (tona_check_nll_only.h).
 // With --prefill SEED (backends with prefill_chunk() > 0): the first two thirds of the tokens through the prefill in
 // one call and in random pieces must leave byte-equal states (stash; docs/use/prompt-cache.md), and the decode steps
-// after the prefill are compared with the width-1 run (top-1, relative deviation, -log p of each prefilled token). With
-// --ref N only the first N steps run on the CPU reference, the rest follow the backend's own top-1: on a real model the
-// reference takes seconds per token, while the widths and prefill checks need long traces. Usage: tona-check MODEL.gguf
-// "PROMPT" [--backend NAME|auto] [-n TOKENS] [--ctx N] [--widths SEED] [--prefill SEED]
-//                   [--ref N] [--mtp MTP.gguf (--dump OUT | --golden FILE) [-n N] [--mtp-steps N]
-//                   [--mtp-prompt forward|fill|prefill]]
-// With --mtp the MTP head is checked instead (tools/tona_check_mtp.h): --dump writes a golden file of its picks and
-// logits, --golden replays one, also one made by another backend, and compares.
-// TONA_REF_TRACE_OUT=file (Ornith): the oracle residual per layer, for tools/tap_compare.py.
-// Exit code 1 if a step's top-1 differs, a row of the widths run is not bit-identical or a cut changes the state.
+// after the prefill are compared with the width-1 run (top-1, relative deviation, -log p of each prefilled token).
+// With --ref N only the first N steps run on the CPU reference, the rest follow the backend's own top-1: on a real
+// model the reference takes seconds per token, while the widths and prefill checks need long traces. Usage: tona-check
+// MODEL.gguf "PROMPT" [--backend NAME|auto] [-n TOKENS] [--ctx N] [--widths SEED] [--prefill SEED] [--ref N]
+// [--mtp MTP.gguf (--dump OUT | --golden FILE) [-n N] [--mtp-steps N] [--mtp-prompt forward|fill|prefill]]. With
+// --mtp the MTP head is checked instead (tools/tona_check_mtp.h): --dump writes a golden file of its picks and logits,
+// --golden replays one, also one made by another backend, and compares. TONA_REF_TRACE_OUT=file (Ornith): the oracle
+// residual per layer, for tools/tap_compare.py. Exit code 1 if a step's top-1 differs, a row of the widths run is not
+// bit-identical or a cut changes the state.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -28,7 +27,6 @@
 #include <format>
 #include <memory>
 #include <numeric>
-#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -36,6 +34,7 @@
 
 #include "apps/tona_check_layers.h"
 #include "apps/tona_check_mtp.h"
+#include "apps/tona_check_nll_only.h"
 #include "apps/tona_check_stats.h"
 #include "apps/tona_check_trace.h"
 #include "backends/builtin.h"
@@ -447,14 +446,16 @@ int run(int argc, char** argv) {
     if (!o.mtp.empty()) return run_mtp(o, model, tok, co);
     if (o.noise) return run_noise(o, model, tok);
     auto be = tona::backend::registry::create(o.backend, model, co);
+    std::vector<int32_t> ids = tok.encode(o.prompt);
+    if (const int64_t seg = tona::env::integer("TONA_CHECK_NLL_ONLY", 0); seg > 0)
+        return tona::check::run_nll_only(*be, ids, seg);
+    tona::check::require_host_logits_fit(ids.size(), model.dims().vocab);
     // Its own mapping: the reference backend unmaps the model file once the weights are on the GPU
     const auto ref_model = tona::load_model(o.model);
     const auto ref_oracle = tona::ref::make_oracle(*ref_model);
     tona::ref::Oracle& ref = *ref_oracle;
-    std::vector<int32_t> ids = tok.encode(o.prompt);
     std::fprintf(stderr, "Backend %s, %zu prompt tokens, %d generated\n", be->info().name.c_str(), ids.size(), o.n_gen);
-    Tally t;
-    t.flip_margin = o.flip_margin;
+    Tally t{.flip_margin = o.flip_margin};
     Trace tr;
     tona::check::TraceFile trace_out;
     const size_t vocab = model.dims().vocab;  // the rows the server reads (not the padded rows of the tensors)
