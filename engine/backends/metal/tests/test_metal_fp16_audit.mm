@@ -15,6 +15,7 @@
 
 #include "backends/metal/device.h"
 #include "backends/metal/kernels/params.h"
+#include "testing/test_guard.h"
 
 static int g_fail = 0;
 #define EXPECT(c)                                                                       \
@@ -317,7 +318,7 @@ void run_bench(Device& dev) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int test_main(int argc, char** argv) {
     Device dev;
     test_store_fp16(dev);
     test_decode_bitwise(dev);
@@ -329,4 +330,8 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--bench") run_bench(dev);
     printf("metal_fp16_audit: ok\n");
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return tona::test::guard("metal_fp16_audit", [&] { return test_main(argc, argv); });
 }

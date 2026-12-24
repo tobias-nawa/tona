@@ -484,6 +484,7 @@ void test_generator_ram_budget_and_status(const fs::path& base) {
 int main() {
     return tona::test::run("test_prompt_cache", [] {
         tona::test::TempDir tmp("prompt-cache");
+        tona::test::set_env("TONA_TEST_FREE_RAM_GB", "1000");  // fixed: a busy machine must not change the cases
         test_two_checkpoints_byte_identical_and_dedup();
         test_eviction_refcount_isolation();
         test_three_way_fork_chain_and_segment_split();

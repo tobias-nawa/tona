@@ -9,8 +9,10 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 #include "backends/cuda/kernels/ik_gemm_check.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/models/kolibri1/nvfp4_dev.h"
 #include "backends/cuda/plan.h"
 #include "models/kolibri1/kolibri1.h"
@@ -247,6 +249,11 @@ inline NllStripSlice kolibri_nll_strip(int vocab, int row_tile, int64_t row_byte
     if (r0 >= vocab) return {};
     const int nr = static_cast<int>(std::min<int64_t>(row_tile, vocab - r0));
     return {static_cast<int>(r0), nr, r0 * row_bytes};
+}
+
+// The planes of the saved KV rows: one per KV-owning layer (see kv_plane_widths.h)
+inline std::vector<size_t> kv_widths(const KolibriSeqLayout& l) {
+    return std::vector<size_t>(l.n_kv_own, l.kv_own_row);
 }
 
 }  // namespace tona::cuda::kolibri

@@ -17,6 +17,7 @@
 #include "backends/cuda/models/qwen4exp/q4_mtp.h"
 #include "backends/cuda/token_check.h"
 #include "base/env.h"
+#include "core/memory/kv_rows.h"
 
 namespace tona::cuda {
 
@@ -84,8 +85,8 @@ Q4MtpEngine::Q4MtpEngine(const Qwen4ExpModel& m, const Q4Weights& w, Q4Scratch& 
     fill_graphs_.resize(static_cast<size_t>(cfg.seqs) * backend::BMAX);
     const size_t kv_bytes = static_cast<size_t>(max_ctx_) * layout_.kv_half_one;
     const size_t raw_bytes = kern::q4_mtp_idx_raw_bytes(static_cast<int>(h_.idx_block), backend::BMAX, h_.idx_dim);
-    const size_t pool_bytes =
-        static_cast<size_t>(max_ctx_ / std::max<uint32_t>(1, h_.idx_block) + 1) * h_.idx_dim * sizeof(float);
+    const size_t pool_bytes = static_cast<size_t>(
+        tona::kvrows::indexer_pool_total(max_ctx_, static_cast<int>(h_.idx_block), static_cast<int>(h_.idx_dim)));
     for (int s = 0; s < cfg.seqs; ++s) {
         slots_[s].kv_k.alloc(kv_bytes);
         slots_[s].kv_v.alloc(kv_bytes);

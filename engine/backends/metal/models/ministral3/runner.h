@@ -14,7 +14,9 @@ namespace tona::metal::m3 {
 
 struct Layout {
     uint32_t n_layer = 0;
-    uint64_t kv_stride = 0;  // bytes per position of K (or V) in one layer
+    uint64_t kv_stride = 0;      // bytes per position of K (or V) in one layer
+    const char* kv_format = "";  // what the cache stores, set where the cache is sized (Info::kv_format)
+    bool int8 = false;           // one buffer of int8 rows per layer (kv_stride is half a row), no separate V buffer
     uint64_t kv_row() const { return (uint64_t)n_layer * 2 * kv_stride; }
 };
 
@@ -25,7 +27,7 @@ struct Slot {
     bool snap = false;
 };
 
-class Runner {
+class Runner : public backend::PrefillStop {
 public:
     Runner(Device& dev, Weights& w, const Mistral3Model& m, int64_t max_ctx, int seqs, int chunk);
 
@@ -37,6 +39,9 @@ public:
     void load_state();
     void stash(backend::HostSnap& out) const;
     size_t stash_bytes() const;
+    std::vector<size_t> stash_plane_bytes() const;
+    void stash_head(backend::HostSnap& out) const;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;
     void unstash(const backend::HostSnap& in);
     bool snap_fits(const backend::HostSnap& in) const;
 
@@ -44,6 +49,7 @@ public:
     int slot() const { return cur_; }
     void use(int s);
     int chunk() const { return chunk_; }
+    bool kv_int8() const { return pass_.kv_int8(); }
     const Slot& cur() const { return *slots_[cur_]; }
     const Slot& at(int s) const { return *slots_[s]; }
     const Layout& layout() const { return layout_; }
@@ -53,7 +59,7 @@ private:
     void check_idle(const char* what) const;
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits);
     void run_batch(const int* slots, const int* n, int k, const int32_t* tok);
-    void by_layer(State& st, const PassIn& in);
+    bool by_layer(State& st, const PassIn& in);  // false: the stop came between two buffers
     void prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total);
     void nll_of(const int32_t* next, int t0, int n, float* out);
 

@@ -7,6 +7,7 @@ import sys
 
 import pytest
 import tidy
+import tidy_graph
 from conftest import commit_all, git, write
 
 # The venv follows the python3 of whoever ran setup.sh; the gate finds the toolchain under any Python version
@@ -119,12 +120,12 @@ def test_include_graph(repo):
     write(repo, "engine/sub/b.cpp", '#include "util.h"\n')  # found through the tree root, not the own directory
     write(repo, "engine/lonely.h")
     commit_all(repo)
-    users = tidy.reverse_includes("engine/")
+    users = tidy_graph.reverse_includes("engine/")
     assert users["engine/util.h"] == {"engine/mid.h", "engine/sub/b.cpp"}
-    assert tidy.including_sources("engine/util.h", "engine/", users) == {"engine/a.cpp", "engine/sub/b.cpp"}
-    assert tidy.including_sources("engine/lonely.h", "engine/", users) == set()
-    assert tidy.resolve_include("engine/a.cpp", "mid.h", "engine/") == "engine/mid.h"
-    assert tidy.resolve_include("engine/a.cpp", "missing.h", "engine/") is None
+    assert tidy_graph.including_sources("engine/util.h", "engine/", users) == {"engine/a.cpp", "engine/sub/b.cpp"}
+    assert tidy_graph.including_sources("engine/lonely.h", "engine/", users) == set()
+    assert tidy_graph.resolve_include(repo, "engine/a.cpp", "mid.h", "engine/") == "engine/mid.h"
+    assert tidy_graph.resolve_include(repo, "engine/a.cpp", "missing.h", "engine/") is None
 
 
 def test_include_graph_covers_objective_cpp_direct_and_transitive(repo):
@@ -134,13 +135,13 @@ def test_include_graph_covers_objective_cpp_direct_and_transitive(repo):
     write(repo, "engine/backends/metal/pass.mm", '#include "mid.h"\n')
     write(repo, "engine/backends/metal/notes.txt", '#include "base.h"\n')
     commit_all(repo)
-    users = tidy.reverse_includes("engine/")
+    users = tidy_graph.reverse_includes("engine/")
     assert users["engine/backends/metal/base.h"] == {
         "engine/backends/metal/mid.h",
         "engine/backends/metal/direct.mm",
     }
     assert users["engine/backends/metal/mid.h"] == {"engine/backends/metal/pass.mm"}
-    assert tidy.including_sources("engine/backends/metal/base.h", "engine/", users) == {
+    assert tidy_graph.including_sources("engine/backends/metal/base.h", "engine/", users) == {
         "engine/backends/metal/direct.mm",
         "engine/backends/metal/pass.mm",
     }
@@ -160,10 +161,10 @@ def test_reverse_includes_finds_untracked_and_skips_unstaged_deletions(repo):
     write(repo, "engine/fresh.cpp", '#include "util.h"\n')
     write(repo, "engine/backends/metal/fresh.mm", '#include "util.h"\n')
     write(repo, "engine/ignored.cpp", '#include "util.h"\n')
-    users = tidy.reverse_includes("engine/")
+    users = tidy_graph.reverse_includes("engine/")
     expected = {"engine/keep.cpp", "engine/fresh.cpp", "engine/backends/metal/fresh.mm"}
     assert users["engine/util.h"] == expected
-    assert tidy.including_sources("engine/util.h", "engine/", users) == expected
+    assert tidy_graph.including_sources("engine/util.h", "engine/", users) == expected
 
 
 def test_plan_sources_lints_headers_through_their_includers(repo):
@@ -176,17 +177,32 @@ def test_plan_sources_lints_headers_through_their_includers(repo):
     assert sources == ["engine/a.cpp"] and orphans == ["engine/lonely.h"]
 
 
+def test_plan_sources_reads_the_tree_once(repo, monkeypatch):
+    # One git process per include and a new include map per changed header took longer than the lint itself
+    names = [f"engine/h{i}.h" for i in range(20)]
+    for name in names:
+        write(repo, name, "int f();\n")
+    write(repo, "engine/a.cpp", "".join(f'#include "h{i}.h"\n' for i in range(20)))
+    commit_all(repo)
+    started = []
+    real_run = subprocess.run
+    monkeypatch.setattr(tidy.subprocess, "run", lambda *a, **k: started.append(a[0]) or real_run(*a, **k))
+    sources, orphans = tidy.plan_sources(names, {str(repo / "engine/a.cpp")})
+    assert (sources, orphans) == (["engine/a.cpp"], [])
+    assert len(started) <= 5, f"{len(started)} processes for {len(names)} headers"
+
+
 def test_config_dir_is_the_nearest_clang_tidy(repo):
     write(repo, ".clang-tidy")
     write(repo, "engine/backends/hip/.clang-tidy")
     write(repo, "engine/backends/hip/runtime/k.cpp")
     write(repo, "engine/a.cpp")
-    assert tidy.config_dir("engine/backends/hip/runtime/k.cpp") == repo / "engine/backends/hip"
-    assert tidy.config_dir("engine/a.cpp") == repo
+    assert tidy.config_dir(repo, "engine/backends/hip/runtime/k.cpp") == repo / "engine/backends/hip"
+    assert tidy.config_dir(repo, "engine/a.cpp") == repo
 
 
 def test_small_helpers(repo):
-    assert tidy.is_header("a.h") and tidy.is_header("a.hpp") and not tidy.is_header("a.cpp")
+    assert tidy_graph.is_header("a.h") and tidy_graph.is_header("a.hpp") and not tidy_graph.is_header("a.cpp")
     assert tidy.tree_of("installer/x.cpp") == "installer/"
     regex = tidy.file_filter(["engine/a.cpp"])
     assert regex.startswith("^(") and "engine/a\\.cpp" in regex
@@ -365,6 +381,18 @@ def test_system_mode_leaves_out_what_the_host_database_lacks(repo, capsys):
     )
     assert kept == ["engine/a.cpp", "engine/backends/hip/runtime/c.h"]
     assert "1 source(s) not in work/build/engine" in capsys.readouterr().err
+
+
+def test_a_new_source_the_database_does_not_list_asks_to_run_cmake_again(repo, capsys):
+    write(repo, "engine/a.cpp")
+    write(repo, "engine/new_test.cpp")
+    write_database(repo, ["engine/a.cpp"])
+    with pytest.raises(SystemExit):
+        tidy.check_database("work/build/engine", ["engine/new_test.cpp"])
+    assert "run cmake again" in capsys.readouterr().err
+    with pytest.raises(SystemExit):  # system mode leaves out only the GPU backends' sources, not a stale database
+        tidy.host_only("work/build/engine", ["engine/a.cpp", "engine/new_test.cpp"])
+    assert "run cmake again" in capsys.readouterr().err
 
 
 def test_check_tidy_result_fails_closed_on_signal_kill_and_error_without_diagnostics(capsys):

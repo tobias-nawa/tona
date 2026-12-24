@@ -12,6 +12,7 @@
 #endif
 
 #include <cstdint>
+#include <cstdio>
 #include <stdexcept>
 #include <utility>
 
@@ -62,8 +63,14 @@ public:
         return *this;
     }
 
+    // Device::release does not throw; a device whose release can throw (a test fake) must not end the program from
+    // a destructor
     void reset() noexcept {
-        if (dev_) dev_->release(buf_);
+        try {
+            if (dev_) dev_->release(buf_);
+        } catch (...) {
+            std::fputs("Metal: a buffer release failed\n", stderr);
+        }
     }
     const BufT& get() const noexcept { return buf_; }
     BufT& get() noexcept { return buf_; }

@@ -146,7 +146,7 @@ void* ProgramBuilder::dev_buf(const void* src, size_t bytes) {
 void ProgramBuilder::alloc_io() {
     const int nfeat = (int)g_.feat_layers_.size() * d_;
     if (nfeat) g_.feat_ = g_.alloc_b(nfeat), g_.feat_host_.resize((size_t)MEGA_BMAX * nfeat);
-    const bool wide_mb = g_.h_.n_expert > MEGA_MAX_EXPERTS || g_.m_.arch() == ArchId::NemotronHMoe;
+    const bool wide_mb = mailbox_wide(g_.m_.arch(), g_.h_.n_expert);
     const int mb_cap = wide_mb ? MEGA_MAX_EXPERTS_WIDE : MEGA_MAX_EXPERTS;
     HIPCHECK(trace::host_malloc(reinterpret_cast<void**>(&g_.mbox_host_), mailbox_bytes(mb_cap),
                                 hipHostMallocMapped | hipHostMallocCoherent));
@@ -304,9 +304,11 @@ void ProgramBuilder::setup_cpu_mode() {
     g_.fill_n_ = (int)env::integer("TONA_FILL", 0);
     // The next layer's experts are predicted from the router of that layer on this layer's input: only where the next
     // MoE layer follows right behind (the model says so)
-    // Off on Windows: there each hipEventSynchronize of prefetch_settle waits about 200 ms (two kernel yields of
-    // TONA_MEGA_YIELD_MS) while the Mega kernel runs, and decode with pinned experts drops from 37 to 1 to 5 tok/s
-    // (Radeon PRO V710; research/measurements/2026-12-16-windows-pin-stall.md). TONA_PREFETCH still turns it on.
+    // Off on Windows: while the Mega kernel runs, no other work of the process starts there (a copy on its own
+    // stream, a copy kernel on free CUs, SDMA off, one or sixteen hardware queues, polling instead of an event wait,
+    // all measured with a probe), so each hipEventSynchronize of prefetch_settle returns only when the kernel yields,
+    // and decode with pinned experts drops from 37 to 1 to 5 tok/s (Radeon PRO V710; research/measurements/
+    // 2026-12-22-windows-prefetch-copy.md, 2026-12-16-windows-pin-stall.md). TONA_PREFETCH still turns it on.
 #ifdef _WIN32
     constexpr int kPrefetchDefault = 0;
 #else

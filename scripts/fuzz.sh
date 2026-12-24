@@ -122,9 +122,11 @@ fi
 if [ -n "${CXX:-}" ] && { [ ${#wanted[@]} -eq 0 ] || [[ " ${wanted[*]} " =~ \ (wav|audio)\  ]]; }; then
     ensure_fuzz_opus
     opus_inc="-I$out/opus/opus-1.6.1/include"
-    fuzz wav "$opus_inc" engine/media/audio/{wav,native_decode,opus_decode,platform_decode}.cpp \
+    audio_src=(engine/media/audio/{wav,native_decode,opus_decode,platform_decode}.cpp
+        engine/media/audio/{container_decode,aiff_caf_decode,alac_decode,mp4_demux,webm_decode,aac_system,aac_lib,aac_isolate}.cpp)
+    fuzz wav "$opus_inc" "${audio_src[@]}" \
         engine/third_party/audio_codecs_impl.cpp "$out/opus/obj/"*.o
-    fuzz audio "$opus_inc" engine/media/audio/{wav,native_decode,opus_decode,platform_decode}.cpp \
+    fuzz audio "$opus_inc" "${audio_src[@]}" \
         engine/third_party/audio_codecs_impl.cpp "$out/opus/obj/"*.o
 fi
 [ -z "${CXX:-}" ] || fuzz checkpoint engine/server/checkpoint_file.cpp engine/server/cache/prefix_store.cpp

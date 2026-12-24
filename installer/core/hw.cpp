@@ -95,7 +95,9 @@ Gpu read_gpu(const fs::path& dev) {
     g.vendor = vendor_name(g.pci_vendor);
     g.name = gpu_name(g.pci_vendor, g.pci_device);
     g.vram_total = num(trim(read_file(dev / "mem_info_vram_total")));
-    g.vram_used = num(trim(read_file(dev / "mem_info_vram_used")));
+    const std::string used = trim(read_file(dev / "mem_info_vram_used"));
+    g.vram_used = num(used);
+    g.vram_used_unknown = used.empty();
     // like the engine: below 4 GB of own VRAM a card counts as integrated (discrete Intel Arc has >= 4 GB)
     g.integrated = (g.pci_vendor == 0x8086 || g.pci_vendor == 0x1002) && g.vram_total < (4LL << 30);
     return g;

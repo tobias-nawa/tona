@@ -10,6 +10,7 @@
 
 #include <cstdint>
 
+#include "backends/hip/kernels/kv8_store.h"
 #include "backends/hip/kernels/matvec/matvec.h"
 
 namespace tona::gpu::inkling {
@@ -156,6 +157,8 @@ struct QkvrFused {
     int tokens = 1;
     float *hist_k_steps = nullptr, *hist_v_steps = nullptr;
     int64_t step_stride = 0;
+    uint8_t* kv8_cache = nullptr;  // int8 cache of a global visit (kv_int8.h): K_cache and V_cache are not written
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;  // bits of K and V in the cache rows
 };
 void qkvr_fused(const QkvrFused& a, hipStream_t s);
 
@@ -232,6 +235,18 @@ struct KvWritePair {
 };
 void kv_write(const KvWrite& k, const KvWrite& v, hipStream_t s);  // both in one launch
 
+// The same write into the int8 cache of a global visit (models/kv_int8.h): rows of kv_heads * head_dim values, the cell
+// of position pos0 + t is cell pos0 + t of cache (a row of kv8::row_bytes bytes). n_heads * head_dim a multiple of 32.
+struct Kv8Write {
+    uint8_t* cache;
+    const float *k_rows, *v_rows;
+    int n_heads, head_dim, tokens;
+    int64_t pos0;
+    const int64_t* pos_dev = nullptr;                 // as TauScale
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;  // bits of K and V in the cache rows
+};
+void kv8_write(const Kv8Write& a, hipStream_t s);
+
 // act[r][j] = beta tanh(g/beta) sigmoid(g) * lb tanh(u/lb), g = gu[r][j], u = gu[r][ff + j]
 struct Situ {
     const float* gu;
@@ -252,6 +267,7 @@ struct Route {
     float* w;
     int n_expert, n_used, tokens;
     float eps, scale;
+    uint32_t* count = nullptr;  // optional: one counter per expert, raised for every pick (expert profile)
 };
 void route(const Route& a, hipStream_t s);
 // Device-side MoE pair counting, exclusive prefix sum (off[0..n_expert]), and scatter into expert-sorted rows
@@ -308,6 +324,8 @@ struct AttendRel {
     const int64_t* pos_dev = nullptr;  // as TauScale
     float* scratch = nullptr;          // optional split-K scratch for decode GQA [nh * splits * (hd + 2)]
     int splits = 16;                   // decode GQA split-K count (defaults to kAttnSplits)
+    const uint8_t* kv8 = nullptr;      // the int8 cache of a global visit in place of K and V (kv_int8.h), no ring
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;  // bits of K and V in those rows
 };
 constexpr int kAttnSplits = 16;
 void attend_rel(const AttendRel& a, hipStream_t s);

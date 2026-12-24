@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/plan.h"
@@ -45,6 +46,25 @@ inline void test_nh_8gb_borrow(const tona::WeightPlan& wp, const tona::NemotronH
     EXPECT(op.base.dense_fits && !op.base.resident);
     EXPECT(op.base.prefill_chunk == 2048 && op.base.borrow_prefill_scratch && op.base.prefill_scratch_bytes == 0);
     EXPECT(op.base.borrow_layers >= 1 && op.base.borrow_layers <= 40);
+}
+
+// A cache of 6.4 GB (262,144 cells of the Coder) does not fit a 7.5 GB card next to the weights: the KV splits
+inline void test_q4_kv_split(const tona::Hparams& hp, const tona::WeightPlan& wp, const Q4SeqLayout& sl,
+                             size_t mtp_wb) {
+    OffloadLimits lim;
+    lim.max_ctx = 262144;
+    lim.seqs = 1;
+    lim.free_vram = 7500ull * 1024 * 1024;
+    lim.free_ram_bytes = 96ull * 1024 * 1024 * 1024;
+    const auto plan_fn = [&](const OffloadLimits& l) { return plan_q4_offload_vram(wp, hp, sl, l, mtp_wb); };
+    const KvShape shape{1, 0, sl.kv_row(), sl.kv_row()};
+    EXPECT(!plan_fn(lim).dense_fits);
+    const OffloadPlan sp = plan_kv_split<OffloadPlan>(shape, lim, {}, plan_fn);
+    EXPECT(sp.dense_fits && sp.max_ctx == 262144 && sp.kv_hot > 0 && sp.kv_hot < 262144);
+    EXPECT(sp.kv_pinned_bytes == sl.kv_row() * static_cast<size_t>(262144 - sp.kv_hot));
+    lim.max_ctx = 16384;  // a context that fits is planned as before
+    const OffloadPlan fit = plan_kv_split<OffloadPlan>(shape, lim, {}, plan_fn);
+    EXPECT(fit.kv_pinned_bytes == 0 && fit.slots_per_layer == plan_fn(lim).slots_per_layer);
 }
 
 inline void test_nh_plan() {

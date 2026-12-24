@@ -28,13 +28,14 @@ struct Slot {
 
 // Bytes of one slot's layout, for stashes
 struct Layout {
-    uint64_t recurrent = 0;  // all buffers of one Recurrent
-    uint64_t kv = 0;         // one position of K (or V) in one attention layer
+    uint64_t recurrent = 0;      // all buffers of one Recurrent
+    uint64_t kv = 0;             // one position of K (or V) in one attention layer
+    const char* kv_format = "";  // what the cache stores, set where the cache is sized (Info::kv_format)
     uint32_t n_attn = 0;
     uint64_t kv_row() const { return (uint64_t)n_attn * 2 * kv; }
 };
 
-class Runner {
+class Runner : public backend::PrefillStop {
 public:
     Runner(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs, int chunk);
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
@@ -46,6 +47,8 @@ public:
     void load_state();
     void stash(backend::HostSnap& s) const;
     size_t stash_bytes() const;
+    void stash_head(backend::HostSnap& out) const;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;
     void unstash(const backend::HostSnap& s);
     bool snap_fits(const backend::HostSnap& s) const;
 

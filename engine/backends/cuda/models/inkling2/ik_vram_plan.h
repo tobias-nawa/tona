@@ -5,15 +5,38 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include "core/memory/memory_refusal.h"
+#include "models/inkling/vram_plan.h"
 
 namespace tona::cuda {
 
 struct IkVramBudget {
     int64_t free_vram = 0;
     int64_t reserve = 0;
+    bool auto_ctx = false;  // the user left the context on auto: the loss rule sets it (plan_default_context)
+    // decode speed lost with `slots` experts per layer on the card (host_read_price.h make_decode_loss); empty: the
+    // planner's constant rule
+    std::function<double(const std::vector<int>&)> decode_loss;
+    // device bytes of the host-expert ring for `slots` experts per layer (host_ring_plan.h ring_need): the ring is
+    // allocated after the weights, so its bytes come out of what the experts and the cache share; empty: none
+    std::function<int64_t(const std::vector<int>&, double)> ring_bytes;
+    // parts per layer of that ring at the link the plan assumed: the engine's ring is at least as fine
+    // (ring_parts_used)
+    std::function<int(const std::vector<int>&, double)> ring_parts;
+    // seconds the link needs for the missing bytes of one pass (the ring's copy), for the pass choice
+    std::function<double(const std::vector<int>&, double)> ring_copy_seconds;
+    double host_exposed_share = 0.6;  // of that time (kRingExposedShare; 1 for direct reads: ik_host_path.h)
+    // bytes of the FP8 attention copies when every expert is resident (vram_geometry.h cuda_fp8_bytes), 0 when the card
+    // has no FP8 tensor cores; prefill speed that they give (rate with / rate without - 1), traded 1:1 against context
+    int64_t dense_fp8_bytes = 0;
+    double fp8_prefill_gain = 0.0;
+    int64_t total_vram = 0;       // the whole card, 0 when unknown
+    int64_t held_by_others = -1;  // bytes other programs hold, -1 when unknown
     int64_t dense_weights = 0;
     int64_t expert_weights = 0;
     int64_t state_and_work = 0;
@@ -28,6 +51,7 @@ struct IkVramBudget {
     int loop_count = 1;
     std::vector<int64_t> layer_expert_bytes;  // optional per-layer bytes (mixed-bpw GGUF); empty = uniform
     int64_t free_host_ram = 0;                // 0 = unchecked
+    std::vector<double> cold_share;  // share of picks on the n least picked experts (pick_order.h); empty: n / E
     bool can_map_host = true;
 };
 
@@ -37,62 +61,9 @@ struct IkVramPlan {
     int64_t vram_expert_bytes = 0;
     int64_t host_expert_bytes = 0;
     std::vector<int> vram_experts_by_layer;  // empty: uniform vram_experts_per_layer
+    bool fp8_dense = false;                  // the FP8 attention copies are made (every expert resident and they pay)
+    int ring_parts = 1;                      // parts per layer of the host-expert ring the plan reserved bytes for
 };
-
-inline int64_t fill_ik_group_bytes(const std::vector<int>& layers, const std::vector<int64_t>& ebytes, int n_expert,
-                                   int64_t budget, std::vector<int>& out) {
-    int64_t group_step = 0;
-    for (const int l : layers) group_step += ebytes[(size_t)l];
-    if (layers.empty() || group_step <= 0 || budget <= 0) return 0;
-    const int base = (int)std::min<int64_t>(n_expert, budget / group_step);
-    int64_t used = 0;
-    for (const int l : layers) {
-        out[(size_t)l] = base;
-        used += (int64_t)base * ebytes[(size_t)l];
-    }
-    if (base >= n_expert) return used;
-    for (const int l : layers) {
-        if (out[(size_t)l] < n_expert && used + ebytes[(size_t)l] <= budget) {
-            ++out[(size_t)l];
-            used += ebytes[(size_t)l];
-        }
-    }
-    return used;
-}
-
-// Fill looped core layers [loop_start, loop_end) to n_expert first, then outer layers, using exact per-layer expert
-// byte sizes so mixed-precision quantizations (e.g. IQ3_S core / IQ1_S prelude) never exceed exp_room.
-inline int64_t fill_ik_layer_slots(const IkVramBudget& b, int64_t exp_room, std::vector<int>& out) {
-    out.assign((size_t)b.n_layer, 0);
-    std::vector<int64_t> ebytes((size_t)b.n_layer, 0);
-    if ((int)b.layer_expert_bytes.size() == b.n_layer) {
-        for (int l = 0; l < b.n_layer; ++l) ebytes[(size_t)l] = b.layer_expert_bytes[(size_t)l] / b.n_expert;
-    } else {
-        const int64_t per = b.expert_weights / ((int64_t)b.n_layer * b.n_expert);
-        ebytes.assign((size_t)b.n_layer, per);
-    }
-    const bool looped = b.loop_count > 1 && b.loop_start >= 0 && b.loop_end > b.loop_start && b.loop_end <= b.n_layer;
-    std::vector<int> core, outer;
-    for (int l = 0; l < b.n_layer; ++l) {
-        if (!looped || (l >= b.loop_start && l < b.loop_end))
-            core.push_back(l);
-        else
-            outer.push_back(l);
-    }
-    int64_t used = fill_ik_group_bytes(core, ebytes, b.n_expert, exp_room, out);
-    used += fill_ik_group_bytes(outer, ebytes, b.n_expert, exp_room - used, out);
-    return used;
-}
-
-inline int64_t fit_full_vram_ctx(const IkVramBudget& b, int64_t room, int64_t native, int64_t min_ctx, int64_t min_kv) {
-    const int64_t full_room = room - b.expert_weights;
-    if (full_room < min_kv) return 0;
-    const int64_t fit = b.kv_per_pos > 0 ? full_room / b.kv_per_pos : native;
-    const int64_t ctx = std::min({b.wanted_ctx > 0 ? b.wanted_ctx : fit, fit, native});
-    if (ctx < min_ctx) return 0;
-    if (b.wanted_ctx > 0 && ctx < std::min(b.wanted_ctx, native)) return 0;
-    return ctx;
-}
 
 inline void check_ik_host_offload(const IkVramBudget& b, int64_t host_bytes) {
     if (host_bytes <= 0) return;
@@ -104,51 +75,79 @@ inline void check_ik_host_offload(const IkVramBudget& b, int64_t host_bytes) {
                                  " MiB are available");
 }
 
+// With every expert resident the FP8 attention copies take context. Keep them (and plan with them, `p` is replaced)
+// when the context they cost is no larger than the prefill speed they give (a 1:1 exchange), else keep the context and
+// leave the copies out; a plan that offloads experts makes none (the engine makes them only when every expert is
+// resident).
+inline bool ik_keep_fp8(const IkVramBudget& b, const tona::inkling::VramBudget& s, tona::inkling::VramPlan& p) {
+    if (b.dense_fp8_bytes <= 0 || p.offload()) return false;
+    tona::inkling::VramBudget with = s;
+    with.fixed_buffers = s.fixed_buffers + b.dense_fp8_bytes;
+    const tona::inkling::VramPlan q = tona::inkling::plan_vram(with);
+    const bool keep =
+        !q.offload() && (double)q.max_ctx >= (double)p.max_ctx / (1.0 + std::max(0.0, b.fp8_prefill_gain));
+    if (keep) p = q;
+    return keep;
+}
+
+// The planner of HIP (models/inkling/vram_plan.h) decides context and expert placement, so both backends give the same
+// plan at the same free memory: all experts in VRAM when they fit with the wanted context, else the offload when it
+// holds more context. CUDA keeps its 2048-position floor and its host-mapping checks.
 inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     constexpr int64_t kMinCtx = 2048;
-    const int64_t usable = b.free_vram - b.reserve;
     const int64_t base = b.dense_weights + b.state_and_work + b.drafter_vram;
-    const int64_t room = usable - base;
-    if (room <= 0)
-        throw std::runtime_error("CUDA inkling2_loop: dense weights and state need " +
-                                 std::to_string((base + b.reserve) >> 20) + " MiB of VRAM, " +
-                                 std::to_string(b.free_vram >> 20) + " MiB are usable");
+    const int64_t room = b.free_vram - b.reserve - base;
+    const auto refuse = [&](int64_t needed) {
+        backend::MemoryRefusal r;
+        r.model = "Inkling";
+        r.needed_bytes = needed;
+        r.reserve_bytes = b.reserve;
+        r.free_bytes = b.free_vram;
+        r.total_bytes = b.total_vram;
+        r.held_by_others = b.held_by_others;
+        throw std::runtime_error(backend::memory_refusal_text(r));
+    };
+    if (room <= 0) refuse(base + kMinCtx * std::max<int64_t>(0, b.kv_per_pos));
     const int64_t native = b.native_ctx > 0 ? b.native_ctx : kMinCtx;
-    const int64_t min_kv = b.kv_per_pos > 0 ? kMinCtx * b.kv_per_pos : 0;
-    if (room < min_kv)
-        throw std::runtime_error("CUDA inkling2_loop: after dense weights the VRAM cannot hold " +
-                                 std::to_string(kMinCtx) + " tokens of KV cache");
-
-    // 100 % VRAM fast path: when all experts + requested (or >= 2048) KV fit in VRAM, offload nothing.
-    const int64_t full_ctx = fit_full_vram_ctx(b, room, native, kMinCtx, min_kv);
-    if (full_ctx > 0) {
-        std::vector<int> by_layer;
-        if (b.n_layer > 0) by_layer.assign((size_t)b.n_layer, b.n_expert);
-        return {full_ctx, b.n_expert, b.expert_weights, 0, std::move(by_layer)};
+    if (b.kv_per_pos > 0 && room < kMinCtx * b.kv_per_pos) refuse(base + kMinCtx * b.kv_per_pos);
+    tona::inkling::VramBudget s;
+    s.free_vram = b.free_vram, s.reserve = b.reserve, s.non_expert_weights = b.dense_weights;
+    s.expert_weights = b.expert_weights, s.fixed_buffers = b.state_and_work, s.drafter_bytes = b.drafter_vram;
+    s.bytes_per_pos = b.kv_per_pos, s.wanted_ctx = b.wanted_ctx > 0 ? std::min(b.wanted_ctx, native) : native;
+    s.n_expert = b.n_expert, s.free_host_ram = b.free_host_ram, s.cold_share = b.cold_share;
+    s.auto_ctx = b.auto_ctx;
+    s.decode_loss = b.decode_loss;
+    if (b.n_layer > 0) s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end;
+    if ((int)b.layer_expert_bytes.size() == s.n_layer) s.layer_expert_bytes = b.layer_expert_bytes;
+    tona::inkling::VramPlan p = tona::inkling::plan_vram(s);
+    // The ring's bytes depend on how many experts are missing and that on the ring's bytes: plan again with the ring of
+    // the last plan until they agree (each step only moves experts out of VRAM, so two steps settle it)
+    // The parts of the ring trade its bytes against pass time, so the bytes the cache and the ring share enter (zero
+    // where the context is at its request: the freed bytes would buy nothing).
+    int64_t ring = 0;
+    double shared = 0.0;
+    const auto shared_of = [&](const tona::inkling::VramPlan& q, int64_t ring_now) {
+        return q.max_ctx < s.wanted_ctx ? (double)(q.max_ctx * b.kv_per_pos + ring_now) : 0.0;
+    };
+    for (int step = 0; step < 4 && b.ring_bytes; ++step) {
+        shared = shared_of(p, ring);
+        const int64_t need = b.ring_bytes(p.vram_experts, shared);
+        if (need == ring) break;
+        ring = std::max(ring, need);
+        s.fixed_buffers = b.state_and_work + ring;
+        p = tona::inkling::plan_vram(s);
     }
-
-    // MoE host-RAM offload path: cap KV at <= 25 % of post-base VRAM (floor 2048) so experts keep max VRAM slots.
-    int64_t ctx = b.wanted_ctx > 0 ? std::min(b.wanted_ctx, native) : std::min<int64_t>(8192, native);
-    if (b.kv_per_pos > 0) ctx = std::min(ctx, std::max(kMinCtx, (room / 4) / b.kv_per_pos));
-    ctx = std::max(kMinCtx, ctx);
-    const int64_t exp_room = std::max<int64_t>(0, room - ctx * b.kv_per_pos);
-    int vram_exp = b.n_expert;
-    int64_t vram_bytes = b.expert_weights;
-    std::vector<int> by_layer;
-    if (b.expert_weights > 0 && b.n_expert > 0) {
-        if (b.n_layer > 0) {
-            vram_bytes = fill_ik_layer_slots(b, exp_room, by_layer);
-            int64_t sum_slots = 0;
-            for (const int s : by_layer) sum_slots += s;
-            vram_exp = (int)(sum_slots / b.n_layer);
-        } else {
-            vram_exp = (int)std::clamp<int64_t>((exp_room * b.n_expert) / b.expert_weights, 0, b.n_expert);
-            vram_bytes = (b.expert_weights * vram_exp) / b.n_expert;
-        }
-    }
-    const int64_t host_bytes = b.expert_weights - vram_bytes;
-    check_ik_host_offload(b, host_bytes);
-    return {ctx, vram_exp, vram_bytes, host_bytes, std::move(by_layer)};
+    const bool fp8 = ik_keep_fp8(b, s, p);
+    if (p.max_ctx < kMinCtx) p.max_ctx = std::min(kMinCtx, native);
+    check_ik_host_offload(b, (int64_t)p.host_expert_bytes);
+    const int ring_parts = b.ring_parts ? b.ring_parts(p.vram_experts, shared) : 1;
+    return {p.max_ctx,
+            p.vram_experts_per_layer,
+            (int64_t)p.vram_expert_bytes,
+            (int64_t)p.host_expert_bytes,
+            std::move(p.vram_experts),
+            fp8,
+            ring_parts};
 }
 
 // Per-call token stride of IkCudaBackend::prefill(). Under TONA_DETERMINISTIC=1 without NLL, stay in narrow passes

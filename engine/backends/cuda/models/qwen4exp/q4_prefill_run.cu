@@ -46,7 +46,11 @@ void Q4PrefillEngine::run(const Q4PrefillReq& req, cudaStream_t st) {
         }
     } ring_guard{this, st};
     const int per = static_cast<int>(sweep_chunks()) * chunk_size_;
-    for (int s0 = 0; s0 < req.n; s0 += per) run_sweep(req, s0, st);
+    for (int s0 = 0; s0 < req.n; s0 += per) {
+        // Inside a sweep the tokens are ahead of seq.pos, so the boundary between sweeps is the consistent one
+        stop_prefill_if_asked(req.stop, st, "q4 pf abort sync");
+        run_sweep(req, s0, st);
+    }
     ring_guard.end();
 }
 

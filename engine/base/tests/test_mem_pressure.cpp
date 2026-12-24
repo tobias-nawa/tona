@@ -130,6 +130,27 @@ void test_tracker_critical_unload() {
     EXPECT(!tr.unload_requested());
 }
 
+// An idle unload has to give back what is missing; a reserve of 8 GB makes 2 GB the critical threshold (25 %)
+void test_unload_helps() {
+    constexpr double GB = 1.0e9, reserve = 8 * GB;
+    // A card with everything resident: nothing pinned, 0 GB freed, 1.5 GB free of the 2 GB threshold: the old rule
+    // (always unload) paid a reload for nothing
+    EXPECT(unload_needed_bytes(1.5 * GB, reserve) > 0.49 * GB && unload_needed_bytes(1.5 * GB, reserve) < 0.51 * GB);
+    EXPECT(!unload_helps(0.0, 1.5 * GB, reserve));
+    // A card with 30 GB of pinned experts: the unload frees more than is missing
+    EXPECT(unload_helps(30 * GB, 1.5 * GB, reserve));
+    // Pinned buffers smaller than the shortage do not help
+    EXPECT(!unload_helps(0.3 * GB, 1.5 * GB, reserve));
+    // Unified memory (Mac): the heap buffers are freed
+    EXPECT(unload_helps(20 * GB, 0.2 * GB, reserve));
+    // Critical by PSI or an OS notice while the free RAM lies above the threshold: the threshold itself is the shortage
+    EXPECT(unload_needed_bytes(6 * GB, reserve) == 2 * GB);
+    EXPECT(!unload_helps(1.0 * GB, 6 * GB, reserve));
+    EXPECT(unload_helps(2.0 * GB, 6 * GB, reserve));
+    // No reserve known: no basis to refuse
+    EXPECT(unload_helps(0.0, 1.0 * GB, 0.0));
+}
+
 void test_live_monitor_smoke() {
     OsMonitor mon;
     // Extremely low free RAM relative to reserve must classify as Critical on every OS
@@ -149,6 +170,7 @@ int main() {
         test_hook_enabled_policy();
         test_tracker_tight_and_busy();
         test_tracker_critical_unload();
+        test_unload_helps();
         test_live_monitor_smoke();
     });
 }

@@ -11,11 +11,15 @@ What runs, in this order:
   3. a signed prerelease (manifest, signature, files) and a model repository on a local web server on 127.0.0.1 that
      answers like GitHub: /latest/ names stable releases only (404 here), /download/v<version>/ redirects
   4. `tona setup --backend cpu --yes --release`: verifies the signature and the hashes, installs, fetches the model
-  5. `tona start --foreground` from the installation, one chat request through the API: a non-empty answer
-  6. stop: the server ends and frees its port
-  7. `tona uninstall --yes --models`: the installation is gone
+  5. `tona start` from the installation, one chat request through the API: a non-empty answer
+  6. the server is ended with a kill: it comes back by itself (the supervisor of `tona start --foreground`; systemd does
+     the same on a Linux with a user service manager) and answers again; with --crash-loop it is ended three more
+     times and the end is the supervisor giving up with the reason in `tona status`
+  7. `tona stop`: the server ends gracefully (its prompt checkpoints are on disk, none half written), frees its port
+     and is not started again
+  8. `tona uninstall --yes --models`: the installation is gone
 
-Usage: tools/e2e_cpu.py [--work DIR] [--build DIR] [--cmake-arg ARG ...]
+Usage: tools/e2e_cpu.py [--work DIR] [--build DIR] [--cmake-arg ARG ...] [--crash-loop]
 Standard library only. The time of every step is printed; it ends with the total.
 """
 
@@ -25,7 +29,6 @@ import hashlib
 import json
 import os
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -39,6 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import e2e_lifecycle
 import mini_token_check
 import minisign_py
 
@@ -50,8 +54,6 @@ VERSION = "0.0.1-rc.1"  # a prerelease, as every release until 1.0.0: GitHub's "
 MODEL_ID = "mini-ornith"
 MODEL_FILE = "mini-ornith.gguf"
 REVISION = "0123456789abcdef0123456789abcdef01234567"
-READY_SECONDS = 120
-STOP_SECONDS = 20
 
 
 class Stage:
@@ -86,12 +88,6 @@ def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
-
-
-def port_open(port: int) -> bool:
-    with socket.socket() as s:
-        s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", port)) == 0
 
 
 def write_catalog(work: Path, model: Path) -> Path:
@@ -227,22 +223,6 @@ def run(cmd: list[str], env: dict[str, str], what: str, timeout: int = 300) -> s
     return r.stdout
 
 
-def wait_ready(port: int, proc: subprocess.Popen, log: Path) -> None:
-    end = time.monotonic() + READY_SECONDS
-    while time.monotonic() < end:
-        if proc.poll() is not None:
-            tail = log.read_text()[-3000:]
-            raise SystemExit(f"the server ended with exit code {proc.returncode} before it was ready:\n{tail}")
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=2) as r:
-                if json.load(r).get("ready"):
-                    return
-        except (urllib.error.URLError, OSError, ValueError):
-            pass
-        time.sleep(0.5)
-    raise SystemExit(f"the server was not ready after {READY_SECONDS} s:\n{log.read_text()[-3000:]}")
-
-
 def chat(port: int) -> str:
     body = json.dumps(
         {"model": MODEL_ID, "messages": [{"role": "user", "content": "Say hi."}], "max_tokens": 16, "temperature": 0}
@@ -259,24 +239,6 @@ def chat(port: int) -> str:
         raise SystemExit(f"no token was generated: {answer}")
     print(f"   answer: {len(text)} characters, {answer['usage']['completion_tokens']} tokens")
     return text
-
-
-def stop(proc: subprocess.Popen, port: int) -> None:
-    """The server ends within STOP_SECONDS and its port is free again."""
-    if WINDOWS:
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], check=False, capture_output=True)
-    else:
-        proc.send_signal(signal.SIGTERM)
-    try:
-        proc.wait(STOP_SECONDS)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        raise SystemExit(f"the server did not end within {STOP_SECONDS} s after the stop") from None
-    end = time.monotonic() + 5
-    while port_open(port) and time.monotonic() < end:
-        time.sleep(0.2)
-    if port_open(port):
-        raise SystemExit(f"port {port} is still open after the stop")
 
 
 def install_service_shims(work: Path) -> Path:
@@ -347,6 +309,10 @@ def environment(work: Path, base: int, hub: int) -> dict[str, str]:
         TONA_UPDATE_BASE=f"http://127.0.0.1:{base}/rel", TONA_E2E_MODEL_BASE=f"http://127.0.0.1:{hub}/hub",
         OMP_NUM_THREADS="4", NO_COLOR="1",
     )  # fmt: skip
+    # No user service manager is reachable: `tona start` then runs the background server of every platform (Linux: the
+    # supervisor of `tona start --foreground`), as on a CI machine
+    for name in ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"):
+        env.pop(name, None)
     env["PATH"] = str(install_service_shims(work)) + os.pathsep + env.get("PATH", "")
     return env
 
@@ -373,11 +339,39 @@ def check_recommendation(plan_json: str) -> None:
     print(f"   plan: RAM limit {room['ram_limit_gb']} GB, VRAM limit {room['vram_limit_gb']} GB")
 
 
+def lifecycle_stages(
+    stage: Stage, installed: Path, env: dict[str, str], work: Path, port: int, crash_loop: bool
+) -> None:
+    """The kill, the restart, the stop of the running server (tools/e2e_lifecycle.py)."""
+    log = e2e_lifecycle.state_dir(work) / "server.log"
+    stage.run("kill the server: it comes back", lambda: e2e_lifecycle.ended_by_a_kill_comes_back(work, port, log))
+    stage.run("one chat request after the restart", lambda: chat(port))
+    stage.run(
+        "kill the supervisor: the server ends with it",
+        lambda: e2e_lifecycle.supervisor_kill_ends_the_server(work, port, log),
+    )
+    stage.run("tona start again", lambda: run([str(installed), "start"], env, "tona start"))
+    stage.run("wait until ready again", lambda: e2e_lifecycle.wait_ready(port, log))
+    sup = e2e_lifecycle.the_server(e2e_lifecycle.state_dir(work), log)[0]
+    if crash_loop:
+        stage.run(
+            "kill it three times: the supervisor gives up",
+            lambda: e2e_lifecycle.crash_loop_ends_in_a_reason(work, installed, env, port, log, sup),
+        )
+    else:
+        stage.run(
+            "tona stop: graceful, not restarted", lambda: e2e_lifecycle.graceful_stop(installed, env, work, port, log)
+        )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--work", default=str(ROOT / "work" / "e2e"))
     ap.add_argument("--build", default=None, help="build directory (default: <work>/build)")
     ap.add_argument("--cmake-arg", action="append", default=[])
+    ap.add_argument(
+        "--crash-loop", action="store_true", help="end the server three times more: the limit stops the restarts"
+    )
     a = ap.parse_args()
     work = Path(a.work).resolve()
     build_dir = Path(a.build).resolve() if a.build else work / "build"
@@ -414,15 +408,14 @@ def main() -> int:
     installed = install / "current" / "bin" / f"tona{EXE}"
     if not installed.is_file() or not (install / "current" / "bin" / f"tona-server{EXE}").is_file():
         raise SystemExit("the installation lacks tona or tona-server")
-    log = work / "server.log"
-    with log.open("w") as log_file:
-        command = [str(installed), "start", "--foreground"]
-        proc = subprocess.Popen(command, env=env, stdout=log_file, stderr=subprocess.STDOUT)
-        try:
-            stage.run("start and wait until ready", lambda: wait_ready(port, proc, log))
-            stage.run("one chat request", lambda: chat(port))
-        finally:
-            stage.run("stop", lambda: stop(proc, port))
+    log = e2e_lifecycle.state_dir(work) / "server.log"
+    # The sandbox has no user service manager, so the server is the background server of every platform here: `tona
+    # start` runs `tona start --foreground`, the supervisor that restarts a crashed server (a Linux with systemd
+    # restarts it through the unit instead, and the checks below would find no supervisor)
+    stage.run("tona start", lambda: run([str(installed), "start"], env, "tona start"))
+    stage.run("wait until ready", lambda: e2e_lifecycle.wait_ready(port, log))
+    stage.run("one chat request", lambda: chat(port))
+    lifecycle_stages(stage, installed, env, work, port, a.crash_loop)
     stage.run("tona setup again over the installation", lambda: run(setup_command(installed, port), env, "tona setup"))
     stage.run(
         "tona uninstall --yes --models",

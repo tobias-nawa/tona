@@ -67,9 +67,11 @@ void Q4Runner::exec_layer_hit(uint32_t l, int nb) {
     });
 }
 
-Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpModel& m, int64_t max_ctx, int seqs,
-                   bool enable_mtp)
-    : dev_(dev), w_(w), model_(m), h_(m.hp()), layout_(compute_q4_seq_layout(h_)), max_ctx_(max_ctx) {
+Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpModel& m, const Q4RunnerLimits& lim)
+    : dev_(dev), w_(w), model_(m), h_(m.hp()), layout_(compute_q4_seq_layout(h_, lim.kv_int8)), max_ctx_(lim.max_ctx) {
+    const int seqs = lim.seqs;
+    const bool enable_mtp = lim.enable_mtp;
+    layout_.kv_hot = lim.kv_hot;
     const uint32_t mtp_exp = w_.has_mtp_weights() ? w_.mtp().n_expert : 0u;
     const uint32_t mtp_used = w_.has_mtp_weights() ? w_.mtp().n_used : 0u;
     q4_check_runner_shapes(h_, w_.has_mtp_weights(), mtp_exp, mtp_used);
@@ -124,11 +126,12 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
         pend_idx_k_.alloc(static_cast<size_t>(seqs) * layout_.n_qsa * backend::BMAX * h_.idx_dim * sizeof(float));
     }
     graphs_replay_.resize(static_cast<size_t>(seqs) * (backend::BMAX - 1));
-    alloc_bytes_ =
-        sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) + (mtp_ ? mtp_->allocated_bytes() : 0) +
-        trunk_h_.bytes() + pend_ple_.bytes() + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() + pend_idx_k_.bytes() +
-        static_cast<size_t>(seqs) * (3 * layout_.recurrent + static_cast<size_t>(max_ctx_) * layout_.kv_row() +
-                                     layout_.idx_pool_bytes(max_ctx_, h_.idx_block, h_.idx_dim));
+    alloc_bytes_ = sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) +
+                   (mtp_ ? mtp_->allocated_bytes() : 0) + trunk_h_.bytes() + pend_ple_.bytes() + pend_dn_qkv_.bytes() +
+                   pend_dn_ba_.bytes() + pend_idx_k_.bytes() +
+                   static_cast<size_t>(seqs) *
+                       (3 * layout_.recurrent + static_cast<size_t>(std::min(max_ctx_, lim.kv_hot)) * layout_.kv_row() +
+                        layout_.idx_pool_bytes(max_ctx_, h_.idx_block, h_.idx_dim));
     stream_.sync();
 }
 

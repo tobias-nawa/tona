@@ -468,12 +468,12 @@ void test_queued_coding_sse_keeps_foreground_guard_and_checks_tok() {
     if (srv.joinable()) srv.join();
     slot.reset_runtime();
 }
-
 }  // namespace
 
 namespace tona::server::tests {
 void test_graceful_shutdown_cancels_active_idle_job();
 void test_lookback_compaction_image_mark_isolation();
+void test_client_compaction_hook();
 }  // namespace tona::server::tests
 
 int main() {
@@ -490,6 +490,7 @@ int main() {
         test_queued_coding_sse_keeps_foreground_guard_and_checks_tok();
         tona::server::tests::test_graceful_shutdown_cancels_active_idle_job();
         tona::server::tests::test_lookback_compaction_image_mark_isolation();
+        tona::server::tests::test_client_compaction_hook();
         std::puts("test_context_hook: all checks passed");
         return 0;
     } catch (const std::exception& e) {

@@ -13,6 +13,7 @@
 #include "backends/cuda/kernels/dequant_elem.h"
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/dequant_q8_iq1.h"
+#include "backends/cuda/kernels/kv_split.h"
 #include "backends/cuda/kernels/moe_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_fast.h"
@@ -240,6 +241,10 @@ struct AttnPrefillArgs {
     int head_dim;
     int pos0;
     int n_tok;
+    const __half* kv_k_cold = nullptr;  // cells from kv_hot on, in mapped pinned host memory (kv_split.h)
+    const __half* kv_v_cold = nullptr;
+    int64_t kv_hot = kKvAllHot;
+    int kv_row8 = 0;  // bytes of an int8 row (kv_int8_dev.h); 0: F16 tensors kv_k and kv_v
 };
 
 // Tiled causal GQA FlashAttention (HD = 256): grid = (T, n_kv), blockDim = group * 32.
@@ -265,6 +270,7 @@ __global__ void k_gqa_prefill_256(AttnPrefillArgs a) {
     }
 
     const int ctx_len = a.pos0 + t + 1;
+    const KvRef kv = kv_ref_of(a, a.n_kv, HD);
     __shared__ __half s_k[TileC][HD];
     __shared__ __half s_v[TileC][HD];
     float m_max = -INFINITY;
@@ -275,9 +281,8 @@ __global__ void k_gqa_prefill_256(AttnPrefillArgs a) {
         for (int idx = threadIdx.x; idx < cnt * (HD / 8); idx += blockDim.x) {
             const int r = idx / (HD / 8);
             const int v = idx % (HD / 8);
-            const int64_t off = (static_cast<int64_t>(base + r) * a.n_kv + kvh) * HD + v * 8;
-            *reinterpret_cast<uint4*>(&s_k[r][v * 8]) = *reinterpret_cast<const uint4*>(a.kv_k + off);
-            *reinterpret_cast<uint4*>(&s_v[r][v * 8]) = *reinterpret_cast<const uint4*>(a.kv_v + off);
+            *reinterpret_cast<uint4*>(&s_k[r][v * 8]) = kv.load8(false, base + r, kvh, v * 8);
+            *reinterpret_cast<uint4*>(&s_v[r][v * 8]) = kv.load8(true, base + r, kvh, v * 8);
         }
         __syncthreads();
         for (int r = 0; r < cnt; ++r) {

@@ -58,6 +58,7 @@ struct PrefillSegment {
     bool force_prefill = false;
     bool save_ckpt = false;
     bool ckpt_tail = false;
+    bool ckpt_hint = false;
     bool save_seam = false;
     bool save_final = false;
 };

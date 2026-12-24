@@ -19,6 +19,7 @@
 #include "base/env.h"
 #include "gguf/quant.h"
 #include "models/binder.h"
+#include "models/inkling/vram_geometry.h"
 
 namespace tona::gpu::inkling {
 
@@ -40,9 +41,7 @@ const TensorInfo* check_mat_type(const TensorInfo* t, bool (*type_ok)(uint32_t),
 }  // namespace
 
 void* DSpark::alloc_dev(size_t bytes) {
-    void* p = nullptr;
-    HIPCHECK(hipMalloc(&p, bytes + kMatvecReadPad));
-    allocs_.push_back(p);
+    void* p = arena_.alloc(bytes, arena_block_bytes());
     HIPCHECK(hipMemset(p, 0, bytes));
     vram_ += bytes;
     return p;
@@ -62,13 +61,33 @@ const float* DSpark::upload_f32(const TensorInfo* t) {
     return p;
 }
 
-size_t DSpark::estimate_bytes(const Gguf& g, int64_t max_ctx) {
+namespace {
+
+struct DsparkBytesShape {
+    int64_t weights, n_head_kv, key_length, window;
+};
+
+DsparkBytesShape dspark_shape(const Gguf& g) {
     size_t w = 0;
     for (const TensorInfo& t : g.tensors()) w += t.bytes;
-    const int64_t kv =
-        read_dspark_u32(g, "dflash.attention.head_count_kv") * read_dspark_u32(g, "dflash.attention.key_length");
-    const int64_t swa = read_dspark_u32(g, "dflash.attention.sliding_window") + kMaxBlock;
-    return w + (size_t)(2 * swa + max_ctx) * kv * 4 + (32ULL << 20);
+    return {(int64_t)w, read_dspark_u32(g, "dflash.attention.head_count_kv"),
+            read_dspark_u32(g, "dflash.attention.key_length"), read_dspark_u32(g, "dflash.attention.sliding_window")};
+}
+
+}  // namespace
+
+size_t DSpark::fixed_bytes(const Gguf& g) {
+    const DsparkBytesShape s = dspark_shape(g);
+    return (size_t)tona::inkling::dspark_fixed_bytes(s.weights, s.n_head_kv, s.key_length, s.window, kMaxBlock);
+}
+
+int64_t DSpark::kv_bytes_per_position(const Gguf& g) {
+    const DsparkBytesShape s = dspark_shape(g);
+    return tona::inkling::dspark_bytes_per_position(s.n_head_kv, s.key_length);
+}
+
+size_t DSpark::estimate_bytes(const Gguf& g, int64_t max_ctx) {
+    return fixed_bytes(g) + (size_t)(max_ctx * kv_bytes_per_position(g));
 }
 
 void DSpark::load_weights(const Gguf& g) {
@@ -201,8 +220,7 @@ void DSpark::release() noexcept {
     if (cap_) (void)hipStreamDestroy(cap_), cap_ = nullptr;
     if (out_tok_pin_) (void)hipHostFree(out_tok_pin_), out_tok_pin_ = nullptr;
     if (out_prob_pin_) (void)hipHostFree(out_prob_pin_), out_prob_pin_ = nullptr;
-    for (void* p : allocs_) (void)hipFree(p);
-    allocs_.clear();
+    arena_.release();
 }
 
 void DSpark::reset_state(hipStream_t st) {
@@ -272,6 +290,15 @@ void DSpark::export_kv(uint8_t* host, int64_t n_pos, hipStream_t st) const {
         host += nb;
         HIPCHECK(hipMemcpyAsync(host, layers_[l].V_cache, nb, hipMemcpyDeviceToHost, st));
         host += nb;
+    }
+}
+
+void DSpark::kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) const {
+    const size_t row = (size_t)(nkv_ * hd_) * sizeof(_Float16);
+    for (int l = 0; l < kLayers; l++) {
+        if (layers_[l].is_swa) continue;
+        out.emplace_back(reinterpret_cast<const uint8_t*>(layers_[l].K_cache), row);
+        out.emplace_back(reinterpret_cast<const uint8_t*>(layers_[l].V_cache), row);
     }
 }
 

@@ -47,8 +47,9 @@ struct Env {
     // The program the centre runs after it closes (the installer): this program, in a release by the link that follows
     // updates
     std::string launcher() const;
-    std::string server_log() const;  // macOS: where the background server writes
-    std::string server_pid() const;  // macOS: pid of the server that `tona start` started
+    std::string server_log() const;         // macOS: where the background server writes
+    std::string server_restarting() const;  // exists while the supervisor waits to start a crashed server again
+    std::string server_pid() const;         // macOS: pid of the server that `tona start` started
     // Shell commands that start and stop the server (TONA_START_CMD overrides the start)
     std::string start_command() const;
     std::string restart_command() const;  // release unit; the start limit is reset first

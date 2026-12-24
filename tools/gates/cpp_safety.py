@@ -4,7 +4,7 @@
 
 Usage: cpp_safety.py [FILE...]  (default: tracked non-test C++/HIP/CUDA/ObjC++/Metal files in engine/ and installer/)
 
-Rules:
+Rules (17 and 18, MSVC portability of sources and tests: cpp_safety_msvc.py, cpp_safety_winmacro.py):
 1. Backend snap_fits pos/tokens parity (engine/backends/, non-test):
    Every snap_fits* function definition must call snap_pos_ok(...), delegate to another snap_fits*(...),
    or validate both .tokens.size() and .pos inside its body.
@@ -57,6 +57,7 @@ from common import (
 from cpp_safety_gpu import check_gpu_safety, needs_gpu_safety
 from cpp_safety_json import check_json_safety
 from cpp_safety_late import check_late_rules
+from cpp_safety_msvc import check_msvc_portability
 from cpp_safety_parse import PARSE_PROC_PREFIX, check_parse_proc_sandbox, check_win_create_process_app
 
 SCAN_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp", ".cu", ".hip", ".mm", ".metal")
@@ -447,13 +448,14 @@ def _check_win_ctrl_wait(rel: str, code: str, funcs: list[tuple[int, int]]) -> l
 
 def check_file(rel: str, source: str) -> list[str]:
     """Check one C++/GPU source file against all safety invariants."""
-    if not rel.startswith(SCAN_PREFIXES) or rel.startswith(EXCLUDED_PREFIXES) or _is_test_file(rel):
+    if not rel.startswith(SCAN_PREFIXES) or rel.startswith(EXCLUDED_PREFIXES):
         return []
+    problems = check_msvc_portability(rel, source)  # tests are built with MSVC too
+    if _is_test_file(rel):
+        return problems
     code = strip_comments_and_strings(source)
-    problems = _check_snap_fits(rel, code)
-    problems.extend(_check_set_env_var(rel, code))
-    problems.extend(check_json_safety(rel, code, _match_delim, _split_top_args))
-    problems.extend(check_late_rules(rel, code, source))
+    problems.extend(_check_snap_fits(rel, code) + _check_set_env_var(rel, code))
+    problems.extend(check_json_safety(rel, code, _match_delim, _split_top_args) + check_late_rules(rel, code, source))
     problems.extend(check_win_create_process_app(rel, code, _match_delim, _split_top_args))
     need_gpu = needs_gpu_safety(rel, code)
     need_funcs = (
@@ -477,7 +479,7 @@ def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     root = repo_root()
     files, explicit = gate_files(args, SCAN_SUFFIXES)
-    files = [f for f in files if f.startswith(SCAN_PREFIXES) and not _is_test_file(f)]
+    files = [f for f in files if f.startswith(SCAN_PREFIXES)]
     if not explicit:
         fail_if_empty(files, "cpp-safety")
     problems: list[str] = []

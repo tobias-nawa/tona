@@ -337,6 +337,11 @@ func run(o options) error {
 	}
 	defer func() { _ = sessionStore.Close() }()
 	cfg.SessionStore = sessionStore
+	// A deleted chat whose stored copy in the engine could not be deleted (engine off, busy) waits here; it is sent as
+	// soon as the engine answers, also after the next start of the app
+	forget := engine.NewForgetQueue(filepath.Join(o.dataDir, "pending-forget.json"))
+	defer forget.Start(eng)()
+	cfg.ForgetQueue = forget
 	cfg.Engine, cfg.Parser, cfg.PDFRenderer = eng, parser, asPDFRenderer(parser)
 	cfg.ScheduleApprovals, cfg.Control, cfg.Models = schedApprovals, ctl, models
 	cfg.AgentDaemon, cfg.Notifier, cfg.WithClosedStores = agentClient, osNotifier, rt.withClosedStores

@@ -15,7 +15,7 @@
                                                                                                                         
  ▾ Advanced (set by hand)                                                                                               
     Memory limit       ( ) automatic  (•) ◂ 0 GB ▸                                                                      
-    Graphics memory    ( ) automatic  (•) ◂ 0 GB ▸                                                                      
+    Graphics memory    (•) automatic  ( ) ◂ 14.5 GB ▸                                                                   
     Longest chat       (•) automatic  ( ) 32K  ( ) 64K  ( ) 128K  ( ) 256K                                              
                        now: 131,072 tokens                                                                              
     Thinking           ( ) short  (•) medium  ( ) long                                                                  

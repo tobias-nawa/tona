@@ -44,6 +44,24 @@ struct EnvGuard {
     EnvGuard& operator=(const EnvGuard&) = delete;
 };
 
+// The SSD prompt cache: files with our extension and our first four bytes, in the install's folder and in a folder
+// outside it (TONA_CACHE_DIR); a file that only has the extension, and any other file, stay
+void write_prompt_cache_files(const fs::path& pc, const fs::path& outside) {
+    fs::create_directories(pc);
+    fs::create_directories(outside);
+    const auto write_with_magic = [](const fs::path& p, uint32_t magic, size_t body) {
+        std::ofstream f(p, std::ios::binary);
+        f.write(reinterpret_cast<const char*>(&magic), sizeof magic);
+        f << std::string(body, 'x');
+    };
+    write_with_magic(pc / "0000000000000001-0000000000000002.bin", 0x43504549, 2000);
+    write_with_magic(pc / "0000000000000001-0000000000000003.seg", 0x53475049, 1000);
+    write_with_magic(outside / "0000000000000009-0000000000000001.bin", 0x43504549, 500);
+    write_with_magic(pc / "foreign.bin", 0x12345678, 10);
+    std::ofstream f(pc / "notes.txt", std::ios::binary);
+    f << "keep";
+}
+
 void test_cache_status_and_clear() {
     TempDir dir("client-cache");
     const fs::path cache = dir.path() / "lookback";
@@ -59,6 +77,12 @@ void test_cache_status_and_clear() {
 
     const EnvGuard guard("TONA_LOOKBACK_CACHE_DIR", cache.string().c_str());
     Env env = Env::for_checkout(dir.path().string());
+    env.port = 1;  // nothing listens there: the test never reaches a server that runs on this machine
+    const fs::path pc = dir.path() / "prompt-cache";
+    const fs::path outside = dir.path() / "elsewhere";
+    write_prompt_cache_files(pc, outside);
+    env.cache_dir = pc.string();
+    const EnvGuard outside_guard("TONA_CACHE_DIR", outside.string().c_str());
     Services svc;
     std::ostringstream out;
     std::ostringstream err;
@@ -73,13 +97,16 @@ void test_cache_status_and_clear() {
     // Status text & JSON
     out.str(""), err.str("");
     EXPECT(run_command({"cache", "status"}, env, svc, io) == kExitOk);
-    EXPECT(has(out.str(), "2 files"));
+    EXPECT(has(out.str(), "Lookback cache: 2 files"));
+    EXPECT(has(out.str(), "Prompt cache: 3 files (3.4 KiB)"));
 
     out.str(""), err.str("");
     EXPECT(run_command({"cache", "status", "--json"}, env, svc, io) == kExitOk);
     const auto st = nlohmann::json::parse(out.str());
     EXPECT(st["files"].get<size_t>() == 2);
     EXPECT(st["bytes"].get<size_t>() > 0);
+    EXPECT(st["prompt_cache_files"].get<size_t>() == 3);
+    EXPECT(st["prompt_cache_bytes"].get<size_t>() == 3500 + 3 * 4);
 
     // Clear removes only Lookback .json/.tmp files, leaving unrelated files intact
     out.str(""), err.str("");
@@ -89,11 +116,17 @@ void test_cache_status_and_clear() {
     EXPECT(!fs::exists(cache / "0000000000000001.json"));
     EXPECT(!fs::exists(cache / "0000000000000002.json"));
     EXPECT(fs::exists(cache / "unrelated.txt"));
+    EXPECT(cl["removed_prompt_cache_files"].get<size_t>() == 3);
+    EXPECT(!fs::exists(pc / "0000000000000001-0000000000000002.bin"));
+    EXPECT(!fs::exists(pc / "0000000000000001-0000000000000003.seg"));
+    EXPECT(!fs::exists(outside / "0000000000000009-0000000000000001.bin"));
+    EXPECT(fs::exists(pc / "foreign.bin") && fs::exists(pc / "notes.txt"));
 
     // Second clear reports 0 files
     out.str(""), err.str("");
     EXPECT(run_command({"cache", "clear"}, env, svc, io) == kExitOk);
-    EXPECT(has(out.str(), "0 files"));
+    EXPECT(has(out.str(), "Cleared Lookback cache: 0 files"));
+    EXPECT(has(out.str(), "Cleared prompt cache: 0 files"));
 }
 
 }  // namespace

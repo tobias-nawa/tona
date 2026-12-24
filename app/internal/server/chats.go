@@ -241,6 +241,10 @@ func (s *api) deleteChat(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Knowledge != nil {
 		_ = s.cfg.Knowledge.PurgeChat(id)
 	}
+	if notice := s.forgetStoredChat(r.Context(), id); notice != "" {
+		writeJSON(w, http.StatusOK, map[string]string{"notice": notice})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

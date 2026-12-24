@@ -39,6 +39,31 @@ bool has_arg(const AgentCommand& cmd, const std::string& a) {
     return std::find(cmd.args.begin(), cmd.args.end(), a) != cmd.args.end();
 }
 
+// Project memory (#1642): every agent sends the key and the path of the project next to its name; the hint names the
+// marker only when the memory is on for the project
+void test_project_memory_headers_and_hint() {
+    TempDir dir("agent-memory");
+    AgentContext c = context(dir.path().string());
+    c.project_key = "00000000000000a1", c.project_path = "%2Fhome%2Fme%2Fshop";
+    AgentCommand cmd;
+    EXPECT(claude_command(c, {}, cmd).empty());
+    EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_HEADERS") ==
+           "X-Tona-Project: shop\nX-Tona-Project-Key: 00000000000000a1\nX-Tona-Project-Path: %2Fhome%2Fme%2Fshop\n"
+           "X-Tona-Compact: 128000");
+    AgentCommand pi;
+    EXPECT(pi_command(c, {}, pi).empty());
+    EXPECT(env_of(pi, "TONA_PROJECT_KEY") == "00000000000000a1" &&
+           env_of(pi, "TONA_PROJECT_PATH") == "%2Fhome%2Fme%2Fshop");
+    AgentCommand oc;
+    EXPECT(opencode_command(c, {}, oc).empty());
+    EXPECT(env_of(oc, "TONA_PROJECT_KEY") == "00000000000000a1");
+    AgentCommand ju;
+    EXPECT(junie_command(c, {}, ju).empty());
+    EXPECT(env_of(ju, "TONA_PROJECT_KEY") == "00000000000000a1");
+    EXPECT(!hint_text(8676).contains("tona:no-memory"));  // off: the prompt is what it was
+    EXPECT(hint_text(8676, true).contains("[tona:no-memory]") && hint_text(8676, true).starts_with(hint_text(8676)));
+}
+
 void test_claude_settings_and_order() {
     TempDir dir("agent-claude");
     AgentContext c = context(dir.path().string());
@@ -53,7 +78,7 @@ void test_claude_settings_and_order() {
     EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_OPUS_MODEL") == "local-model");
     EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_MODEL_OPTION") == "local-model");
     EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME") == c.model_name);
-    EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: shop");
+    EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: shop\nX-Tona-Compact: 128000");
     EXPECT(env_of(cmd, "CLAUDE_CODE_MAX_CONTEXT_TOKENS") == "262144");
     EXPECT(env_of(cmd, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "128k");
     const std::vector<std::string> head = {
@@ -63,9 +88,9 @@ void test_claude_settings_and_order() {
 
     c.n_ctx = 65536;  // below 128K compacting at 128k would never happen
     c.model_name.clear();
-    AgentCommand small;
-    EXPECT(claude_command(c, {}, small).empty() && env_of(small, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "<unset>" &&
-           env_of(small, "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME") == "<unset>");
+    AgentCommand tiny;
+    EXPECT(claude_command(c, {}, tiny).empty() && env_of(tiny, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "<unset>" &&
+           env_of(tiny, "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME") == "<unset>");
 }
 
 void test_claude_effort_tools_and_mode() {
@@ -299,6 +324,7 @@ void test_agent_names() {
 
 int main() {
     return run("agent_commands", [] {
+        test_project_memory_headers_and_hint();
         test_claude_settings_and_order();
         test_claude_effort_tools_and_mode();
         test_opencode_inline_config();

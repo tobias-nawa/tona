@@ -198,6 +198,17 @@ std::string summarize_generic(std::string_view header, std::string_view content)
 
 }  // namespace
 
+bool looks_like_error(std::string_view content) {
+    const std::string head = to_lower(content.substr(0, 64));
+    if (head.starts_with("error") || head.starts_with("exit code ") || head.starts_with("traceback")) {
+        return !head.starts_with("exit code 0");
+    }
+    for (const auto& line : split_lines(content)) {
+        if (is_failure_line(line)) return true;
+    }
+    return false;
+}
+
 std::string compress_tool_output(std::string_view label, std::string_view content) {
     const std::string header = omit_header(label, content.size());
     if (is_unified_diff(content)) return summarize_diff(header, content);

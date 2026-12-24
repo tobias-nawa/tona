@@ -1,0 +1,1 @@
+{"messages":[{"role":"user","content":"x"}],"min_p":0.2,"presence_penalty":1.5,"repeat_penalty":1.1,"logit_bias":{"7":-5,"99999":1},"n":1,"logprobs":false,"chat_template_kwargs":{"enable_thinking":true,"x":1},"response_format":{"type":"json_schema","json_schema":{"name":"n","schema":{"type":"object"}}}}

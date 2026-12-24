@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Tests for `tona api` (--show-key, --json, masked output, api_key off, missing key file, usage/help).
+#include <cmath>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -210,7 +211,10 @@ void test_diarization_offer_and_doctor_vram() {
             Facts f;
             f.server_binary_exists = true, f.model_present = true, f.drafter_present = true;
             apply_hw_facts(h, f);
-            f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;
+            f.ram_limit_gb =
+                s.ram_gb,  // a limit the user set below the card; the recommendation sets none, and then doctor says so
+                EXPECT(!s.vram_limit);
+            f.vram_limit_gb = std::floor(s.vram_gb - 1.5);
             bool saw_vram = false;
             for (const Check& c : run_checks(f)) {
                 if (c.name == "vram") saw_vram = true, EXPECT(c.ok);

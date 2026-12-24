@@ -14,6 +14,7 @@
 #include "models/chat/chat.h"
 #include "models/chat/chat_format.h"
 #include "server/api.h"
+#include "server/api_internal.h"
 
 using tona::server::json;
 
@@ -65,7 +66,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
             return 0;
         }
         try {
+            (void)tona::server::ignored_fields_of(j, mode != 0);  // reads any body: names the fields, throws nothing
             const auto q = mode == 0 ? tona::server::from_anthropic(j, true) : tona::server::from_openai(j, false);
+            tona::server::check_logit_bias(q, 4096);  // may throw: the server answers 400
             const auto pieces = fmt.render_pieces(q.msgs, q.tools, q.thinking, q.effort);
             std::string a;
             for (const auto& p : pieces) a += p.text;

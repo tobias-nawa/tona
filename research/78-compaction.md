@@ -600,3 +600,120 @@ and context-pruning plugins; Terminal-Bench was not searched by name).
 5. A cheap first experiment needs no engine change: on the captured and on recorded real sessions, compute the demand-event
    counts of 10.5 per tool result and check how many later turns depend on results with count 0 (how much a count-based
    drop would have cost).
+
+---
+
+## 11. Prompt shape in batches (#1637)
+
+Cause found in code and reproduced by an offline replay of two captured agent sessions (nine turns each, window 92,901):
+the compaction trigger compared the history before masks with 75 % of the window, and the mask window (the last six tool
+outputs) moved on every request, so the middle of the prompt changed on each request. The sent prompt stayed below 47K
+tokens and most requests recomputed 20K to 36K tokens.
+
+Change: the set of masked messages is session state (by message hash) and is applied identically on each request; new
+masks and new compactions start only when the prompt that is really sent passes a threshold (`engine/context/shape.h`).
+
+| Quantity | Formula |
+|---|---|
+| g | clamp(observed peak growth per request, 1, eff / 4); before any growth was observed the largest message of the tail |
+| trigger | eff - g; lowered only by a per-model reliable fill (model data), by the client's own compaction threshold minus g while that client still compacts, or by an explicit setting |
+| n (turns per batch) | sqrt(2 m / (w g)), m = mask trigger, w = 0.5 |
+| target | max(m - n g, tail share * m) |
+
+A batch recomputes about m tokens and serves n turns (m / n per turn); masked tokens that the model could still use average
+n g / 2 over the cycle. Minimizing m / n + w n g / 2 gives n. w below 1 prefers fewer, larger batches; 0.5 gave the fewest
+recomputed tokens on the two replays (0.25 gained under 3 % more). Prior art: OpenCode sizes its reserve from measured step
+growth (section 1); TokenPilot (arXiv 2606.17016) keeps the prefix stable between batches.
+
+Masking order: stale file contents (a later edit, write, or full read of the same path) first, then other outputs oldest
+first, then the current version of each file, then the newest two outputs, then error outputs of the current loop and
+re-read pinned outputs. The outputs of the last call are never masked. A masked output names the tool, the path, the size
+and how to read it again. A read of a path whose earlier read was masked counts as a re-read; its output is pinned for the
+session (fault-driven pinning, Pichay arXiv 2603.09023).
+
+Replay (token counter of 2.8 characters per token, prefix reuse by exact message equality, no model summaries). "After
+head checkpoint" is the cost when a changed prompt resumes at the head, as the engine does today after a change in the
+middle; "at divergence" is the cost with a checkpoint at the first changed token:
+
+| Session | Version | Requests | Computed, at divergence | Computed, after head checkpoint | Reused share | Largest prompt |
+|---|---|---|---|---|---|---|
+| Claude Code, 9 turns | before | 30 | 507,895 | 538,416 | 55.3 % | 47,069 |
+| Claude Code, 9 turns | after | 30 | 214,030 | 235,490 | 85.2 % | 64,722 |
+| pi, 9 turns | before | 46 | 760,695 | 821,956 | 48.4 % | 46,563 |
+| pi, 9 turns | after | 46 | 198,372 | 202,904 | 89.9 % | 76,814 |
+
+Client thresholds: at a window of 92,901 Claude Code compacted itself at 69K to 74K reported tokens and pi at 79K to 82K.
+The trigger has no fixed share: with the window as the only limit the replays keep the largest prompt at 64.7K (Claude
+Code) and 76.8K (pi) of 84.7K. A fixed share only moved the computed tokens by 1 % to 2 % in either direction (shares of
+0.70, 0.74 and 0.90 were tried), so the limit comes from the window and the observed growth, and from a model's reliable
+fill or a client's own threshold only when those are known.
+
+Compaction inside one turn: a coding agent works 50 to 100 steps on one user message. The newest user message stays
+verbatim after the summary, the last steps stay verbatim, call and result pairs stay complete, and the older steps become
+a section like any other. The synthetic sessions with one turn of 100 steps at 16K, 32K, 92,901 and 262,144 keep the
+prefix stable between events, never exceed the window and reuse 60 % to 87 % of the prompt.
+
+The ledger block stays with the shape: the items of the ledger that the visible history lost (rules, decisions, facts)
+are computed at a batch event (a compaction, a client summary, a mask batch) and stored with the session shape. Every
+request between two events puts the same block into the same head message, so the head and every token behind it stay as
+they were, and the block counts in the prompt size before the thresholds are compared. An item that goes missing between
+two events (a section that an idle summary extracted after the compaction) is added at the next event, at most one batch
+later; an item stated in the visible history is never missing, because compaction and masking are events. The test with
+one turn of 100 steps and decisions that change the ledger between requests showed 9 prefix violations at 16K when the
+block was added after `compact()` on every request, and none with the block in the shape.
+
+Where a client compacts: the size that was sent just before the history was replaced by the client's own summary is its
+threshold. It is learned once per session (`ShapeState::client_limit`) and the trigger stays one step of growth below it,
+so the client never gets there. `tona claude` also sends the window it sets (`X-Tona-Compact`), which holds from the first
+request. A per-model reliable fill (`reliable_fill_tokens`) stays unset: the single-question hit rates of Inkling are 86%,
+83%, 79% and 85% at 16K, 32K, 48K and 64K, so no fall is visible.
+
+Counting (`/v1/messages/count_tokens`) shows the prompt that the next request would send: a read-only lookup of the
+session and a pure `compact()`; no session is created or changed.
+
+Idle summaries and the live conversation: a summary job has a prompt that shares nothing with the conversation. With one
+slot it makes the engine stash the conversation (a copy out of the GPU, needed) and, when the next request arrives, its own
+state was stashed as well (a second copy and RAM taken from the conversations in use). The engine now forgets the slot of an
+idle job at its end. The tokens the next request computes do not change by this (the conversation comes back from the
+stash), so it explains time and RAM, not the 70% median after a compaction: a compaction replaces the head of the prompt,
+the new prompt shares only the system prompt and tools with the stored one, and that is what is reused.
+
+Message seams come from the chat format (`message_openers`, `answer_opener`, `closing_tokens`). With `<|im_start|>` every
+message and the answer open with the same token, so the second-to-last one is the start of the last message. For Inkling
+(`<|message_user|>` opens user messages only) and Ministral (`[INST]`) the prompt ends with the last message and the model
+writes its own opener, so the last opener is the last message; the old rule put the seam before the last user message, or
+nowhere in a loop of tool steps after one user message, and cut the warm-up head before the whole loop.
+
+Last resort: when masks and compaction leave the prompt above the window (one long turn, parallel calls, one result larger
+than the window), a model-free ladder runs: mask every older output including the current turn, cut the largest outputs to
+head and tail with the way to get them back, reduce the oldest finished steps of the current turn to a digest (every call
+and result pair stays), and cut the newest results by what is missing. System messages, the frozen head, and user
+messages are never changed, and the newest user message is never summarized. If the system prompt and tools alone exceed
+the window, the prompt is left as it is and the server's error stays.
+
+Limit: the cost left is the re-prefill of everything after the first changed message in each batch (about 20K to 26K
+tokens per batch in the replays). The numbers come from two captures and an estimated token count; the engine's measured
+prefill and the answer quality are not covered.
+
+## 12. Agent-side compaction handled in the engine (#1637)
+
+Measured on a replay of a real Claude Code 2.1.354 `/compact` against Inkling 2 Mini (12 requests, structure only; the
+bodies stay out of the repo). Claude Code and pi keep going after their own compaction with a history the engine has never
+seen, so everything Lookback knew stayed in the engine and never reached the model again.
+
+| Finding | Consequence in code |
+|---|---|
+| The compaction request is the running history plus one instruction (about 6 KB) as the last user text; the server merges it into the user's last message when that was a user text | detected by marker and length, split at the marker, taken out of what Lookback observes; the ledger goes in front of it |
+| The request after it opens with a summary (14 KB) and the old last answer; the session ID in `metadata.user_id` is unchanged | the same session continues; the guard checks the ledger against the sent prompt verbatim and adds what the summary dropped |
+| `metadata.user_id` is a JSON object (device, account, session ID); the tenant hash included all of it, so the ledger endpoint (which sends no body) listed none of those sessions | the JSON is the agent's bookkeeping: its session ID becomes the session key, the tenant is the API key plus a plain user label only |
+| First user turns open with `<system-reminder>` blocks (git status, attribution, file notes) | the extractor skips them: in the replay they had become 4 rules and the goal |
+| The summary and the instruction contained "Do NOT", "MUST", "use": 9 of 17 ledger items came from the instruction text | summary messages and instructions never reach the extractor |
+| pi and OpenCode summarize in a conversation of their own (summarizer system prompt, clipped transcript) | no session, no eviction; the ledger of the matching session is added to its system prompt; pi's kept recent messages find the session after the summary |
+| Junie sends a summarizer request per step and no history compaction | side request: never observed |
+
+Decisions: (1) markers sit in one table with agent and version (`engine/context/client_compact.cpp`) and the replaced history
+is also found by structure (shorter history, opens with a long user message); a marker only switches Lookback behavior.
+(2) The guard block sits at the end of the head (the agent's summary or Lookback's own head): that is the latest position
+that stays identical on every later request. A block near the end would move with each request and re-prefill everything
+behind it. (3) Rules and decisions are compared and added verbatim with their source turn; a paraphrase counts as missing.
+(4) Section summaries are never built from an earlier summary.

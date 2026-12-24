@@ -12,9 +12,14 @@
 #include <string>
 
 #include "core/catalog.h"
+#include "core/context_plan.h"
 #include "core/flow.h"
+#include "core/memory/kv_rows.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
+#include "core/room.h"
+#include "core/setup/kv_plan.h"
 #include "core/speed.h"
 #include "core/sys.h"
 
@@ -28,6 +33,11 @@ constexpr double GB = 1e9;
 constexpr double kAnchorRamGb = 32 * 1.073741824;
 constexpr double kMinRamGb = 15.0;
 constexpr double kMinGpuGb = 10.0;
+// Conversations at once that the Mac recommends and counts as measured. One: more than one shrinks the expert arena
+// of every start (research/measurements/2026-11-28-mac-multi-decode.md: Coder 14.6 to 13.2 GB at two). Raising this to
+// the PC default (2) is the one line to change once `scripts/ab.py` with TONA_SEQS=2 against 1 passes on the Mac; the
+// page limit (kMaxAgents) already allows four.
+constexpr int kMeasuredSeqs = 1;
 // Measured on the M1 Max 32 GB, server with --ctx 32768. coder-dmt-164 with the MTP-164 drafter: bench-set decode
 // (medians of 6 rounds: code 35.1, text 26.2), prefill of a 2048-token prompt 224.8 tok/s. coder-iq1_m with
 // mtp-q8_0, the start the release installs: decode 17.9 tok/s at 2K and 16K of code, prefill 136.2 tok/s at 16K, all
@@ -35,9 +45,6 @@ constexpr double kMinGpuGb = 10.0;
 // set the experts do not get (dense weights, KV, buffers): coder-iq1_m 26.8 GB working set less the 10.8 GB expert
 // budget of that start (same file); coder-dmt-164 keeps its 17 GB of experts resident (unverified: no start log of
 // the split). Bytes per token as the Coder's (docs/backends/hip-rx9060xt.md), dmt-164 with its 17 GB of experts.
-// Metal QSA KV cache and indexer per conversation and position (engine/backends/metal/seq.mm, FP16 KV #308):
-// 13 QSA layers (12 target + 1 MTP), fp16 K and V (half of f32: 2 * 256) + raw/pooled indexer = 35,456 B/pos.
-constexpr double KV_BYTES_PER_POS = 35456.0;
 // Effective KV read cost per position on Metal (FP16 KV, 2026-12-02-mac-metal-fp16-kv.md and
 // 2026-12-07-final-sweep-m1max.md): Ornith 22.5 KB/pos reproduces 62.7 -> 52.1 tok/s (+0.5%); Bolt 42 KB/pos accounts
 // for ALU-bound Metal attention and reproduces both the 2026-12-07 512p->16K sweep (24.1 -> 21.4 tok/s) and the
@@ -97,7 +104,8 @@ const Chip* find_chip(const std::string& cpu) {
 Machine machine_of(const Hardware& h, const Settings& s, double fixed_gb) {
     Machine m;
     // `fixed_gb` holds the KV cache of the measured start (one agent, 32K); a larger cache takes the experts' room
-    const double kv_gb = (s.ctx * s.seqs - 32768.0) * KV_BYTES_PER_POS / GB;
+    // Per model row of the Metal cache (f32, core/memory/kv_rows.h); the measured start held 32K of one agent
+    const double kv_gb = (s.ctx * s.seqs - 32768.0) * kv_bytes_per_pos("metal", s.model, s.drafter) / GB;
     if (const Chip* c = find_chip(h.cpu)) m.gpu_gbs = c->peak_gbs * GPU_READ_SHARE, m.units = c->cores;
     m.fast_gb = std::max(0.0, s.vram_gb - fixed_gb - kv_gb);
     if (h.disk_speed.expert_mb_s > 0) m.drive_gbs = h.disk_speed.expert_mb_s / 1000;
@@ -120,6 +128,37 @@ Anchor anchor_of(const MacAnchor& a) {
     return r;
 }
 
+// GPU working set at which the model keeps its dense weights, buffers, and all experts resident (the KV cache comes on
+// top): the measured fixed part plus every expert of the anchor, else the model's own profile.
+double resident_gb(const std::string& model) {
+    const auto* a =
+        std::find_if(std::begin(ANCHORS), std::end(ANCHORS), [&](const MacAnchor& x) { return model == x.model; });
+    if (a != std::end(ANCHORS)) return a->fixed_gb + a->traffic.experts_gb;
+    const ModelMemoryProfile& mem = model_memory_of(model);
+    return mem.vram_base_gb + mem.experts_gb;
+}
+
+double kv_row(const Settings& s) { return kv_bytes_per_pos("metal", s.model, s.drafter); }
+
+// The models whose weights stay whole in the GPU, the only ones TONA_RAM_GB does not bind; the arena models (qwen4exp:
+// the Coder and Qwen4) are the ones with the indexer's rows in graphics memory (core/memory/kv_rows.h)
+bool holds_weights(const Settings& s) {
+    const kvrows::Model& m = kvrows::model_of(s.model);
+    return m.id == s.model && m.metal.vram_only_bytes == 0 && priority_from_id(s.priority) != Priority::Work;
+}
+
+// The room as the engine counts it at its start: the RAM less its reserve, not the RAM share of "desktop"
+Settings engine_room(const Settings& s) {
+    Settings p = s;
+    if (s.ram_total_gb > 0) p.ram_gb = engine_ram_limit_gb(s.ram_total_gb);
+    return p;
+}
+
+// What Tona holds with every agent's context full: weights and buffers, and the cache of the planned context
+double full_context_gb(const Settings& s) {
+    return resident_gb(s.model) + kv_row(s) * static_cast<double>(s.ctx) * std::max(1, s.seqs) / GB;
+}
+
 int macos_major(const Hardware& h) {
     const std::string v = h.distro_name.substr(std::min(h.distro_name.size(), std::string("macOS ").size()));
     return v.empty() || !std::isdigit(static_cast<unsigned char>(v[0])) ? 0 : std::stoi(v);
@@ -139,27 +178,54 @@ public:
     Settings recommend(const Hardware& h) const override {
         Settings s;
         s.backend = "metal";
-        s.model = primary_model(default_selection(budget_of(h)));
-        if (s.model.empty()) {
+        const HwBudget budget = budget_of(h);
+        s.model = primary_model(default_selection(budget));
+        // Where no model keeps a usable context on this Mac, none is recommended: check() says so before any download
+        if (s.model.empty() && no_model_note(budget).empty()) {
             s.model = metal_apple_model([](const std::string& id) {
                 const CatalogEntry* e = find_entry(id);
                 return e && pinned(*e);
             });
         }
-        s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
-        if (const Gpu* g = pick(h)) s.vram_gb = std::floor(static_cast<double>(g->vram_total) / GB * 10) / 10;
+        s.ram_gb = engine_ram_limit_gb(h.ram_total / GB);
+        s.ram_total_gb = h.ram_total / GB;
+        if (const Gpu* g = pick(h)) {
+            s.vram_gb = std::floor(static_cast<double>(g->vram_total) / GB * 10) / 10;
+            s.vram_used_gb = static_cast<double>(std::max<int64_t>(0, g->vram_used)) / GB;  // others' GPU memory now
+        }
         s.drafter = default_drafter(s.model, s);
-        s.seqs = 1;          // the one setup measured on the Mac (limits() below holds what the pages offer)
-        s.ctx = 32768;       // the context of every server measurement on the Mac
-        s.ctx_auto = false;  // "auto" has no Mac plan: the measured size stays
-        s.oea = false;       // shared experts of parallel conversations: HIP backend only
+        s.seqs = kMeasuredSeqs;  // limits() below holds what the pages offer
+        // The planner's context, as on the other platforms: the KV cache grows on demand (stepped KvPool), so the
+        // larger limit reserves nothing up front; a short request keeps the memory and speed of a 32K start
+        s.ctx = auto_context(s);
+        s.oea = false;  // shared experts of parallel conversations: HIP backend only
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;
     }
 
     // Stepped dynamic KV starts at 16K per slot and grows geometrically on demand, so multi-agent and longer contexts
-    // no longer reserve full max_ctx upfront; "auto" has no Mac plan yet. The Metal server reads no VRAM limit.
-    Limits limits() const override { return {kMaxAgents, {}, false, false}; }
+    // no longer reserve full max_ctx upfront. The Metal server reads no VRAM limit.
+    Limits limits() const override { return {kMaxAgents, {}, true, false}; }
+
+    // "auto". The models that keep all their weights in the GPU (all but the Coder and Qwen4, whose experts the arena
+    // streams from the SSD) plan in the room the engine checks its start against (unified_room_gb, the RAM less the
+    // engine's reserve): the RAM share of "desktop" does not bind them, the engine loads their weights whole.
+    // Decision: with priority "work" the share still limits their cache, because that user put the other programs
+    // first. The arena models plan in the share, which the arena keeps (arena.mm reads TONA_RAM_GB). Where not even the
+    // first step fits, the floor of 32K stays, the context of every Mac measurement.
+    int auto_context(const Settings& s) const override {
+        if (s.vram_gb <= 0) return plan_context({s.ram_gb, resident_gb(s.model), kv_row(s), s.seqs});
+        // nothing fits: the floor stays written, the model is not offered (check() says why) and the engine refuses it
+        if (holds_weights(s)) return std::max(kContextFloor, kv_unified_context(engine_room(s), resident_gb(s.model)));
+        return plan_context({unified_room_gb(s), resident_gb(s.model), kv_row(s), s.seqs});
+    }
+
+    // A model that keeps its weights in the GPU takes its weights, buffers and the cache of the planned context
+    // whatever TONA_RAM_GB says: the written value is that, so it claims no limit the engine does not keep
+    double written_ram_gb(const Settings& s) const override {
+        if (s.vram_gb <= 0 || !holds_weights(s) || s.ctx <= 0) return s.ram_gb;
+        return std::ceil(full_context_gb(s) * 10) / 10;
+    }
 
     // The offer data's rates are the reference PC's. The Mac's own measurements, scaled to this chip, are these; a
     // model without one has no estimate.
@@ -193,7 +259,10 @@ public:
         if (const Gpu* g = pick(h); g && g->vram_total / GB < kMinGpuGb)
             n.push_back({true, std::format("GPU working set {:.1f} GB: at least {:.0f} GB needed for the Mac models",
                                            g->vram_total / GB, kMinGpuGb)});
-        if (s.seqs > 1) n.push_back({false, "more than one conversation is not measured on the Mac"});
+        if (s.seqs > kMeasuredSeqs) n.push_back({false, "more than one conversation is not measured on the Mac"});
+        if (s.model.empty())
+            if (const std::string why = no_model_note(budget_of(h)); !why.empty()) n.push_back({true, why});
+        if (const std::string why = no_coding_note(budget_of(h)); !why.empty()) n.push_back({false, why});
         return n;
     }
 
@@ -209,6 +278,35 @@ public:
 };
 
 }  // namespace
+
+double metal_resident_gb(const std::string& model) { return resident_gb(model); }
+
+std::string metal_memory_text(const Settings& s) {
+    const kvrows::Model& m = kvrows::model_of(s.model);
+    if (s.backend != "metal" || s.vram_gb <= 0 || m.id != s.model || m.metal.vram_only_bytes != 0) return {};
+    if (!holds_weights(s)) {
+        const double weights = resident_gb(s.model);
+        if (weights <= s.ram_gb) return {};
+        return std::format(
+            "RAM limit        {:g} GB (page cache included)\n                 The model's weights alone take "
+            "{:.1f} GB, more than the {:g} GB this priority leaves Tona, so the context stays at {}.\n",
+            s.ram_gb, weights, s.ram_gb, context_text(s.ctx));
+    }
+    // Inkling's cache grows with the conversation (stepped KvPool, models/inkling2/backend.mm); Ornith, Bolt and
+    // Ministral allocate the cache of the whole context when they load. Both numbers in GiB, the unit macOS names
+    // the RAM in (a 32 GiB Mac reads "32 GB").
+    const double gib = 1073741824.0 / 1e9;
+    const double takes = full_context_gb(s) / gib, total = s.ram_total_gb / gib;
+    if (s.model.starts_with("inkling-"))
+        return std::format(
+            "Memory           Tona takes up to about {:.0f} of {:.0f} GB, more as a conversation gets "
+            "longer; about {:.0f} GB stay for other programs\n",
+            takes, total, total - takes);
+    return std::format(
+        "Memory           Tona takes about {:.0f} of {:.0f} GB while the model is loaded, about {:.0f} GB "
+        "stay for other programs\n",
+        takes, total, total - takes);
+}
 
 std::string metal_apple_model(const std::function<bool(const std::string&)>& installable) {
     if (installable("coder-dmt-164") && installable(drafter_entry_id("mtp", "coder-dmt-164"))) return "coder-dmt-164";

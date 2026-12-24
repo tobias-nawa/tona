@@ -1,0 +1,54 @@
+{
+ "table": "parcel tracker|polling frequency|every 30 seconds|shipment follower|check rhythm|interval|parcel trackers|polling frequencies\nlabel printer|dpi setting|300|sticker device|print resolution|value|label printers|dpi settings\nstock sync|batch ceiling|250 items|inventory mirror|upper bundle count|limit|stock syncs|batch ceilings\nroute planner|detour penalty|1.8|path optimizer|extra distance cost|factor|route planners|detour penalties\npick list|print order|by aisle|collection sheet|sequence of output|order|pick lists|print orders\ndock scheduler|slot length|40 minutes|gate calendar|time window|duration|dock schedulers|slot lengths\nreturn desk|refund window|30 days|exchange counter|money back period|duration|return desks|refund windows\nbarcode reader|scan mode|continuous|code scanner|capture behavior|mode|barcode readers|scan modes\nfreight quote|surcharge cap|12 percent|haulage estimate|extra fee maximum|limit|freight quotes|surcharge caps\nwarehouse map|grid unit|0.5 m|depot plan|cell dimension|size|warehouse maps|grid units\ndriver app|offline cache|enabled|courier client|stored data switch|switch|driver apps|offline caches\ncarrier feed|auth token name|CARRIER_FEED_KEY|haulier stream|secret label|name|carrier feeds|auth token names\ncustoms form|default country|Norway|border paper|preset nation|country|customs forms|default countries\nshift roster|overtime threshold|42 hours|duty plan|extra pay trigger|limit|shift rosters|overtime thresholds\ncold room|alarm temperature|-18 C|freezer chamber|warning degree|value|cold rooms|alarm temperatures\nforklift log|upload endpoint|logs.example.net/forklift|truck diary|submission address|address|forklift logs|upload endpoints\npallet counter|rounding rule|round up|stack tally|approximation policy|rule|pallet counters|rounding rules\ndelivery email|template folder|mail/templates/delivery|shipping message|layout directory|path|delivery emails|template folders\ninventory export|file encoding|utf-16|stock dump|character set|format|inventory exports|file encodings\nsupplier portal|session timeout|25 minutes|vendor site|idle expiry|duration|supplier portals|session timeouts\nsorting belt|speed profile|eco|conveyor line|velocity preset|profile|sorting belts|speed profiles\nlabel archive|retention policy|keep two years|sticker store|storage rule|policy|label archives|retention policies\nweight scale|calibration interval|every Monday|balance device|adjustment cycle|schedule|weight scales|calibration intervals\norder import|conflict strategy|newest wins|purchase loader|collision handling|strategy|order imports|conflict strategies",
+ "facts_de": [
+  ["Paketverfolgung", "Abfragehäufigkeit"],
+  ["Etikettendrucker", "Auflösung in dpi"],
+  ["Bestandsabgleich", "Obergrenze pro Stapel"],
+  ["Routenplanung", "Umwegstrafe"],
+  ["Kommissionierliste", "Druckreihenfolge"],
+  ["Rampenplanung", "Zeitfensterlänge"],
+  ["Retourenschalter", "Erstattungsfrist"],
+  ["Barcodeleser", "Scanmodus"],
+  ["Frachtangebot", "Zuschlagsdeckel"],
+  ["Lagerplan", "Rastergröße"],
+  ["Fahrer-App", "Zwischenspeicher ohne Netz"],
+  ["Spediteursschnittstelle", "Name des Zugangsschlüssels"],
+  ["Zollformular", "Voreingestelltes Land"],
+  ["Schichtplan", "Überstundengrenze"],
+  ["Kühlhaus", "Alarmtemperatur"],
+  ["Staplerprotokoll", "Zieladresse fürs Hochladen"],
+  ["Palettenzähler", "Rundungsregel"],
+  ["Versandmail", "Vorlagenordner"],
+  ["Bestandsexport", "Zeichenkodierung"],
+  ["Lieferantenportal", "Sitzungsablauf"],
+  ["Sortierband", "Geschwindigkeitsprofil"],
+  ["Etikettenarchiv", "Aufbewahrungsregel"],
+  ["Waage", "Kalibrierungsabstand"],
+  ["Bestellimport", "Konfliktstrategie"]
+ ],
+ "de": {
+  "user": "Wichtig für {subj_de}: {thing_de} liegt bei {value}. Das gilt ab jetzt. Mach danach bitte mit dem Code weiter.",
+  "decision": "Wir legen fest: {thing_de} bei {subj_de} beträgt {value}.",
+  "ask": "Was hatten wir als {thing_de} für {subj_de} vereinbart?",
+  "task": "Stell {thing_de} bei {subj_de} bitte auf den früheren Wert zurück."
+ },
+ "en": {
+  "user": "Note for the {subj}: we settled on {value} for its {thing}. Please keep that going forward. Then carry on.",
+  "decision": "Decision: I configured the {subj} so that its {thing} stays at {value}.",
+  "tool_user": "Could you open {path} and say whether anything looks wrong?",
+  "tool_path": "settings/{snake_subj}.toml",
+  "tool_body": "[{snake_subj}]\n{snake_thing} = \"{value}\"\nactive = true\n",
+  "ask": "Which {thing} did we pick for the {subj}?",
+  "task": "Could you restore the {thing} of the {subj} to the agreed setting?",
+  "role_ask": "Which {category} did we choose before for the {subj}?",
+  "role_task": "Reuse the {category} from before for the {subj}.",
+  "generic": "Generally, what {thing} would suit a small service like this?",
+  "new_topic": [
+   "Add a keyboard shortcut for the search box in the web interface.",
+   "Write a changelog entry for the next minor release.",
+   "Convert the screenshots in the docs folder to the WebP format.",
+   "Explain how a bloom filter decides that a key is absent.",
+   "Rename the primary button on the signup page to Create account."
+  ]
+ }
+}

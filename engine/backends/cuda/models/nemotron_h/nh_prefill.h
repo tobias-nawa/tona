@@ -32,6 +32,7 @@ struct NhPrefillRunReq {
     std::vector<float>* nll = nullptr;
     NhOffloadEngine* offload = nullptr;
     const NhPrefillTaps* taps = nullptr;
+    const std::function<bool()>* stop = nullptr;  // Backend::prefill_abort(), asked at each chunk boundary
 };
 
 class NhPrefillEngine {

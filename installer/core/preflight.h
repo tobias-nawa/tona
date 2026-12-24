@@ -33,8 +33,11 @@ inline constexpr const char* kDxgFix = "run wsl --update and install the latest 
 // The note for a VRAM limit below what the model needs. When the card would hold the model idle and other programs use
 // its memory, it says so ("The graphics card is in use by another program (X GB of Y GB used)") instead of only naming
 // the limit. `g` may be null (no card: the plain limit sentence).
+// Said once, in the run that drops the limit an older setup wrote (core/start.cpp)
+inline constexpr const char* kVramDecidedNote =
+    "Tona now decides by itself how much graphics memory it uses. To set a limit: tona config set vram_gb <GB>.";
 inline constexpr const char* kBusyCardPrefix = "The graphics card is in use";
-std::string vram_limit_note(const Gpu* g, double limit_gb, double need_gb);
+std::string vram_limit_note(const Gpu* g, double limit_gb, double need_gb, bool user_limit = true);
 // The note for a RAM limit that leaves the system no room
 inline constexpr const char* kRamForSystemNote = "The RAM limit is too high: tona keeps 2 GB of memory for the system.";
 

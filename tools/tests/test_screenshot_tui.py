@@ -102,6 +102,8 @@ def test_privacy_check_finds_names_and_homes():
     rows = [row("project in /home/zed/shop"), row("host box7")]
     assert S.check_privacy(rows, ["/home/zed", "box7", "nobody"]) == ["/home/zed", "box7"]
     assert S.check_privacy(rows, ["zeD"]) == []
+    wrapped = [[S.Cell(c) for c in "in /hom"], [S.Cell(c) for c in "e/zed  "]]
+    assert S.check_privacy(wrapped, ["/home/zed"]) == ["/home/zed"]
 
 
 def test_neutral_env_has_no_machine_in_it(monkeypatch):

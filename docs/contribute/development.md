@@ -75,7 +75,8 @@ server uses port 8662 (8080 clashes with other dev servers); `just run` and `jus
 | deep | `just fuzz [seconds] [targets]` | fuzz all 10 parser targets (`api`, `gguf`, `minisig`, `image`, `schema`, `wav`, `audio`, `checkpoint`, `parse`, `app`; CI: `fuzz.yml`, 60 s per pull request, 8 min per night); one folder per target under `work/fuzz`, crashes in `<target>/findings` |
 | deep | `just coverage [base]` | coverage with floor check; with a base ref also 80% on changed lines |
 | deep | `just cross-check` | compare the GPU path with the CPU reference (top-1 and logit deviation) |
-| deep | `just lint-all` | the gates on every file and the whole history |
+| deep | `just lint-all` | the gates on every file and the whole history, then `just tidy-host` |
+| deep | `just tidy-host` | the clang-tidy job of CI on every file (distribution's clang-tidy, host-only sources, CUDA and Metal tests included) |
 | machine | `just mem` | show RAM, page cache and VRAM use |
 
 Hidden: `start`, `stop` and `install-service` run the server as systemd service `tona-server`
@@ -159,7 +160,7 @@ Tona runs across diverse AMD, NVIDIA, and Apple Silicon machines (from 8 GB VRAM
 
 ## Code gates
 
-Most gates are [pre-commit](https://pre-commit.com) hooks (`.pre-commit-config.yaml`) and run before every commit, in `just lint`, and in CI (`.github/workflows/check.yml`). CI and `just`-only gates (`clang-tidy`, `openmp`, `agent_config`, `pr_title`, `pr_text`, `prior_art`, `coverage_gate`, `check_hardening`) run via `just` recipes or dedicated CI workflows; `clang-tidy` uses the ROCm toolchain and compile database locally (CI runs the distribution's clang-tidy over host sources).
+Most gates are [pre-commit](https://pre-commit.com) hooks (`.pre-commit-config.yaml`) and run before every commit, in `just lint`, and in CI (`.github/workflows/check.yml`). CI and `just`-only gates (`clang-tidy`, `openmp`, `agent_config`, `pr_title`, `pr_text`, `prior_art`, `coverage_gate`, `check_hardening`) run via `just` recipes or dedicated CI workflows; `clang-tidy` uses the ROCm toolchain and compile database locally (CI runs the distribution's clang-tidy over host sources). On Linux `just lint` skips the CUDA and Metal sources and tests (another platform or backend not configured), which the CI job lints because they compile on any host, and a pull request lints only the files it changes while main is linted in full. Run `just tidy-host` (also part of `just lint-all`) before a release candidate, and after a toolchain or distribution update, so findings in untouched files show up before main does.
 
 | Gate | Limit / rule | Tool | Pinned in |
 |---|---|---|---|

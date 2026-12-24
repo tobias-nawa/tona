@@ -24,6 +24,7 @@
 #include "core/hw/hw_nvidia.h"
 #include "core/module.h"
 #include "core/parse.h"
+#include "core/pcie_rate.h"
 #include "core/pkgs.h"
 #include "core/release_steps.h"
 #include "core/report.h"
@@ -59,6 +60,23 @@ in::Hardware rtx_pro_6000() {
     return h;
 }
 
+void test_link_rows() {
+    // the slot's link: two plain numbers per card, anything else leaves it unknown
+    std::vector<in::Gpu> sysfs(1);
+    sysfs[0].vendor = "NVIDIA";
+    in::apply_link_rows(sysfs, "4, 8\n");
+    EXPECT(sysfs[0].pcie_gen == 4 && sysfs[0].pcie_width == 8);
+    std::vector<in::Gpu> other(1);
+    other[0].vendor = "NVIDIA";
+    in::apply_link_rows(other, "GeForce RTX 4090, 24564, 1021\n");
+    EXPECT(other[0].pcie_gen == 0 && other[0].pcie_width == 0);
+    in::apply_link_rows(other, "[N/A], [N/A]\n");
+    EXPECT(other[0].pcie_gen == 0);
+    EXPECT(std::abs(tona::pcie_bytes_per_s(4, 8) - 15.754e9) < 0.01e9 &&
+           std::abs(tona::pcie_bytes_per_s(5, 16) - 63.0e9) < 0.1e9 &&
+           std::abs(tona::pcie_bytes_per_s(2, 16) - 8.0e9) < 0.01e9 && tona::pcie_bytes_per_s(0, 8) == 0.0);
+}
+
 void test_detection_rows() {
     const in::Hardware h = rtx_pro_6000();
     EXPECT(h.gpus.size() == 1);
@@ -67,9 +85,10 @@ void test_detection_rows() {
     EXPECT(g.vram_total == (97887LL << 20) && g.vram_used == (441LL << 20) && !g.integrated);
     // Linux: the card of sysfs has no memory yet and gets the row; no second card appears
     std::vector<in::Gpu> sysfs(1);
-    sysfs[0].vendor = "NVIDIA", sysfs[0].pci_vendor = 0x10de;
+    sysfs[0].vendor = "NVIDIA", sysfs[0].pci_vendor = 0x10de, sysfs[0].vram_used_unknown = true;
     in::apply_nvidia_rows(sysfs, in::parse::nvidia_rows("GeForce RTX 4090, 24564, 1021, 8.9, 0x268410DE\n"), false);
     EXPECT(sysfs.size() == 1 && sysfs[0].arch == "sm89" && sysfs[0].vram_total == (24564LL << 20));
+    EXPECT(!sysfs[0].vram_used_unknown && sysfs[0].vram_used == (1021LL << 20));
     // a row without a card is dropped when sysfs is the source of the cards
     in::apply_nvidia_rows(sysfs, in::parse::nvidia_rows("A, 1, 0\nB, 2, 0\n"), false);
     EXPECT(sysfs.size() == 1);
@@ -104,8 +123,8 @@ void test_module() {
     EXPECT(m && m->name() == "cuda");
     if (!m) return;
     const in::Settings s = m->recommend(h);
-    // decimal GB, as TONA_VRAM_GB: (97887 - 441) MiB minus a reserve of 0.64 GB
-    EXPECT(s.vram_gb > 100 && s.vram_gb < 102 && s.ram_gb > 130 && s.shell);
+    // decimal GB, what is free: (97887 - 441) MiB; no limit is written, the engine takes its reserve off at its start
+    EXPECT(s.vram_gb > 102 && s.vram_gb < 103 && !s.vram_limit && s.ram_gb > 130 && s.shell);
     for (const in::Note& n : m->check(h, s)) EXPECT(!n.warn);
     // Linux also has a signed CUDA release (linux-x86_64-cuda), with shell profile setup enabled
     in::Hardware linux_box = h;
@@ -434,19 +453,20 @@ void test_windows_path_steps_and_advice() {
     }
 }
 
-void test_vram_recommendation_respects_doctor_cap() {
+void test_vram_recommendation_writes_no_limit() {
     for (const double gib : {16.0, 24.0}) {
         in::Hardware amd = radeon_v710();
         amd.gpus[0].vram_total = static_cast<int64_t>(gib * kGiB);
         amd.gpus[0].vram_used = 0;  // Windows AMD / headless Linux GPUs report 0 used
         const in::Settings sa = in::hip_gfx1200_module().recommend(amd);
-        EXPECT(sa.vram_gb <= static_cast<double>(amd.gpus[0].vram_total) / 1e9 - 1.0);
+        EXPECT(!sa.vram_limit);  // no limit written: nothing for `tona doctor` to find above the card
+        EXPECT(!in::render(sa, "root").contains("TONA_VRAM_GB"));
 
         in::Hardware nv = rtx_pro_6000();
         nv.gpus[0].vram_total = static_cast<int64_t>(gib * kGiB);
         nv.gpus[0].vram_used = 0;
         const in::Settings sn = in::cuda_nvidia_module().recommend(nv);
-        EXPECT(sn.vram_gb <= static_cast<double>(nv.gpus[0].vram_total) / 1e9 - 1.0);
+        EXPECT(!sn.vram_limit);
     }
 }
 
@@ -456,9 +476,10 @@ int main() {
     return tona::test::guard("windows", [&] {
         return run("windows", [&] {
             test_detection_rows();
+            test_link_rows();
             test_module();
             test_windows_amd_hip();
-            test_vram_recommendation_respects_doctor_cap();
+            test_vram_recommendation_writes_no_limit();
             test_windows_path_steps_and_advice();
             test_class_of_a_big_machine();
             test_text();

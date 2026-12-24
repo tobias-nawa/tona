@@ -18,7 +18,7 @@
 #include "client/foreground.h"
 #include "client/settings.h"
 #include "client/tests/client_testkit.h"
-#include "client/tests/ocr_testkit.h"
+#include "client/tests/ocr/ocr_testkit.h"
 #include "core/catalog.h"
 #include "core/config.h"
 #include "core/release_steps.h"
@@ -55,6 +55,7 @@ Env release_in(const TempDir& dir) {
     return env;
 }
 
+#ifndef _WIN32
 // A downloaded model: a sparse file of the pinned size and the verification mark the downloader leaves next to it
 void put_model_file(const Env& env, const std::string& id) {
     const tona::install::CatalogEntry* e = tona::install::find_entry(id);
@@ -65,7 +66,6 @@ void put_model_file(const Env& env, const std::string& id) {
         fs::create_directories(f.parent_path());
         std::ofstream(f).close();
         fs::resize_file(f, mf.size);
-#ifndef _WIN32
         struct stat st{};
         EXPECT(::stat(f.c_str(), &st) == 0);
 #ifdef __APPLE__
@@ -78,9 +78,9 @@ void put_model_file(const Env& env, const std::string& id) {
             << nlohmann::json(
                    {{"size", static_cast<int64_t>(st.st_size)}, {"mtime_ns", mtime_ns}, {"sha256", mf.sha256}})
                    .dump();
-#endif
     }
 }
+#endif
 
 std::string model_in_file(const Env& env) {
     const auto v = tona::install::read_values(env.conf);

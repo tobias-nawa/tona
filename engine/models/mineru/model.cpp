@@ -23,7 +23,7 @@ constexpr int kMaxThreads = 8;  // the page pipeline runs next to the main model
 
 int resolve_threads(int requested) {
     if (requested > 0) return std::min(requested, 64);
-    const int64_t env = env::integer("TONA_MINERU_THREADS", 0);
+    const int64_t env = env::integer("TONA_READER_THREADS", 0);
     if (env > 0) return static_cast<int>(std::min<int64_t>(env, 64));
     // a quarter of the logical cores is half of the physical ones on a 2-way SMT CPU
     const int quarter = std::max(1, static_cast<int>(std::thread::hardware_concurrency() / 4));

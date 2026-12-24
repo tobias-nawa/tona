@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 #include <cmath>
 
+#include "backends/hip/kernels/kv8_store.h"
 #include "backends/hip/models/ministral3/kernels.h"
+#include "backends/hip/models/ministral3/kv8_read.h"
 
 namespace tona::gpu::ministral3 {
 
@@ -141,6 +143,16 @@ __global__ void k_m3_rope_kv(RopeKvArgs a) {
     const int kh = h - a.nh;
     float* kp = a.k + ((int64_t)t * a.nkv + kh) * a.hd;
     const float* vp = a.v + ((int64_t)t * a.nkv + kh) * a.hd;
+    if (a.kv8) {  // the rotated K stays in k; launch_kv8_write quantizes it with v
+        if (i < half) {
+            const double ang = (double)pos * a.inv_freq[i];
+            const float c = (float)cos(ang), s = (float)sin(ang);
+            const float x0 = kp[2 * i], x1 = kp[2 * i + 1];
+            kp[2 * i] = x0 * c - x1 * s;
+            kp[2 * i + 1] = x0 * s + x1 * c;
+        }
+        return;
+    }
     _Float16* kdst = a.kc + (pos * a.nkv + kh) * a.hd;
     _Float16* vdst = a.vc + (pos * a.nkv + kh) * a.hd;
     if (i < half) {
@@ -176,12 +188,11 @@ __global__ void k_m3_attn_decode_s1(AttnArgs a) {
     const int64_t p1 = (p0 + chunk < seq) ? (p0 + chunk) : seq;
     float mx = -INFINITY, sum = 0.0f, acc = 0.0f;
     for (int64_t p = p0; p < p1; ++p) {
-        const int64_t off = (p * a.nkv + kvh) * a.hd + d;
-        const float kv = (d < a.hd) ? (float)a.kc[off] : 0.0f;
+        const float kv = (d < a.hd) ? kv_value(a, false, p, kvh, d) : 0.0f;
         const float dot = block_sum_128(qs[d] * kv, red);
         const float nm = fmaxf(mx, dot);
         const float os = expf(mx - nm), cs = expf(dot - nm);
-        const float vv = (d < a.hd) ? (float)a.vc[off] : 0.0f;
+        const float vv = (d < a.hd) ? kv_value(a, true, p, kvh, d) : 0.0f;
         acc = acc * os + cs * vv;
         sum = sum * os + cs;
         mx = nm;
@@ -193,6 +204,22 @@ __global__ void k_m3_attn_decode_s1(AttnArgs a) {
     const int64_t pidx = (int64_t)qh * a.splits + sp;
     if (d < a.hd) a.part_o[pidx * a.hd + d] = acc;
     if (d == 0) a.part_m[pidx] = mx, a.part_s[pidx] = sum;
+}
+
+// Block (t, job): the K (job 0) or the V (job 1) rows of token t; thread i takes value i, so each wave holds one group
+// of
+// 32. The rotated K is in k (rope with a.kv8 set).
+__global__ void __launch_bounds__(256) k_m3_kv8_write(RopeKvArgs a) {
+    const bool is_v = blockIdx.y != 0;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + blockIdx.x;
+    const int n = a.nkv * a.hd;
+    const float* rows = (is_v ? a.v : a.k) + (int64_t)blockIdx.x * n;
+    uint8_t* row = a.kv8 + pos * tona::kv8::row_bytes(a.nkv, a.hd, a.kv8_fmt);
+    for (int i0 = 0; i0 < n; i0 += 256) {
+        const int i = i0 + (int)threadIdx.x;
+        tona::gpu::kv8_store_wave(i < n ? rows[i] : 0.0f, {row, a.nkv, a.hd, i / a.hd, is_v, a.kv8_fmt}, i % a.hd,
+                                  i < n);
+    }
 }
 
 __global__ void k_m3_attn_decode_s2(AttnArgs a) {
@@ -224,12 +251,11 @@ __global__ void k_m3_attn_prefill(AttnArgs a) {
     const int64_t seq = (a.pos_dev ? *a.pos_dev : a.pos0) + t + 1;
     float mx = -INFINITY, sum = 0.0f, acc = 0.0f;
     for (int64_t p = 0; p < seq; ++p) {
-        const int64_t off = (p * a.nkv + kvh) * a.hd + d;
-        const float kv = (d < a.hd) ? (float)a.kc[off] : 0.0f;
+        const float kv = (d < a.hd) ? kv_value(a, false, p, kvh, d) : 0.0f;
         const float dot = block_sum_128(qs[d] * kv, red);
         const float nm = fmaxf(mx, dot);
         const float os = expf(mx - nm), cs = expf(dot - nm);
-        const float vv = (d < a.hd) ? (float)a.vc[off] : 0.0f;
+        const float vv = (d < a.hd) ? kv_value(a, true, p, kvh, d) : 0.0f;
         acc = acc * os + cs * vv;
         sum = sum * os + cs;
         mx = nm;
@@ -290,14 +316,22 @@ __global__ void __launch_bounds__(256) k_m3_rope_kv_shared(RopeKvArgs a) {
         }
     }
     const int kv_total = a.nkv * pairs;
-    const float* const kbase = a.k + (int64_t)t * a.nkv * a.hd;
+    float* const kbase = a.k + (int64_t)t * a.nkv * a.hd;
     const float* const vbase = a.v + (int64_t)t * a.nkv * a.hd;
-    _Float16* const kcbase = a.kc + pos * a.nkv * a.hd;
-    _Float16* const vcbase = a.vc + pos * a.nkv * a.hd;
+    _Float16* const kcbase = a.kv8 ? nullptr : a.kc + pos * a.nkv * a.hd;
+    _Float16* const vcbase = a.kv8 ? nullptr : a.vc + pos * a.nkv * a.hd;
     for (int idx = tid; idx < kv_total; idx += 256) {
         const int kh = idx / pairs, i = idx % pairs;
         const int64_t off = (int64_t)kh * a.hd + 2 * i;
         const float x0 = kbase[off], x1 = kbase[off + 1];
+        if (a.kv8) {  // the rotated K stays in k for launch_kv8_write
+            if (i < half) {
+                const float c = cs[i], s = sn[i];
+                kbase[off] = x0 * c - x1 * s;
+                kbase[off + 1] = x0 * s + x1 * c;
+            }
+            continue;
+        }
         if (i < half) {
             const float c = cs[i], s = sn[i];
             kcbase[off] = (_Float16)(x0 * c - x1 * s);
@@ -390,13 +424,17 @@ void launch_add_rmsnorm_fp8(const AddRmsNormFp8Args& a, hipStream_t st) {
 }
 
 void launch_rope_kv(const RopeKvArgs& a, hipStream_t st) {
-    if ((a.nt > 1 || a.pos_dev != nullptr) && a.hd % 2 == 0 && a.n_rot <= 256) {
+    // One kernel for every pass shape: the per-head kernel below rounds the F16 cache rows in another order than the
+    // shared one, which a pass of one token (graph, device position) takes, so the rows of a wider pass differed
+    if (a.hd % 2 == 0 && a.n_rot <= 256) {
         k_m3_rope_kv_shared<<<a.nt, 256, 0, st>>>(a);
         return;
     }
     const int threads = (a.hd + 1) / 2;
     k_m3_rope_kv<<<dim3(a.nh + a.nkv, a.nt), threads, 0, st>>>(a);
 }
+
+void launch_kv8_write(const RopeKvArgs& a, hipStream_t st) { k_m3_kv8_write<<<dim3(a.nt, 2), 256, 0, st>>>(a); }
 
 void launch_attn_decode(const AttnArgs& a, hipStream_t st) {
     k_m3_attn_decode_s1<<<dim3(a.nh, a.splits), 128, 0, st>>>(a);

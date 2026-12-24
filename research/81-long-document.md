@@ -375,3 +375,5 @@ document QA exists in the report; AA-LCR averages 108K tokens.
 - Cold **prefill** on this VM: Ornith 991-1,341 tok/s, Bolt 865-1,071 tok/s (Bolt about 0.75-0.8x of Ornith, against 0.6x in section 1.2). A follow-up question
   from the cached checkpoint takes 4-7 s.
 - Open: lookalike candidates (the report's weak spot, section 9), questions over three or more passages, documents above 175K, a retrieval miss.
+
+> Note (#1637): `bench/needle` was changed after this was measured (neutral wording, one independent request per question, larger token limits, outcomes counted apart). Needle hit rates in this file are not comparable with runs of the changed test; the numbers above are unchanged.

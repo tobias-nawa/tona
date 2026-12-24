@@ -107,6 +107,8 @@ struct DecodeProgram {
         prep.kind = gpu::OP_FATTN_PREP, split.kind = gpu::OP_FATTN_SPLIT, merge.kind = gpu::OP_FATTN_MERGE;
         prep.i[0] = split.i[0] = merge.i[0] = s.nh, prep.i[1] = split.i[1] = s.nkv;
         prep.i[6] = split.i[4] = s.row(), merge.i[3] = s.os();
+        if (std::getenv("TONA_TEST_FATTN_NO_PACK")) split.i[2] = 1;  // one token per tile
+        if (std::getenv("TONA_TEST_FATTN_PACK")) split.i[2] = 2;     // packed rows on every card
         prep.f[0] = EPS, prep.f[1] = BASE, split.f[0] = 1.0f / std::sqrt((float)s.cfg.hd);
         prep.p[0] = qfull.get(), prep.p[1] = qn.get(), prep.p[2] = g.get(), prep.p[3] = qw.get(), prep.p[4] = tk.get();
         prep.p[5] = kw.get(), prep.p[11] = cache.get(), prep.p[12] = tv.get();
@@ -326,12 +328,12 @@ bool check_prefill(const Shape& s, RandomCache& cache, const HostCache& hc, int6
 
 constexpr double BW_GBS = 315.0;  // measured read bandwidth of the card (docs/backends/hip-rx9060xt.md)
 
-// Microseconds per launch of the split and merge steps for one token at position pos (prepare runs once before)
-double decode_us(Rig& rig, const Shape& s, RandomCache& cache, int64_t pos) {
-    const Inputs in(s, 1, 5);
-    const DecodeProgram d(s, cache, in, 0, 1);
-    if (!rig.run({d.prep, d.split, d.merge}, pass_params(pos, 1))) return -1;
-    return rig.time_us({d.split, d.merge}, pass_params(pos, 1), 20);
+// Microseconds per launch of the split and merge steps for nb tokens from position pos (prepare runs once before)
+double decode_us(Rig& rig, const Shape& s, RandomCache& cache, int64_t pos, int nb = 1) {
+    const Inputs in(s, nb, 5);
+    const DecodeProgram d(s, cache, in, 0, nb);
+    if (!rig.run({d.prep, d.split, d.merge}, pass_params(pos, nb))) return -1;
+    return rig.time_us({d.split, d.merge}, pass_params(pos, nb), 20);
 }
 
 // The same for the QSA attention of the Coder (attn_wmma and merge, no indexer, dense path at pos < top-k)
@@ -353,6 +355,9 @@ void bench_decode(const Shape& s) {
     Rig rig(gpu::probe::fattn_kernels(s.cfg));
     RandomCache cache(LONG_CTX + 64, s.nkv, s.cfg.hd, 99);
     for (int64_t pos : {2047, 32767, 131071, 262143}) {
+        // A verify pass of 4 tokens: packed in one tile, or one tile per token with TONA_TEST_FATTN_NO_PACK
+        printf("decode hd %3d nh %2d nkv %d, %6lld positions, 4 tokens in one pass: %8.1f us\n", s.cfg.hd, s.nh, s.nkv,
+               (long long)pos + 1, decode_us(rig, s, cache, pos, 4));
         const double us = decode_us(rig, s, cache, pos), bytes = (double)(pos + 1) * s.row();
         printf("decode hd %3d nh %2d nkv %d, %6lld positions: %8.1f us, %6.1f GB/s, %.2fx the time at %.0f GB/s\n",
                s.cfg.hd, s.nh, s.nkv, (long long)pos + 1, us, bytes / us / 1e3, us / (bytes / (BW_GBS * 1e3)), BW_GBS);

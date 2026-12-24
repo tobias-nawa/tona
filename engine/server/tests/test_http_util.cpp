@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "server/http_util.h"
 #include "testing/test_support.h"
@@ -164,7 +165,12 @@ void test_drain_cancels_when_the_client_is_gone() {
 void test_wait_started() {
     Job ready;
     ready.started = true;
-    EXPECT(tona::server::wait_started(ready, [] { return false; }) && !ready.cancel);
+    int probes = 0;
+    const auto probe = [&probes] {
+        probes++;
+        return true;
+    };
+    EXPECT(tona::server::wait_started(ready, [] { return false; }, probe) && !ready.cancel && probes == 0);
 
     Job late;
     std::thread starter([&] {
@@ -175,7 +181,7 @@ void test_wait_started() {
         }
         late.cv.notify_all();
     });
-    EXPECT(tona::server::wait_started(late, [] { return true; }));
+    EXPECT(tona::server::wait_started(late, [] { return true; }, [] { return true; }));
     starter.join();
 }
 
@@ -183,8 +189,54 @@ void test_wait_started() {
 void test_wait_started_gives_up_when_the_client_leaves() {
     Job j;
     int pings = 0;
-    EXPECT(!tona::server::wait_started(j, [&] { return ++pings < 1; }));
+    EXPECT(!tona::server::wait_started(j, [&] { return ++pings < 1; }, [] { return true; }, 10ms, 50ms));
     EXPECT(j.cancel && pings == 1);
+}
+
+// A client that leaves during the prefill is noticed by the first probe that says so, with no byte sent
+void test_wait_started_notices_a_client_that_left() {
+    Job j;
+    int pings = 0, probes = 0;
+    const auto ping = [&pings] {
+        pings++;
+        return true;
+    };
+    const auto alive = [&probes] {
+        probes++;
+        return probes < 3;
+    };
+    EXPECT(!tona::server::wait_started(j, ping, alive, 10ms, 60s) && j.cancel);
+    EXPECT(probes == 3 && pings == 0);  // the ping interval had not passed
+}
+
+// A client that stays gets its pings at the old interval, and nothing is probed once the job has started. Counted in
+// probes, not in wall time: a loaded machine stretches every wait, but five waits of 20 ms are never under 100 ms.
+void test_wait_started_keeps_the_ping_interval_and_stops_probing() {
+    Job j;
+    int probes = 0;
+    std::vector<int> probes_at_ping;
+    auto last = std::chrono::steady_clock::now();
+    const auto ping = [&] {
+        const auto now = std::chrono::steady_clock::now();
+        EXPECT(now - last >= 100ms);
+        last = now;
+        probes_at_ping.push_back(probes);
+        if (probes_at_ping.size() == 3) {
+            const std::lock_guard lk(j.mu);
+            j.started = true;
+        }
+        return true;
+    };
+    const auto alive = [&probes] {
+        probes++;
+        return true;
+    };
+    EXPECT(tona::server::wait_started(j, ping, alive, 20ms, 100ms) && !j.cancel);
+    EXPECT(probes_at_ping.size() == 3 && probes == probes_at_ping.back());  // none after the start
+    for (size_t i = 0; i < probes_at_ping.size(); ++i) {
+        const int since = probes_at_ping[i] - (i ? probes_at_ping[i - 1] : 0);
+        EXPECT(since >= 1 && since <= 5);  // the ping comes with the first probe after its interval
+    }
 }
 
 void test_drain_emits_parked_keepalive_and_cancels_on_disconnect() {
@@ -252,6 +304,8 @@ int main() {
         test_drain_cancels_when_the_client_is_gone();
         test_wait_started();
         test_wait_started_gives_up_when_the_client_leaves();
+        test_wait_started_notices_a_client_that_left();
+        test_wait_started_keeps_the_ping_interval_and_stops_probing();
         test_drain_emits_parked_keepalive_and_cancels_on_disconnect();
         test_signal_stop_guard();
     });

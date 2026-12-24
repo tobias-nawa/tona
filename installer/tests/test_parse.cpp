@@ -100,6 +100,14 @@ void test_gfx_name() {
     expect(gfx_name(90012) == "gfx90c", "hex minor");
 }
 
+void test_nvidia_display() {
+    const auto full = nvidia_rows("NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887, 441, 12.0, 0x2BB510DE\n");
+    const auto shown = nvidia_rows("NVIDIA GeForce RTX 5060 Ti, 16311, 900, 12.0, 0x2D0410DE, Enabled\n");
+    const auto bare = nvidia_rows("NVIDIA RTX PRO 6000, 97887, 441, 12.0, 0x2BB510DE, Disabled\n");
+    expect(shown.size() == 1 && !shown[0].headless && bare.size() == 1 && bare[0].headless && !full[0].headless,
+           "display_active: only a reported Disabled counts as headless");
+}
+
 void test_nvidia_rows() {
     const auto rows = nvidia_rows("NVIDIA GeForce RTX 4090, 24564, 1021\nNVIDIA RTX A2000, 12282, 0\n");
     expect(rows.size() == 2, "two cards");
@@ -201,6 +209,7 @@ int main() {
         test_mount_source();
         test_gfx_name();
         test_nvidia_rows();
+        test_nvidia_display();
         test_wsl_kernel();
         test_rocm_rows();
         test_core_records();

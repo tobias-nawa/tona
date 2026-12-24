@@ -73,6 +73,15 @@ def quant_bytes(ttype: int, elements: int, rng: random.Random, rms: float) -> by
     return bytes(buf)
 
 
+def f32_bytes(rng: random.Random, n: int, sigma: float) -> bytes:
+    """Large F32 tensors: the BF16 pattern as the high half of each value, a random low half (never NaN or inf)."""
+    high = bf16_bytes(rng, n, sigma)
+    buf = bytearray(4 * n)
+    buf[2::4], buf[3::4] = high[0::2], high[1::2]
+    buf[0::4], buf[1::4] = _randbytes(rng, n), _randbytes(rng, n)
+    return bytes(buf)
+
+
 def bf16_bytes(rng: random.Random, n: int, sigma: float) -> bytes:
     dist = statistics.NormalDist(0.0, sigma)
     high = bytes(blocks.float_bytes(blocks.BF16, [dist.inv_cdf((i + 0.5) / 256)])[1] for i in range(256))

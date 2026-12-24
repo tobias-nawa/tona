@@ -63,7 +63,10 @@ std::vector<float> Qwen35MoeOracle::step(int32_t token, Trace* trace) {
 
     for (uint32_t l = 0; l < h_.n_layer; l++) {
         const Qwen35Layer& L = m_.layers()[l];
-        const std::vector<float> y = mixer(l, normed(R, *L.attn_norm));
+        // Test only (tona-check --layers): layer l > 0 starts from the residual the backend had after layer l - 1
+        if (trace && l > 0 && l <= trace->forced_residual.size()) R = trace->forced_residual[l - 1];
+        std::vector<float> y = mixer(l, normed(R, *L.attn_norm));
+        apply_fault(l, y);
         for (size_t i = 0; i < R.size(); i++) R[i] += y[i];
         if (trace) trace->residual_mid.push_back(R);
 

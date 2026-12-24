@@ -221,6 +221,7 @@ void Center::refresh_slow() {
             // watched port with the checks, which read the saved one
             if (const int saved = load_settings(snap).port; saved != snap.port) {
                 post([this, saved](UiState& ui) { follow_port(ui, saved); });
+                slow_rounds_++;
                 return;
             }
         }
@@ -233,6 +234,7 @@ void Center::refresh_slow() {
             if (!found.checks.empty()) ui.checks = found.checks, ui.free_port = found.free_port;
         });
         std::unique_lock lk(slow_mu_);
+        slow_rounds_++;
         slow_cv_.wait_for(lk, kSlowEvery, [this] { return quit_.load(); });
     }
 }

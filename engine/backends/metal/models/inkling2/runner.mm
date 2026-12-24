@@ -9,6 +9,7 @@
 
 #include "base/nan_guard.h"
 #include "core/host_logits.h"
+#include "models/inkling/kv_format.h"
 
 namespace tona::metal::ink {
 
@@ -22,15 +23,6 @@ void finish(id<MTLCommandBuffer> cb) {
     if (cb.error) throw std::runtime_error(std::string("Metal: pass failed: ") + cb.error.description.UTF8String);
 }
 
-std::vector<Buf> ring_buffers(const RingState& r) {
-    std::vector<Buf> all(r.local_kv);
-    all.insert(all.end(), r.hist_k.begin(), r.hist_k.end());
-    all.insert(all.end(), r.hist_v.begin(), r.hist_v.end());
-    all.insert(all.end(), r.hist_o.begin(), r.hist_o.end());
-    all.insert(all.end(), r.hist_f.begin(), r.hist_f.end());
-    return all;
-}
-
 void blit_rings(id<MTLCommandBuffer> cb, const RingState& from, RingState& to) {
     id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
     const std::vector<Buf> a = ring_buffers(from), b = ring_buffers(to);
@@ -42,7 +34,7 @@ void blit_rings(id<MTLCommandBuffer> cb, const RingState& from, RingState& to) {
 Layout layout_of(const Inkling2Hparams& h, const Pass& pass) {
     Layout l;
     const uint64_t kv_dim = (uint64_t)h.n_head_kv * h.head_dim;
-    l.kv_stride = kv_dim * 4;
+    l.kv_stride = (uint64_t)inkling::visit_row_bytes(h, inkling::kv_format_for(h));
     const uint64_t loc_b = (uint64_t)pass.rcap() * kv_dim * 4;
     const uint64_t conv_b = (uint64_t)pass.hcap() * (2 * kv_dim + 2 * (uint64_t)h.d) * 4;
     for (const Inkling2Visit& v : h.schedule()) {
@@ -56,6 +48,15 @@ Layout layout_of(const Inkling2Hparams& h, const Pass& pass) {
 }
 
 }  // namespace
+
+std::vector<Buf> ring_buffers(const RingState& r) {
+    std::vector<Buf> all(r.local_kv);
+    all.insert(all.end(), r.hist_k.begin(), r.hist_k.end());
+    all.insert(all.end(), r.hist_v.begin(), r.hist_v.end());
+    all.insert(all.end(), r.hist_o.begin(), r.hist_o.end());
+    all.insert(all.end(), r.hist_f.begin(), r.hist_f.end());
+    return all;
+}
 
 Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const RunnerCfg& cfg)
     : dev_(dev),
@@ -144,6 +145,7 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
         total += n[i];
     }
+    for (int i = 0; i < k; i++) ensure_kv(slots[i], at(slots[i]).pos + n[i]);
     if (batch_multi_ && k > 1 && total <= BMAX) {
         run_batch(slots, n, k, tok);
         return logits_.f32();
@@ -167,48 +169,20 @@ void Runner::commit(int m) {
     s.pass.clear();
 }
 
-void Runner::by_visit(State& st, const PassIn& in) {
-    std::vector<id<MTLCommandBuffer>> cbs;
-    id<MTLCommandBuffer> cb = nil;
-    id<MTLComputeCommandEncoder> enc = nil;
-    ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, false};
-    auto open = [&] {
-        cb = [dev_.queue() commandBuffer];
-        enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
-        pass_.concurrent = true;
-    };
-    auto close = [&] {
-        enc_guard.end();
-        [cb commit], cbs.push_back(cb), cb = nil;
-    };
-    open();
-    pass_.begin(enc, in);
-    const uint32_t nv = pass_.visits();
-    for (uint32_t vi = 0; vi < nv; vi++) {
-        pass_.visit(enc, st, in, vi);
-        if ((vi + 1) % 6 == 0 || vi + 1 == nv) {
-            if (vi + 1 == nv) pass_.finish(enc, in);
-            close();
-            if (vi + 1 < nv) open();
-        }
-    }
-    for (id<MTLCommandBuffer> c : cbs) {
-        [c waitUntilCompleted];
-        if (c.error) throw std::runtime_error(std::string("Metal: prefill failed: ") + c.error.description.UTF8String);
-    }
-}
-
 void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     dev_.touch();
     check_idle("prefill");
     Slot& s = cur_mut();
     if (s.pos + n > max_ctx_) throw std::runtime_error("Metal backend: prefill exceeds max_ctx");
+    ensure_kv(cur_, s.pos + n);  // the whole prompt before its first chunk
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     ScopedBuf rows{dev_, nll ? dev_.floats((uint64_t)NLL_ROWS * vocab_) : Buf{}};
     for (int done = 0; done < n;) {
+        if (aborted()) throw backend::PrefillAborted();  // nothing is in flight between chunks
         const int nb = std::min(chunk_, n - done);
         @autoreleasepool {
-            by_visit(s.st, {tok + done, nb, s.pos, {}, true, nullptr, 0});
+            if (!by_visit(s.st, {tok + done, nb, s.pos, {}, true, nullptr, 0}, chunk_backup(s, nb)))
+                throw backend::PrefillAborted();  // the rings are back: the slot is at the last whole chunk
             if (nll) {
                 for (int t = 0; t < nb && done + t + 1 < n; t += NLL_ROWS) {
                     const int m = std::min(NLL_ROWS, std::min(nb - t, n - 1 - (done + t)));
@@ -248,12 +222,14 @@ void Runner::draft(int m, int32_t anchor, const float* emb, int nb, std::vector<
     if (!dspark_) throw std::runtime_error("Metal backend (inkling2_loop): draft without DSpark drafter");
     dev_.touch();
     const Slot& s = cur();
+    ensure_kv(cur_, s.pos + nb);
     if (m > 0) dspark_->inject(pass_.feat_buf(), m, last_feat_stride_, s.pos - m);
     dspark_->draft({anchor, emb, s.pos, nb, pass_.lm_head()}, toks, probs);
 }
 
 void Runner::reset() {
     Slot& s = cur_mut();
+    shrink_kv(cur_);
     for (const Buf& b : ring_buffers(s.st.live)) {
         if (b.b) std::memset(b.b.contents, 0, b.b.length);
     }
@@ -301,8 +277,8 @@ size_t Runner::stash_bytes() const {
 
 bool Runner::snap_fits(const backend::HostSnap& in) const {
     if (in.pos < 0 || in.pos > max_ctx_ || in.tokens.size() != (size_t)in.pos) return false;
-    if (in.pos == 0) return in.state.empty() && in.kv.empty() && in.pool.empty();
-    return in.state.size() == state_bytes() && in.kv.size() == (size_t)in.pos * kv_row_bytes() && in.pool.empty();
+    if (in.pos == 0) return in.state.empty() && in.kv_size() == 0 && in.pool.empty();
+    return in.state.size() == state_bytes() && in.kv_size() == (size_t)in.pos * kv_row_bytes() && in.pool.empty();
 }
 
 void Runner::stash(backend::HostSnap& out) const {
@@ -332,6 +308,44 @@ void Runner::stash(backend::HostSnap& out) const {
     out.dring.clear();
 }
 
+// One plane per global-attention layer buffer (kv_stride bytes per position), then the K and V caches of the DSpark
+// drafter, in the order stash() copies them
+std::vector<size_t> Runner::stash_plane_bytes() const {
+    std::vector<size_t> v(cur().st.global_kv.size(), layout_.kv_stride);
+    if (dspark_) {
+        std::vector<std::pair<const uint8_t*, size_t>> d;
+        dspark_->kv_planes(d);
+        for (const auto& p : d) v.push_back(p.second);
+    }
+    return v;
+}
+
+// What stash() fills except the KV rows (the sliding-window rings and the tokens)
+void Runner::stash_head(backend::HostSnap& out) const {
+    check_idle("stash");
+    const Slot& s = cur();
+    out = {};
+    if (!s.snap || s.snap_pos == 0) return;
+    out.pos = s.snap_pos, out.tokens = s.snap_tokens;
+    out.state.resize(state_bytes());
+    uint8_t* dst = out.state.data();
+    for (const Buf& b : ring_buffers(s.st.saved)) {
+        std::memcpy(dst, b.b.contents, b.b.length);
+        dst += b.b.length;
+    }
+    if (dspark_) std::memcpy(dst, s.dspark_saved.data(), s.dspark_saved.size());
+}
+
+// Row `row0` of the plane: shared memory, read where it lies. Rows below snap_pos do not change after the save point.
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
+    const auto& g = cur().st.global_kv;
+    if (plane < g.size()) return static_cast<const uint8_t*>(g[plane].b.contents) + row0 * layout_.kv_stride;
+    std::vector<std::pair<const uint8_t*, size_t>> d;
+    dspark_->kv_planes(d);
+    const auto& [buf, row] = d.at(plane - g.size());
+    return buf + row0 * row;
+}
+
 void Runner::unstash(const backend::HostSnap& in) {
     check_idle("unstash");
     Slot& s = cur_mut();
@@ -340,6 +354,7 @@ void Runner::unstash(const backend::HostSnap& in) {
         reset();
         return;
     }
+    ensure_kv(cur_, in.pos);
     const uint8_t* src = in.state.data();
     for (Buf& b : ring_buffers(s.st.saved)) {
         std::memcpy(b.b.contents, src, b.b.length);
@@ -347,7 +362,7 @@ void Runner::unstash(const backend::HostSnap& in) {
     }
     if (dspark_) s.dspark_saved.assign(src, src + dspark_->state_bytes());
     const size_t kv_each = (size_t)in.pos * layout_.kv_stride;
-    const uint8_t* ksrc = in.kv.data();
+    const uint8_t* ksrc = in.kv_data();
     for (Buf& b : s.st.global_kv) {
         std::memcpy(b.b.contents, ksrc, kv_each);
         ksrc += kv_each;

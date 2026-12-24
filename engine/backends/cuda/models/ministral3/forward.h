@@ -13,11 +13,11 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/kernels/dequant_q8.h"
+#include "backends/cuda/kv_plane_widths.h"
+#include "backends/cuda/models/ministral3/work_shapes.h"
 #include "models/ministral3/ministral3.h"
 
 namespace tona::cuda::ministral3 {
-
-constexpr int kM3PrefillChunk = 1024;
 
 struct WeightView {
     const uint8_t* ptr = nullptr;
@@ -50,11 +50,18 @@ public:
     size_t kv_row_bytes() const { return kv_row_bytes(h_); }
 
     static size_t kv_row_bytes(const Mistral3Hparams& h);
+    static size_t plan_row_bytes(const Mistral3Hparams& h);
+    bool kv_int8() const { return kv8_ != nullptr; }  // the cache is quantized rows (8 or 4 bit)
+    tona::kv8::StateFormat kv_state_format() const { return kv_fmt_; }
+    tona::kv8::RowFormat kv_row_format() const { return tona::kv8::row_format_of(kv_fmt_); }
     static size_t weight_bytes(const Mistral3Model& m);
 
     void run(const int32_t* tokens, int n, int n_logits, float* logits_out);
+    // The cache as planes of the saved conversation (kv_pieces.h): K then V of every layer, or one int8 row per layer
+    std::vector<KvPlane> kv_planes() const;
     void export_kv(uint8_t* dst, int64_t n_pos) const;
-    void import_kv(const uint8_t* src, int64_t n_pos);
+    void import_kv(const uint8_t* src, int64_t n_pos, bool mapped = false);
+    void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const;
 
 private:
     void alloc_and_upload_weights();
@@ -67,6 +74,9 @@ private:
     void run_narrow_batch(const int32_t* tokens, int n, int n_logits, float* logits_out);
     void run_wide(const int32_t* tokens, int n, int n_logits, float* logits_out);
     void mv(const WeightView& w, const float* xf, float* y, int nb);
+    void rope_and_store(uint32_t l, int n, int64_t pos, const int64_t* pos_dev);
+    void prefill_kv(uint32_t l, int64_t n_cells, const __half*& k, const __half*& v);
+    uint8_t* kv8_layer(uint32_t l) const { return kv8_ + static_cast<size_t>(l) * kv8_layer_bytes_; }
     void gemm_wide(const WeightView& w, const __half* x16, float* y, int nt);
     void gemm_wide_fp8(const WeightView& w, const uint8_t* x8, const float* sx, float* y, int nt);
 
@@ -85,6 +95,10 @@ private:
 
     DevBuf weight_arena_;
     DevBuf kv_arena_;
+    DevBuf kv_scratch_;       // int8 cache only: F16 K and V of one layer for the prefill attention
+    uint8_t* kv8_ = nullptr;  // int8 rows of every layer, [layer][max_ctx][row_bytes]; null: F16 in kc_ and vc_
+    size_t kv8_layer_bytes_ = 0;
+    tona::kv8::StateFormat kv_fmt_ = tona::kv8::StateFormat::F16;
     DevBuf inv_freq_dev_;
     DevBuf pos_dev_;
     DevBuf x_, xn_, q_, k_, v_, attn_o_, g_, u_, act_, logits_;

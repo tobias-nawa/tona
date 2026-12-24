@@ -141,3 +141,5 @@ other abort in about 60 server and tool runs.
   needles at long range (not decoy revisions) would be needed before it, and none of ours does at 1M (plain 97.5 %).
 - Open: indexer recall (C1 experiment 2) is still not measured; with the selection not limiting, it has low priority.
   The multi-turn needle test at 1M (3 texts, 17 min each) takes 51 min per variant.
+
+> Note (#1637): `bench/needle` was changed after this was measured (neutral wording, one independent request per question, larger token limits, outcomes counted apart). Needle hit rates in this file are not comparable with runs of the changed test; the numbers above are unchanged.

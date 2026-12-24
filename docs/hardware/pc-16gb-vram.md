@@ -91,7 +91,7 @@ offers is in [data/modeldb/offer.json](../../data/modeldb/offer.json) ([how the 
 | RAM | Experts | Why |
 |---|---|---|
 | 64 GB | about a third resident in VRAM, all pinned in RAM | measured best |
-| 32 GB | all pinned if 31.6 GB limit, else page cache | rule "all or none" |
+| 32 GB | all pinned from a 30 GB limit (Coder), else page cache | rule "all or none" |
 | 16 GB | page cache plus NVMe, VRAM slots with the best reuse | no pinning possible |
 
 ## Other 16 GB cards

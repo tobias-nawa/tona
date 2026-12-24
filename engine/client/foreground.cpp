@@ -19,6 +19,7 @@
 #include <sstream>
 #include <vector>
 
+#include "client/supervisor_run.h"
 #include "core/catalog.h"
 #include "core/flow.h"
 #include "core/policy/use_policy.h"
@@ -167,8 +168,7 @@ void limit_memory(double ram_gb, std::ostream& err) {
         err << "tona: could not set the memory limit of " << unit << ": " << install::trim(r.out) << "\n";
 }
 
-// macOS and Windows: the pid file that `tona stop` reads. macOS: the server keeps this pid through the exec; Windows:
-// this process stays, the server is its child in a job that ends with it
+// Without a service manager: the pid file that `tona stop` reads names this process, the supervisor of the server
 void write_pid_file(const Env& env) {
     std::error_code ec;
     fs::create_directories(env.state_dir, ec);
@@ -181,60 +181,12 @@ void write_pid_file(const Env& env) {
     (void)install::write_atomic(env.server_pid(), std::to_string(pid) + "\n", 0644);
 }
 
-}  // namespace
-
-namespace {
-
-#ifdef _WIN32
-// The server as a child that dies with this process: `tona stop` ends this process, and the job takes the server along
-// (a child of a terminated process would otherwise run on). The server gets this process's standard handles, which
-// `tona start` pointed at server.log.
-int run_in_job(const std::vector<std::string>& argv, std::ostream& err) {
+// The pid file names this process only while it runs: a newer start may have written its own by the time this one ends
+void remove_own_pid_file(const Env& env) {
     std::error_code ec;
-    if (argv.empty() || !fs::is_regular_file(argv[0], ec))
-        return err << "tona: cannot start " << (argv.empty() ? std::string("server") : argv[0]) << "\n", 1;
-    std::string cmd = install::join_win_cmdline(argv);
-    HANDLE job = CreateJobObjectA(nullptr, nullptr);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) {
-        const DWORD e = GetLastError();
-        if (job) CloseHandle(job);
-        return err << "tona: cannot create the job of the server: error " << e << "\n", 1;
-    }
-    STARTUPINFOA si{};
-    si.cb = sizeof si;
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE), si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-    PROCESS_INFORMATION pi{};
-    // suspended, so that the server is in the job before it can start a child of its own
-    if (!CreateProcessA(argv[0].c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW,
-                        nullptr, nullptr, &si, &pi)) {
-        const DWORD e = GetLastError();
-        CloseHandle(job);
-        err << "tona: cannot start " << argv[0] << ": error " << e << "\n";
-        return 1;
-    }
-    if (!AssignProcessToJobObject(job, pi.hProcess)) {
-        const DWORD e = GetLastError();
-        TerminateProcess(pi.hProcess, 1);
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        CloseHandle(job);
-        err << "tona: cannot assign the server to a job: error " << e << "\n";
-        return 1;
-    }
-    ResumeThread(pi.hThread);
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    CloseHandle(job);
-    return static_cast<int>(code);
+    if (install::trim(install::read_file(env.server_pid())) == std::to_string(install::current_pid()))
+        fs::remove(env.server_pid(), ec);
 }
-#endif
 
 }  // namespace
 
@@ -250,21 +202,28 @@ int run_foreground(const Env& env, std::ostream& err) {
     for (const auto& [name, value] : p.launch.env) _putenv_s(name.c_str(), value.c_str());
     _putenv_s("NoDefaultCurrentDirectoryInExePath", "1");
     if (_chdir(p.launch.workdir.c_str()) != 0) return err << "tona: cannot enter " << p.launch.workdir << "\n", 1;
-    const int code = run_in_job(p.launch.argv, err);
-    std::error_code ec;
-    fs::remove(env.server_pid(), ec);
-    return code;
 #else
     for (const auto& [name, value] : p.launch.env) ::setenv(name.c_str(), value.c_str(), 1);
     if (::chdir(p.launch.workdir.c_str()) != 0) return err << "tona: cannot enter " << p.launch.workdir << "\n", 1;
+#endif
+    if (env.background()) {
+        // No service manager: this process stays as the parent of the server and starts it again after a crash
+        // (supervisor.h), the rule that the systemd unit applies on Linux
+        const int code = run_supervised(p.launch.argv, env.server_log(), env.server_restarting(), {}, err);
+        remove_own_pid_file(env);
+        std::error_code ec;
+        fs::remove(env.server_restarting(), ec);
+        return code;
+    }
+#ifndef _WIN32
     std::vector<char*> argv;
     argv.reserve(p.launch.argv.size() + 1);
     for (const std::string& a : p.launch.argv) argv.push_back(const_cast<char*>(a.c_str()));
     argv.push_back(nullptr);
     ::execv(argv[0], argv.data());
     err << "tona: cannot start " << p.launch.argv[0] << ": " << std::strerror(errno) << "\n";
-    return 1;
 #endif
+    return 1;
 }
 
 }  // namespace tona::client

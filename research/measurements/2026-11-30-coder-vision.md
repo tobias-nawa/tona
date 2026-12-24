@@ -116,3 +116,5 @@ R7 huge (`ab.py --workload huge`, ctx 1,048,576, `TONA_SEQS=1`, `TONA_DETERMINIS
 | prefill after 1M | 1,146 (1,094-1,199) | 1,199 (1,199-1,199) | +4.81 % [-0.75, +10.36] | 1,000-1,180, B above the band |
 
 Output SHAs equal in both arms and equal to the plan: 512K `32e65dd9bc402413`, 1M `dc6c12a50914afe6`; tokens per pass equal (2.78 and 3.12). Both prefill rows are findings against the plan (above the band, B faster); A's own rounds differ by 3.3 % and 9 %, and B's two rounds agree within 0.1 %, so this is A's spread, not a gain of B (text kernels are instruction-identical). Expert hits and misses differ between A's rounds (76,148 / 74,727 at 512K); B's rounds are equal.
+
+> Note (#1637): `bench/needle` was changed after this was measured (neutral wording, one independent request per question, larger token limits, outcomes counted apart). Needle hit rates in this file are not comparable with runs of the changed test; the numbers above are unchanged.

@@ -64,6 +64,7 @@ type Message struct {
 	Scope          string       `json:"scope,omitempty"` // "shared" (default) or "local"
 	Time           time.Time    `json:"time"`
 	Stopped        bool         `json:"stopped,omitempty"`
+	Ended          string       `json:"ended,omitempty"` // "length" or "loop": the engine cut the answer off (not the user)
 }
 
 // Citation records a local document page or note referenced by an assistant turn (#639).

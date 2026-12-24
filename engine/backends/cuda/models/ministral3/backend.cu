@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
@@ -10,23 +11,30 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/fp8_limits.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/ministral3/forward.h"
 #include "backends/cuda/models/ministral3/kernels.h"
+#include "backends/cuda/models/ministral3/work_shapes.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/split_pick.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
 
 namespace tona::cuda {
 
 namespace {
 
-constexpr int64_t kScratchBytes = 512LL << 20;  // prefill activation buffers (chunk = 1024)
+struct M3Vram {
+    size_t free_bytes = 0;
+    size_t reserve = 0;
+    size_t usable() const { return free_bytes > reserve ? free_bytes - reserve : 0; }
+};
 
-size_t m3_usable_vram(const DeviceInfo& dev) {
+M3Vram m3_vram(const DeviceInfo& dev) {
     const size_t free_ram = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
     size_t free_v = effective_free_vram(dev.free_vram, dev.total_vram, free_ram, dev.integrated);
     const auto rcfg =
@@ -35,14 +43,15 @@ size_t m3_usable_vram(const DeviceInfo& dev) {
         static_cast<size_t>(backend::startup_vram_reserve_bytes(rcfg, static_cast<int64_t>(free_v), 0));
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) free_v = std::min(free_v, static_cast<size_t>(cap_gb * 1e9));
-    return (free_v > reserve) ? (free_v - reserve) : 0;
+    return {free_v, reserve};
 }
+
+size_t m3_usable_vram(const DeviceInfo& dev) { return m3_vram(dev).usable(); }
 
 int choose_m3_chunk(size_t usable_vram, bool has_watchdog) {
     const int64_t ov = env::integer("TONA_CUDA_PREFILL_CHUNK", 0);
     if (ov >= 64) return static_cast<int>(std::min<int64_t>(ov, 4096));
-    if (has_watchdog) return usable_vram < (9ULL << 30) ? 512 : ministral3::kM3PrefillChunk;
-    return usable_vram >= (15ULL << 30) ? 2048 : ministral3::kM3PrefillChunk;
+    return ministral3::m3_default_chunk(usable_vram, has_watchdog);
 }
 
 int choose_m3_splits(const DeviceInfo& dev, const Mistral3Hparams& h) {
@@ -60,13 +69,30 @@ bool choose_m3_fp8(const DeviceInfo& dev, const Mistral3Hparams& h) {
            (env::integer("TONA_CUDA_FP8", 1) != 0);
 }
 
-int64_t fit_context(size_t usable_vram, const Mistral3Model& m, int64_t wanted, int chunk) {
-    const int64_t scratch = kScratchBytes * (chunk > ministral3::kM3PrefillChunk ? 2 : 1) + (160LL << 20);
+ministral3::M3Pass choose_m3_pass(const DeviceInfo& dev, const Mistral3Hparams& h, int chunk) {
+    return {chunk, choose_m3_fp8(dev, h), choose_m3_splits(dev, h)};
+}
+
+// The work buffers are the sum of the shapes the forward pass allocates (ministral3/work_shapes.h), for the pass the
+// backend runs with
+int64_t fit_context(const DeviceInfo& dev, size_t usable_vram, const Mistral3Model& m, int64_t wanted,
+                    const ministral3::M3Pass& pass) {
+    const int64_t scratch = static_cast<int64_t>(ministral3::m3_work(m.hp(), pass).total());
     const int64_t fixed = static_cast<int64_t>(ministral3::Forward::weight_bytes(m)) + scratch;
     const int64_t avail = static_cast<int64_t>(usable_vram) - fixed;
-    const int64_t row = static_cast<int64_t>(ministral3::Forward::kv_row_bytes(m.hp()));
+    const int64_t row = static_cast<int64_t>(ministral3::Forward::plan_row_bytes(m.hp()));
     const int64_t fit = avail > 0 ? avail / row : 0;
-    if (fit < 256) throw std::runtime_error("CUDA mistral3: insufficient VRAM for weights and minimum context");
+    if (fit < 256) {
+        const M3Vram v = m3_vram(dev);
+        backend::MemoryRefusal r;
+        r.model = "Ministral 3";
+        r.needed_bytes = fixed + 256 * row;
+        r.reserve_bytes = static_cast<int64_t>(v.reserve);
+        r.free_bytes = static_cast<int64_t>(v.free_bytes);
+        r.total_bytes = static_cast<int64_t>(dev.total_vram);
+        r.held_by_others = dev.integrated ? -1 : r.total_bytes - r.free_bytes;
+        throw std::runtime_error(backend::memory_refusal_text(r));
+    }
     const int64_t cap = std::min<int64_t>(fit, static_cast<int64_t>(m.hp().native_context));
     return wanted > 0 ? std::min(wanted, cap) : cap;
 }
@@ -74,22 +100,32 @@ int64_t fit_context(size_t usable_vram, const Mistral3Model& m, int64_t wanted, 
 class Mistral3CudaBackend final : public backend::Backend {
 public:
     Mistral3CudaBackend(const Mistral3Model& m, int64_t max_ctx)
-        : dev_(init_device()),
+        : dev_(init_device_for_kv()),
           h_(m.hp()),
           usable_vram_(m3_usable_vram(dev_)),
           chunk_(choose_m3_chunk(usable_vram_, dev_.has_watchdog)),
-          max_ctx_(fit_context(usable_vram_, m, max_ctx, chunk_)),
-          fw_(std::make_unique<ministral3::Forward>(m, max_ctx_, chunk_, choose_m3_fp8(dev_, h_),
-                                                    choose_m3_splits(dev_, h_),
+          pass_(choose_m3_pass(dev_, h_, chunk_)),
+          reserve_(m3_vram(dev_).reserve),
+          max_ctx_(fit_context(dev_, usable_vram_, m, max_ctx, pass_)),
+          fw_(std::make_unique<ministral3::Forward>(m, max_ctx_, pass_.chunk, pass_.fp8, pass_.splits,
                                                     dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0)) {
         vram_tick_.init(dev_);
         logits_.resize(static_cast<size_t>(backend::BMAX) * h_.vocab);
         info_.name = dev_.arch_name;
         info_.vram_bytes = fw_->vram_bytes();
         info_.kv_bytes = static_cast<size_t>(max_ctx_) * fw_->kv_row_bytes();
+        info_.kv_format = tona::kv8::state_name(fw_->kv_state_format());  // what Forward::alloc_buffers allocated
+        log_load(m);
     }
 
     backend::Info info() const override { return info_; }
+
+    // The reserve the start kept free, reported like the other backends (/status vram_reserve)
+    backend::KvPoolStats kv_pool_stats() const override {
+        backend::KvPoolStats st = backend::Backend::kv_pool_stats();
+        st.headroom_bytes = st.vram_reserve_floor_bytes = st.vram_effective_reserve_bytes = reserve_;
+        return st;
+    }
     const backend::Stats& stats() const override { return stats_; }
 
     const float* forward(const int32_t* tokens, int nb) override {
@@ -134,6 +170,7 @@ public:
         std::vector<float> buf;
         if (nll) buf.resize(static_cast<size_t>(chunk) * h_.vocab);
         for (int i = 0; i < n; i += chunk) {
+            throw_if_prefill_aborted();
             const int c = std::min(chunk, n - i);
             fw_->run(tokens + i, c, nll ? c : 0, nll ? buf.data() : nullptr);
             for (int t = 0; nll && t < c && i + t + 1 < n; ++t) {
@@ -182,10 +219,22 @@ public:
         s.dring.clear();
         s.pool.clear();
     }
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return kv_plane_widths(fw_->kv_planes()); }
+    void stash_head(backend::HostSnap& s) const override {
+        if (!has_saved_) throw std::logic_error("CUDA mistral3: stash without save_state");
+        s.pos = static_cast<int64_t>(snap_tokens_.size());
+        s.tokens = snap_tokens_;
+        s.state.clear(), s.kv.clear(), s.dring.clear(), s.pool.clear();
+    }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        fw_->export_kv_rows(plane, row0, rows, scratch);
+        return scratch;
+    }
     size_t stash_bytes() const override { return has_saved_ ? snap_tokens_.size() * fw_->kv_row_bytes() : 0; }
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("CUDA mistral3: incompatible snapshot");
-        fw_->import_kv(s.kv.data(), s.pos);
+        fw_->import_kv(s.kv_data(), s.pos, s.kv_view != nullptr);
         tokens_ = snap_tokens_ = s.tokens;
         fw_->set_pos(s.pos);
         has_saved_ = true;
@@ -193,7 +242,7 @@ public:
     }
     bool snap_fits(const backend::HostSnap& s) const override {
         return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == static_cast<size_t>(s.pos) && s.state.empty() &&
-               s.kv.size() == static_cast<size_t>(s.pos) * fw_->kv_row_bytes();
+               s.kv_size() == static_cast<size_t>(s.pos) * fw_->kv_row_bytes();
     }
     size_t state_bytes() const override { return 0; }
     size_t dring_bytes() const override { return 0; }
@@ -224,10 +273,33 @@ private:
         throw std::runtime_error(std::string("CUDA mistral3: ") + what + " is not supported");
     }
 
+    // One line at the load: what the plan counted and what the card has left; with TONA_CUDA_ALLOC_CHECK=1 also every
+    // work buffer with its bytes
+    void log_load(const Mistral3Model& m) const {
+        size_t free_b = 0, total = 0;
+        if (cudaMemGetInfo(&free_b, &total) != cudaSuccess) return;
+        const ministral3::M3Work work = ministral3::m3_work(h_, pass_);
+        const double mib = 1.0 / (1 << 20);
+        std::fprintf(stderr,
+                     "cuda mistral3: weights %.0f MiB, work buffers %.0f MiB (chunk %d, fp8 %d, splits %d), KV %lld "
+                     "positions %.0f MiB; reserve %.0f MiB kept, %.0f MiB free after the load\n",
+                     static_cast<double>(ministral3::Forward::weight_bytes(m)) * mib,
+                     static_cast<double>(work.total()) * mib, pass_.chunk,
+                     ministral3::m3_fp8_active(h_, pass_.fp8) ? 1 : 0, pass_.splits, static_cast<long long>(max_ctx_),
+                     static_cast<double>(info_.kv_bytes) * mib, static_cast<double>(reserve_) * mib,
+                     static_cast<double>(free_b) * mib);
+        if (!env::flag("TONA_CUDA_ALLOC_CHECK")) return;
+        for (size_t i = 0; i < ministral3::kBufCount; i++)
+            if (work.bytes[i] > 0)
+                std::fprintf(stderr, "cuda mistral3: buffer %s %zu\n", ministral3::M3Work::name(i), work.bytes[i]);
+    }
+
     DeviceInfo dev_;
     const Mistral3Hparams& h_;
     size_t usable_vram_ = 0;
     int chunk_ = ministral3::kM3PrefillChunk;
+    ministral3::M3Pass pass_;
+    size_t reserve_ = 0;
     int64_t max_ctx_ = 0;
     std::unique_ptr<ministral3::Forward> fw_;
     std::vector<float> logits_;

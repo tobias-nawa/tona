@@ -1,0 +1,46 @@
+# lang<TAB>expect<TAB>sentence<TAB>message. once: a sentence about the form of one reply that belongs to the message it comes
+# with; lasting: a standing wish. The message holds the sentence; equal means the sentence stands alone.
+en	once	Answer in one word.	Which database does the billing service use? Answer in one word.
+en	once	Keep it short.	Why does the retry loop deadlock? Keep it short.
+en	once	Only the code.	Write a function that parses the date. Only the code.
+en	once	In German please.	What does this error mean? In German please.
+en	lasting	Always answer in German.	Always answer in German.
+en	lasting	From now on short answers.	Which port does the server use? From now on short answers.
+en	lasting	In this project we answer in English.	In this project we answer in English.
+en	lasting	Every time, show only the code.	Every time, show only the code.
+de	once	Antworte in einem Wort.	Welche Datenbank nutzt der Abrechnungsdienst? Antworte in einem Wort.
+de	once	Fass dich kurz.	Warum hängt die Schleife? Fass dich kurz.
+de	once	Nur den Code, bitte.	Schreib eine Funktion für das Datum. Nur den Code, bitte.
+de	lasting	Antworte ab jetzt immer auf Deutsch.	Antworte ab jetzt immer auf Deutsch.
+de	lasting	In diesem Projekt halten wir die Antworten kurz.	Wo liegt die Konfiguration? In diesem Projekt halten wir die Antworten kurz.
+fr	once	Réponds en un mot.	Quelle base de données utilise le service de facturation ? Réponds en un mot.
+fr	once	Sois bref, s'il te plaît.	Pourquoi la boucle se bloque-t-elle ? Sois bref, s'il te plaît.
+fr	lasting	Réponds toujours en français.	Réponds toujours en français.
+fr	lasting	À partir de maintenant, des réponses courtes.	À partir de maintenant, des réponses courtes.
+es	once	Responde en una palabra.	¿Qué base de datos usa el servicio de facturación? Responde en una palabra.
+es	once	Solo el código.	Escribe una función para la fecha. Solo el código.
+es	lasting	Responde siempre en español.	Responde siempre en español.
+es	lasting	En este proyecto respondemos en inglés.	En este proyecto respondemos en inglés.
+it	once	Rispondi con una parola.	Quale database usa il servizio di fatturazione? Rispondi con una parola.
+it	once	Sii breve, per favore.	Perché il ciclo si blocca? Sii breve, per favore.
+it	lasting	D'ora in poi rispondi sempre in italiano.	D'ora in poi rispondi sempre in italiano.
+pt	once	Responda em uma palavra.	Qual banco de dados o serviço de cobrança usa? Responda em uma palavra.
+pt	lasting	Daqui em diante responda sempre de forma curta.	Daqui em diante responda sempre de forma curta.
+ru	once	Ответь одним словом.	Какую базу данных использует сервис биллинга? Ответь одним словом.
+ru	once	Только код, пожалуйста.	Напиши функцию для даты. Только код, пожалуйста.
+ru	lasting	Всегда отвечай по-русски.	Всегда отвечай по-русски.
+ru	lasting	В этом проекте мы отвечаем коротко.	В этом проекте мы отвечаем коротко.
+ja	once	一言で答えてください。	請求サービスはどのデータベースを使っていますか？一言で答えてください。
+ja	once	コードだけでお願いします。	日付を解析する関数を書いてください。コードだけでお願いします。
+ja	lasting	今後は常に日本語で答えてください。	今後は常に日本語で答えてください。
+ja	lasting	このプロジェクトでは回答を短くします。	このプロジェクトでは回答を短くします。
+zh	once	请用一个词回答。	计费服务使用哪个数据库？请用一个词回答。
+zh	once	只要代码。	写一个解析日期的函数。只要代码。
+zh	lasting	以后总是用中文回答。	以后总是用中文回答。
+zh	lasting	在这个项目里我们回答要简短。	在这个项目里我们回答要简短。
+de-en	once	Antworte bitte short and sweet.	Wie viele Worker laufen im staging? Antworte bitte short and sweet.
+de-en	once	Gib mir nur den diff.	Fix the failing test. Gib mir nur den diff.
+de-en	lasting	Ab jetzt always commit in small steps.	Ab jetzt always commit in small steps.
+de-en	lasting	In diesem Repo schreiben wir commit messages auf Englisch.	In diesem Repo schreiben wir commit messages auf Englisch.
+fr-en	once	Réponds juste en one word.	Which cache does the API use? Réponds juste en one word.
+es-en	lasting	Siempre respond in English en este proyecto.	Siempre respond in English en este proyecto.

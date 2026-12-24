@@ -353,6 +353,7 @@ void Q4PrefillEngine::run_qsa_sparse_attn(Q4SeqState& seq, const DevQsa& qsa, ui
                                max_cells_,
                                static_cast<int>(h_.idx_block),
                                static_cast<int>(h_.idx_top_k)};
+    bind_kv_cold(seq, qsa_idx, da);
     if (hd == 256 && (nh / nkv) <= 32) {
         kern::k_qsa_sparse_prefill_256<256, 16><<<dim3(n_tok, nkv), (nh / nkv) * 32, 0, st>>>(da);
     } else {
@@ -367,7 +368,6 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
     const int nkv = static_cast<int>(h_.n_head_kv);
     const int hd = static_cast<int>(h_.head_dim);
     const int aq = nh * hd;
-
     gemm_mat(qsa.idx_k, m_.mixed16, m_.idx_k_raw, n_tok, st);
     gemm_mat(qsa.q, m_.mixed16, m_.at_qfull, n_tok, st);
     gemm_mat(qsa.k, m_.mixed16, m_.at_k, n_tok, st);
@@ -409,6 +409,7 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
+    bind_kv_cold(seq, qsa_idx, pa);
     kern::k_attn_prep_q<<<dim3(nh, n_tok), 256, 0, st>>>(pa);
     kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
 
@@ -424,6 +425,7 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
                                   hd,
                                   static_cast<int>(pos0),
                                   n_tok};
+        bind_kv_cold(seq, qsa_idx, afa);
         if (flash_tc_) {
             kern::launch_gqa_prefill_tc_256(afa, st);
         } else {
@@ -432,7 +434,6 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
     } else {
         run_qsa_sparse_attn(seq, qsa, qsa_idx, n_tok, pos0, st);
     }
-
     const int an = n_tok * aq;
     kern::k_attn_gate<<<(an + 255) / 256, 256, 0, st>>>(attn_out, m_.at_gate, an);
     kern::k_f32_to_f16<<<(an + 255) / 256, 256, 0, st>>>(attn_out, m_.a_f16, an);

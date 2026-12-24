@@ -107,6 +107,15 @@ Prints the last lines of the server log (default 40): the log file, or the journ
   -n LINES   how many lines
 Example: tona log -n 100
 )"},
+    {"memory", R"(usage: tona memory [list|on|off|add|delete|sure|adopt] [--all] [--json]
+Project memory of the folder you are in (its git repository, else the folder): lists, switches on or off, edits.
+  on, off      this project; --all every project, also future ones
+  add          add <kind> <text>; kind is rule, decision, fact or dead_end; saved as sure
+  delete       delete <id>, or --project for everything of this project
+  sure         sure <id> marks one entry as sure
+  adopt        take over the entries of a folder this project was renamed or moved from
+Example: tona memory on
+)"},
     {"detect", R"(usage: tona detect [--model FILE.gguf] [--first N] [--json] <file|->...
 Does a text carry the Tona mark? Prints the score, the tokens and the verdict for each file; - reads standard input.
   --model FILE   a model whose tokenizer is used (repeatable; default: the installed models)
@@ -128,7 +137,9 @@ Reads an image or PDF page by page with the document reader of the local server 
 Example: tona ocr scan.pdf --out scan.md
 )"},
     {"cache", R"(usage: tona cache clear|status [--json]
-Shows or clears the local cache of Lookback session summaries.
+Shows or clears what is stored about conversations: Lookback's session summaries and the prompt cache files of all
+models (also in a TONA_CACHE_DIR outside the install folder), with their size. Only files with our own extension and
+header are removed. A running server drops the conversations it holds in memory too.
   --json   JSON instead of text
 Example: tona cache status
 )"},

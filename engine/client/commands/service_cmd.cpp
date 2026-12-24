@@ -91,7 +91,7 @@ bool server_ended(const Env& env) {
     if (tona::env::text("TONA_START_CMD")) return false;
     if (env.background()) {
         const PidState state = server_pid_state(env, g_watch.wait);  // one look: see server_pid_state
-        return state == PidState::Absent || state == PidState::Gone;
+        return state == PidState::Absent || state == PidState::Gone || server_restarting(env);
     }
     if (!install::which("systemctl")) return false;
     // Type=simple: the unit is active while the server runs; "activating" is the wait before the automatic restart

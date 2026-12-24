@@ -7,6 +7,7 @@ Run: python3 -m unittest discover -s bench/needle
 
 import contextlib
 import io
+import json
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import corpus
 import haystack
+import run
 import stats
 
 POOL = "".join(f"// ===== f{i}.cpp =====\n" + "int x = 1;\n" * 200 for i in range(40))
@@ -135,6 +137,33 @@ class StatsTest(unittest.TestCase):
         self.assertLess(lo, 0.8)
         self.assertGreater(hi, 0.8)
         self.assertEqual(stats.wilson(0, 0), (0.0, 1.0))
+
+
+class ModelNameTest(unittest.TestCase):
+    def test_takes_the_active_model_of_a_server_that_knows_several(self):
+        body = {
+            "data": [
+                {"id": "a", "loaded": False},
+                {"id": "b", "loaded": True, "active": True},
+                {"id": "c", "loaded": True},
+            ]
+        }
+
+        class Reply(io.StringIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        run._MODEL.clear()
+        real = run.urllib.request.urlopen
+        run.urllib.request.urlopen = lambda url, timeout=0: Reply(json.dumps(body))
+        try:
+            self.assertEqual(run.model_name("http://x"), "b")
+        finally:
+            run.urllib.request.urlopen = real
+            run._MODEL.clear()
 
 
 if __name__ == "__main__":

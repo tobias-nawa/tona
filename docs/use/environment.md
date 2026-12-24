@@ -17,11 +17,82 @@ Most users configure Tona through `tona setup` or the Settings page of `tona`. T
 `TONA_*` variables are read through `engine/base/env.h`, once per process. Unset or empty means the default. A
 non-number prints `TONA_X: "abc" is not a number, using <default>` and uses the default. Flags are on when set, non-empty
 and not `0`. Measurement switches and test hooks are listed at the end ([Diagnostics and tests](#diagnostics-and-tests)).
+`tona-server` prints one line at the start for each `TONA_*` variable that no code reads (a typo or an old name), with the
+close match when there is one, and goes on; the line holds the name, never the value.
+
+## Settings you may change
+
+The keys marked "setup" are written to `tona.conf` by `tona setup` and `tona config`; change them there. The other rows
+are read by the server from its environment.
+
+### Context and drafter
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_CTX` | integer | chosen by setup | Setup: context length in tokens (1 to 1048576). The service starts the server with it as `--ctx`; the server reads the option, not this variable. |
+| `TONA_DRAFTER` | text | empty | Setup: drafter option and file of the chosen model, `--mtp <file>` or `--dflash <file>`; empty: no drafter. |
+
+### Languages and documents
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_LANGS` | list | none | Setup: coding languages chosen, comma separated. |
+| `TONA_KNOWLEDGE_LANGS` | list | unset | Setup: languages of the knowledge and transcription models, comma separated. |
+| `TONA_DOCUMENTS` | text | `off` | Setup: `on` when a document model is chosen. |
+| `TONA_MODELS` | list | the chosen models | Setup: ids of every chosen model, comma separated. |
+
+### Models and cache directories
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_MODELS_DIR` | text | `<install>/models` | Directory of the model files. The audio models use it when `TONA_AUDIO_MODELS_DIR` is unset. A directory inside the installation that uninstall would remove is refused. |
+| `TONA_MODELS_CATALOG` | text | unset | Model catalog file of the server (`--models-catalog`). |
+| `TONA_CACHE_DIR` | text | `<install>/prompt-cache` | Directory of the prompt cache that `tona cache` shows and clears; `TONA_PROMPT_CACHE` (server table below) names the one the server writes. |
+
+### Idle and unload
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_IDLE_UNLOAD_S` | integer | 0 (setup writes 300) | Seconds without a request after which the server unloads the model and frees its memory; 0: never. Setup writes 300 when idle unload is on. |
+| `TONA_IDLE_EXIT_S` | integer | -1 | Seconds without a request after which the server exits; -1: never. |
+| `TONA_LAZY_LOAD` | flag | off | Start the server without loading the model; it loads on the first request. |
+
+### Audio
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_AUDIO_MODELS_DIR` | text | `TONA_MODELS_DIR`, else `work/models` | Directory of the audio models. |
+| `TONA_AUDIO_MODEL` | text | unset | Model file of the speech model, used when it exists. |
+| `TONA_AUDIO_DIARIZE_MODEL` | text | unset | Model file of the speaker model, used when it exists. |
+| `TONA_AUDIO_THREADS` | integer | a quarter of the logical CPUs, at least 1 | Threads of the audio models (at most 64). |
+
+### Lookback
+
+What Lookback does: [features.md](features.md). `TONA_LOOKBACK` is `auto`, `on` or `off`; unset it is `auto`, and off under
+`TONA_DETERMINISTIC`.
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_LOOKBACK` | text | `auto` | `auto`, `on` or `off`. |
+| `TONA_LOOKBACK_AT` | number | derived | Share of the context at which a batch starts; unset: derived from the window and the growth. |
+| `TONA_LOOKBACK_HEAD` | number | 0.20 | Share of the context for the ledger and the ranked section summaries. |
+| `TONA_LOOKBACK_TAIL` | number | 0.25 | Share of the context kept verbatim at the end. |
+| `TONA_LOOKBACK_RANK`, `TONA_LOOKBACK_RECALL`, `TONA_LOOKBACK_SUMMARIES`, `TONA_LOOKBACK_MASK_TOOLS` | flag | 1 | 0 switches off the ranking of sections, the recall of earlier sections, the model summaries, or the digests of old tool output. |
+| `TONA_LOOKBACK_RECALL_COVER` | number | 0.50 | Share of the words of a request that earlier sections must cover for a recall. |
+| `TONA_LOOKBACK_MAX_SESSIONS` | integer | by RAM | Sessions kept at once. |
+| `TONA_LOOKBACK_STEP_TOKENS` | integer | 6000 | Tokens per step of the idle summaries (at least 512). |
+| `TONA_LOOKBACK_CHUNK_TOKENS` | integer | 1500 | Tokens per summary request; 0: one request per section. |
+| `TONA_LOOKBACK_IDLE_S` | number | derived, 0.1 to 0.5 | Fixed delay in seconds before idle summaries start. |
+| `TONA_LOOKBACK_PERSIST` | flag | 1 (0 under `TONA_DETERMINISTIC`) | 0: keep the sessions in memory only. |
+| `TONA_LOOKBACK_CACHE_DIR` | text | the user data directory | Where the sessions are saved. |
+| `TONA_START_CALIB_DIR` | text | `start-calibration` beside the Lookback folder | CUDA only: the memory a load takes outside the engine's buffers, kept per model file, card and driver (one small text file, no conversation data), counted at the next start of the same model. Removed with the install folder. |
 
 ## backend
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
+| `TONA_CTX_AUTO` | flag | 1 | Written and read by the installer and `tona config` only: 1 means `TONA_CTX` was chosen by "auto" and is recomputed when agents or the RAM limit change. Inkling on HIP then takes the context of the loss-share formula (all experts resident, plus at most 2.9 % decode time for more context); a context set by hand is never changed. The server reads `--ctx`. Not meant to be set by hand. |
+| `TONA_KV_FORMAT` | `auto`, `f16`, `int8`, `int4`, `k8v4` | `auto` | Cache format of the chat models, one setting for every model and platform (the reader and speech models have no such cache). A value that the loaded model does not support on this platform starts the model in its own format and says so in one line; an unknown word stops the start. The format is part of the saved-chat fingerprint: a chat saved in another format is refused and the prompt is computed again. Start formats and bytes per position: see the table below. |
 | `TONA_BACKEND` | text | `auto` | Backend to create (`hip`, ...); `auto` takes the best tier for the model among those that accept the machine, then `engine/backends/auto_order.txt`; `--backend` wins; an unknown name stops the start and lists candidates. |
 | `TONA_METAL_SOURCES` | text | unset | Metal, development: kernel source directory (`engine/backends/metal/kernels`) compiled at start instead of `tona.metallib`. |
 | `TONA_DETERMINISTIC` | flag | off | Every batch width computes bit-identically (passes up to 4 tokens, no wide kernel). |
@@ -29,6 +100,17 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 | `TONA_RAM_GB` | number | unset | RAM the engine may hold (pinned experts, KV in RAM, conversation buffers); unset: unlimited. |
 | `TONA_VRAM_GB` | number | unset | VRAM the engine may use instead of "all except the reserve". |
 | `TONA_PROMPT_RAM_GB` | number | 12, or derived from `TONA_RAM_GB` | Upper bound of RAM for stored conversations; `0` stores none. |
+| `TONA_MEM_PRESSURE` | `0` or `1` | `1` (`0` with `TONA_DETERMINISTIC=1`) | `0` switches off the 1 Hz RAM pressure hook: no eviction of RAM checkpoints and no idle unload ([features.md](features.md)). |
+
+Start format of `TONA_KV_FORMAT=auto` (bytes per context position in brackets) and the formats a model takes:
+
+| Model | AMD | NVIDIA | Mac | CPU | Takes |
+|---|---|---|---|---|---|
+| Ornith, Qwen4, Coder, Bolt | int8 | int8 | f16 | f32 (reference) | AMD int8; NVIDIA int8, f16; Mac f16 |
+| Inkling 2 Mini | int4 (10,240) | int8 (18,432) | int4 (10,240) | f32 (reference) | f16, int8, int4 |
+| Ministral 3 | k8v4 (71,680) | k8v4 (71,680) | int8 (92,160) | f32 (reference) | f16, int8, k8v4 |
+| Bienenelfe | nvfp4 | nvfp4 | nvfp4 | nvfp4 | its own format only |
+
 
 **Stored conversations (`engine/core/memory/priority.h`, `engine/server/prompt_cache.cpp`).** A conversation is stored only if its copy
 (`stash_bytes`) is at most `TONA_PROMPT_RAM_GB` and, plus a reserve of 8 GB (`TONA_PRIORITY` balanced; work 10, tona 6), fits the free RAM: the
@@ -41,7 +123,7 @@ of a 48-minute stash hang ([measurement](../../research/measurements/2026-11-01-
 **Copy time limits (`engine/base/stall.h`, `engine/backends/hip/platform/guarded_copy.cpp`).** Stash and restore copies run through pinned bounce
 buffers (4 x 16 MB); the engine thread waits at most `2 s + chunk / 250 MB/s` per chunk. On a stall the stash gives its
 memory back and waits up to 60 s (`STALL_GRACE_S`); if the copy ends, the stash is dropped (restore: the prompt is computed
-anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, and `Restart=on-failure` restarts it.
+anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, and `Restart=on-failure` (macOS and Windows: the supervisor of `tona start --foreground`) restarts it.
 
 ## gpu (megakernel)
 
@@ -63,7 +145,6 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_QUEUE_SPACERS` | integer | 2 | Idle HIP streams (0 to 8) created at load; with 2, 2,000-token prefill is 7-8% faster, cause unknown ([measurement](../../research/measurements/2026-11-12-prefill-bimodal.md)). |
 | `TONA_USERPTR_THP` | integer | 1 | Align userptr pins to 2 MB and madvise huge pages, so page migration stops fewer queues ([measurement](../../research/measurements/2026-11-11-evict.md)); 0: 4 KB pages. Needs THP `madvise` or `always`; the start log warns below 90% on huge pages. |
 | `TONA_KEEP_CACHE` | flag | off | Keep the page cache and file mappings of the dense weights after upload. |
-| `TONA_CTX_AUTO` | flag | 1 | Written and read by the installer and `tona config` only: 1 means `TONA_CTX` was chosen by "auto" and is recomputed when agents or the RAM limit change. The server reads `--ctx`. |
 | `TONA_SEQS` | integer | 2 | Sequence slots (1 to the compile-time maximum); forced to 1 with a drafter or `TONA_STATE_HOST`. Metal and CUDA: default 1, at most 4. |
 | `TONA_PREFILL_CHUNK` | integer | 2048 | Prefill chunk in tokens, multiple of 128, 0 to 8192. Metal: multiple of 32, at most 4096; 0 prefills through decode passes of 8. |
 | `TONA_ROPE_YARN` | text | off | `off` or a YaRN factor above 1 (e.g. `4`) for the RoPE of the QSA and MTP layers (`engine/models/rope_yarn.h`); `off` is bit-identical to no switch; anything else is a start error. |
@@ -104,7 +185,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_PRE_BACK` | integer | 1 | 0 puts prefetched experts at the front of the LRU list. |
 | `TONA_EXPERT_POLICY` | text | `lru` | VRAM cache eviction: `lru` or `classlru` (4 classes by recency and frequency, half-life 128 tokens; `engine/core/experts/class_lru.h`). Megakernel only. |
 | `TONA_SHARE_WAIT` | integer | 1 | 0 computes the shared expert in moe.gate_up instead of during the host wait. |
-| `TONA_EXPERT_PROFILE` | text | unset | File with per-expert use counts; seeds the VRAM cache and pinned set. |
+| `TONA_EXPERT_PROFILE` | text | unset | File with per-expert use counts; seeds the VRAM cache and pinned set, and on HIP Inkling decides which experts stay in VRAM (default: the profile that ships with the model; `none`: index order). |
 | `TONA_EXPERT_PROFILE_OUT` | text | unset | File for the accumulated counts at exit. Metal: arena only (`TONA_METAL_ARENA_GB=auto`); SIGINT/SIGTERM write it and end the server. |
 | `TONA_TIERS` | integer | 1 | With a profile and `TONA_RAM_GB`: pin the most used experts when at least 70% of expert bytes fit; below that nothing is pinned. 0: off ([expert-tiers.md](../architecture/expert-tiers.md)). |
 | `TONA_TIERS_MIN_FRACTION` | number | 0.7 | Smallest share of expert bytes worth pinning in part. |
@@ -134,6 +215,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_METAL_MMA` | integer | 1 | Dense mat-vecs of 4-token chunks on simdgroup matrix units in half precision; changes the numbers of passes of 4+ tokens; 0 or `TONA_DETERMINISTIC=1`: f32 ([quality](../../research/measurements/2026-11-12-mac-mma-quality.md)). |
 | `TONA_METAL_MMA_WIDE` | integer | 1 | With MMA: one dispatch for up to 8 tokens; bit-equal to 4-token chunks. 0: chunks. |
 | `TONA_METAL_MV5` | integer | 1 | f32 mat-vecs with up to 5 tokens per dispatch; bit-identical per token. 0: 4. |
+| `TONA_METAL_POOL_CHECK` | integer | 1 | Inkling on Metal refuses a load that holds more than the smaller of the GPU working set and the RAM left after the engine's reserve, with one sentence. 0: load anyway. |
 | `TONA_METAL_GPU_PICK` | integer | 1 | MTP pick on the GPU (`engine/backends/metal/kernels/mtp_pick.metal`); same tokens, q within 1e-6. 0: host scan. |
 | `TONA_METAL_EARLY_COMMIT` | integer | 2 | Commit a pass's inputs and first k layers at once, encode the rest while the GPU runs; bit-identical. 0: one command buffer per pass. |
 | `TONA_METAL_KEEPALIVE_MS` | integer | 500 | After each pass, for `TONA_METAL_KEEPALIVE_S`, a command buffer every N ms that reads 16 bytes of every weight buffer (avoids a 330-380 ms wake wait); 0: off. |
@@ -147,9 +229,7 @@ checks of [verification.md](../contribute/verification.md).
 
 | Macro | Default | Meaning |
 |---|---|---|
-| `TONA_MEGA_WAVES` | 16 | Waves per block of `k_mega`; 2 blocks of 8 deadlocked next to the desktop. |
 | `CHAIN_WAVES` | 8 (CMake `TONA_CHAIN_WAVES`) | `amdgpu_waves_per_eu` cap of the matvec chain and `k_mega`. |
-| `TONA_DN_CW` | 8 | DeltaNet state columns per wave in `op_dn_recur`; 16 spills registers. |
 | `MEGA_TIMEOUT_MS` | 1000 | Compile-time default of `TONA_MEGA_TIMEOUT_MS`. |
 
 ## gpu (matvec, ops)
@@ -183,7 +263,7 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 |---|---|---|---|
 | `OMP_NUM_THREADS` | text (OpenMP) | physical cores | Threads of every OpenMP team. `tona-server` and `tona-hip-gen` set it at start (6 on the 9600X, 16 on the 9950X) via the one-time restart below (`engine/base/runtime_env.h`); your value stays. Not set on macOS. |
 | `OMP_WAIT_POLICY` | text (OpenMP) | `passive` | Set by the same restart if neither this nor `GOMP_SPINCOUNT` is set; waiting threads sleep, so a pre-empted team member gets its slice (decode at 130K with 8 busy threads 62 instead of 38 tok/s). `active`: old behavior. |
-| `TONA_MINERU_THREADS` | integer | a quarter of the logical cores, 1 to 8 | Threads of the MinerU document reader (`engine/models/mineru/`) when the caller does not set a count. Answers are identical for any count. |
+| `TONA_READER_THREADS` | integer | a quarter of the logical cores, 1 to 8 | Threads of the document reader (`engine/models/mineru/`) when the caller does not set a count. Answers are identical for any count. |
 | `HSA_USERPTR_FOR_PAGED_MEM` | text (ROCm) | `0` | Set to `0` by the same restart if unset: `hipHostMalloc` memory becomes a kernel GTT buffer that page migration cannot invalidate, so the driver stops evicting queues under page-cache pressure ([measurement](../../research/measurements/2026-11-01-slow-decode.md)). The GTT is half the RAM (`mem_info_gtt_total`): pins are capped to what is left (log `host memory: pinned experts limited ...`); if the fixed buffers alone do not fit, the start fails naming this variable. `1`: userptr. The start log says `host memory: GTT` or `userptr`. |
 
 ## server
@@ -193,10 +273,11 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 | `TONA_ALLOWED_ORIGINS` | text | unset | Comma-separated browser origins (e.g. `http://localhost:3000`) accepted besides the loopback origin. Other `Origin`s, and on a loopback bind any `Host` other than `127.0.0.1`, `localhost`, `[::1]` with the server's port, get 403 (DNS rebinding; `engine/server/request_guard.h`). Non-browser clients are unaffected. |
 | `TONA_TEMPERATURE` | number | unset | Temperature for requests that give none (0: greedy); unset: Qwen's recommendation (thinking T 1.0, top_p 0.95, top_k 20; else 0.7, 0.8, 20). |
 | `TONA_THINK_BUDGET` | text | unset | Thinking tokens per effort level, `low=2048,medium=8192,...`; a missing level is unlimited; malformed entries warn and are ignored. |
+| `TONA_THINK_RESERVE` | `0`, `1` | 1 | Keep the answer room for models that think although thinking is off in the request (Inkling). With a client `max_tokens` (`0` switches this off), thinking ends at `max_tokens - min(2048, max_tokens / 4)` tokens after the model's own opening token: the engine appends the format's closing token and the model answers. Without `max_tokens` from the client, and for every other model, nothing changes. |
 | `TONA_ROLE_EFFORT` | text | unset | Effort per request role, `subagent=low,auxiliary=low` (roles: main, subagent, auxiliary). |
 | `TONA_THINK_FORCE_MSG` | number | 1 | 0: at budget end force only `</think>` instead of Qwen's closing sentence. |
 | `TONA_PROMPT_SLOTS` | integer | 16 | Conversations kept for reuse including the running one (minimum 1). |
-| `TONA_PROMPT_CACHE` | text | unset | Directory for SSD checkpoints that survive a restart; unset: RAM only. Created 0700, files 0600; an existing directory is tightened if yours and holding only checkpoints; if others can write into it and it cannot be tightened, the SSD cache is switched off with an error. Warm-up checkpoints go here. |
+| `TONA_PROMPT_CACHE` | text | unset | Directory for SSD checkpoints that survive a restart; unset: RAM only. A conversation reaches the SSD at a fork checkpoint, at a warm-up end and when the server stops (update, restart, `tona stop`, shutdown); a crash or power cut loses the others. Created 0700, files 0600; an existing directory is tightened if yours and holding only checkpoints; if others can write into it and it cannot be tightened, the SSD cache is switched off with an error. Warm-up checkpoints go here. |
 | `TONA_PROMPT_CACHE_GB` | number | 16 | Size limit of that directory; the longest unused files go first. |
 | `TONA_PREFILL_MIN` | integer | 32 | A prompt with more new tokens than this uses the prefill kernels. |
 | `TONA_PREFILL_SLICE` | integer | 0 | Tokens per slice when a long prompt computes in slices. 0: a slice takes about `TONA_PREFILL_YIELD_MS`, sized from the measured prefill rate (whole kernel chunks). |
@@ -204,6 +285,7 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 | `TONA_PREFILL_SLICE_ADMIT` | number | 1 | Admit eligible waiting requests (short, cache-hit, or higher priority) into free slots at prefill slice boundaries (0: wait for the current prefill to finish). |
 | `TONA_WARMUP` | integer | 1 (HIP), 0 (other) | Run one discarded short prompt (~350 tokens + 8 decoded) right after model load so the first request skips one-time initialization; `0` turns it off, `1` turns it on for other backends. |
 | `TONA_SUFFIX_MIN` | integer | 8 | Minimum match length for a history draft (0: off). |
+| `TONA_LOOP_GUARD` | `act`, `off` | act | Ends a reply that repeats one unit of up to 256 tokens back to back for 4,096 tokens or more (plus the longest run of that unit in the request, so copying a pasted array or table is never ended). Every token is sent as it is made and none is taken back; the reply ends with `finish_reason` `length` (`max_tokens` for the Anthropic API), carries the extra field `tona_stop: "loop"` (top level in OpenAI answers, next to `stop_reason` in the Anthropic answer and its `message_delta`; absent for every other end) and the server log names the unit. `loops_stopped` in `/tona/v1/status` counts them. `off` turns it off. |
 | `TONA_DRAFT_N` | integer | 7 | Most drafts per pass (1-7); 3 with `TONA_DETERMINISTIC`. |
 | `TONA_SPEC_OFF` | flag | off | No speculation, one token per pass: the baseline for "what is speculation worth" ([testing.md](../contribute/testing.md#speed-comparison-scriptsabpy)). |
 | `TONA_DRAFT_CALIB` | number | 1 | 0: raw DFlash2 probabilities without online calibration. |
@@ -250,6 +332,7 @@ Read by `engine/backends/cuda/` ([cuda.md](../backends/cuda.md)).
 |---|---|---|---|
 | `TONA_CUDA_DEVICE` | integer | 0 | CUDA device index (clamped to `[0, count - 1]`). |
 | `TONA_CUDA_WAIT_MS` | integer | 100 | Device polling wait cap in ms (clamped to `[10, 500]` under a display watchdog). |
+| `TONA_CUDA_ALLOC_CHECK` | flag | off | Inkling on CUDA: print the number of device allocations a request made after the load at each reset (expected 0). |
 | `TONA_CUDA_MTP` | flag | 1 | Enable embedded MTP speculative decoding (`0` disables). |
 | `TONA_CUDA_GRAPH` | flag | 1 | Enable CUDA graph capture for decode (`0` disables). |
 | `TONA_CUDA_HOST_EMBD` | flag | 1 | Map token embeddings in pinned host memory (`cudaHostAllocMapped`) when supported. |
@@ -293,6 +376,7 @@ Read by `tona` (`engine/update/config.cpp`); see [update.md](update.md).
 |---|---|---|---|
 | `TONA_UPDATE_BASE` | text | `https://github.com/tobias-nawa/tona/releases` | Source of manifests and assets: `https://...` or `http://127.0.0.1:<port>/...` (tests), no trailing slash or query; anything else disables the updater and says why. |
 | `TONA_INSTALL_DIR` | text | `$XDG_DATA_HOME/tona`, else `~/.local/share/tona` | Install root; also the test whether `tona` runs from a release installation (updates are offered only from `<root>/versions/`). |
+| `TONA_STOP_EVENT` | text | unset | Windows only, set by `tona start --foreground`: the name of the event (`Local\TonaStop-<pid>`) that asks the server to stop as SIGTERM does on Linux. Another name is ignored. |
 
 ## the `tona` command
 
@@ -311,6 +395,10 @@ Read by `tona` when it starts a coding agent ([client.md](client.md#coding-agent
 
 Measurement switches, probes and test hooks; none is needed in normal operation. A trailing name in brackets is the tool or
 build flag it needs.
+
+Cache format on a Mac:
+
+- `TONA_METAL_KV_FP16=0`: hold the K and V caches of Ornith, Bolt and Qwen4 in f32 instead of the default f16 (bit-exact A/B only; a stored chat of the other format does not load).
 
 Megakernel and GPU:
 

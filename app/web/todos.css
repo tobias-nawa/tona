@@ -257,7 +257,8 @@
   #app[data-screen="todos"] .side { flex: none; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
   #app[data-screen="todos"] .side .rail-body,
   #app[data-screen="todos"] #new-chat,
-  #app[data-screen="todos"] #knowledge-open { display: none; }
+  #app[data-screen="todos"] #knowledge-open,
+  #app[data-screen="todos"] #memory-open { display: none; }
   #app[data-screen="todos"] #view-todos { display: flex; flex: 1; }
 
   .todo-nav-pane { display: none; position: absolute; inset: 0; width: 100%; z-index: 15; border-right: 0; padding: 12px 16px 20px; }

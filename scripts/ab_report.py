@@ -21,7 +21,11 @@ def metric_label(metric: str) -> str:
 
 
 def metric_names(rounds: list) -> list:
-    return list(rounds[0]["A"]) if rounds else []
+    """The metrics every round measured in both arms: a start that restores its prompt from the SSD computes none of
+    it, so its prefill rate is 0 and has no ratio."""
+    if not rounds:
+        return []
+    return [m for m in rounds[0]["A"] if all(r["A"].get(m) and r["B"].get(m) for r in rounds)]
 
 
 def diffs_of(rounds: list, metric: str) -> list:

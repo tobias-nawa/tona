@@ -147,9 +147,9 @@ void test_model_switch_nctx_shrink_recompaction() {
     CHECK(!steady.fresh);
 
     // Hot-switch to a smaller 2600-token model (cut stays equal to snap.frozen.cut, yet frozen head must re-compact).
-    CompactParams small = large;
-    small.n_ctx = 2600;
-    const Compacted shrunk = compact(snap2, msgs, 0, small, rough_tokens);
+    CompactParams tiny = large;
+    tiny.n_ctx = 2600;
+    const Compacted shrunk = compact(snap2, msgs, 0, tiny, rough_tokens);
     CHECK(shrunk.fresh);
     CHECK(shrunk.frozen.built_n_ctx == 2600);
     CHECK(shrunk.prompt_tokens < steady.prompt_tokens);
@@ -159,7 +159,7 @@ void test_model_switch_nctx_shrink_recompaction() {
     msgs.push_back({"assistant", "Short reply.", "", {}});
     msgs.push_back({"user", "Another short question.", "", {}});
     const Snapshot snap3 = store.observe(msgs, rough_tokens);
-    const Compacted steady_small = compact(snap3, msgs, 0, small, rough_tokens);
+    const Compacted steady_small = compact(snap3, msgs, 0, tiny, rough_tokens);
     CHECK(steady_small.rewritten);
     CHECK(!steady_small.fresh);
 }

@@ -230,8 +230,8 @@ def forbidden_words(home: str) -> list[str]:
 
 
 def check_privacy(rows: list[list[Cell]], words: list[str]) -> list[str]:
-    """The forbidden words found on the screen (text only, case sensitive)."""
-    text = "\n".join("".join(c.data for c in r) for r in rows)
+    """The forbidden words found on the screen (text only, case sensitive), also those that wrap into the next row."""
+    text = "".join("".join(c.data for c in r) for r in rows)
     return [w for w in words if w in text]
 
 

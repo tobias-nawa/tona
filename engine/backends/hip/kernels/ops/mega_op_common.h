@@ -45,8 +45,9 @@ __device__ __forceinline__ float block_max(float v, float* red) {
     return t;
 }
 
-// 32 consecutive values (one per lane, index i) stored as int8, as k_quantize_q8 does
-__device__ __forceinline__ void wave_q8(float v, int64_t i, int8_t* q, Q8Meta* meta) {
+// 32 consecutive values (one per lane, index i) stored as int8, as k_quantize_q8 does; returns the value the int8
+// stands for
+__device__ __forceinline__ float wave_q8(float v, int64_t i, int8_t* q, Q8Meta* meta) {
     const int lane = threadIdx.x % WAVE;
     const float d = wave_max(fabsf(v)) / 127.0f;
     const int qi = d > 0 ? (int)rintf(v / d) : 0;
@@ -55,6 +56,15 @@ __device__ __forceinline__ void wave_q8(float v, int64_t i, int8_t* q, Q8Meta* m
     q[i] = (int8_t)qi;
     if (lane == 0) meta[i / 32].d = d, meta[i / 32].s0 = (int16_t)s;
     if (lane == 16) meta[i / 32].s1 = (int16_t)s;
+    return (float)qi * d;
+}
+
+// The same 32 values as two int8 planes: the second holds what the first left over, so that the pair carries about 15
+// bits (the integer dot product runs once per plane and the two results add). Where the second plane is null: one
+// plane.
+__device__ __forceinline__ void wave_q8x2(float v, int64_t i, int8_t* q, Q8Meta* meta, int8_t* q2, Q8Meta* meta2) {
+    const float rest = v - wave_q8(v, i, q, meta);
+    if (q2) wave_q8(rest, i, q2, meta2);
 }
 
 struct Ctx {

@@ -11,6 +11,7 @@
 #include "backends/cuda/device.h"
 #include "backends/cuda/kernels/ik_draft_ops.h"
 #include "backends/cuda/kernels/matvec.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "gguf/gguf.h"
 #include "models/inkling/inkling2_loop.h"
 
@@ -31,6 +32,8 @@ public:
     const std::vector<int64_t>& target_layers() const { return taps_; }
     int block_size() const { return block_size_; }
     size_t vram_bytes() const { return vram_bytes_; }
+    size_t kv_bytes_held() const;   // the caches that grow with the context (the full-attention layer)
+    void resize_ctx(int64_t rows);  // gives them `rows` positions; the contents are cleared
 
     void reset(cudaStream_t st = nullptr);
     size_t state_bytes() const;
@@ -39,8 +42,7 @@ public:
     void restore(cudaStream_t st);
     void export_saved(uint8_t* host, cudaStream_t st) const;
     void import_saved(const uint8_t* host, cudaStream_t st);
-    void export_kv(uint8_t* host, int64_t n_pos, cudaStream_t st) const;
-    void import_kv(const uint8_t* host, int64_t n_pos, cudaStream_t st);
+    std::vector<KvPlane> kv_planes() const;  // K then V of every layer that holds the whole context
     // Inject n_tok committed tokens' target features [n_tok][4][d] starting at pos_start into the draft KV caches
     // and update f_rnn (for the last token of the call, pos_start + n_tok - 1).
     void inject(const float* feats_dev, int n_tok, int64_t pos_start, cudaStream_t st);
@@ -90,5 +92,13 @@ private:
     DevBuf saved_;
     PinnedBuf host_anchor_, host_out_tok_, host_out_prob_;
 };
+
+class IkForward;
+// The planes of the saved KV rows: those of the global visits, then those of the drafter (when there is one)
+std::vector<KvPlane> ik_kv_planes(const IkForward& fw, const IkDrafter* dr);
+
+// The saved states of the target and of the drafter, one after the other (stash() and unstash())
+void ik_export_saved(const IkForward& fw, const IkDrafter* dr, uint8_t* host, cudaStream_t st);
+void ik_import_saved(IkForward& fw, IkDrafter* dr, const uint8_t* host, cudaStream_t st);
 
 }  // namespace tona::cuda

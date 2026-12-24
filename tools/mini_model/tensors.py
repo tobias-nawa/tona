@@ -13,21 +13,27 @@ import math
 import re
 from collections import Counter
 
-from . import blocks
+from . import blocks, fast
 from .gguf_io import OutTensor, SourceTensor
 from .shapes import Shape, ple_rows
 
+# Set by make_mini_model for the F32 variants (tools/llama_reference.py): large F32 tensors take the fast generator
+FAST_F32 = False
 GAIN = {
     "router": 4.0, "exps_in": 2.0, "exps_out": 1.0, "shexp_in": 2.0, "shexp_out": 1.0, "gate_inp_shexp": 1.0,
     "proj_in": 1.0, "proj_out": 1.0, "attn_out": 2.0, "hc": 1.0, "output": 15.0, "ple": 1.0,
 }  # fmt: skip
 
 
+# Quant types of real files that blocks.py cannot write yet: the nearest written type of the same family and size
+SUBSTITUTE = {17: 22, 19: 16, 29: 16}  # IQ2_XS -> IQ2_S, IQ1_S and IQ1_M -> IQ2_XXS
+
+
 def role_types(tensors: list[SourceTensor]) -> dict[str, list[int]]:
     """Types per role (name without block number), most frequent first, so a layer index can pick one."""
     count: dict[str, Counter] = {}
     for t in tensors:
-        count.setdefault(re.sub(r"^blk\.\d+\.", "", t.name), Counter())[t.type] += 1
+        count.setdefault(re.sub(r"^blk\.\d+\.", "", t.name), Counter())[SUBSTITUTE.get(t.type, t.type)] += 1
     return {r: [ty for ty, _ in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))] for r, c in count.items()}
 
 
@@ -56,6 +62,8 @@ class Builder:
 
     @staticmethod
     def _data(ttype: int, n: int, fan_in: int, gen: tuple, rng) -> bytes:
+        if FAST_F32 and ttype == blocks.F32 and gen[0] in ("g", "s") and n >= 1 << 16:
+            return fast.f32_bytes(rng, n, blocks.sigma_of(fan_in, gen[1]) if gen[0] == "g" else gen[1])
         if gen[0] == "norm":
             values = [1.0 + v for v in blocks.gaussian(rng, n, 0.02)]
         elif gen[0] == "uni":
@@ -72,10 +80,13 @@ class Builder:
 def gated_residual(b: Builder, s: Shape, pre: str, kind: str, layer: int, name: str | None = None) -> None:
     n = name or f"{pre}hc_{kind}_"
     b.add(n + "norm.weight", [s.hc], ("norm",), layer)
-    b.add(n + "down.weight", [s.hc, s.hc_rank], ("g", GAIN["hc"]), layer)
+    if s.fused and kind != "head":
+        b.add(n + "down_inject.weight", [s.hc, s.hc_rank + s.n_hc], ("g", GAIN["hc"]), layer)
+    else:
+        b.add(n + "down.weight", [s.hc, s.hc_rank], ("g", GAIN["hc"]), layer)
+        if kind != "head":
+            b.add(n + "inject.weight", [s.hc, s.n_hc], ("g", GAIN["hc"]), layer)
     b.add(n + "up.weight", [s.hc_rank, s.hc], ("g", GAIN["hc"]), layer)
-    if kind != "head":
-        b.add(n + "inject.weight", [s.hc, s.n_hc], ("g", GAIN["hc"]), layer)
 
 
 def qsa(b: Builder, s: Shape, p: str, layer: int) -> None:
@@ -87,17 +98,21 @@ def qsa(b: Builder, s: Shape, p: str, layer: int) -> None:
     b.add(p + "attn_q_norm.weight", [hd], ("norm",), layer)
     b.add(p + "attn_k_norm.weight", [hd], ("norm",), layer)
     b.add(p + "indexer.q_proj.weight", [d, s.idx_heads * s.idx_dim], ("g", GAIN["proj_in"]), layer)
-    b.add(p + "indexer.k_proj.weight", [d, s.idx_dim], ("g", GAIN["proj_in"]), layer)
+    b.add(p + "indexer.k_proj.weight", [d, s.idx_dim], ("s", 0.0) if s.idx_zero else ("g", GAIN["proj_in"]), layer)
     b.add(p + "indexer.q_norm.weight", [s.idx_dim], ("norm",), layer)
     b.add(p + "indexer.k_norm.weight", [s.idx_dim], ("norm",), layer)
 
 
 def deltanet(b: Builder, s: Shape, p: str, layer: int) -> None:
     d, g = s.d, ("g", GAIN["proj_in"])
-    b.add(p + "attn_qkv.weight", [d, 2 * s.dn_kd + s.dn_vd], g, layer)
-    b.add(p + "attn_gate.weight", [d, s.dn_vd], g, layer)
-    b.add(p + "ssm_beta.weight", [d, s.dn_v], g, layer)
-    b.add(p + "ssm_alpha.weight", [d, s.dn_v], g, layer)
+    if s.fused:
+        b.add(p + "attn_qkv_gate.weight", [d, 2 * s.dn_kd + 2 * s.dn_vd], g, layer)
+        b.add(p + "ssm_beta_alpha.weight", [d, 2 * s.dn_v], g, layer)
+    else:
+        b.add(p + "attn_qkv.weight", [d, 2 * s.dn_kd + s.dn_vd], g, layer)
+        b.add(p + "attn_gate.weight", [d, s.dn_vd], g, layer)
+        b.add(p + "ssm_beta.weight", [d, s.dn_v], g, layer)
+        b.add(p + "ssm_alpha.weight", [d, s.dn_v], g, layer)
     b.add(p + "ssm_conv1d.weight", [s.dn_conv, 2 * s.dn_kd + s.dn_vd], ("s", 0.5), layer)
     b.add(p + "ssm_dt.bias", [s.dn_v], ("uni", -1.0, 0.5), layer)
     b.add(p + "ssm_a", [s.dn_v], ("uni", -3.0, -0.1), layer)  # negative: the state decays

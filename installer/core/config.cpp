@@ -289,6 +289,12 @@ std::string join_list(const std::vector<std::string>& v) {
 
 std::string conf_path(const std::string& repo) { return (fs::path(repo) / "work/tona.conf").string(); }
 
+std::string vram_limit_line(const Settings& s, bool quoted) {
+    if (!s.vram_limit) return {};
+    const std::string v = std::format("{:g}", s.vram_gb);
+    return "TONA_VRAM_GB=" + (quoted ? quote(v) : v) + "\n";
+}
+
 std::string render(const Settings& s, const std::string& repo) {
     std::string o = "# written by tona setup; to change: run tona setup, or edit here and restart the server\n";
     auto kv = [&](const std::string& k, const std::string& v) { o += k + "=" + quote(v) + "\n"; };
@@ -302,7 +308,7 @@ std::string render(const Settings& s, const std::string& repo) {
     kv("TONA_CTX_AUTO", s.ctx_auto ? "1" : "0");
     kv("TONA_SEQS", std::to_string(s.seqs));
     kv("TONA_RAM_GB", std::format("{:g}", s.ram_gb));
-    kv("TONA_VRAM_GB", std::format("{:g}", s.vram_gb));
+    o += vram_limit_line(s, true);
     kv("TONA_EFFORT", s.effort);
     kv("TONA_OEA_K0", s.oea ? "7" : "0");
     if (!s.role_effort.empty()) kv("TONA_ROLE_EFFORT", s.role_effort);
@@ -329,6 +335,7 @@ Values read_values(const std::string& path) { return parse(read_file(path)); }
 
 std::vector<std::string> cleared_optional_keys(const Settings& s) {
     std::vector<std::string> keys;
+    if (!s.vram_limit) keys.emplace_back("TONA_VRAM_GB");
     if (s.knowledge_languages.empty()) keys.emplace_back("TONA_KNOWLEDGE_LANGS");
     if (s.role_effort.empty()) keys.emplace_back("TONA_ROLE_EFFORT");
     if (s.backend.empty()) keys.emplace_back("TONA_BACKEND");
@@ -365,6 +372,7 @@ Settings load(const std::string& path, Settings s) {
     read_number(v, "TONA_SEQS", s.seqs);
     read_limit(v, "TONA_RAM_GB", s.ram_gb);
     read_limit(v, "TONA_VRAM_GB", s.vram_gb);
+    s.vram_limit = v.contains("TONA_VRAM_GB") && s.vram_gb > 0 && std::stod(v.at("TONA_VRAM_GB")) > 0;
     read_number(v, "TONA_PROMPT_CACHE_GB", s.prompt_cache_gb);
     read_choices(v, s);
     return s;

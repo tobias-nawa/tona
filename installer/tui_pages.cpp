@@ -201,6 +201,8 @@ Element Wizard::tasks_body() {
     // A second run says what is there already: it is not a first install
     if (const std::string v = installed_version(target_); !v.empty())  // one readlink, only on this page
         l.push_back(ui::dim("Installed: tona " + v + (st_.had_conf ? ", your choices from the last setup" : "")));
+    if (const std::string why = no_model_note(st_.match.budget); !why.empty())
+        for (const std::string& line : ui::wrap_lines("! " + why, std::max(40, cols_ - 2))) l.push_back(ui::bad(line));
     l.push_back(ui::blank());
     append_spoken_chips(l, st_.selection, more_languages_, cursor_, cols_);
     l.push_back(ui::blank());

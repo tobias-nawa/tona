@@ -33,7 +33,7 @@ void test_list_rate_of_a_row_uses_the_rows_own_limits() {
     EXPECT(m != nullptr);
     if (!m) return;
     in::Settings s = m->recommend(h);
-    EXPECT(s.seqs == 2);
+    EXPECT(s.seqs == 1);  // Inkling is the recommended model: one conversation
     s.model = "ornith-1.5-35b-a3b";
     in::resolve_context(m, s);
     const in::Range r = m->estimate(h, s, "ornith-1.5-35b-a3b").decode;

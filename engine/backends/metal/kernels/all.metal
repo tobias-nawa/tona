@@ -26,6 +26,7 @@ using namespace metal;
 #include "deltanet.metal"
 #include "qsa.metal"
 #include "qsa_prefill.metal"
+#include "qsa_gather.metal"
 #include "moe.metal"
 #include "ple.metal"
 #include "mtp_pick.metal"
@@ -44,6 +45,7 @@ using namespace metal;
 #include "inkling_prefill.metal"
 #include "dspark.metal"
 #include "ministral3.metal"
+#include "ministral3_kv8.metal"
 #include "granite_docling.metal"
 #include "granite_docling_vision.metal"
 // clang-format on

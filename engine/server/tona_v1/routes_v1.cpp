@@ -12,6 +12,7 @@
 #include "server/http_util.h"
 #include "server/system_status.h"
 #include "server/tona_v1/ledger_export.h"
+#include "server/tona_v1/memory_routes.h"
 
 namespace tona::server {
 
@@ -456,6 +457,7 @@ void register_tona_v1_routes(ServerContext& ctx) {
     register_json_post(
         ctx, "/tona/v1/context/ledger/item", false,
         [&ctx](const httplib::Request& req, httplib::Response& res) { handle_v1_context_ledger_item(ctx, req, res); });
+    register_memory_routes(ctx);
 }
 
 }  // namespace tona::server

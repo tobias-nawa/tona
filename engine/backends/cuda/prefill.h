@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "backends/cuda/device.h"
@@ -19,6 +20,7 @@
 #include "backends/cuda/offload.h"
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"
+#include "core/backend_types.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::cuda {
@@ -43,6 +45,14 @@ struct ExpPtrs {
     const uint8_t* d = nullptr;
 };
 
+// At a chunk boundary of a prefill that queued its chunks on a stream: when the predicate says stop, wait for what is
+// queued (seq.pos and seq.tokens already count it) and throw PrefillAborted
+inline void stop_prefill_if_asked(const std::function<bool()>* stop, cudaStream_t st, const char* what) {
+    if (!backend::prefill_stop_requested(stop)) return;
+    cuda_check(cudaStreamSynchronize(st), what);
+    throw backend::PrefillAborted();
+}
+
 struct PrefillReq {
     int slot = 0;
     SeqState* seq = nullptr;
@@ -51,6 +61,7 @@ struct PrefillReq {
     std::vector<float>* nll = nullptr;
     OffloadEngine* offload = nullptr;
     MtpEngine* mtp = nullptr;
+    const std::function<bool()>* stop = nullptr;  // Backend::prefill_abort(), asked at each chunk boundary
 };
 
 struct PfMem {

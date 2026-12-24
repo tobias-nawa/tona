@@ -8,6 +8,7 @@
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/models/qwen35moe/kernel_set.h"
 #include "backends/hip/models/qwen35moe/program.h"
+#include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 
@@ -61,6 +62,7 @@ void Qwen35MoeProgram::alloc_mixer_buffers() {
 void Qwen35MoeProgram::setup_kv() {
     const Dims& s = dm_;
     g_.kv_row_ = (int64_t)s.nkv * 2 * s.hd + (int64_t)s.nkv * 2 * (s.hd / 32) * (int64_t)sizeof(float);
+    g_.kv_format_ = "int8";
     int n_attn = 0;
     for (uint32_t l = 0; l < h_.n_layer; l++) n_attn += h_.is_attn(l);
     kv_main_ = (size_t)n_attn;
@@ -70,7 +72,8 @@ void Qwen35MoeProgram::setup_kv() {
         g_.kv_host_ = force == 1;
         return;
     }
-    g_.kv_split_ = plan_kv_split(kv_main_, g_.mtp_on_ ? 1 : 0, g_.max_ctx_, g_.kv_row_, g_.vram_);
+    g_.kv_split_ = plan_kv_split(kv_main_, g_.mtp_on_ ? 1 : 0, g_.max_ctx_, g_.kv_row_, g_.vram_,
+                                 min_slot_bytes(g_.moe_, g_.h_.n_layer));
     g_.kv_host_ = g_.kv_split_.host_frac > 0.0;
 }
 

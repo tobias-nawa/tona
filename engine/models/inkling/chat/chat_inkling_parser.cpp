@@ -126,6 +126,16 @@ private:
     bool body(std::vector<Event>& ev) {
         const size_t e = buf_.find(kEnd), s = buf_.find(kStop);
         const size_t at = std::min(e, s);
+        // A new block header inside an unclosed thinking block ends it: the model went on with a block of its own (a
+        // tool call, after thinking) without closing the first one. The block that follows parses as usual.
+        if (kind_ == Kind::thinking) {
+            const size_t h = buf_.find(kHeader);
+            if (h < at) {
+                emit_text(ev, h);
+                st_ = State::outside;
+                return true;
+            }
+        }
         if (kind_ == Kind::call) {
             if (at == std::string::npos) return false;
             if (!emit_call_up_to(ev, at)) truncated_ = true;

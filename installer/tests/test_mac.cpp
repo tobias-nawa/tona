@@ -3,11 +3,16 @@
 // The Mac in the installer: the Metal module on an invented Apple silicon machine, the Mac's catalog entries (a file
 // that comes from another repository under the name the split loader needs, an entry not yet published is refused)
 // and the drafter that follows the model. Against a local server; nothing leaves the machine. Usage: test_mac REPO
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <regex>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "core/catalog.h"
 #include "core/config.h"
@@ -16,6 +21,9 @@
 #include "core/model_fetch.h"
 #include "core/module.h"
 #include "core/release_steps.h"
+#include "core/report.h"
+#include "core/room.h"
+#include "core/setup/kv_plan.h"
 #include "testing/test_support.h"
 #include "update/tests/update_testkit.h"
 
@@ -42,13 +50,21 @@ bool has_error(const in::Module& m, const in::Hardware& h) {
     return false;
 }
 
+// The hardware line says when the working set is the setup's estimate, not the device's number
+void test_estimated_working_set() {
+    in::Hardware h = mac(32);
+    EXPECT(!in::hardware_text(h, in::find_module(h)).contains("estimated"));
+    h.gpus[0].vram_estimated = true;
+    EXPECT(in::hardware_text(h, in::find_module(h)).contains("GPU working set 26.8 GB (estimated: 78% of the RAM)"));
+}
+
 void test_module() {
     const in::Hardware h = mac(32);
     const in::Module* m = in::find_module(h);
     EXPECT(m && m->name() == "metal");
     if (!m) return;
     const in::Settings s = m->recommend(h);
-    EXPECT(!s.model.empty() && s.seqs == 1 && s.ctx == 32768);
+    EXPECT(!s.model.empty() && s.seqs == 1 && s.ctx == m->auto_context(s) && s.ctx >= 32768);
     const in::CatalogEntry* chosen = in::find_entry(s.model);
     EXPECT(chosen && in::pinned(*chosen));
     if (s.drafter != "none") {
@@ -64,6 +80,8 @@ void test_module() {
     EXPECT(in::metal_apple_model(only({"coder-dmt-164", "ornith-1.5-35b-a3b"})) == "ornith-1.5-35b-a3b");
     EXPECT(in::metal_apple_model(only({"mtp-164"})).empty());
     EXPECT(!has_error(*m, h) && !has_error(*m, mac(24)) && !has_error(*m, mac(16)) && has_error(*m, mac(8)));
+    // the planner gives Inkling no position on 16 GB (test_inkling_4bit_context), so the setup recommends another model
+    EXPECT(m->recommend(mac(16)).model != "inkling-2-mini-iq3_s" && !m->recommend(mac(16)).model.empty());
     in::Hardware old = h;
     old.distro_name = "macOS 14.6";
     EXPECT(has_error(*m, old));
@@ -82,12 +100,105 @@ void test_limits() {
     EXPECT(m != nullptr);
     if (!m) return;
     const in::Limits l = m->limits();
-    EXPECT(l.max_agents == in::kMaxAgents && !l.auto_context && l.contexts.empty());
+    EXPECT(l.max_agents == in::kMaxAgents && l.auto_context && l.contexts.empty());
     in::Settings s = m->recommend(h);
     in::resolve_context(m, s);
-    EXPECT(s.seqs == 1 && s.ctx == 32768 && !s.ctx_auto);
+    // The start takes the planner's context ("auto"), at least the measured 32K: the cache grows on demand
+    EXPECT(s.seqs == 1 && s.ctx_auto && s.ctx == m->auto_context(s) && s.ctx >= 32768);
+    // only a count above the measured one draws the note
+    const auto unmeasured = [&](int seqs) {
+        in::Settings x = s;
+        x.seqs = seqs;
+        for (const in::Note& n : m->check(h, x))
+            if (n.text.contains("not measured")) return true;
+        return false;
+    };
+    EXPECT(!unmeasured(s.seqs) && unmeasured(s.seqs + 1));
     const std::string conf = in::render(s, "/nonexistent");
-    EXPECT(conf.contains("TONA_CTX='32768'") && conf.contains("TONA_CTX_AUTO='0'") && conf.contains("TONA_SEQS='1'"));
+    EXPECT(conf.contains(std::format("TONA_CTX='{}'", s.ctx)) && conf.contains("TONA_CTX_AUTO='1'") &&
+           conf.contains("TONA_SEQS='1'"));
+}
+
+// The Inkling row on Metal is 4 bit by default (models/inkling/kv_platform.h, 10,240 bytes per position over 8 global
+// visits; int8 18,432). The setup still writes 32K on a Mac (TONA_CTX_AUTO=0), so the default changes only the room:
+// what the engine would give for the full native request, pinned per Mac class with the drafter of the recommended
+// setup (DSpark). The weights, buffers and cache share one room, the smaller of the GPU working set and the RAM limit
+// less what other programs hold and the margin (core/memory/unified_pool.h): a 16 GB Mac has too little of it for the
+// weights and buffers with the drafter, so the engine does not start there (0; the offer data starts at 32 GB). From
+// 24 GB on the 4-bit row reaches the native 262,144; int8 reaches 254,587 there. TONA_KV_FORMAT=int8 stays possible:
+// the same call with its row gives the int8 context. Calculated by
+// the planner; the measured run is in research/measurements/2026-12-23-mac-inkling-kv-int4.md.
+void test_inkling_4bit_context() {
+    struct Want {
+        double gib;
+        int64_t int4, int8;
+    };
+    const Want want[] = {{16, 0, 0}, {24, 262144, 254587}, {32, 262144, 262144}, {64, 262144, 262144}};
+    for (const Want& w : want) {
+        const in::Hardware h = mac(w.gib);
+        in::Settings s = in::metal_apple_module().recommend(h);
+        s.model = "inkling-2-mini-iq3_s", s.seqs = 1;
+        s.drafter = in::default_drafter(s.model, s);
+        const int64_t four = in::kv_engine_ctx("metal", s, 262144),
+                      eight = in::kv_engine_ctx("metal", s, 262144, 18432);
+        EXPECT(four == w.int4 && eight == w.int8 && four >= eight);
+    }
+}
+
+// "auto" over the Mac classes (16, 24, 32, 64 GB) and every model with a Mac anchor: a step of the usual sizes, never
+// below the floor, never more than the room above the resident weights holds, more room never gives less context, more
+// agents never give more.
+void test_auto_context() {
+    const std::vector<std::string> models = {"coder-dmt-164",
+                                             "coder-iq1_m",
+                                             "ornith-1.5-35b-a3b",
+                                             "qwen4-35b-a3b",
+                                             "nemotron-bolt-74b-a9b-24gb",
+                                             "inkling-2-mini-iq3_s",
+                                             "bienenelfe-1.1-iq2_xs",
+                                             "ministral-3-14b"};
+    for (const std::string& model : models) {
+        int prev_ctx = 0;
+        for (const double gib : {16.0, 24.0, 32.0, 64.0}) {
+            const in::Hardware h = mac(gib);
+            const in::Module* m = in::find_module(h);
+            EXPECT(m != nullptr);
+            if (!m) return;
+            in::Settings s = m->recommend(h);
+            s.model = model;
+            int prev_seq_ctx = 1 << 30;
+            for (int seqs = 1; seqs <= in::kMaxAgents; seqs++) {
+                s.seqs = seqs;
+                const int ctx = m->auto_context(s);
+                // the engine's plan where the weights stay in the GPU (exact positions), else steps of the grain
+                EXPECT(ctx == in::kContextFloor || (ctx > 0 && ctx <= in::context_steps().back()));
+                EXPECT(ctx <= prev_seq_ctx);
+                prev_seq_ctx = ctx;
+                if (ctx > in::kContextFloor) {
+                    const double room_gb = std::min(s.vram_gb, s.ram_gb) * 1e9;
+                    EXPECT(static_cast<double>(ctx) * in::kv_bytes_per_pos("metal", s.model, s.drafter) * seqs <=
+                           room_gb);
+                }
+            }
+            s.seqs = 1;
+            const int one = m->auto_context(s);
+            EXPECT(one >= prev_ctx);  // more memory, never less context
+            prev_ctx = one;
+        }
+    }
+    // on a 64 GB Mac the small models get past the floor, on 16 GB nothing does
+    const in::Hardware big = mac(64), tiny = mac(16);
+    in::Settings s = in::find_module(big)->recommend(big);
+    s.model = "ornith-1.5-35b-a3b";
+    EXPECT(in::find_module(big)->auto_context(s) > in::kContextFloor);
+    in::Settings t = in::find_module(tiny)->recommend(tiny);
+    t.model = "ornith-1.5-35b-a3b";
+    EXPECT(in::find_module(tiny)->auto_context(t) == in::kContextFloor);
+    // resolve_context applies it: "auto" set on the Mac is kept and the context follows the plan
+    in::Settings r = s;
+    r.ctx_auto = true;
+    in::resolve_context(in::find_module(big), r);
+    EXPECT(r.ctx_auto && r.ctx == in::find_module(big)->auto_context(s));
 }
 
 // The M1 Max 32 GB is the anchor: its range holds the measured rates, plus or minus 15 % with the drive known
@@ -145,7 +256,8 @@ void test_ornith_bolt_estimates() {
     const in::Module* m = in::find_module(h);
     EXPECT(m != nullptr);
     if (!m) return;
-    const in::Settings s = m->recommend(h);
+    in::Settings s = m->recommend(h);
+    s.ctx = 32768;  // the context of the anchors; the planner's start is longer
     const in::Estimate orn = m->estimate(h, s, "ornith-1.5-35b-a3b");
     const in::Estimate bolt = m->estimate(h, s, "nemotron-bolt-74b-a9b-24gb");
     const in::Estimate qwen4 = m->estimate(h, s, "qwen4-35b-a3b");
@@ -248,6 +360,41 @@ void test_mac_plan(const fs::path& dir, const std::string& repo) {
     EXPECT(conf.contains("TONA_MODEL="));
 }
 
+// Context "auto" on a Mac for the models that keep their weights in the GPU: the setup writes the engine's plan, the
+// offer lists count the same plan, and the settings page shows that number (16 to 64 GB, balanced, desktop use);
+// TONA_RAM_GB is what Tona takes with the context full. With priority "work" the share still limits the context.
+void test_written_planned_shown() {
+    const bool print = std::getenv("TONA_PRINT_TABLE") != nullptr;
+    for (const double gib : {16.0, 18.0, 24.0, 32.0, 64.0})
+        for (const char* id :
+             {"inkling-2-mini-iq3_s", "ministral-3-14b", "ornith-1.5-35b-a3b", "nemotron-bolt-74b-a9b-24gb"}) {
+            const in::Hardware h = mac(gib);
+            const in::HwBudget b = in::budget_of(h);
+            in::Settings s = in::metal_apple_module().recommend(h);
+            s.model = id, s.seqs = 1, s.drafter = in::default_drafter(id, s), s.ctx_auto = true;
+            in::apply_room(s, in::room_plan(h, false, in::Priority::Balanced, s.vram_gb), false,
+                           in::Priority::Balanced);
+            in::resolve_context(&in::metal_apple_module(), s);
+            const int planned = in::kv_unified_context(id, s.drafter, b.vram_gb, b.ram_gb, in::metal_resident_gb(id));
+            const std::string page = in::settings_text(s);
+            const bool shown = page.contains(std::format("Context          {} per agent", in::context_text(s.ctx)));
+            EXPECT(planned == 0 ? s.ctx == in::kContextFloor : s.ctx == planned);
+            EXPECT(shown && page.contains("Tona takes ") && page.contains(std::format("of {:.0f} GB", gib)) &&
+                   page.contains("GB stay for other programs"));
+            EXPECT(s.ram_gb >= in::metal_resident_gb(id));  // the written limit holds what the engine loads
+            if (print)
+                std::printf("Mac %.0f GB %s: planned %d, written %d, TONA_RAM_GB %g\n", gib, id, planned, s.ctx,
+                            s.ram_gb);
+        }
+    // "work": the share limits the cache; Ornith's weights alone exceed it on 32 GB and the page says so
+    const in::Hardware h = mac(32);
+    in::Settings w = in::metal_apple_module().recommend(h);
+    w.model = "ornith-1.5-35b-a3b", w.seqs = 1, w.ctx_auto = true;
+    in::apply_room(w, in::room_plan(h, false, in::Priority::Work, w.vram_gb), false, in::Priority::Work);
+    in::resolve_context(&in::metal_apple_module(), w);
+    EXPECT(w.ctx == in::kContextFloor && in::settings_text(w).contains("weights alone take"));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -256,9 +403,13 @@ int main(int argc, char** argv) {
         return run("mac", [&] {
             TempDir dir("mac");
             test_module();
+            test_estimated_working_set();
             test_estimates();
             test_ornith_bolt_estimates();
             test_limits();
+            test_auto_context();
+            test_inkling_4bit_context();
+            test_written_planned_shown();
             test_split_names();
             test_mac_entries();
             test_unpublished_is_refused(dir.path());

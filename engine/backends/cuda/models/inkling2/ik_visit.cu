@@ -17,6 +17,25 @@ bool tensor_needs_q8_fallback(const TensorInfo* t, int k) {
     return t && ik_type_needs_q8(t->type) && !ik_experts_use_gemm(t->type, k, (int)t->dims[1]);
 }
 
+// The cache of a slot into the arguments of the clip or the attention kernel: the int8 cache or the F16 pair
+struct CacheKind {
+    bool kv_int8, local;
+    tona::kv8::RowFormat fmt;
+    bool int8() const { return kv_int8 && !local; }  // the global visits of a model with quantized rows
+};
+
+void bind_cache(IkClipArgs& c, IkSlot& S, CacheKind k) {
+    if (k.int8()) {
+        c.kv8 = S.kv8.as<uint8_t>(), c.kv8_fmt = k.fmt;
+    } else {
+        c.kc = S.kc.as<uint16_t>(), c.vc = S.vc.as<uint16_t>();
+    }
+}
+
+void bind_cache(IkAttnArgs& a, const IkSlot& S, CacheKind k) {
+    if (k.int8()) a.kv8 = S.kv8.as<uint8_t>(), a.kv8_fmt = k.fmt, a.kc = a.vc = nullptr;
+}
+
 bool attn_in_needs_q8(const Inkling2Layer& L, int d) {
     const TensorInfo* ts[] = {
         L.q, L.k, L.v, L.gate, L.rel, L.sink, L.local ? nullptr : L.k_conv_proj, L.local ? nullptr : L.v_conv_proj};
@@ -169,8 +188,8 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     prof.mark(kPartQkv);
     IkClipArgs c{q,   kk, vv,  r,         w32(*L.q_clip), w32(*L.rel_clip), L.local ? nullptr : sc("tau", T), nt, nh,
                  nkv, hd, rel, h.qk_clip, h.rel_clip,     h.rms_eps};
-    c.kc = S.kc.as<uint16_t>(), c.vc = S.vc.as<uint16_t>(), c.pos = pos_dev.as<int64_t>(), c.fast = wide_pass,
-    c.ring = L.local ? ring_len : 0;
+    bind_cache(c, S, {kv_int8, L.local, kv8::row_format_of(kv_fmt)});
+    c.pos = pos_dev.as<int64_t>(), c.fast = wide_pass, c.ring = L.local ? ring_len : 0;
     launch_ik_clip_qkvr(c, st);
     prof.mark(kKindClip);
     prof.mark(kPartConvClip);
@@ -216,6 +235,7 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
                  wide_pass ? nullptr : qx_o.xq.as<int8_t>(),
                  wide_pass ? nullptr : qx_o.meta.as<kern::Q8Meta>(),
                  splits};
+    bind_cache(a, S, {kv_int8, L.local, kv8::row_format_of(kv_fmt)});
     // TONA_IK_ATTN_SIMT=1: the SIMT kernel also for wide passes (test switch for A/B runs)
     static const bool simt = env::flag("TONA_IK_ATTN_SIMT");
     if (wide_pass && !simt && ik_attention_tc_supported(a))
@@ -288,37 +308,58 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
     launch_ik_route(ra, sc("route_score", (size_t)h.n_expert * nt), sc("route_key", (size_t)h.n_expert * nt),
                     row_part(st), st, wide_pass);
     prof.mark(kPartRoute);
+    if (!capturing) probe.begin(st);
     kern::MatvecArgs a{};
     a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.xf = y, a.exp_ids = ids, a.n_used = nu,
     a.n_work = nw;
     a.nb = 1, a.x_div = nu, a.k = d, a.out_rows = 2 * ff;
     a.exp_ptrs = exp_ptrs(layer, *w.gate_exps);
+    exp_host_range(*w.gate_exps, a.host_lo, a.host_hi);
     a.w = a.exp_ptrs ? nullptr : raw(*w.gate_exps).as<uint8_t>();
     a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
     if (wide_gate || wide_down) group_experts(ids, nw);
-    launch_experts(w.gate_exps->type, a, wide_gate ? qx_y.xh.as<__half>() : nullptr);
+    launch_experts_ringed(w.gate_exps->type, a, wide_gate ? qx_y.xh.as<__half>() : nullptr, *w.gate_exps, false);
     prof.mark(kKindMv);
     kern::MatvecArgs b = a;
     b.x_div = 1, b.k = ff, b.out_rows = d;
     b.exp_ptrs = exp_ptrs(layer, *w.down_exps);
+    exp_host_range(*w.down_exps, b.host_lo, b.host_hi);
     b.w = b.exp_ptrs ? nullptr : raw(*w.down_exps).as<uint8_t>();
     b.y = sc("ey", (size_t)nw * d);
     b.row_bytes = type_row_bytes(w.down_exps->type, ff), b.exp_bytes = b.row_bytes * d;
     const __half* down_xh = nullptr;
     prepare_down_act(a.y, w.down_exps->type, b, down_xh);
-    launch_experts(w.down_exps->type, b, down_xh);
+    launch_experts_ringed(w.down_exps->type, b, down_xh, *w.down_exps, true);
     prof.mark(kKindMv);
     if (out) {  // otherwise the combine is part of the FFN convolution
         k_ik_moe_combine<<<(unsigned)(((size_t)nt * d + 255) / 256), 256, 0, st>>>(b.y, wts, out, d, nu, nt);
         prof.mark(kKindMisc);
     }
+    if (!capturing)
+        probe.end(st, ids, nw, nt, vram_experts_for(layer), (w.gate_exps->bytes + w.down_exps->bytes) / h.n_expert);
     prof.mark(kPartExperts);
     if (trace) {
         std::vector<int> chosen((size_t)nu);
         cuda_check(cudaMemcpy(chosen.data(), ids, (size_t)nu * 4, cudaMemcpyDeviceToHost), "experts");
         trace->experts.push_back(chosen);
     }
+}
+
+void IkForward::Impl::forward_body() {
+    rms(sc("cur", nt * h.d), m.tok_embd_norm(), nt);
+    n_blocks = n_bank = prelude_blocks = 0;
+    ring_begin_pass();
+    for (size_t vi = 0; vi < sched.size(); ++vi) {
+        ring_before_visit(vi);
+        run_visit(sched[vi]);
+        if (wddm_flush_stride > 0 && !capturing && wide_pass && nt >= 512 &&
+            ((vi + 1) % static_cast<size_t>(wddm_flush_stride) == 0) && (vi + 1 < sched.size()))
+            cuda_check(cudaStreamSynchronize(st), "ik wddm flush");
+    }
+    ring_end_pass();
+    capture_final_tap();
+    head(n_logits);
 }
 
 void IkForward::Impl::run_visit(const Inkling2Visit& v) {

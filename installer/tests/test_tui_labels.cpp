@@ -12,12 +12,6 @@
 #include "core/catalog.h"
 #include "tests/tui_driver.h"
 
-// After the project headers: windows.h defines `far` and `near` as macros, which are member names there
-#ifdef _WIN32
-#include <windows.h>
-#include <winioctl.h>
-#endif
-
 using namespace tona::test;
 using namespace tona::test::tui;
 
@@ -29,17 +23,7 @@ void put_model_files(const std::filesystem::path& models, const std::string& id)
     if (!e) return;
     for (const in::ModelFile& f : e->files) {
         std::filesystem::create_directories(models / id);
-        const std::filesystem::path p = models / id / f.name();
-        std::ofstream(p).close();
-#ifdef _WIN32
-        HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h != INVALID_HANDLE_VALUE) {
-            DWORD bytes = 0;
-            DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &bytes, nullptr);
-            CloseHandle(h);
-        }
-#endif
-        std::filesystem::resize_file(p, f.size);
+        make_sized_file(models / id / f.name(), f.size);
     }
 }
 

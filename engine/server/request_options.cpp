@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <map>
+#include <memory>
 
+#include "base/answer_room.h"
 #include "base/env.h"
 
 namespace tona::server {
@@ -52,6 +54,10 @@ Sampling sampling_of(const Request& q, const ChatFormat* chat) {
     s.top_p = q.top_p > 0 && q.top_p <= 1 ? q.top_p : 1;
     s.top_k = std::max(0, q.top_k);
     s.seed = q.seed;
+    s.min_p = q.min_p, s.presence_penalty = q.presence_penalty, s.frequency_penalty = q.frequency_penalty;
+    s.repetition_penalty = q.repetition_penalty;
+    if (!q.logit_bias.empty())
+        s.logit_bias = std::make_shared<const std::vector<std::pair<int32_t, float>>>(q.logit_bias);
     if (q.temperature >= 0) {
         s.temperature = q.temperature;
     } else if (!std::isnan(t_env)) {
@@ -91,6 +97,14 @@ void configure_job(Job& job, const Request& q, const ChatFormat* chat) {
     job.thinking = q.thinking, job.effort = q.effort;
     job.smp.think_budget = !q.thinking ? -1 : q.think_budget >= 0 ? q.think_budget : think_budget_of(q.effort);
     job.stops = q.stops;
+}
+
+void cap_think_budget(Job& job, int max_tokens, bool model_opens_think) {
+    const bool reserve = tona::env::integer("TONA_THINK_RESERVE", 1) != 0;  // read per request: a getenv
+    const bool unasked_off = reserve && model_opens_think && job.max_tokens != kMaxTokensUnset;
+    if (!job.thinking && !unasked_off) return;
+    const int cap = max_tokens - static_cast<int>(tona::answer_room(static_cast<size_t>(std::max(max_tokens, 0))));
+    job.smp.think_budget = job.smp.think_budget < 0 ? cap : std::min(job.smp.think_budget, cap);
 }
 
 }  // namespace tona::server

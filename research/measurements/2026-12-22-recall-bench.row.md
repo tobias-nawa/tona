@@ -1,0 +1,5 @@
+date: 2026-12-22
+question: How often does the word search of Lookback recall bring back the archived section a request needs, and when does it miss (#1637)?
+setup: `tools/compaction/recall_bench.py`, 12 synthetic sessions of 40 turns with 10 planted facts (user message, tool output, decision; 3 German), 97 requests per session in 7 kinds and two styles, `tona-recall-probe` on the engine's own recall code, offline on the CPU; meaning search with `recall_embed.py` and Qwen3-Embedding-0.6B Q8_0
+result: shipped settings find 73% (short question) and 32% (instruction) of the same-word requests at 3 sections, 5% and 0% of plural forms, 0% of German about German, 0% of other words and of the other language, 35% and 0% of role references; none/general and none/new fire 0%; identifiers, stem and german words with cover 0.40 give 100%, 100%, 92% and 19%, role 56% and 27%, none/general 3%, other and cross-language stay 0%; meaning search ranks other 60 to 68%, cross-language 75 to 92%, role 88 to 89% at 3
+file: research/measurements/2026-12-22-recall-bench.md

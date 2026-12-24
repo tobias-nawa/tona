@@ -12,55 +12,30 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/gemm/dense_gemm.h"
+#include "backends/cuda/host_read.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
+#include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
+#include "backends/cuda/models/inkling2/ik_geometry.h"
+#include "backends/cuda/models/inkling2/ik_mem_stages.h"
+#include "backends/cuda/models/inkling2/ik_ring_budget.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/vram_tick.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/kv_fit.h"
+#include "models/inkling/host_read_price.h"
+#include "models/inkling/kv_format.h"
+#include "models/inkling/pass_choice.h"
+#include "models/inkling/vram_constants.h"
+#include "models/inkling/vram_geometry.h"
 
 namespace tona::cuda {
 
 namespace {
-
-// Scratch vectors, quantized inputs and CUDA graphs (dev.free_vram already excludes the live CUDA context, and
-// TONA_VRAM_RESERVE_MB separately reserves desktop/driver headroom).
-constexpr size_t kWorkspace = 256ull << 20;
-constexpr size_t kDrafterVram = 640ull << 20;  // DSpark Q8_0 weights (~504 MiB) + draft KV caches + scratch
-
-// Bytes of the state outside the global caches (see ik_state.cu) and of one position of them
-size_t ik_state_bytes(const Inkling2Hparams& h, int pass) {
-    const size_t kv = (size_t)h.n_head_kv * h.head_dim, hist = (size_t)(h.conv - 1);
-    size_t n = 0;
-    for (const Inkling2Visit& v : h.schedule()) {
-        n += hist * (2 * kv + 2 * h.d) * 4;
-        if (h.is_local(v.layer)) n += (size_t)(h.window + pass) * kv * 2 * 2;
-    }
-    return n;
-}
-
-size_t ik_kv_row_bytes(const Inkling2Hparams& h) {
-    size_t globals = 0;
-    for (const Inkling2Visit& v : h.schedule()) globals += !h.is_local(v.layer);
-    return globals * 2 * h.n_head_kv * h.head_dim * 2;
-}
-
-// Weights on the device: every tensor but the token embedding (a host lookup)
-size_t ik_weight_bytes(const Inkling2LoopModel& m) {
-    size_t n = 0;
-    for (const TensorInfo& t : m.gguf().tensors()) n += t.bytes;
-    return n - m.tok_embd()->bytes;
-}
-
-size_t ik_expert_weight_bytes(const Inkling2LoopModel& m) {
-    size_t n = 0;
-    for (const Inkling2Layer& L : m.layers()) {
-        if (L.moe.gate_exps) n += L.moe.gate_exps->bytes;
-        if (L.moe.down_exps) n += L.moe.down_exps->bytes;
-    }
-    return n;
-}
 
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
                             bool has_drafter = false) {
@@ -76,11 +51,14 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     IkVramBudget b{};
     b.free_vram = (int64_t)usable;
     b.reserve = (int64_t)reserve;
+    b.total_vram = (int64_t)dev.total_vram;
+    b.held_by_others = dev.integrated ? -1 : b.total_vram - (int64_t)dev.free_vram;
     b.dense_weights = (int64_t)(total_w - exp_w);
     b.expert_weights = (int64_t)exp_w;
-    b.state_and_work = (int64_t)(2 * ik_state_bytes(h, pass) + kWorkspace);
-    b.drafter_vram = has_drafter ? (int64_t)kDrafterVram : 0;
-    b.kv_per_pos = (int64_t)ik_kv_row_bytes(h);
+    b.state_and_work = inkling::cuda_fixed_bytes(ik_buffer_shape(h), pass, has_drafter ? inkling::kDsparkTargets : 0,
+                                                 has_drafter, ik_dense_rounding_bytes(m));
+    b.drafter_vram = has_drafter ? inkling::kCudaDrafterWeightBytes + inkling::kCudaDrafterExtraBytes : 0;
+    b.kv_per_pos = (int64_t)ik_kv_row_bytes(h) + (has_drafter ? (int64_t)ik_drafter_kv_row_bytes(h) : 0);
     b.wanted_ctx = wanted;
     b.native_ctx = (int64_t)h.native_context;
     b.n_expert = (int)h.n_expert;
@@ -95,10 +73,16 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
         if (L.moe.down_exps) lb += (int64_t)L.moe.down_exps->bytes;
         b.layer_expert_bytes.push_back(lb);
     }
+    b.cold_share = ik_expert_order(m).cold_share;
+    b.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
+    if (dense_fp8_enabled())
+        b.dense_fp8_bytes = inkling::cuda_fp8_bytes(ik_buffer_shape(h), pass),
+        b.fp8_prefill_gain = inkling::kCudaFp8PrefillGain;
+    b.decode_loss = ik_decode_loss(h, b, dev);
+    ik_set_ring(m, b, pass);  // the ring or the direct reads, by one switch (ik_host_path.h)
     b.can_map_host = dev.can_map_host;
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
-    const int64_t headroom = 1024ll << 20;
-    b.free_host_ram = host_ram > (double)headroom ? (int64_t)host_ram - headroom : 1;
+    b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);
     return b;
 }
 
@@ -131,38 +115,35 @@ bool ik_enable_drafter(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_
     }
 }
 
-// The prefill chunk (the widest pass). Measured on a 4,096-token prompt (research/measurements/
-// 2026-11-30-inkling-cuda-forward.md, run 4): 512 tokens 1,185 tok/s, 1,024 1,286, 2,048 1,311 (the experts' weights
-// are decoded once per chunk; 4,096 gains 0.4 % more). Each doubling holds a longer ring in every local layer, twice
-// (live and saved state), which costs context. When offloading experts to host RAM, stay at kIkMaxPass (512) so local
-// rings do not displace VRAM expert slots.
+// The prefill chunk (the widest pass): 1,024 or 512, by the comparison of time in models/inkling/pass_choice.h (the
+// faster prefill of the wide pass against the decode lost on the experts its buffers push to host RAM). Never above
+// 1,024: 2,048 gave 12 % less prefill at 17K and 2 % more at 58K, and costs 816 MiB (ABBA 2026-12-23).
 int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, bool has_drafter = false) {
     const int forced = (int)env::integer("TONA_IK_PREFILL_CHUNK", 0);
     if (forced) return std::clamp(forced, 128, kIkWidestPass);
-    const int n_expert = (int)m.hp().n_expert;
-    auto fits_full = [&](int pass, int64_t want) {
+    if (dev.has_watchdog && dev.total_vram <= (9ULL << 30)) return kIkMaxPass;
+    // the placement each pass leaves, and what it costs in decode speed
+    auto placed = [&](int pass) {
         try {
-            const IkVramPlan p = ik_make_plan(m, dev, want, pass, has_drafter);
-            return p.vram_experts_per_layer == n_expert ? p.max_ctx : (int64_t)0;
+            return ik_make_plan(m, dev, wanted, pass, has_drafter).vram_experts_by_layer;
         } catch (const std::runtime_error&) {
-            return (int64_t)0;
+            return std::vector<int>{};  // the card does not start with this pass
         }
     };
-    const int64_t base = fits_full(kIkMaxPass, wanted);
-    if (base == 0) return kIkMaxPass;
-    if (dev.has_watchdog && dev.total_vram <= (9ULL << 30)) return kIkMaxPass;
-    for (const int pass : {2048, 1024}) {
-        if (dev.has_watchdog && pass > 1024) continue;
-        const int64_t ctx = fits_full(pass, wanted);
-        if (wanted > 0 ? ctx >= wanted : (double)ctx >= 0.95 * (double)base) return pass;
-    }
-    return kIkMaxPass;
+    const std::vector<int> narrow = placed(kIkMaxPass), wide = placed(kIkDefaultPass);
+    if (wide.empty()) return kIkMaxPass;
+    if (narrow.empty()) return kIkDefaultPass;
+    const IkVramBudget priced = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter);
+    const tona::inkling::PassRates rates = ik_pass_rates(priced, narrow, wide);
+    return tona::inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays
+               ? kIkDefaultPass
+               : kIkMaxPass;
 }
 
 class IkCudaBackend final : public backend::Backend {
 public:
     IkCudaBackend(const Inkling2LoopModel& m, const backend::CreateOptions& o)
-        : dev_(init_device()),
+        : dev_(init_device_for_kv()),
           h_(m.hp()),
           use_drafter_(ik_enable_drafter(m, dev_, o.max_ctx, o.drafter != nullptr)),
           drafter_skipped_(o.drafter != nullptr && !use_drafter_),
@@ -170,22 +151,48 @@ public:
           plan_(ik_make_plan(m, dev_, o.max_ctx, chunk_, use_drafter_)),
           max_ctx_(plan_.max_ctx) {
         if (o.mtp) throw std::runtime_error("CUDA inkling2_loop: an MTP head is not supported");
+        // Everything but the KV rows first (weights, experts, drafter, state, the work buffers of every pass shape and
+        // the graphs), then the free memory is measured and the rows get what is left above the reserve
+        const int64_t planned_ctx = max_ctx_;
+        if (env::flag("TONA_CUDA_ALLOC_CHECK")) ik_log_plan(plan_, chunk_, dev_);
+        IkMemStages stages;
         fw_ =
             std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
-                                        dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0);
+                                        IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true,
+                                                       plan_.fp8_dense, plan_.ring_parts});
         vram_tick_.init(dev_);
+        const IkStagePlan sp = ik_stage_plan(m, h_, chunk_, use_drafter_ && o.drafter, plan_.vram_expert_bytes);
+        stages.mark("state", sp.state);
         if (use_drafter_ && o.drafter) {
-            dr_ = std::make_unique<IkDrafter>(*o.drafter, m, max_ctx_);
+            dr_ = std::make_unique<IkDrafter>(*o.drafter, m, fw_->kv_rows());
             fw_->set_feat_taps(dr_->target_layers());
         }
+        stages.mark("drafter", sp.drafter);
+        if (dr_ && env::flag("TONA_CUDA_ALLOC_CHECK"))
+            std::fprintf(
+                stderr,
+                "cuda inkling2: drafter holds %zu MiB in weights and rings (the stage above is what the card took)\n",
+                dr_->vram_bytes() >> 20);
         fw_->warm();
+        stages.mark("weights and pass buffers", sp.weights);
+        fw_->warm_graphs();
+        stages.mark("graphs", sp.graphs);
+        fw_->prepare_snapshots();  // the buffers a request would allocate
+        if (dr_) dr_->save(static_cast<cudaStream_t>(fw_->stream_raw()));
+        stages.mark("snapshots", sp.snapshots);
+        if (env::flag("TONA_CUDA_ALLOC_CHECK"))
+            std::fprintf(stderr, "cuda inkling2: load stages: %s; the plan saw %zu MiB free and %lld positions\n",
+                         stages.text().c_str(), (size_t)dev_.free_vram >> 20, (long long)planned_ctx);
+        fit_kv(planned_ctx);
+        fw_->seal();
         logits_.resize((size_t)backend::BMAX * h_.vocab_real);
         info_.name = dev_.arch_name;
         const size_t host_b = fw_->host_bytes();
-        info_.vram_bytes = ik_weight_bytes(m) - host_b + 2 * ik_state_bytes(h_, chunk_) +
-                           (size_t)max_ctx_ * ik_kv_row_bytes(h_) + (dr_ ? kDrafterVram : 0);
+        info_.vram_bytes = measured_vram_;  // the difference of the free memory over the whole load
         info_.pinned_bytes = host_b;
         info_.kv_bytes = (size_t)max_ctx_ * ik_kv_row_bytes(h_);
+        info_.kv_format = kv8::state_name(inkling::kv_format_for(h_));
+        if (drafter_skipped_) info_.drafter_skipped = "not enough VRAM next to the other programs on the card";
         info_.expert_slots = fw_->vram_experts();
         if (host_b > 0) {
             const int core_e = (h_.loop_start < plan_.vram_experts_by_layer.size())
@@ -199,6 +206,34 @@ public:
                          core_e, (int)h_.n_expert, outer_e, (int)h_.n_expert, fw_->vram_experts(),
                          (double)info_.vram_bytes / 1e9, (double)host_b / 1e9);
         }
+    }
+
+    // The rows the card holds above the reserve, measured after everything else is allocated. The graphs hold the
+    // cache addresses, so they are captured again once the rows have their size.
+    void fit_kv(int64_t planned) {
+        size_t free_b = 0, total_b = 0;
+        cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");  // everything but the KV rows is in
+        const int64_t row = (int64_t)ik_kv_row_bytes(h_) + (dr_ ? (int64_t)ik_drafter_kv_row_bytes(h_) : 0);
+        const int64_t held = (int64_t)(fw_->kv_bytes_held() + (dr_ ? dr_->kv_bytes_held() : 0));
+        const int64_t reserve = (int64_t)cuda_startup_reserve_bytes(free_b + (size_t)held, dev_.total_vram,
+                                                                    dev_.has_watchdog, dev_.integrated);
+        const int64_t avail = (int64_t)free_b + held;
+        const backend::KvFit fit = backend::kv_rows_that_fit(planned, avail, reserve, row);
+        if (fit.rows < 1) throw std::runtime_error("CUDA inkling2_loop: no room for a KV cache above the reserve");
+        fw_->resize_kv(fit.rows);
+        if (dr_) dr_->resize_ctx(fit.rows);
+        max_ctx_ = fw_->max_ctx();
+        fw_->warm_graphs();
+        fw_->reset();
+        std::fprintf(stderr, "cuda inkling2: work buffers %zu MiB (plan %lld MiB)%s%s\n", fw_->work_bytes() >> 20,
+                     (long long)(ik_work_bytes(h_, chunk_, dr_ != nullptr) >> 20),
+                     env::flag("TONA_CUDA_ALLOC_CHECK") ? "; " : "",
+                     env::flag("TONA_CUDA_ALLOC_CHECK") ? fw_->work_report().c_str() : "");
+        cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+        measured_vram_ = dev_.free_vram > free_b ? dev_.free_vram - free_b : 0;  // free before the load less after
+        std::fprintf(
+            stderr, "%s\n",
+            backend::kv_fit_log_line("cuda inkling2", fit, planned, avail, reserve, (size_t)fit.rows * row).c_str());
     }
 
     backend::Info info() const override { return info_; }
@@ -245,6 +280,7 @@ public:
         const int chunk = ik_prefill_step_chunk(chunk_, nll != nullptr, det, backend::BMAX);
         const bool force_wide = nll != nullptr || !det;
         for (int i = 0; i < n; i += chunk) {
+            throw_if_prefill_aborted();
             const int c = std::min(chunk, n - i);
             const int64_t p0 = pos();
             padded_.resize((size_t)c * h_.vocab);
@@ -260,6 +296,10 @@ public:
     int prefill_chunk() const override { return chunk_; }
 
     void reset() override {
+        // Test hook: after the load a request allocates nothing (docs/use/environment.md)
+        if (env::flag("TONA_CUDA_ALLOC_CHECK") && fw_->allocs_since_seal() > 0)
+            std::fprintf(stderr, "cuda inkling2: %llu device allocations since the load\n",
+                         (unsigned long long)fw_->allocs_since_seal());
         fw_->reset();
         if (dr_) dr_->reset(static_cast<cudaStream_t>(fw_->stream_raw()));
         tokens_.clear();
@@ -304,19 +344,26 @@ public:
     const std::vector<int32_t>& snap_tokens() const override { return snap_tokens_; }
     const std::vector<int32_t>& snap_tokens_of(int) const override { return snap_tokens_; }
 
+    // The file goes through a small buffer: head = saved states, planes = global visits, then the DSpark drafter
+    std::vector<KvPlane> kv_planes() const { return ik_kv_planes(*fw_, dr_.get()); }
     void stash(backend::HostSnap& s) const override {
+        stash_head(s);
+        s.kv.resize((size_t)s.pos * kv_row_bytes());
+        kv_planes_read(kv_planes(), (size_t)s.pos, s.kv.data(), static_cast<cudaStream_t>(fw_->stream_raw()));
+    }
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return kv_plane_widths(kv_planes()); }
+    void stash_head(backend::HostSnap& s) const override {
         if (!has_saved_) throw std::logic_error("CUDA inkling2_loop: stash without save_state");
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
         s.pos = (int64_t)snap_tokens_.size();
         s.tokens = snap_tokens_;
         s.state.resize(state_bytes());
-        fw_->export_saved(s.state.data());
-        if (dr_) dr_->export_saved(s.state.data() + fw_->state_bytes(), st);
-        s.kv.resize((size_t)s.pos * kv_row_bytes());
-        fw_->export_kv(s.kv.data(), s.pos);
-        if (dr_ && s.pos > 0) dr_->export_kv(s.kv.data() + (size_t)s.pos * fw_->kv_row_bytes(), s.pos, st);
-        s.dring.clear();
-        s.pool.clear();
+        ik_export_saved(*fw_, dr_.get(), s.state.data(), st);
+        s.kv.clear(), s.dring.clear(), s.pool.clear();
+    }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        return kv_plane_read(kv_planes().at(plane), row0, rows, scratch, static_cast<cudaStream_t>(fw_->stream_raw()));
     }
     size_t stash_bytes() const override {
         return has_saved_ ? state_bytes() + snap_tokens_.size() * kv_row_bytes() : 0;
@@ -324,14 +371,10 @@ public:
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("CUDA inkling2_loop: incompatible snapshot");
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
-        fw_->import_saved(s.state.data());
-        fw_->import_kv(s.kv.data(), s.pos);
+        ik_import_saved(*fw_, dr_.get(), s.state.data(), st);
+        kv_planes_write(kv_planes(), (size_t)s.pos, s.kv_data(), st, s.kv_view != nullptr);
         fw_->restore();
-        if (dr_) {
-            dr_->import_saved(s.state.data() + fw_->state_bytes(), st);
-            if (s.pos > 0) dr_->import_kv(s.kv.data() + (size_t)s.pos * fw_->kv_row_bytes(), s.pos, st);
-            dr_->restore(st);
-        }
+        if (dr_) dr_->restore(st);
         tokens_ = snap_tokens_ = s.tokens;
         fw_->set_pos(s.pos);
         has_saved_ = true;
@@ -341,7 +384,7 @@ public:
     }
     bool snap_fits(const backend::HostSnap& s) const override {
         return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos && s.state.size() == state_bytes() &&
-               s.kv.size() == (size_t)s.pos * kv_row_bytes();
+               s.kv_size() == (size_t)s.pos * kv_row_bytes();
     }
     size_t state_bytes() const override { return fw_->state_bytes() + (dr_ ? dr_->state_bytes() : 0); }
     size_t dring_bytes() const override { return 0; }
@@ -426,6 +469,7 @@ private:
     }
 
     DeviceInfo dev_;
+    size_t measured_vram_ = 0;
     const Inkling2Hparams& h_;
     bool use_drafter_ = false;
     bool drafter_skipped_ = false;

@@ -23,6 +23,15 @@ inline float softplus(float x) { return x > 20.0f ? x : std::log1p(std::exp(x));
 // TONA_REF_Q8ACT=ggml: the oracle also rounds the way llama.cpp's CPU graph stores values (activations of BF16 weights
 // to BF16, K, V and the attention mask to F16), for the block-wise comparison against it
 bool ggml_emulation();
+// Switches the int8 activation rounding of TONA_REF_Q8ACT=1 on or off at run time (tona-check --noise)
+void set_q8_act(bool on);
+// Test-only: while on, an oracle applies the fault TONA_REF_FAULT_LAYER / TONA_REF_FAULT_SCALE (its attention output of
+// that layer times the scale), to show that a bound of tools/backend_mini_check.py catches a wrong scale in one layer
+void set_fault(bool on);
+bool fault_on();
+// The fault on the mixer output y of layer l: y times TONA_REF_FAULT_SCALE when set_fault(true) and l is
+// TONA_REF_FAULT_LAYER
+void apply_fault(uint32_t l, std::vector<float>& y);
 inline float round_f16(float x) { return fp16_to_fp32(fp32_to_fp16(x)); }  // portable: MSVC has no _Float16
 inline float round_bf16(float x) {
     uint32_t u;
@@ -82,6 +91,21 @@ struct Routing {
     std::vector<float> weights;  // per chosen expert, same order
 };
 Routing route_softmax_topk(const std::vector<float>& logits, int64_t n_used);
+
+// Test-only (tona-check --noise): the experts chosen at every router call of a step are recorded, and a second oracle
+// replays them in the same order instead of choosing its own, so that two oracles that differ by rounding noise run the
+// same experts and a router near-tie cannot send them apart. Both routers (softmax and sigmoid) honor it. The weights
+// of a replayed set are computed by the router's own formula from the replaying oracle's logits. Not thread-safe.
+struct RouteTape {
+    enum class Mode { Off, Record, Replay } mode = Mode::Off;
+    std::vector<std::vector<int>> sets;  // Record: appended; Replay: read from `next`
+    size_t next = 0;
+    int visits = 0, flips = 0;  // Replay: calls, and calls where the oracle's own choice differed
+    void start(Mode m) { mode = m, next = 0, m == Mode::Record ? sets.clear() : void(); }
+};
+RouteTape& route_tape();
+// Switches the int8 rounding of K and V (TONA_REF_Q8KV) like set_q8_act does for the activations
+void set_q8_kv(bool on);
 
 // down(silu(gate(x)) * up(x)) for one expert (expert 0 for a plain 2D tensor such as the shared expert)
 std::vector<float> swiglu_expert(const TensorInfo& gate, const TensorInfo& up, const TensorInfo& down, const float* x,

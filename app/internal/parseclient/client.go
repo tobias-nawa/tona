@@ -128,9 +128,25 @@ func runError(err error, stderr string) error {
 	}
 	msg := strings.TrimSpace(stderr)
 	if msg == "" {
-		return fmt.Errorf("document reader failed: %w", err)
+		return fmt.Errorf("document reader failed: %w%s", err, silentExitHint(err))
 	}
 	return fmt.Errorf("document reader failed: %w: %s", err, msg)
+}
+
+// dllInitFailed is STATUS_DLL_INIT_FAILED: a library of the confined reader (pdfium.dll needs user32) cannot start
+// where no desktop session exists, for example over ssh or in a service.
+const dllInitFailed = 0xC0000142
+
+// silentExitHint names the exit code of a reader that wrote nothing to stderr and, for the code above, what to do.
+func silentExitHint(err error) string {
+	var ec exitCoder
+	if !errors.As(err, &ec) {
+		return ""
+	}
+	if uint32(ec.ExitCode()) == dllInitFailed {
+		return " (exit code 0xC0000142: reading PDF files on Windows needs a signed-in desktop session; run it there)"
+	}
+	return fmt.Sprintf(" (exit code %d)", ec.ExitCode())
 }
 
 func decode(kind Kind, raw []byte) (*Result, error) {

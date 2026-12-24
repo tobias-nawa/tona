@@ -48,6 +48,7 @@ std::string write_metal_bolt(const tona::test::TempDir& dir, const std::string& 
            {"blk.1.attn_output.weight", {MD, MD}}};
     std::vector<std::string> toks;
     std::vector<int32_t> ttypes(MVOCAB, 1);
+    toks.reserve(MVOCAB);
     for (uint64_t i = 0; i < MVOCAB; i++) toks.push_back("t" + std::to_string(i));
     toks[11] = "<|im_end|>", ttypes[11] = 3;
 
@@ -211,7 +212,7 @@ void test_synthetic_metal() {
     be->load_state();
     tona::backend::HostSnap snap;
     be->stash(snap);
-    be->reset();
+    (*be).reset();
     be->unstash(snap);
     be->draft(0, emb.data(), dfl.block_size());
     EXPECT(std::memcmp(lg0.data(), be->draft_logits(), n_lg * sizeof(float)) == 0);

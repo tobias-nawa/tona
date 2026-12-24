@@ -91,6 +91,30 @@ SPDX-FileCopyrightText = "Copyright (c) Ornith authors"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = "data/mini-models/qwen4*"
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright (c) Alibaba Cloud / Qwen"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "data/mini-models/ministral*"
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright (c) Mistral AI"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "data/mini-models/kolibri*"
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright (c) Aleph Alpha"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "data/mini-models/inkling*"
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright the Tona contributors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = "release/licenses/**"
 precedence = "override"
 SPDX-FileCopyrightText = "Respective third-party authors (see file headers)"

@@ -183,7 +183,7 @@ void Arena::restore_after_abort() noexcept {
 
 // TONA_METAL_ARENA_TRACE=file: per stop the layer, the distinct routed experts and which of them were cold, for
 // offline cache simulations
-void Arena::trace(uint32_t l, const int32_t* ids, int n, const std::vector<uint8_t>& cold) {
+void Arena::trace(uint32_t l, const int32_t* ids, int n, const std::vector<uint8_t>& cold) const {
     static std::FILE* f = [] {
         const char* p = env::text("TONA_METAL_ARENA_TRACE");
         return p ? std::fopen(p, "w") : nullptr;

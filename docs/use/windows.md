@@ -142,7 +142,7 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 | Compiler flags | `-march=${TONA_MARCH} -Wall -Wextra -Werror` | `/W4 /utf-8 /EHsc /bigobj /Zc:preprocessor` |
 | Row reads (`DirectRows`, PLE table) | io_uring, `engine/base/io/uring.cpp` | `ReadFile` with `OVERLAPPED` and `FILE_FLAG_NO_BUFFERING`, `engine/base/io/uring_win32.cpp` |
 | Model mapping (`engine/gguf/gguf.cpp`) | `mmap` | `CreateFileMappingA` and `MapViewOfFile` |
-| CPU experts | AVX-512 + AVX2 runtime dispatch (`engine/cpu/experts/experts.cpp`, `experts_avx2.cpp`) | AVX2 + FMA + BMI2 + F16C (`engine/cpu/experts/experts_avx2.cpp`, `/arch:AVX2 /fp:precise`) |
+| CPU experts and document GEMM | AVX-512 + AVX2 runtime dispatch (`engine/cpu/experts/experts.cpp`, `experts_avx2.cpp`, `engine/cpu/ops/gemm_dot_avx512.cpp`) | the same dispatch (`engine/cpu/x86_features.h` reads CPUID and XCR0, since MSVC has no `__builtin_cpu_supports`); AVX2 + FMA + BMI2 + F16C elsewhere |
 | RAM accounting (`engine/core/memory/budget.h`) | `/proc`, cgroups | `GlobalMemoryStatusEx` and `GetProcessMemoryInfo` (`engine/base/mem_win32.h`) |
 | Page prefetch (`engine/models/qwen4exp/ple_prefetch.h`) | `madvise` | `PrefetchVirtualMemory` |
 | Install root and config | `~/.local/share/tona`, `~/.config/tona` | `%LOCALAPPDATA%\tona` |
@@ -156,8 +156,9 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 
 A Windows release ships three platforms per version (built by `scripts/release-build-windows.sh`): `windows-x86_64-cuda`
 (one build for NVIDIA RTX 30 series or newer GPUs), `windows-x86_64-hip` (one build for AMD RDNA3 `gfx1101` and RDNA4
-`gfx1200`/`gfx1201` GPUs), and `windows-x86_64` (CPU backend, for Windows PCs without a supported GPU). `tona setup`
-picks by the detected GPU and installs under `%LOCALAPPDATA%\tona`, the same layout as on Linux:
+`gfx1200`/`gfx1201` GPUs), and `windows-x86_64` (CPU backend, built for tests and for `tona setup --backend cpu`; a PC
+without a supported GPU is not supported, see [install.md](../install.md#use-tona)). `tona setup` picks by the
+detected GPU and installs under `%LOCALAPPDATA%\tona`, the same layout as on Linux:
 
 | Path | Content |
 |---|---|
@@ -174,13 +175,13 @@ keep "command tona" ticked on the last page); `tona uninstall` removes the entry
 |---|---|
 | `tona app` | opens the local chat and notes app (`tona-app.exe`) in a native desktop window (or from the Start Menu `tona` shortcut) |
 | `tona setup` | detects the GPU (`nvidia-smi` for NVIDIA, DXGI for AMD RDNA3/RDNA4), picks the matching backend, installs the release and models |
-| `tona start` | runs `tona start --foreground` as a detached background process of your user, output in `state\server.log`; the server is its child in a job object, so ending it ends the server |
-| `tona stop` | ends the process named by `state\server.pid` if it is still a `tona` or `tona-server`, else says "not running" |
+| `tona start` | runs `tona start --foreground` as a detached background process of your user, output in `state\server.log`; that process stays as the supervisor and the server is its child in a job object, so ending the supervisor ends the server |
+| `tona stop` | asks the supervisor named by `state\server.pid` (if it is still a `tona` or `tona-server`) to stop the server, waits up to 25 s, then ends the process; says "not running" when there is none |
 | `tona autostart on` | a value `Tona` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` starts `tona start` at login |
 | `tona update --check` | looks for a new release (signed manifest), installs nothing |
 | `tona uninstall --yes` | stops the server, removes the Run value, settings and the install folder except `models\`; the program files of the running `tona.exe` go a few seconds after it ends |
 
-Stopping ends the process at once (no graceful shutdown); checkpoints on the SSD are written during the session.
+A crashed server is started again 30 s later, at most 3 starts in 10 minutes (the rule of the systemd unit on Linux); after that `tona status` names the reason and `state\server.log` has it. `tona stop`, `tona restart`, the control center, the updater and `tona uninstall` never restart it. The stop is graceful: the server finishes its teardown, so queued prompt checkpoints reach the SSD. Details: [server-restart.md](../architecture/server-restart.md).
 
 ### Runtime files
 

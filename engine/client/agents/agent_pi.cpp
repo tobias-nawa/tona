@@ -36,7 +36,10 @@ json pi_provider(const AgentContext& c) {
             {"baseUrl", "http://127.0.0.1:" + std::to_string(c.port)},
             {"api", "anthropic-messages"},
             {"apiKey", "$TONA_API_KEY"},
-            {"headers", {{"X-Tona-Project", "$TONA_PROJECT"}}},
+            {"headers",
+             {{"X-Tona-Project", "$TONA_PROJECT"},
+              {"X-Tona-Project-Key", "$TONA_PROJECT_KEY"},
+              {"X-Tona-Project-Path", "$TONA_PROJECT_PATH"}}},
             {"models", models}};
 }
 
@@ -72,6 +75,8 @@ std::string pi_command(const AgentContext& c, const std::vector<std::string>& us
     out.program = "pi";
     out.env.emplace_back("TONA_API_KEY", c.key);
     out.env.emplace_back("TONA_PROJECT", c.project);
+    out.env.emplace_back("TONA_PROJECT_KEY", c.project_key);
+    out.env.emplace_back("TONA_PROJECT_PATH", c.project_path);
     out.args = {"--model", "tona/" + c.model_id, "--append-system-prompt", c.hint_text};
     if (!has_arg_with_prefix(user_args, "--thinking"))
         out.args.insert(out.args.end(), {"--thinking", c.settings.effort.empty() ? "medium" : c.settings.effort});

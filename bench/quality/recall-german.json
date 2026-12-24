@@ -1,0 +1,104 @@
+{
+ "facts": [
+  [
+   "Rechnungsexport",
+   "Wiederholungslimit"
+  ],
+  [
+   "Prüfprotokoll",
+   "Aufbewahrungsdauer"
+  ],
+  [
+   "Stapelimport",
+   "Blockgröße"
+  ],
+  [
+   "Berichtscache",
+   "Ablaufzeit"
+  ],
+  [
+   "Kursdatei",
+   "Zeitlimit für den Download"
+  ],
+  [
+   "CSV-Parser",
+   "Strikter Modus"
+  ],
+  [
+   "Datenspeicher",
+   "Sicherungsplan"
+  ],
+  [
+   "Kommandozeile",
+   "Standardausgabeformat"
+  ],
+  [
+   "Journal",
+   "Rundungsmodus"
+  ],
+  [
+   "Regelwerk",
+   "maximale Rekursionstiefe"
+  ],
+  [
+   "Kontenabgleich",
+   "Abfrageintervall"
+  ],
+  [
+   "Zahlungsanbieter",
+   "Schlüsselname"
+  ],
+  [
+   "Saldenprüfung",
+   "Toleranz"
+  ],
+  [
+   "Periodenabschluss",
+   "Sperrtag"
+  ],
+  [
+   "Steuertabelle",
+   "Quelladresse"
+  ],
+  [
+   "Benachrichtigung",
+   "Absenderadresse"
+  ],
+  [
+   "Testdatenbank",
+   "Fixture-Pfad"
+  ],
+  [
+   "Deployment",
+   "Zielumgebung"
+  ],
+  [
+   "Benutzerimport",
+   "Duplikatregel"
+  ],
+  [
+   "Währungsmodul",
+   "Basiswährung"
+  ],
+  [
+   "Logschreiber",
+   "Rotationsgröße"
+  ],
+  [
+   "Sitzungscookie",
+   "Lebensdauer"
+  ],
+  [
+   "PDF-Erzeuger",
+   "Seitenrand"
+  ],
+  [
+   "Webhook-Server",
+   "Signaturverfahren"
+  ]
+ ],
+ "user": "Für den Bereich {subj_de} gilt: {thing_de} ist {value}. Bitte so beibehalten. Danach mach bitte weiter mit der Aufgabe.",
+ "decision": "Entscheidung: {thing_de} für {subj_de} wird {value}. Das bleibt so.",
+ "ask": "Welchen Wert hatten wir für {thing_de} bei {subj_de} festgelegt?",
+ "task": "Bitte setze {thing_de} für {subj_de} wieder auf den vereinbarten Wert."
+}

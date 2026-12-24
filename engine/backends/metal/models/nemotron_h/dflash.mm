@@ -42,7 +42,7 @@ void DFlashPass::read_hparams(const Gguf& g, int64_t max_ctx, int64_t target_d) 
     eps_ = h.eps, rope_base_ = h.rope_base;
     target_layers_ = h.target_layers;
     has_lilicorr_ = h.has_lilicorr;
-    const int64_t swa_ring = n_swa_ >= max_ctx - 2 * DF_BMAX ? max_ctx : n_swa_ + 2 * DF_BMAX;
+    const int64_t swa_ring = n_swa_ >= max_ctx - int64_t{2} * DF_BMAX ? max_ctx : n_swa_ + int64_t{2} * DF_BMAX;
     ring_kv_ = n_swa_ > 0 ? (uint32_t)swa_ring : (uint32_t)max_ctx;
     g_ring_rows_ = (uint32_t)(block_size_ + 1);
     cs_inj_cap_ = (uint32_t)std::max<int64_t>(n_swa_ > 0 ? n_swa_ : max_ctx, DF_BMAX);

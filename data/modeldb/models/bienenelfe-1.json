@@ -84,46 +84,46 @@
   ],
   "hardware_fit": {
     "pc-12gb": {
-      "fits": "marginal",
-      "variant": "bartowski GGUF Q4_K_M",
-      "basis": "estimate",
-      "notes": "49.76 GB file against 9.6 GB VRAM plus 50 GB RAM budget; experts stream from RAM (~3.5 B active, decode bound by RAM bandwidth)"
+      "fits": "yes",
+      "variant": "GGUF IQ2_XS (GSQ-RCO 2.25 bpw)",
+      "basis": "measured",
+      "notes": "RTX 4070 Ti 12 GB + 32 GB RAM: 11.31 GB VRAM, 181/384 expert slots per layer, 19.5 GB pinned host memory, 115.7 tok/s E2E decode with history speculation, 2,103 tok/s 4K prefill; RX 9060 XT capped to 12 GB: 11.88 GB VRAM, 80.9 tok/s direct decode, 3,738 tok/s 4K prefill"
     },
     "pc-16gb": {
-      "fits": "marginal",
-      "variant": "bartowski GGUF Q4_K_M",
-      "basis": "estimate",
-      "notes": "49.76 GB file against 13.6 GB VRAM plus 50 GB RAM budget; experts stream from RAM (~3.5 B active, decode bound by RAM bandwidth)"
+      "fits": "yes",
+      "variant": "GGUF IQ2_XS (GSQ-RCO 2.25 bpw)",
+      "basis": "measured",
+      "notes": "RX 9060 XT 16 GB + 64 GB RAM: 13.15 GB VRAM, 19.2 GB pinned host memory, 82.3 tok/s direct E2E decode, 3,770 tok/s 4K prefill, 3,248 tok/s 16K prefill"
     },
     "pc-24gb": {
-      "fits": "marginal",
-      "variant": "bartowski GGUF Q4_K_M",
-      "basis": "estimate",
-      "notes": "49.76 GB file against 21.6 GB VRAM plus 82 GB RAM budget; experts stream from RAM (~3.5 B active, decode bound by RAM bandwidth)"
+      "fits": "yes",
+      "variant": "GGUF IQ2_XS (GSQ-RCO 2.25 bpw)",
+      "basis": "measured",
+      "notes": "RTX 4090 24 GB + 47 GB RAM: 21.66 GB VRAM, 384/384 experts resident, 309.9 tok/s E2E decode with history speculation, 4,867 tok/s 4K prefill, 4,377 tok/s 16K prefill"
     },
     "pc-32gb": {
-      "fits": "marginal",
-      "variant": "bartowski GGUF Q4_K_M",
-      "basis": "estimate",
-      "notes": "49.76 GB file against 29.6 GB VRAM plus 82 GB RAM budget; experts stream from RAM (~3.5 B active, decode bound by RAM bandwidth)"
+      "fits": "yes",
+      "variant": "GGUF IQ2_XS (GSQ-RCO 2.25 bpw)",
+      "basis": "measured",
+      "notes": "RTX 5090 32 GB: 21.66 GB VRAM, 384/384 experts resident, 197.0 tok/s E2E decode with history speculation, 5,376 tok/s 4K prefill, 4,762 tok/s 16K prefill"
     },
     "mac-16-24gb": {
       "fits": "no",
-      "variant": "bartowski GGUF Q4_K_M",
+      "variant": "GGUF IQ2_XS (GSQ-RCO 2.25 bpw)",
       "basis": "estimate",
-      "notes": "49.76 GB file against a GPU share of about 12 GB (KV cache not included)"
+      "notes": "21.34 GB file against a GPU share of about 12 GB (KV cache not included)"
     },
     "mac-32gb": {
-      "fits": "no",
-      "variant": "bartowski GGUF Q4_K_M",
-      "basis": "estimate",
-      "notes": "49.76 GB file against a GPU share of about 22 GB (KV cache not included)"
+      "fits": "yes",
+      "variant": "GGUF IQ2_XS (GSQ-RCO 2.25 bpw)",
+      "basis": "measured",
+      "notes": "Apple M1 Max 32 GB (--ctx 8192): 40.5 tok/s raw decode, 42.1 tok/s E2E decode, 299.8 tok/s 4K prefill, 270.3 tok/s 16K prefill (--ctx 20480)"
     },
     "mac-64gb+": {
       "fits": "yes",
-      "variant": "bartowski GGUF Q4_K_M",
+      "variant": "GGUF IQ2_XS (GSQ-RCO 2.25 bpw)",
       "basis": "estimate",
-      "notes": "49.76 GB file against a GPU share of about 52 GB (KV cache not included)"
+      "notes": "21.34 GB file against a GPU share of about 52 GB (KV cache not included)"
     }
   },
   "engine_support": {

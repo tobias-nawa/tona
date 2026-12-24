@@ -28,7 +28,7 @@ The setup verifies the maintainer's signature and every SHA-256 first, then:
 - downloads your chosen models, writes the API key and `~/.config/tona/tona.conf`;
 - links `tona` into `~/.local/bin`, offers to add that folder to `PATH` ([Finish](installer.md#finish)), and installs `~/Applications/tona.app` (available in Spotlight, Applications, and the Dock); launch from Spotlight or with `tona app`.
 
-`tona start` runs the server in the background (log `~/.local/state/tona/server.log`), `tona stop` stops it. Start at
+`tona start` runs the server in the background (log `~/.local/state/tona/server.log`), `tona stop` stops it. A crashed server is started again 30 s later, at most 3 starts in 10 minutes; after that `tona status` names the reason ([server-restart.md](../architecture/server-restart.md)). `tona stop` and the updater never restart it. Start at
 login is off unless you choose it in the setup or run `tona autostart on` (a LaunchAgent,
 `~/Library/LaunchAgents/com.tobiasnawa.tona.plist`; same log). `tona autostart off` removes the LaunchAgent plist without stopping a running server (use `tona stop` to stop it). `tona` updates as on Linux ([update.md](update.md)). `tona uninstall`
 removes Tona.
@@ -73,4 +73,5 @@ installer tests, no model ([backends/README.md](../backends/README.md#tiers)). T
 | Page-cache drop of mapped weights | `madvise`, `posix_fadvise` | `madvise` only |
 | Updater restart | `systemctl --user restart tona-server` | ends the `tona-server` of `server.pid`, starts `tona start --foreground` (`engine/update/script_service.cpp`) |
 | Server start | systemd user unit that runs `tona start --foreground` | `tona start --foreground` in the background; at login only with `tona autostart on` (LaunchAgent runs the same command) |
+| Restart after a crash | `Restart=on-failure`, 3 starts in 10 minutes, 30 s apart | the supervisor of `tona start --foreground`, same numbers ([server-restart.md](../architecture/server-restart.md)) |
 | `scripts/gpu-status.sh` tests | run | skipped |

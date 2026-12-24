@@ -47,11 +47,14 @@ private:
     DraftPass draft_;  // empty: the full model
 
     // State per sequence
-    std::vector<int32_t> tokens_;                         // for the n-grams
-    std::vector<std::vector<float>> ple_hist_;            // normalized PLE inputs, for the dilated conv
-    std::vector<std::vector<float>> dn_state_;            // per DeltaNet layer [V heads][v][k]
-    std::vector<std::vector<float>> dn_conv_;             // per DeltaNet layer [3][channels], oldest first
-    std::vector<std::vector<float>> kv_k_, kv_v_;         // per QSA layer [pos][KV heads x head dim]
+    std::vector<int32_t> tokens_;                  // for the n-grams
+    std::vector<std::vector<float>> ple_hist_;     // normalized PLE inputs, for the dilated conv
+    std::vector<std::vector<float>> dn_state_;     // per DeltaNet layer [V heads][v][k]
+    std::vector<std::vector<float>> dn_conv_;      // per DeltaNet layer [3][channels], oldest first
+    std::vector<std::vector<float>> kv_k_, kv_v_;  // per QSA layer [pos][KV heads x head dim]
+    // Per QSA layer of the last step: the k-th minus the (k+1)-th block score over the largest score, the margin
+    // that a rounding of the scores must stay below to leave the choice of blocks unchanged (only with a selection)
+    std::vector<std::pair<uint32_t, float>> index_gaps_;
     std::vector<std::vector<float>> idx_raw_, idx_pool_;  // per QSA layer [pos][idx_dim], [block][idx_dim]
 };
 

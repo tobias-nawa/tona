@@ -38,6 +38,8 @@ float situ(float g, float u, float beta, float lb);
 
 // Sigmoid scores, the top n_used of score + bias (ties to the lower index), weights score / (sum + eps) * scale
 Routing route_sigmoid_eps(const std::vector<float>& logits, const float* bias, int64_t n_used, float eps, float scale);
+// The weights of route_sigmoid_eps for a given set of experts (in that order)
+Routing route_forced(const std::vector<float>& logits, const std::vector<int>& experts, float eps, float scale);
 
 // One query token over the cached K and V [pos][n_head_kv x head_dim] for the positions first..last (inclusive).
 // The logit of head h at a distance dist is scale * q.k + bias[dist][h] - sink[h]; a zero logit joins the softmax

@@ -290,7 +290,8 @@ var extCategories = map[string]Category{
 	// Category 4: Audio
 	".wav": CategoryAudio, ".mp3": CategoryAudio, ".m4a": CategoryAudio,
 	".flac": CategoryAudio, ".ogg": CategoryAudio, ".oga": CategoryAudio,
-	".opus": CategoryAudio, ".webm": CategoryAudio,
+	".opus": CategoryAudio, ".webm": CategoryAudio, ".aac": CategoryAudio, ".aiff": CategoryAudio,
+	".aif": CategoryAudio, ".caf": CategoryAudio,
 	// Category 5: Read-only Archives (stored without extraction)
 	".zip": CategoryArchive, ".tar": CategoryArchive, ".tgz": CategoryArchive,
 	".gz": CategoryArchive, ".bz2": CategoryArchive, ".xz": CategoryArchive,
@@ -359,6 +360,10 @@ var extMimes = map[string]string{
 	".wav":      "audio/wav",
 	".mp3":      "audio/mpeg",
 	".m4a":      "audio/mp4",
+	".aac":      "audio/aac",
+	".aiff":     "audio/aiff",
+	".aif":      "audio/aiff",
+	".caf":      "audio/x-caf",
 	".flac":     "audio/flac",
 	".ogg":      "audio/ogg",
 	".oga":      "audio/ogg",

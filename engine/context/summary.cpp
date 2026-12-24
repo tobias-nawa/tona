@@ -3,7 +3,11 @@
 #include "context/summary.h"
 
 #include <algorithm>
+#include <cctype>
 #include <unordered_set>
+
+#include "context/agent_text.h"
+#include "context/ledger_guard.h"
 
 namespace tona::context {
 
@@ -90,6 +94,105 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
     if (!previous.empty()) user += "\nPrevious section: " + clip(previous, 220) + "\n";
     user += "\nSection transcript:\n" + body;
     return {{"system", kSystem, "", {}}, {"user", user, "", {}}};
+}
+
+std::vector<Message> summary_only_request(const std::vector<Message>& summary_request) {
+    std::vector<Message> out = summary_request;
+    if (!out.empty()) {
+        out.back().content +=
+            "\n\nAnswer with one JSON object that has only the key \"section_summary\": 1-2 factual sentences (<=" +
+            std::to_string(kSummaryWords) + " words). No other key.";
+    }
+    return out;
+}
+
+std::string user_language_sample(const std::vector<Message>& msgs) {
+    std::vector<std::string> users;
+    for (const auto& m : msgs) {
+        if (m.role != "user") continue;
+        std::string text;
+        bool gap = false;
+        for (const char c : without_enclosing_quotes(without_agent_reminders(m.content))) {
+            if (std::isspace(static_cast<unsigned char>(c)) != 0) {
+                gap = !text.empty();
+            } else {
+                if (gap) text += ' ';
+                gap = false;
+                text += c;
+            }
+        }
+        if (!text.empty()) users.push_back(clip(text, kSampleChars));
+    }
+    std::string out;
+    const size_t n = std::min(kSampleMessages, users.size());
+    for (size_t i = 0; i < n; i++) out += "- " + users[n == 1 ? 0 : i * (users.size() - 1) / (n - 1)] + "\n";
+    return out;
+}
+
+std::vector<Message> words_request(const std::vector<Message>& summary_request, const std::string& answer,
+                                   const std::string& user_sample) {
+    std::vector<Message> out = summary_request;
+    out.push_back({"assistant", answer, "", {}});
+    std::string ask =
+        "Now write the terms a person would type to find this section again without knowing its names: other names "
+        "for the same things, the general term, a plain description of what an identifier or setting does. Never "
+        "repeat a word of the section. Answer with one JSON object: \"" +
+        std::string(kWordsEn) + "\" holds up to " + std::to_string(kMaxDiffWordsPerList) +
+        " lower-case words or short phrases in English, \"" + kWordsUser + "\" holds up to " +
+        std::to_string(kMaxDiffWordsPerList) +
+        " in the language of the user's messages (below). No word may stand in both lists: if the user writes English, "
+        "the second list holds other English terms, the way that user would put it.";
+    if (!user_sample.empty()) ask += "\n\nHow the user writes in this session:\n" + user_sample;
+    out.push_back({"user", ask, "", {}});
+    return out;
+}
+
+std::string ledger_listing_for(const Ledger& ledger, std::string_view section_text, size_t room_tokens,
+                               const TokenCounter& count) {
+    std::vector<const LedgerItem*> active;
+    for (const auto& it : ledger.items()) {
+        if (it.status == LedgerStatus::Active) active.push_back(&it);
+    }
+    std::string out;
+    size_t used = 0;
+    for (const LedgerItem* it : order_by_fit(std::move(active), section_text, true)) {
+        std::string line = Ledger::listing_line(*it);
+        const size_t cost = count(line);
+        if (used + cost > room_tokens) continue;
+        used += cost;
+        out += line;
+    }
+    return out;
+}
+
+std::vector<Message> summary_request_in(const std::vector<Message>& section, const Ledger& ledger,
+                                        size_t transcript_chars, const std::string& previous, size_t n_ctx,
+                                        const TokenCounter& count) {
+    std::vector<Message> bare = summary_request(section, "", transcript_chars, previous);
+    size_t fixed = kSummaryAnswerTokens;
+    for (const auto& m : bare) fixed += message_tokens(m, count);
+    const size_t room = n_ctx > fixed ? n_ctx - fixed : 0;
+    std::string section_text;
+    for (const auto& m : section) section_text += transcript(m, 1500);
+    return summary_request(section, ledger_listing_for(ledger, section_text, room, count), transcript_chars, previous);
+}
+
+std::vector<std::pair<size_t, size_t>> section_chunks(const std::vector<Message>& section, size_t chunk_tokens,
+                                                      const TokenCounter& count) {
+    std::vector<std::pair<size_t, size_t>> out;
+    size_t first = 0;
+    size_t used = 0;
+    for (size_t i = 0; i < section.size(); i++) {
+        const size_t t = message_tokens(section[i], count);
+        if (chunk_tokens > 0 && i > first && used + t > chunk_tokens) {
+            out.emplace_back(first, i);
+            first = i;
+            used = 0;
+        }
+        used += t;
+    }
+    if (first < section.size()) out.emplace_back(first, section.size());
+    return out;
 }
 
 std::string artifact_trail(const std::vector<Message>& section) {

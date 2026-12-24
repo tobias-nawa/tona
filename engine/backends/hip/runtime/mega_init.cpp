@@ -220,6 +220,10 @@ void Mega::drop_page_cache(bool release_maps) {
 
 Mega::~Mega() {
     (void)hipDeviceSynchronize();
+    if (env::text("TONA_PREFETCH_STATS") && stats_.prefetch_waits > 0)
+        std::fprintf(stderr, "prefetch: %lld settle waits, %lld over 50 ms, %.1f ms mean, %lld experts copied\n",
+                     (long long)stats_.prefetch_waits, (long long)stats_.prefetch_slow_waits,
+                     1e3 * stats_.prefetch_wait_s / (double)stats_.prefetch_waits, (long long)stats_.prefetched);
     if (cur_slot_ != 0 && cur_slot_ < (int)seq_host_.size()) {
         swap_seq(seq_host_[cur_slot_]);
         swap_seq(seq_host_[0]);
@@ -346,6 +350,18 @@ void Mega::release_host() noexcept {
     free_host(dparams_host_), free_host(in2_host_), free_host(mparams_host_), free_host(mtp_in_host_);
 }
 
-backend::Info Mega::info() const { return {hip_arch_name(), vram_, pin_bytes_, kv_bytes_, kv_host_, slots_}; }
+backend::Info Mega::info() const {
+    const int64_t fast = kv_split_.planned() ? kv_split_.fast_ctx(max_ctx_) : (kv_host_ ? 0 : -1);
+    backend::Info i;  // every field by name: a field added to Info cannot shift another one
+    i.name = hip_arch_name();
+    i.vram_bytes = vram_;
+    i.pinned_bytes = pin_bytes_;
+    i.kv_bytes = kv_bytes_;
+    i.kv_host = kv_host_;
+    i.expert_slots = slots_;
+    i.kv_format = kv_format_;
+    i.kv_fast_ctx = fast;
+    return i;
+}
 
 }  // namespace tona::gpu

@@ -487,3 +487,11 @@ def test_execute_fixed_rounds_runs_all_max_rounds():
         data = {"rounds": [], "discarded": []}
         ab.execute(args, ab.plan_from(args), measure, data, {})
         assert len(data["rounds"]) == want
+
+
+def test_a_busy_gpu_stops_ab_before_it_starts_a_server(tmp_path, monkeypatch):
+    """The check itself is tested in test_gpu_queue.py with fake readings; here only that ab.py honors its answer."""
+    monkeypatch.setattr("gpu_queue.wait_for_free_gpu", lambda *_a, **_k: False)
+    with pytest.raises(SystemExit) as stop, ab.GpuLock(str(tmp_path / "gpu.lock"), True):
+        pytest.fail("the body must not run")
+    assert stop.value.code == 75

@@ -112,9 +112,9 @@ std::vector<Seg> test_segs(const PickRow& r) {
     for (size_t i = 0; i < r.ranked->tests.size(); ++i) {
         const LangTest& t = r.ranked->tests[i];
         // The mark carries the meaning without color
-        segs.push_back({std::format("{} {}%{}", t.label, t.pct, t.far ? " ✗" : ""), t.far      ? Role::Bad
-                                                                                    : t.chosen ? Role::Ok
-                                                                                               : Role::Dim});
+        segs.push_back({std::format("{} {}%{}", t.label, t.pct, t.distant ? " ✗" : ""), t.distant  ? Role::Bad
+                                                                                        : t.chosen ? Role::Ok
+                                                                                                   : Role::Dim});
         if (i + 1 < r.ranked->tests.size()) segs.push_back({" · ", Role::Dim});
     }
     return segs;

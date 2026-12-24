@@ -51,8 +51,7 @@ Pass::Pass(Device& dev, Weights& w, const Kolibri1Model& m, int64_t max_ctx, int
     // Sparse indexer scratch and split-K decode attention scratch
     q_route_ = dev.floats(ceil_div((uint64_t)cap_ * n_route_ * KOLIBRI_NVFP4_HEAD_BYTES, 4));
     pool_mask_ = dev.floats(ceil_div((uint64_t)cap_ * max_blk_, 4));
-    score_batch_ =
-        kolibri_score_batch((uint64_t)max_ctx_, (uint32_t)cap_, (uint64_t)[dev.dev() recommendedMaxWorkingSetSize]);
+    score_batch_ = kolibri_score_batch((uint64_t)max_ctx_, (uint32_t)cap_, [dev.dev() recommendedMaxWorkingSetSize]);
     scores_ = dev.floats((uint64_t)score_batch_ * (uint64_t)max_ctx_);
     cells_ = dev.floats((uint64_t)cap_ * max_cells_);
     n_cells_ = dev.floats((uint64_t)cap_);

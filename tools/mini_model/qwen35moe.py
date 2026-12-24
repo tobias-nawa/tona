@@ -35,6 +35,7 @@ class Shape:
     n_used: int = 8
     expert_ff: int = 256
     shexp_ff: int = 256
+    fused: bool = False  # Ornith keeps qkv, gate, beta and alpha apart (tensors.deltanet)
     name: str = "Mini Ornith (random weights)"
     size_label: str = "mini"
 

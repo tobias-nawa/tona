@@ -2,19 +2,28 @@
 // SPDX-License-Identifier: MIT
 // CUDA Backend implementation of tona::backend::Backend for qwen4exp (Coder IQ1_M + external mtp-q8_0).
 #include <algorithm>
+#include <cstdio>
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_env.h"
+#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_prefill.h"
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
+#include "backends/cuda/refusal.h"
+#include "backends/cuda/start_outside_dev.h"
+#include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "models/model_registry.h"
 
 namespace tona::cuda {
 
@@ -52,32 +61,68 @@ OffloadLimits q4_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
 class Q4CudaBackend final : public backend::Backend {
 public:
     Q4CudaBackend(const Qwen4ExpModel& m, const backend::CreateOptions& o)
-        : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        : dev_(init_device_for_kv()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) q4_unsupported("the DFlash drafter");
         const int seqs = q4_seqs_from_env();
-        const Q4SeqLayout sl = compute_q4_seq_layout(m.hp());
-        const OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
+        const KvPlanOptions kv_opt =
+            kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen4Exp).kv_formats);
+        const Q4SeqLayout sl = compute_q4_seq_layout(m.hp(), kv_opt.int8);
+        OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
+        const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
+        apply_outside(lim, okey);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
-        const OffloadPlan op = plan_q4_offload_vram(m.plan(), m.hp(), sl, lim, mtp_wb);
+        const KvShape shape{
+            static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
+        const OffloadPlan op = plan_lowering_ctx(
+            lim,
+            [&](const OffloadLimits& l) {
+                return plan_kv_split<OffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
+                    return plan_q4_offload_vram(m.plan(), m.hp(), sl, h, mtp_wb);
+                });
+            },
+            [](const OffloadPlan& p) { return p.dense_fits; });
+        note_lowered_ctx("CUDA qwen4exp", o.max_ctx, lim.max_ctx, seqs);
+        max_ctx_ = op.max_ctx;
+        log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
         if (!op.dense_fits) {
-            throw std::runtime_error("CUDA qwen4exp: dense weights + KV require " +
-                                     std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
-                                     std::to_string(op.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
+            throw std::runtime_error(
+                cuda_refusal_text("Qwen 4", op.fixed_vram_bytes, op.usable_vram_bytes, lim.reserve_vram, dev_));
         }
+        VramStepper vs{"qwen4exp", dev_.free_vram};
+        const auto get_free = [] {
+            size_t f = 0, t = 0;
+            cudaMemGetInfo(&f, &t);
+            return f;
+        };
         w_ = std::make_unique<Q4Weights>(m, o.mtp, op);
-        run_ = std::make_unique<Q4Runner>(dev_, *w_, m, max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr);
+        vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
+        run_ = std::make_unique<Q4Runner>(
+            dev_, *w_, m,
+            Q4RunnerLimits{max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr, op.kv_hot, sl.kv_row8 > 0});
+        vs.step(get_free, "runner", run_->allocated_bytes(), dev_round_loss().load());
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream(),
                                                     Q4PfPlan{op.ring_depth, op.ring_experts, op.sweep_chunks});
         }
+        vs.step(get_free, "prefill", pf_ ? pf_->allocated_bytes() : 0, dev_round_loss().load());
         vram_tick_.init(dev_);
         pass_costs_ = cuda_pass_costs_qwen4exp(w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
-        info_.pinned_bytes = w_->pinned_bytes();
-        info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent + static_cast<size_t>(max_ctx_) * sl.kv_row() +
-                                                      sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim));
+        info_.pinned_bytes = w_->pinned_bytes() + run_->kv_cold_bytes();
+        info_.kv_bytes = static_cast<size_t>(seqs) *
+                         (3 * sl.recurrent + static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row() +
+                          sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim));
         info_.expert_slots = w_->slots_per_layer();
+        info_.kv_format = sl.kv_row8 > 0 ? "int8" : "F16";
+        info_.kv_fast_ctx = kv_fast_ctx_of(op);
+        size_t free_after = 0, total_after = 0;
+        cudaMemGetInfo(&free_after, &total_after);
+        const VramAudit au{"qwen4exp",        dev_.free_vram,          free_after,
+                           w_->total_bytes(), run_->allocated_bytes(), pf_ ? pf_->allocated_bytes() : 0,
+                           info_.kv_bytes,    info_.kv_bytes};
+        std::fprintf(stderr, "%s\n", vram_audit_text(op, lim.reserve_vram, au).c_str());
+        record_outside(okey, lim, au);
     }
 
     backend::Info info() const override { return info_; }
@@ -106,12 +151,15 @@ public:
             if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA qwen4exp: context length exceeded");
             if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
             run_->invalidate_pass_window(s);
-            pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine()}, run_->stream());
+            pf_->run(
+                {s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine(), &prefill_abort()},
+                run_->stream());
             sync_stats();
             return;
         }
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i += backend::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(backend::BMAX, n - i);
             const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
             for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
@@ -137,6 +185,14 @@ public:
     const std::vector<int32_t>& snap_tokens() const override { return run_->cur().snap_tokens; }
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_->at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_->stash(s); }
+    // The file through a small buffer: K0, V0, K1, V1, ... of the QSA layers as stash() lays them out; the pooled
+    // index rows are in the head
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return run_->stash_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override { run_->stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        return run_->stash_kv_rows(plane, row0, rows, scratch);
+    }
     size_t stash_bytes() const override { return run_->stash_bytes(); }
     void unstash(const backend::HostSnap& s) override { run_->unstash(s); }
     bool snap_fits(const backend::HostSnap& s) const override { return run_->snap_fits(s); }

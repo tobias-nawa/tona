@@ -112,6 +112,7 @@ struct MegaPrefillData {
     const float *pf_ple_nk_ = nullptr, *pf_ple_nq_ = nullptr, *pf_ple_nc_ = nullptr, *pf_ple_conv_ = nullptr;
     float* pf_ple_hist_ = nullptr;
     int64_t kv_row_ = 0, sstride_ = 0;
+    const char* kv_format_ = "";  // what the cache stores, set next to kv_row_ by the model's buffers (Info::kv_format)
     int dswa_ = 0;
     int pf_chunk_ = 0;
     uint8_t* pf_arena_ = nullptr;

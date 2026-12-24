@@ -120,9 +120,9 @@ public:
     }
 
 private:
-    static constexpr uint32_t OUT = 0xFFFFFFFF;
+    static constexpr uint32_t kOut = 0xFFFFFFFF;
 
-    uint32_t cpt(size_t p) const { return p < end_ ? cpts_[p] : OUT; }
+    uint32_t cpt(size_t p) const { return p < end_ ? cpts_[p] : kOut; }
     uint16_t flags(size_t p) const { return p < end_ ? cpt_flags(cpts_[p]) : 0; }
     // llama.cpp uses unicode_tolower; for the letters compared here that only changes ASCII
     static uint32_t lower(uint32_t c) { return (c >= 'A' && c <= 'Z') ? c + 32 : c; }
@@ -184,7 +184,7 @@ private:
             n_ws++;
         }
         if (last_rn > 0) return emit(last_rn), true;
-        if (n_ws > 1 && cpt(pos_ + n_ws) != OUT) return emit(pos_ + n_ws - 1), true;
+        if (n_ws > 1 && cpt(pos_ + n_ws) != kOut) return emit(pos_ + n_ws - 1), true;
         if (n_ws > 0) return emit(pos_ + n_ws), true;
         return false;
     }

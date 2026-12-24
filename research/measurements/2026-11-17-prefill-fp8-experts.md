@@ -306,3 +306,5 @@ quiet_check warning: the desktop holds VRAM, as in all runs of this night).
 - **Decode "gain" is a text effect:** the deterministic texts differ between A and B (the arms are not bit-exact, SHA 6eda... against 7d29... at 130K), the expert
   cache counters differ (73,593/9,057 against 75,097/8,854 at 130K), and decode rate follows the generated text (the MTP drafter accepts more or fewer tokens);
   the same effect was seen on 11-11 for the dense fp8 (decode -9.8 % / +8.3 % with a code path that does not touch decode). No decode claim.
+
+> Note (#1637): `bench/needle` was changed after this was measured (neutral wording, one independent request per question, larger token limits, outcomes counted apart). Needle hit rates in this file are not comparable with runs of the changed test; the numbers above are unchanged.

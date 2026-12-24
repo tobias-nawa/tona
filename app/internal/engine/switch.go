@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -64,11 +63,7 @@ func (c *Client) SwitchModel(ctx context.Context, model string, force bool) erro
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		var op *net.OpError
-		if errors.As(err, &op) && op.Op == "dial" {
-			return ErrNotRunning
-		}
-		return err
+		return c.classify(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted {
@@ -100,11 +95,7 @@ func (c *Client) YieldGPU(ctx context.Context) error {
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		var op *net.OpError
-		if errors.As(err, &op) && op.Op == "dial" {
-			return ErrNotRunning
-		}
-		return err
+		return c.classify(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted {

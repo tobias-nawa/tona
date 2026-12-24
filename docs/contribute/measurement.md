@@ -119,6 +119,9 @@ Every plan carries a size block before the run is queued, also for generation ru
    matters and the spread (for example: a mean with sd *s* over *n* samples has an interval of about ±2*s*/√*n*; zero
    failures in *n* trials bound the rate below 3/*n*).
 3. **Cost:** GPU or machine time of that size.
+4. **Stop rule:** what ends the run early, checked about every minute by the script or its watcher: the proof is there,
+   the proof can no longer come, or the first error. A run does not go on to its planned size after its question is
+   answered.
 
 Rules:
 
@@ -127,6 +130,45 @@ Rules:
 - A size larger than the arithmetic needs is cut, or the plan names the reason.
 - Who queues or reviews a run checks the size block, including runs planned by someone else or by an agent; a number
   is not passed on unchecked.
+
+## First-request warm-up
+
+HIP warms the server up after the load (`server/warm_up.h`); CUDA and Metal do not, because nobody has measured whether
+their first request pays a one-time start. Same build in both arms, warm-up off against on, with no discarded request
+in between, so the first request of every start is the measured one:
+
+```sh
+scripts/ab.py --a engine --b engine --a-env TONA_WARMUP=0 --b-env TONA_WARMUP=1 \
+    --workload server --targets 2000:200 --start-warmup off --round-warmup off --no-warmup \
+    --primary prefill --margin 2 --expect 'prefill:+0..+25%' --expect 'decode:-1..+1%' \
+    --expect-source 'first request against later requests on HIP, 2026-12-01-coder-prefill-states.md' \
+    --why-size 'one 2K prompt per start shows the cold start of the first request; 200 tokens check decode'
+```
+
+Run it on the backend's own hardware and its recommended model (`--model`). If B prefills faster than A beyond the 2% margin, the backend pays a start: add its registry name to `kWarmUpBackends` in
+`engine/server/warm_up_text.cpp`, and a model of the backend alone can instead return true from
+`Backend::needs_warm_up()`. If the arms are equal, record that in the measurement file and leave the list as it is.
+
+## Document reading on arm64 (NEON GEMM)
+
+MinerU's vision encoder and the CPU audio models run `gemm_f16_blocked` / `gemm_f32_blocked`. On arm64 they use the NEON
+kernels in `engine/cpu/ops/gemm_neon.cpp`, which keep the summation order of the AVX2 and AVX-512 kernels. Metal does
+not serve these models, so a Mac reads documents on the CPU. Bit identity first, then speed, on the Mac:
+
+```sh
+ctest --test-dir work/build/engine -R "gemm_neon|gemm_dot|audio_ops" --output-on-failure
+```
+
+Speed is seconds per page of one run of `bench/ocr/run.py` over the same page set, before (a build of `main`) and after
+(this branch), 3 runs each, alternating, with the machine quiet (`tools/quiet_check.py` before and after). Prefill and
+decode rates do not apply: the unit is wall seconds per page, split into vision encoder and text decode if the run
+prints them.
+
+| Criterion | Rule |
+|---|---|
+| Pass | transcripts byte-identical between the builds, and seconds per page lower by more than the spread of the 3 runs |
+| Expected | ceiling about 0.8 TFLOPS fp32 NEON on 8 performance cores of an M1 Max (Firestorm core about 102 GFLOPS); the scalar path is far below it, so several times faster is plausible and unmeasured |
+| Drop | any transcript differs (bit identity broken), or no gain beyond the spread after the cause is measured (tile sizes `kMr`, `kNr`, `kBlockBytes`) |
 
 ## Before a gain is dropped
 
@@ -144,6 +186,17 @@ all four steps, done in this order and recorded in the measurement file:
 
 The plan's keep threshold decides only after these steps. Who reviews a change checks that a dropped gain has its drop
 record; a drop without one is sent back.
+
+## Lookback sessions
+
+The computed tokens of an agent session follow the number of steps the agent takes, so two runs with the same settings
+differ by 30% or more. Compare `scripts/lookback_excess.py` per run directory (server log plus `dump/*.json` of the
+requests): `excess` is what was computed again beyond the new client text (`excess_client` after the client's own
+compaction, `excess_engine` after our batches), and `ttft_per_req` is the seconds to the first token per request.
+`refused` counts requests the server refused (prompt longer than the window; their dumps are left out, paired by size
+and time, and the script stops when that pairing is not unique), `summaries`, `summary_gen` and `summary_gen_s` are the
+client's own compaction requests and the tokens and seconds they generated, and `busy_s` is the prefill plus generation
+seconds of the session. Report n runs per arm.
 
 ## Scale run
 

@@ -21,7 +21,7 @@ double sum(const Dist& d) {
     return s;
 }
 
-bool near(double a, double b, double tol = 1e-9) { return std::fabs(a - b) <= tol; }
+bool close_to(double a, double b, double tol = 1e-9) { return std::fabs(a - b) <= tol; }
 
 Sampling smp(float t, int top_k = 0, float top_p = 1) {
     Sampling s;
@@ -34,23 +34,23 @@ void test_softmax_order_and_window() {
     const Dist d = tona::server::make_dist(lg, 5, smp(1.0f));
     // The token 30 * T below the maximum drops out; equal logits keep the lower token first
     EXPECT(d.tok.size() == 4 && d.tok[0] == 1 && d.tok[1] == 4 && d.tok[2] == 2 && d.tok[3] == 0);
-    EXPECT(near(sum(d), 1.0));
+    EXPECT(close_to(sum(d), 1.0));
     const double z = 2 * std::exp(0.0) + std::exp(-1.0) + std::exp(-2.0);
-    EXPECT(near(d.p[0], 1 / z) && near(d.p[2], std::exp(-1.0) / z));
-    EXPECT(near(d.prob(2), d.p[2]) && d.prob(3) == 0 && d.prob(99) == 0);
+    EXPECT(close_to(d.p[0], 1 / z) && close_to(d.p[2], std::exp(-1.0) / z));
+    EXPECT(close_to(d.prob(2), d.p[2]) && d.prob(3) == 0 && d.prob(99) == 0);
 }
 
 void test_temperature() {
     const float lg[3] = {3.0f, 2.0f, 1.0f};
     const Dist hot = tona::server::make_dist(lg, 3, smp(5.0f)), cold = tona::server::make_dist(lg, 3, smp(0.1f));
     EXPECT(cold.p[0] > 0.999 && hot.p[0] < 0.5);
-    EXPECT(near(sum(hot), 1.0) && near(sum(cold), 1.0));
+    EXPECT(close_to(sum(hot), 1.0) && close_to(sum(cold), 1.0));
 }
 
 void test_top_k_and_top_p() {
     const float lg[4] = {3.0f, 2.0f, 1.0f, 0.0f};
     const Dist k = tona::server::make_dist(lg, 4, smp(1.0f, 2));
-    EXPECT(k.tok.size() == 2 && k.tok[0] == 0 && k.tok[1] == 1 && near(sum(k), 1.0));
+    EXPECT(k.tok.size() == 2 && k.tok[0] == 0 && k.tok[1] == 1 && close_to(sum(k), 1.0));
     EXPECT(tona::server::make_dist(lg, 4, smp(1.0f, 10)).tok.size() == 4);  // top_k above the vocabulary
     const Dist full = tona::server::make_dist(lg, 4, smp(1.0f));
     // top_p keeps the smallest prefix reaching the mass, at least one token
@@ -58,9 +58,9 @@ void test_top_k_and_top_p() {
     double acc = 0;
     size_t n = 0;
     while (acc < 0.8) acc += full.p[n++];
-    EXPECT(p.tok.size() == n && near(sum(p), 1.0));
+    EXPECT(p.tok.size() == n && close_to(sum(p), 1.0));
     const Dist one = tona::server::make_dist(lg, 4, smp(1.0f, 0, 0.01f));
-    EXPECT(one.tok.size() == 1 && near(one.p[0], 1.0));
+    EXPECT(one.tok.size() == 1 && close_to(one.p[0], 1.0));
 }
 
 void test_rows_and_argmax() {
@@ -81,7 +81,8 @@ void test_sample_follows_the_distribution() {
     int n[3] = {0, 0, 0};
     constexpr int N = 20000;
     for (int i = 0; i < N; i++) n[tona::server::sample(d, rng)]++;
-    EXPECT(near(n[0] / (double)N, 0.6, 0.02) && near(n[1] / (double)N, 0.3, 0.02) && near(n[2] / (double)N, 0.1, 0.02));
+    EXPECT(close_to(n[0] / (double)N, 0.6, 0.02) && close_to(n[1] / (double)N, 0.3, 0.02) &&
+           close_to(n[2] / (double)N, 0.1, 0.02));
     std::mt19937_64 a(5), b(5);
     EXPECT(tona::server::sample(d, a) == tona::server::sample(d, b));  // same seed, same token
 }
@@ -145,10 +146,10 @@ void test_nucleus_walk_distribution_identity() {
     }
     double expected_acc = 0.0;
     for (int t = 0; t < 6; t++) {
-        EXPECT(near(counts[t] / (double)N, D.prob(t), 0.015));
+        EXPECT(close_to(counts[t] / (double)N, D.prob(t), 0.015));
         expected_acc += std::min(D.prob(t), Q_ref.prob(t));
     }
-    EXPECT(near(accepted / (double)N, expected_acc, 0.015));
+    EXPECT(close_to(accepted / (double)N, expected_acc, 0.015));
     EXPECT(expected_acc > D.prob(cand[0]) + 0.25);
 }
 
@@ -177,11 +178,11 @@ void test_nucleus_walk_watermark_and_branch() {
     };
     const int r = tona::server::pick_cand_sampled(cand, sc, 3, ctx);
     EXPECT(r == 1 && seen_after == 20 && ctx.branched);
-    EXPECT(probs.size() == 1 && near(probs[0], raw.p[0], 1e-6) && probs[0] > 0.5f);
-    EXPECT(qd.size() == 1 && near(qd[0].prob(20), 1.0) && near(qd[0].prob(10), 0.0));
+    EXPECT(probs.size() == 1 && close_to(probs[0], raw.p[0], 1e-6) && probs[0] > 0.5f);
+    EXPECT(qd.size() == 1 && close_to(qd[0].prob(20), 1.0) && close_to(qd[0].prob(10), 0.0));
     // Subsequent slot after a branch point discounts the peak mass by 0.5 for parallel-drafter width planning
     (void)tona::server::pick_cand_sampled(cand, sc, 3, ctx);
-    EXPECT(probs.size() == 2 && near(probs[1], 0.5 * raw.p[0], 1e-6));
+    EXPECT(probs.size() == 2 && close_to(probs[1], 0.5 * raw.p[0], 1e-6));
 }
 
 }  // namespace

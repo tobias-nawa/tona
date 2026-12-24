@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <format>
 
+#include "models/inkling/kv_format.h"
+
 namespace tona {
 
 uint32_t Inkling2Hparams::layer_of_visit(uint32_t v) const {
@@ -300,6 +302,8 @@ void Inkling2LoopModel::fingerprint(Hasher& h) const {
     h.value(hp_.loop_start);
     h.value(hp_.loop_end);
     h.value(hp_.loop_count);
+    // A saved KV state is only valid in the format that wrote it (F16 or int8 rows)
+    inkling::hash_kv_format(h, hp_, inkling::kv_format_for(hp_));
 }
 
 std::string Inkling2LoopModel::describe() const {

@@ -20,9 +20,16 @@ namespace kern {
 struct MatvecArgs;
 }
 
+// How the KV cache is held: the cells of every attention layer in VRAM (the rest in pinned RAM) and the row format
+struct NhKvOptions {
+    int64_t hot = INT64_MAX;
+    bool int8 = false;  // int8 rows (models/kv_int8.h) instead of F16 tensors
+};
+
 class NhRunner {
 public:
-    NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs);
+    NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs,
+             const NhKvOptions& kv = {});
 
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void commit(int m);
@@ -32,6 +39,9 @@ public:
     void save_state();
     void load_state();
     void stash(backend::HostSnap& out) const;
+    void stash_head(backend::HostSnap& out) const;
+    std::vector<size_t> stash_plane_bytes() const;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const;
     size_t stash_bytes() const;
     void unstash(const backend::HostSnap& in);
     bool snap_fits(const backend::HostSnap& in) const;
@@ -48,6 +58,12 @@ public:
     const NhSeqState& cur() const { return slots_[cur_slot_]; }
     const NhSeqState& at(int s) const { return slots_[s]; }
     const NhSeqLayout& layout() const { return layout_; }
+    // Pinned host memory of the cold cells of all sequences
+    size_t kv_cold_bytes() const {
+        size_t n = 0;
+        for (const NhSeqState& s : slots_) n += kv_cold_total(s.kv_k_cold, s.kv_v_cold);
+        return n;
+    }
     size_t allocated_bytes() const { return alloc_bytes_; }
     int64_t router_nans() const { return nan_rows_; }
     bool nan_reported() const { return nan_reported_; }

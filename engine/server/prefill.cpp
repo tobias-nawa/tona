@@ -3,6 +3,7 @@
 // Prompt processing: pick the best source to continue from, compute the rest, create intermediate checkpoints
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +15,9 @@
 #include "base/nan_guard.h"
 #include "base/stall.h"
 #include "core/image_rows.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
+#include "server/cache/disk_load.h"
 #include "server/cache/image_tags.h"
 #include "server/generator.h"
 #include "server/run_split.h"
@@ -92,6 +96,26 @@ bool use_layer_yield(const backend::Backend& be, bool has_yield, bool has_abort,
 // (SlicePlan): whole kernel chunks, so the chunks are those of one call and the tokens do not change. When the backend
 // supports layer-boundary yielding and no fixed slice or warm-up abort is active, the full stretch enters one call so
 // layered prefill keeps full chunk size while yielding between layers.
+namespace {
+
+// One slice through the backend. A warm-up's abort inside it returns false with the tokens of the chunks the backend
+// finished in `done`; a request's abort goes up to the engine, which closes it as cancelled.
+bool prefill_slice(backend::Backend& b, const int32_t* ids, size_t k, bool warm, size_t& done) {
+    const int64_t p0 = b.pos();
+    try {
+        b.prefill(ids, (int)k);
+        done = k;
+        return true;
+    } catch (const backend::PrefillAborted&) {
+        // A backend that reset the slot lost the warm-up's earlier tokens too: the engine recovers it
+        if (!warm || b.pos() < p0) throw;
+        done = (size_t)(b.pos() - p0);
+        return false;
+    }
+}
+
+}  // namespace
+
 size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
     const bool slice_tokens = (yield_ || abort_) && !use_layer_yield(backend_, (bool)yield_, (bool)abort_, pf_slice_);
     static const bool dbg = tona::env::flag("TONA_PF_DEBUG");
@@ -101,11 +125,17 @@ size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
                             : std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
     };
     const ScopedPrefillYield yield_guard(backend_, yield_, slice_budget_ms_, pf_slice_ > 0, slice_clock_);
+    // A warm-up also stops inside a slice; a request's own abort is set by the engine around the whole prefill
+    const backend::ScopedPrefillAbort abort_guard(backend_, abort_);
     size_t i = 0;
     while (i < m) {
         const size_t k = slice_tokens ? plan.next(m - i) : (m - i);
         const double t0 = now_ms();
-        backend_.prefill(ids + i, (int)k);
+        size_t done = 0;
+        if (!prefill_slice(backend_, ids + i, k, (bool)abort_, done)) {
+            i += done, aborted_ = true;
+            break;
+        }
         const double took = now_ms() - t0;
         plan.done(k, took);
         ckpt_policy_.observe_prefill(k, took * 1e-3);
@@ -193,6 +223,19 @@ Generator::Source Generator::find_source(const std::vector<int32_t>& prompt) con
     return src;
 }
 
+namespace {
+
+// Where the next Lookback batch changes the prompt: the state up to there is the longest one that batch can reuse.
+// Only where it saves at least a tail's worth of recompute and clear of the other checkpoints (0: none).
+size_t hint_checkpoint(size_t hint, size_t best_len, size_t prompt_size, std::array<size_t, 2> others, size_t gap) {
+    constexpr size_t margin = 16;  // tokens at the seam can be merged differently
+    const auto apart = [&](size_t other) { return other == 0 || hint + gap <= other || other + gap <= hint; };
+    const bool usable = hint > margin && hint + margin < prompt_size && hint >= best_len + gap;
+    return usable && apart(others[0]) && apart(others[1]) ? hint - margin : 0;
+}
+
+}  // namespace
+
 // Two kinds of intermediate checkpoint besides the one at the start of the last message.
 // Fixed end behind growing content (the auto-mode reviewer: rules, action log, then the same question; new actions
 // come before the question): if the prompt deviates from a stashed one only far behind what can be reused, the rest
@@ -202,7 +245,8 @@ Generator::Source Generator::find_source(const std::vector<int32_t>& prompt) con
 // Fork: a long common start with another conversation and separate ways afterwards (Claude Code in another project:
 // same system prompt up to the working directory; a reset conversation). A checkpoint there saves the next new
 // conversation its start, also across a restart (SSD).
-Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>& prompt, size_t best_len) const {
+Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>& prompt, size_t best_len,
+                                                      size_t hint) const {
     size_t lcp = 0, tail = 0;
     auto consider = [&](const std::vector<int32_t>& t) {
         const size_t n = std::min(t.size(), prompt.size());
@@ -220,20 +264,43 @@ Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>
         plan.tail = prompt.size() - tail - margin;
     if (slots_ >= 2 && lcp >= best_len + th.fork_min && lcp > margin) plan.fork = lcp - margin;
     if (plan.tail && plan.fork + th.tail_min > plan.tail) plan.tail = 0;  // same place: the one at the fork stays
+    if (slots_ >= 2) plan.hint = hint_checkpoint(hint, best_len, prompt.size(), {plan.fork, plan.tail}, th.tail_min);
     return plan;
 }
 
-// A checkpoint from the SSD, if it matches longer than everything in RAM: take it in as a stashed conversation
+// A checkpoint from the SSD, if it matches longer than everything in RAM: taken in as a stashed conversation, or, for a
+// file that does not fit into free RAM and a backend that accepts it, mapped and restored from the file (pick 3)
 void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source& src, PrefillInfo& info) {
     const std::optional<OnDisk> od = disk_writer_.find_best(prompt, src.len, want_images_);
     if (!od) return;
+    const LoadMode mode = load_mode(ckpt_policy_, *od, src.len, backend_.stash_in_pieces());
+    if (mode == LoadMode::Refuse) return;
+    const auto ts = Clock::now();
+    const backend::SnapLayout layout = backend_.snap_layout();
+    const CheckpointExpect want{fingerprint_,           od->tokens, m_.dims().vocab,
+                                backend_.state_bytes(), &layout,    &od->images};
+    if (mode == LoadMode::Mapped) {
+        std::string why;
+        src.mapped = read_checkpoint_mapped(od->path, want, mapped_owned_budget(), why);
+        if (!src.mapped || !backend_.snap_fits(src.mapped->snap)) {
+            // never silent: a matching file that is not used says why, with the numbers
+            fprintf(stderr, "Checkpoint of %zu tokens on the SSD not restored: %s (file %.0f MB)\n", od->tokens.size(),
+                    src.mapped ? "the slot cannot take its state" : why.c_str(),
+                    static_cast<double>(disk_file_bytes(od->path)) / 1e6);
+            return src.mapped.reset();
+        }
+        src.pick = 3, src.len = od->tokens.size(), info.disk_ms = ms_since(ts);
+        return;
+    }
     const ScopedKeep keep_guard(keep_);
     if (src.pick == 2) keep_ = stash_[src.stash].used;
-    const auto ts = Clock::now();
     make_room_for(od->tokens, static_cast<double>(backend_.stash_bytes()));
     backend::HostSnap raw;
     std::vector<float> logits;
-    if (disk_read(*od, raw, logits)) {
+    const auto tr = Clock::now();
+    const bool read_ok = disk_read(*od, raw, logits);
+    if (read_ok) ckpt_policy_.observe_disk(static_cast<double>(disk_file_bytes(od->path)), ms_since(tr) * 1e-3, true);
+    if (read_ok) {
         Stashed got;
         got.snap = dedup_insert(std::move(raw), stash_peers(), backend_.snap_layout(), fingerprint_);
         got.logits = std::move(logits);
@@ -260,11 +327,14 @@ size_t Generator::restore_source(const Source& src, PrefillInfo& info) {
     size_t from = 0;
     try {
         from = restore_chosen(src, info);
+        chat.commit(backend_.slot(), src.pick <= 1);  // after the stash of the old conversation inside restore_chosen
     } catch (const backend::CopyStalled& e) {
         fprintf(stderr, "Restore failed: %s; the prompt is computed from the start\n", e.what());
         keep_ = 0;
         info.slot = -1;
+        slot_rewinds(backend_.slot());
         backend_.reset();  // the stalled copy has ended (CopyStalled is thrown only then), so this cannot hang on it
+        chat.commit(backend_.slot(), false);
     }
     // Whatever was restored is a verified prefix of the prompt: from here the slot holds the prompt's images
     slot_images() = want_images_;
@@ -274,24 +344,30 @@ size_t Generator::restore_source(const Source& src, PrefillInfo& info) {
 size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
     if (src.pick == 0) return backend_.tokens().size();
     if (src.pick == 1) {
+        slot_rewinds(backend_.slot());
         backend_.load_state();  // end of the previous prompt
         return backend_.tokens().size();
     }
     const auto ts = Clock::now();
+    if (src.pick == 3) return restore_mapped(src, info);
     if (src.pick == 2) {
         // The chosen entry stays stashed (checkpoints are needed again); marked as used last, so trim_stash evicts it
         // last
         const ScopedKeep keep_guard(keep_);
         keep_ = stash_[src.stash].used = ++clock_;  // mark: stash_current moves and deletes entries
         stash_[src.stash].hits++;
-        stash_current();
+        keep_current();
+        info.keep_ms = ms_since(ts);  // the conversation that left the slot, not part of fetching this one
+        const auto fetch = Clock::now();
         const auto it = std::find_if(stash_.begin(), stash_.end(), [&](const Stashed& s) { return s.used == keep_; });
         if (it == stash_.end()) {
             keep_ = 0;
             info.slot = -1;
+            slot_rewinds(backend_.slot());
             backend_.reset();
             return 0;
         }
+        slot_rewinds(backend_.slot());
         if (it->snap.shared()) {
             const backend::HostSnap full = materialize_snap(it->snap, backend_.snap_layout());
             backend_.unstash(full);
@@ -302,24 +378,22 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         keep_ = 0;
         trim_stash();
         info.slot = 1;
-        info.swap_ms = ms_since(ts);
+        info.swap_ms = ms_since(fetch);
+        info.replayed = backend_.unstash_replays();
         return backend_.tokens().size();
     }
-    stash_current();
+    keep_current();
     trim_stash();
     info.swap_ms = ms_since(ts);
     info.slot = -1;
+    slot_rewinds(backend_.slot());
     if (backend_.pos() > 0 || backend_.has_state()) backend_.reset();
     return 0;
 }
 
-// Start of the last message: the second-to-last <|im_start|> (the last one opens the answer); 0: none
+// Start of the last message before the answer (MessageSeams: the openers of the format); 0: none
 size_t Generator::last_message_start(const std::vector<int32_t>& prompt, size_t from) const {
-    if (im_start_ < 0 || slots_ < 2) return 0;
-    int seen = 0;
-    for (size_t i = prompt.size(); i-- > from;)
-        if (prompt[i] == im_start_ && ++seen == 2) return i;
-    return 0;
+    return slots_ < 2 ? 0 : seams_.last_message_start(prompt, from);
 }
 
 size_t Generator::save_seam(const std::vector<int32_t>& prompt) const {
@@ -333,16 +407,15 @@ size_t Generator::save_seam(const std::vector<int32_t>& prompt) const {
 // Computes the prompt up to `at`, stashes a checkpoint there and returns the new `from`. All of it goes through the
 // prefill, as in a cold run of the whole prompt, so a hit on the checkpoint computes the same bits as that run.
 // The state has no logits: it continues longer prompts only
-size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, bool tail,
+size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, CkKind kind,
                                 PrefillInfo& info) {
     run_prompt(prompt.data() + from, at - from, false);
+    slot_rewinds(backend_.slot(), true);
     backend_.save_state();
     snap_logits().clear();
     const auto ts = Clock::now();
-    stash_current(true, tail);
-    if (!tail)  // the one before the fixed end moves with every request, it does not go to the SSD
-        for (const Stashed& e : stash_)
-            if (e.ckpt && e.tokens().size() == at) disk_write(e);
+    stash_current(true, kind == CkKind::tail, kind == CkKind::hint);
+    if (kind == CkKind::fork) ckpt_to_disk(at);  // the ones that move with every request do not go to the SSD
     trim_stash();
     info.swap_ms += ms_since(ts);
     info.ckpt = at;
@@ -354,22 +427,23 @@ size_t Generator::write_checkpoints(const std::vector<int32_t>& prompt, size_t f
                                     PrefillInfo& info) {
     struct Ck {
         size_t at, min;
-        bool tail;
+        CkKind kind;
     };
     const CheckpointThresholds th = checkpoint_thresholds();
-    std::array<Ck, 3> cks{{{plan.fork, th.fork_min, false},
-                           {last_message_start(prompt, from), th.last_msg_min, false},
-                           {plan.tail, th.tail_min, true}}};
+    std::array<Ck, 4> cks{{{plan.fork, th.fork_min, CkKind::fork},
+                           {last_message_start(prompt, from), th.last_msg_floor(from == 0), CkKind::fork},
+                           {plan.hint, th.tail_min, CkKind::hint},
+                           {plan.tail, th.tail_min, CkKind::tail}}};
     std::sort(cks.begin(), cks.end(), [](const Ck& a, const Ck& b) { return a.at < b.at; });
     for (const Ck& c : cks)
         if (c.at && c.at >= from + c.min) {
-            from = checkpoint_at(prompt, from, c.at, c.tail, info);
-            if (c.tail) info.tail = true;
+            from = checkpoint_at(prompt, from, c.at, c.kind, info);
+            if (c.kind == CkKind::tail) info.tail = true;
         }
     return from;
 }
 
-PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt) {
+PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt, size_t hint) {
     tona::nan::new_epoch();  // a request: every NaN site may report once more
     const auto t0 = Clock::now();
     if ((int64_t)prompt.size() >= max_ctx_)
@@ -378,12 +452,12 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt) {
     if (pending() && dfl_) backend_.draft(pending(), nullptr, 0), pending() = 0;
     auto secs = [&] { return std::chrono::duration<double>(Clock::now() - t0).count(); };
     Source src = find_source(prompt);
-    const CheckpointPlan plan = plan_checkpoints(prompt, src.len);
+    const CheckpointPlan plan = plan_checkpoints(prompt, src.len, hint);
     PrefillInfo info;
     load_disk_checkpoint(prompt, src, info);
     // Behind a checkpoint the rest stays in the prefill however short it is: a cold run of the whole prompt prefilled
     // it
-    const bool after_ckpt = src.pick == 2 && stash_[src.stash].ckpt;
+    const bool after_ckpt = src.pick == 3 || (src.pick == 2 && stash_[src.stash].ckpt);
     size_t from = restore_source(src, info);
     info.reused = from;
     if (from == prompt.size()) {  // same prompt again: nothing to compute
@@ -397,6 +471,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt) {
     if (seam > 0) {
         if (written < seam) {
             run_prompt(prompt.data() + written, seam - written, false, true);
+            slot_rewinds(backend_.slot(), true);
             backend_.save_state();
             snap_logits().clear();
         }
@@ -404,6 +479,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt) {
         run_prompt(prompt.data() + tail_from, prompt.size() - tail_from, true, true);
     } else {
         run_prompt(prompt.data() + written, prompt.size() - written, true, after_ckpt || written > from);
+        slot_rewinds(backend_.slot(), true);
         backend_.save_state();
         snap_logits() = last_logits_;
     }

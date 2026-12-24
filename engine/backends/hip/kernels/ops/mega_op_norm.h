@@ -17,6 +17,8 @@ __device__ __noinline__ void op_bcast_norm(const MegaOp& op, const Ctx& c) {
     const float* w = (const float*)op.p[3];
     int8_t* q = (int8_t*)op.p[4];
     Q8Meta* meta = (Q8Meta*)op.p[5];
+    int8_t* q2 = (int8_t*)op.p[6];  // second int8 plane (null: one plane)
+    Q8Meta* meta2 = (Q8Meta*)op.p[7];
     const int hc = op.i[0], d = op.i[1];
     const int64_t n = (int64_t)hc * d;
     for (int b = 0; b < c.nb; b++) {
@@ -29,7 +31,9 @@ __device__ __noinline__ void op_bcast_norm(const MegaOp& op, const Ctx& c) {
             R[b * n + j] = v;
             const float o = v * scale * w[j];
             xn[b * n + j] = o;
-            if (q) wave_q8(o, j, q + b * n, meta + b * n / 32);
+            if (q)
+                wave_q8x2(o, j, q + b * n, meta + b * n / 32, q2 ? q2 + b * n : nullptr,
+                          q2 ? meta2 + b * n / 32 : nullptr);
         }
     }
 }
@@ -90,6 +94,8 @@ struct CombineOperands {
     int8_t* q;
     Q8Meta* meta;
     int hc, d;
+    int8_t* q2;  // second int8 plane next to q (null: one plane)
+    Q8Meta* meta2;
 };
 
 // Values of the first element of this thread (R, y and the norm gain), requested before the coefficients and the norm
@@ -124,7 +130,7 @@ __device__ __forceinline__ void combine_apply(const CombineOperands& a, const Co
         if (a.w) {
             const float o = v * lds.scale[k] * (pre ? f.w : a.w[j]);
             a.xn[t] = o;
-            if (a.q) wave_q8(o, t, a.q, a.meta);
+            if (a.q) wave_q8x2(o, t, a.q, a.meta, a.q2, a.meta2);
         }
     }
 }
@@ -139,7 +145,9 @@ __device__ __noinline__ void op_combine_norm(const MegaOp& op, const Ctx& c) {
                             (int8_t*)op.p[6],
                             (Q8Meta*)op.p[7],
                             op.i[0],
-                            op.i[1]};
+                            op.i[1],
+                            (int8_t*)op.p[8],
+                            (Q8Meta*)op.p[9]};
     const float* inject = (const float*)op.p[2];
     const int hc = a.hc, d = a.d;
     const CombineLds lds{c.sm, c.sm + 32, c.sm + 64};

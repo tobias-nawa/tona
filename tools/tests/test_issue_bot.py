@@ -210,3 +210,26 @@ def test_main_check_and_sweep_in_dry_run(tmp_path, capsys):
     assert "#7: add_label" in capsys.readouterr().out
     sweep = ["sweep", *common, "--timeline", str(tmp_path / "timeline.json"), "--now", "2026-12-31T12:00:00Z"]
     assert bot.main(sweep) == 0
+
+
+MODEL = (
+    "### Model and release\n\nA model\n\n### Purpose and tasks\n\nCoding\n\n### Licence\n\nMIT\n\n"
+    "### Size and formats\n\n8B\n\n### Why better than the current offer for that task\n\nIt is\n\n"
+    "### Who builds it in\n\nNot sure\n\n{platforms}### AI use\n\n"
+    "- [x] I verified the facts and links in this proposal myself; they are not pasted from an AI tool unchecked.\n"
+)
+
+
+def test_model_template_has_an_optional_platforms_field():
+    model = next(t for t in TEMPLATES if t["title"] == "Model: ")
+    fields = {f["label"]: f["required"] for f in model["fields"]}
+    assert fields["Platforms you can build and test, and where you want help"] is False
+
+
+def test_model_proposal_with_and_without_platforms_gets_nothing():
+    labels = ("model",)
+    old = issue(MODEL.format(platforms=""), labels=labels, title="Model: X")
+    heading = "### Platforms you can build and test, and where you want help"
+    new_body = MODEL.format(platforms=f"{heading}\n\n_No response_\n\n")
+    assert bot.check_plan(old, [], TEMPLATES) == []
+    assert bot.check_plan(issue(new_body, labels=labels, title="Model: X"), [], TEMPLATES) == []

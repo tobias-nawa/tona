@@ -24,6 +24,11 @@ set(TONA_AUDIO_MODEL_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/nemotron_diar/aosc.cpp)
 
 add_library(tona_audio_models ${TONA_AUDIO_MODEL_SOURCES})
+if(MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64)$")
+    # AVX2 + FMA kernels of the diarizer encoder (cpu/x86_isa.h); the Linux build has the same baseline (x86-64-v3)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/nemotron_diar/encoder_cpu.cpp PROPERTIES COMPILE_OPTIONS
+        "/arch:AVX2;/fp:precise")
+endif()
 target_include_directories(tona_audio_models PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_audio_models PUBLIC tona_cpu_ops tona_cpu tona_model)
 

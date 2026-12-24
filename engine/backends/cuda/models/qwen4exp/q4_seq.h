@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_cold.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/offload.h"
@@ -33,8 +35,13 @@ struct Q4SeqState {
     Q4Recurrent live;
     Q4Recurrent backup;
     Q4Recurrent saved;
-    std::vector<DevBuf> kv_k;  // per QSA layer: [max_ctx, n_head_kv, head_dim] F16
+    std::vector<DevBuf> kv_k;  // per QSA layer: [min(max_ctx, kv_hot), n_head_kv, head_dim] F16
     std::vector<DevBuf> kv_v;
+    std::vector<PinnedBuf> kv_k_cold;  // the cells from kv_hot on, mapped pinned host memory (kv_plan.h)
+    std::vector<PinnedBuf> kv_v_cold;
+    int kv_row8 = 0;  // bytes of an int8 row of one layer (models/kv_int8.h), 0: F16 tensors; fixed by the layout
+    int kv_row8_of(uint32_t) const { return kv_row8; }
+    int64_t kv_hot = INT64_MAX;
     std::vector<DevBuf> idx_pool;  // per QSA layer: [max_blocks, idx_dim] F32
     int64_t pos = 0;
     std::vector<int32_t> tokens;
@@ -74,6 +81,9 @@ Q4Scratch alloc_q4_scratch(const Hparams& h, const Q4ScratchCfg& cfg, cudaStream
 Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, cudaStream_t st);
 void clear_q4_seq(Q4SeqState& s, cudaStream_t st);
 void copy_q4_recurrent(const Q4Recurrent& from, Q4Recurrent& to, cudaStream_t st);
+std::vector<KvPlane> q4_kv_planes(const Q4SeqState& s, const Q4SeqLayout& l);
+void stash_q4_seq_head(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, backend::HostSnap& out,
+                       cudaStream_t st);
 void stash_q4_seq(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, backend::HostSnap& out, cudaStream_t st);
 void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
                     cudaStream_t st);

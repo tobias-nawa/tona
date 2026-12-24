@@ -129,6 +129,21 @@ void write_trace(std::ofstream& out, size_t pos, const tona::ref::Trace& tr) {
     }
 }
 
+// Oracles that fill the MoE parts: the routed plus shared output of each block as "ffn_out-<layer>" (llama.cpp's cb
+// name) and the chosen experts as "experts-<layer>"
+void note_moe(tona::ref::Trace& tr) {
+    for (size_t l = 0; l < tr.moe_routed.size() && l < tr.moe_shared.size(); l++) {
+        std::vector<float> y(tr.moe_routed[l].size());
+        for (size_t j = 0; j < y.size(); j++) y[j] = tr.moe_routed[l][j] + tr.moe_shared[l][j];
+        tr.named.emplace_back("ffn_out-" + std::to_string(l), std::move(y));
+    }
+    for (size_t l = 0; l < tr.router_gap.size(); l++)
+        tr.named.emplace_back("router_gap-" + std::to_string(l), std::vector<float>{tr.router_gap[l]});
+    for (size_t l = 0; l < tr.experts.size(); l++)
+        tr.named.emplace_back("experts-" + std::to_string(l),
+                              std::vector<float>(tr.experts[l].begin(), tr.experts[l].end()));
+}
+
 void run_oracle(const tona::ModelBase& model, const Options& o, const std::vector<int32_t>& ids, Dump& dump) {
     const auto fw = tona::ref::make_oracle(model);
     std::ofstream trace_out;
@@ -136,7 +151,9 @@ void run_oracle(const tona::ModelBase& model, const Options& o, const std::vecto
     for (size_t i = 0; i < ids.size(); i++) {
         tona::ref::Trace tr;
         tr.want_named = o.trace_pos.contains(i);
+        tr.want_moe = tr.want_named;
         const std::vector<float> lg = fw->step(ids[i], tr.want_named ? &tr : nullptr);
+        if (tr.want_named) note_moe(tr);
         if (tr.want_named) write_trace(trace_out, i, tr);
         dump.row(i, lg.data());
         if ((i + 1) % 16 == 0) std::fprintf(stderr, "%zu/%zu\n", i + 1, ids.size());

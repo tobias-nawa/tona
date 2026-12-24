@@ -24,6 +24,7 @@
 #include "core/describe.h"
 #include "core/exit_codes.h"
 #include "core/flow.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/port.h"
@@ -32,6 +33,7 @@
 #include "core/space.h"
 #include "core/unit.h"
 #include "port_guard.h"
+#include "sized_file.h"
 
 using namespace tona::install;
 
@@ -60,9 +62,9 @@ void test_hardware_class() {
     const HwMatch ref = match_hw_class(ref_pc(62.2, 16)), ram32 = match_hw_class(ref_pc(31.0, 16));
     expect(ref.exact && ref.cls == kClass, "64 GB / 16 GB PC is the measured class");
     expect(ram32.exact && ram32.cls == "pc-16gb-vram-32gb-ram", "32 GB / 16 GB PC matches pc-16gb-vram-32gb-ram");
-    const HwMatch pc12 = match_hw_class(ref_pc(30, 12)), small = match_hw_class(ref_pc(16, 8));
+    const HwMatch pc12 = match_hw_class(ref_pc(30, 12)), tiny = match_hw_class(ref_pc(16, 8));
     expect(pc12.exact && pc12.cls == "pc-12gb-vram-32gb-ram", "12 GB / 32 GB PC matches pc-12gb-vram-32gb-ram");
-    expect(!small.exact && small.cls.empty() && !small.no_gpu, "unclassed 8 GB / 16 GB PC does not fall back");
+    expect(!tiny.exact && tiny.cls.empty() && !tiny.no_gpu, "unclassed 8 GB / 16 GB PC does not fall back");
     expect(default_selection(pc12.budget).models == StrVec{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"}, "PC 12/30");
 }
 
@@ -111,8 +113,8 @@ void test_mac_class() {
         const HwMatch m = match_hw_class(mac_hw(ram, "Apple M1 Max"));
         expect(m.exact && m.cls == cls, "a Mac gets the class of its memory");
     }
-    const HwMatch small = match_hw_class(mac_hw(16, "Apple M2"));
-    expect(!small.exact && small.cls.empty() && !small.no_gpu, "16 GB Mac does not fall back to mac-32gb");
+    const HwMatch tiny = match_hw_class(mac_hw(16, "Apple M2"));
+    expect(!tiny.exact && tiny.cls.empty() && !tiny.no_gpu, "16 GB Mac does not fall back to mac-32gb");
     expect(match_hw_class(ref_pc(128, 16)).cls == kClass, "a PC never gets a Mac class");
     const Selection sel32 = default_selection("mac-32gb");
     expect(sel32.tasks == StrVec{"coding", "knowledge"} &&
@@ -134,11 +136,14 @@ void test_continuous_hw_fit() {
     };
     const StrVec i_only{"inkling-2-mini-iq3_s"};
     const StrVec io{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"}, iq{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"};
-    for (double v : {8.0, 12.0}) check(ref_pc(16, v), i_only, "PC 8-12/16");
+    for (double v : {4.0, 8.0, 12.0}) check(ref_pc(16, v), v < 5 ? StrVec{} : i_only, "PC 4-12/16 (4: below experts)");
     check(ref_pc(24.0, 16), io, "PC 16/24");
     check(ref_pc(32.0, 16), iq, "PC 16/32");
     for (double v : {16.0, 24.0, 32.0}) check(ref_pc(64, v), iq, "PC 64 GB");
-    for (double r : {16.0, 24.0}) check(mac_hw(r, "Apple M3"), i_only, "Mac 16-24");
+    // the engine's planner gives Inkling no position on 16 GB (the pool holds less than its weights), so the 16 GB Mac
+    // gets the knowledge model that fits; 24 GB holds Inkling
+    check(mac_hw(16.0, "Apple M3"), StrVec{"ministral-3-14b"}, "Mac 16");
+    check(mac_hw(24.0, "Apple M3"), i_only, "Mac 24");
     for (double r : {32.0, 36.0}) check(mac_hw(r, "Apple M3 Max"), io, "Mac 32-36");
     for (double r : {48.0, 64.0, 96.0}) check(mac_hw(r, "Apple M3 Max"), iq, "Mac 48-96");
     for (double r : {32.0, 64.0})
@@ -335,7 +340,7 @@ void test_room() {
     expect(p.size() == 3 && p[1].ram_total == 64 && p[1].tona == 40 && p[1].programs == 20 && p[1].system == 4,
            "balanced on 64 GB: Tona 40, programs 20, system 4");
     expect(p[0].tona < p[1].tona && p[1].tona < p[2].tona, "work first keeps more for the user than Tona first");
-    expect(p[0].tona >= 31.6, "Tona keeps enough to pin all experts at 64 GB");
+    expect(p[0].tona >= model_memory_of("coder-iq1_m").pin_all_gb(), "Tona keeps enough to pin all experts at 64 GB");
     expect(room_plan(h, true, Priority::Balanced, 14.5).programs == kServerProgramsGb, "server programs");
     expect(room_plan(ref_pc(8, 16), false, Priority::Work, 14.5).tona >= kMinTonaGb, "never below the minimum");
     Settings s;
@@ -379,18 +384,7 @@ void present_files_body() {
         const CatalogEntry* e = find_entry(id);
         for (const ModelFile& f : e->files) {
             std::filesystem::create_directories(dir / id);
-            const std::filesystem::path p = dir / id / f.name();
-            std::ofstream(p).close();
-#ifdef _WIN32
-            // Mark sparse on NTFS so resize_file to ~55 GB allocates zero disk clusters
-            HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (h != INVALID_HANDLE_VALUE) {
-                DWORD bytes = 0;
-                DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &bytes, nullptr);
-                CloseHandle(h);
-            }
-#endif
-            std::filesystem::resize_file(p, f.size);  // sparse: no disk used
+            tona::test::make_sized_file(dir / id / f.name(), f.size);  // sparse: no disk used
         }
     }
     const LoadSplit all = model_split("coder-iq1_m", dir.string());
@@ -456,9 +450,10 @@ void test_config_round_trip() {
 }
 
 void test_dynamic_kv_plan_and_unit_priority() {
-    // 4 agents with 5 GB KV headroom and 15 KB/pos: static fits 64K (3.9 GB), dynamic stepped fits 256K (4.6 GB)
+    // 4 agents with 5 GB KV headroom and 15 KB/pos: static fits 81K (83,333 positions each, rounded down to a K),
+    // dynamic stepped fits the top (256K, 4.6 GB)
     const ContextBudget static_b{40.0, 35.0, 15000.0, 4, false}, dyn_b{40.0, 35.0, 15000.0, 4, true};
-    expect(plan_context(static_b) == 65536 && plan_context(dyn_b) == 262144, "static 64K vs dynamic 256K");
+    expect(plan_context(static_b) == 81 * kContextGrain && plan_context(dyn_b) == 262144, "static 81K vs dynamic 256K");
     expect(kv_budget_bytes(dyn_b, 262144) < kv_budget_bytes(static_b, 262144), "dynamic budget is smaller");
 
     Settings s = apply_selection({}, default_selection(kClass));

@@ -346,9 +346,9 @@ void test_vram_limit_note() {
     const std::string busy_text = in::vram_limit_note(&g, 3.0, 8.0);
     EXPECT(busy_text.starts_with(in::kBusyCardPrefix));
     EXPECT(busy_text.contains("(12.0 GB of 15 GB used)"));
-    in::Gpu small;
-    small.vram_total = static_cast<int64_t>(6e9), small.vram_used = static_cast<int64_t>(1e9);
-    EXPECT(in::vram_limit_note(&small, 4.0, 8.0).starts_with("VRAM limit 4.0 GB too small"));
+    in::Gpu tiny;
+    tiny.vram_total = static_cast<int64_t>(6e9), tiny.vram_used = static_cast<int64_t>(1e9);
+    EXPECT(in::vram_limit_note(&tiny, 4.0, 8.0).starts_with("VRAM limit 4.0 GB too small"));
     EXPECT(in::vram_limit_note(nullptr, 4.0, 8.0).starts_with("VRAM limit"));
     // the dry-run says it too: the plan of a busy card carries the sentence as an error
     in::Hardware busy = linux_amd_pc(32.0, 16);

@@ -18,6 +18,7 @@ struct Kolibri1Profile {
     static constexpr Q6Layout q6 = L;
     static constexpr ExtraQuants quants = X;
     static constexpr int max_experts = MEGA_MAX_EXPERTS_WIDE;
+    static_assert(mailbox_matches_profile(max_experts, ArchId::Kolibri1, 1), "host mailbox width of Kolibri 1.1");
     static constexpr bool bypass = (X == ExtraQuants::kKolibri);
 
     template <int NB>

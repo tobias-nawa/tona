@@ -4,14 +4,14 @@
 
 #include <cmath>
 
-#ifdef TONA_CPU_OPS_DOT_AVX512
+#ifdef TONA_CPU_OPS_EXP_AVX512
 #include "cpu/ops/gemm_dot_avx512.h"
 #endif
 
 namespace tona::cpu::ops {
 
 void exp_inplace(float* x, int64_t n) {
-#ifdef TONA_CPU_OPS_DOT_AVX512
+#ifdef TONA_CPU_OPS_EXP_AVX512
     if (detail::dot_avx512_available()) {
         detail::exp_avx512(x, n);
         return;

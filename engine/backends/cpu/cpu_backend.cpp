@@ -41,6 +41,7 @@ public:
         if (o.drafter || !o.feat_layers.empty())
             throw std::runtime_error("cpu backend: the DFlash drafter is not supported");
         if (o.mtp) throw std::runtime_error("cpu backend: the MTP head is not supported");
+        vocab_ = m.dims().vocab;  // the rows the server reads: an oracle may return padded rows (Inkling)
         slots_.resize((size_t)seqs_from_env());
         for (Slot& s : slots_) s.oracle = ref::make_oracle(m);
         if (const int64_t native = slots_[0].oracle->max_ctx(); native > 0 && max_ctx_ > native) max_ctx_ = native;
@@ -79,11 +80,11 @@ public:
         Slot& s = cur();
         if (nll) nll->assign(n > 1 ? (size_t)n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i++) {
+            throw_if_prefill_aborted();  // the tokens done are in s.tokens
             const std::vector<float> lg = s.oracle->step(tokens[i]);
-            vocab_ = lg.size();
             s.tokens.push_back(tokens[i]);
             if (nll && i + 1 < n) (*nll)[(size_t)i] = (float)neg_log_p(lg.data(), vocab_, tokens[i + 1]);
-            if (i + 1 == n) logits_.assign(lg.begin(), lg.end());
+            if (i + 1 == n) logits_.assign(lg.begin(), lg.begin() + (std::ptrdiff_t)std::min(lg.size(), vocab_));
         }
     }
     int prefill_chunk() const override { return 0; }
@@ -129,6 +130,7 @@ public:
         s.tokens = in.tokens;
         s.save = capture(s);
     }
+    bool unstash_replays() const override { return true; }
     bool snap_fits(const HostSnap& s) const override {
         return s.commit == 0 && s.parity == 0 && snap_pos_ok(s, max_ctx_) && s.state.empty() && s.kv.empty();
     }
@@ -195,8 +197,7 @@ private:
         logits_.clear();
         for (int i = 0; i < nb; i++) {
             const std::vector<float> lg = s.oracle->step(tokens[i]);
-            vocab_ = lg.size();
-            logits_.insert(logits_.end(), lg.begin(), lg.end());
+            logits_.insert(logits_.end(), lg.begin(), lg.begin() + (std::ptrdiff_t)std::min(lg.size(), vocab_));
         }
         s.pass.assign(tokens, tokens + nb);
         return logits_.data();

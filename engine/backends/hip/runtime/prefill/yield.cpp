@@ -142,7 +142,21 @@ void PrefillRun::restore_layer_state(bool save_feat, bool is_pinned) {
     }
 }
 
+// The stop predicate said stop after layer l of a layered group. pos_ and tokens_ still show the group's start but the
+// recurrent state of the slot is part-way: the slot is reset (the server resets a cancelled request's slot anyway).
+void PrefillRun::abort_after_layer() {
+    prefill_sequence(M.m_).end_chunk(*this);
+    stop_layer_loader();
+    if (job_.pause_emb) (*job_.pause_emb)();
+    HIPCHECK(hipStreamSynchronize(st));
+    if (M.pf_cs_) HIPCHECK(hipStreamSynchronize(M.pf_cs_));
+    M.pf_return_loans();
+    M.reset();
+    throw backend::PrefillAborted();
+}
+
 bool PrefillRun::try_yield_after_layer(uint32_t l, bool done) {
+    if (layered && done && M.prefill_abort_requested()) abort_after_layer();
     if (!layered || !done || !job_.yield_state || !job_.yield_state->enabled()) return false;
     const uint32_t nblocks = M.moe_.n_blocks();
     if (l < 1 || l + 1 >= nblocks) return false;

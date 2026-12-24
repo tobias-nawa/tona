@@ -50,6 +50,7 @@ Layout layout_of(const Qwen35Hparams& h, bool kv_fp16) {
         l.recurrent += ((uint64_t)h.dn_v_heads * 128 * 128 + (uint64_t)(h.dn_conv - 1) * ch) * 4;
     }
     l.kv = (uint64_t)h.n_head_kv * h.head_dim * (kv_fp16 ? 2 : 4);
+    l.kv_format = kv_fp16 ? "F16" : "F32";
     return l;
 }
 
@@ -293,7 +294,10 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     dev_.touch();
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     Slot& s = cur();
-    for (int at = 0; at < n; at += chunk_) prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
+    for (int at = 0; at < n; at += chunk_) {
+        if (aborted()) throw backend::PrefillAborted();  // between chunks nothing is in flight
+        prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
+    }
 }
 
 void Runner::copy(const Recurrent& from, Recurrent& to) {
@@ -350,6 +354,26 @@ void Runner::stash(backend::HostSnap& out) const {
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
 }
 
+// What stash() fills except the KV rows: the pieces of the file path read those where they lie
+void Runner::stash_head(backend::HostSnap& out) const {
+    const Slot& s = cur();
+    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+    out.state.resize(layout_.recurrent + 4);
+    uint8_t* p = out.state.data();
+    for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
+    std::memset(p, 0, 4);
+    out.kv.clear(), out.pool.clear();
+    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+// Row `row0` of plane `plane` of the save point: plane 2i is K and 2i + 1 is V of attention layer i, as in stash().
+// K and V below snap_pos do not change while later passes append behind it (the caller reads between passes).
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
+    const Slot& s = cur();
+    const Buf& b = plane % 2 == 0 ? s.st.kv_k[plane / 2] : s.st.kv_v[plane / 2];
+    return static_cast<const uint8_t*>(b.b.contents) + row0 * layout_.kv;
+}
+
 size_t Runner::stash_bytes() const {
     const Slot& s = cur();
     return s.snap ? backend::snap_total_bytes(layout_.recurrent + 4, s.snap_pos * layout_.kv_row(), 0) : 0;
@@ -357,7 +381,7 @@ size_t Runner::stash_bytes() const {
 
 bool Runner::snap_fits(const backend::HostSnap& in) const {
     return in.commit == 0 && in.parity == 0 && backend::snap_pos_ok(in, max_ctx_) &&
-           in.state.size() == layout_.recurrent + 4 && in.kv.size() == (size_t)in.pos * layout_.kv_row() &&
+           in.state.size() == layout_.recurrent + 4 && in.kv_size() == (size_t)in.pos * layout_.kv_row() &&
            in.pool.empty();
 }
 
@@ -368,7 +392,7 @@ void Runner::unstash(const backend::HostSnap& in) {
     const uint8_t* p = in.state.data();
     for (const Buf& b : buffers(s.st.saved)) std::memcpy(b.b.contents, p, b.b.length), p += b.b.length;
     const uint64_t kvb = in.pos * layout_.kv;
-    const uint8_t* k = in.kv.data();
+    const uint8_t* k = in.kv_data();
     for (uint32_t i = 0; i < layout_.n_attn; i++) {
         std::memcpy(s.st.kv_k[i].b.contents, k, kvb), k += kvb;
         std::memcpy(s.st.kv_v[i].b.contents, k, kvb), k += kvb;

@@ -11,16 +11,23 @@
 
 namespace tona::cuda {
 
+// The V tensor has the size of the K tensor unless v_* says otherwise: the int8 cache keeps K and V in one row of the K
+// tensor and gives V no bytes
+inline constexpr size_t kKvSameAsK = static_cast<size_t>(-1);
+
 struct KvGrowSpec {
     size_t n_layers = 0;
     int64_t new_cap = 0;
     size_t new_bytes = 0;
     size_t copy_bytes = 0;
+    size_t v_new_bytes = kKvSameAsK;
+    size_t v_copy_bytes = kKvSameAsK;
 };
 
 struct KvShrinkSpec {
     int64_t init_cap = 0;
     size_t init_bytes = 0;
+    size_t v_init_bytes = kKvSameAsK;
 };
 
 namespace detail {
@@ -44,7 +51,9 @@ void grow_kv_layers(std::vector<Buf>& kv_k, std::vector<Buf>& kv_v, int64_t& kv_
                     AllocFn&& alloc_fn, CopySyncFn&& copy_sync_fn) {
     for (size_t i = 0; i < spec.n_layers; ++i) {
         detail::replace_kv_buf(kv_k[i], spec.new_bytes, spec.copy_bytes, alloc_fn, copy_sync_fn, true);
-        detail::replace_kv_buf(kv_v[i], spec.new_bytes, spec.copy_bytes, alloc_fn, copy_sync_fn, false);
+        detail::replace_kv_buf(kv_v[i], spec.v_new_bytes == kKvSameAsK ? spec.new_bytes : spec.v_new_bytes,
+                               spec.v_copy_bytes == kKvSameAsK ? spec.copy_bytes : spec.v_copy_bytes, alloc_fn,
+                               copy_sync_fn, false);
     }
     kv_cap = spec.new_cap;
 }
@@ -56,9 +65,10 @@ bool shrink_kv_layers(std::vector<Buf>& kv_k, std::vector<Buf>& kv_v, int64_t& k
                       AllocFn&& alloc_fn) {
     const size_t n = kv_k.size();
     if (n == 0 || kv_v.size() != n) return false;
+    const size_t v_init = spec.v_init_bytes == kKvSameAsK ? spec.init_bytes : spec.v_init_bytes;
     bool need = (kv_cap != spec.init_cap);
     for (size_t i = 0; !need && i < n; ++i) {
-        if (kv_k[i].bytes() != spec.init_bytes || kv_v[i].bytes() != spec.init_bytes) need = true;
+        if (kv_k[i].bytes() != spec.init_bytes || kv_v[i].bytes() != v_init) need = true;
     }
     if (!need) return false;
     for (size_t i = 0; i < n; ++i) {
@@ -68,7 +78,7 @@ bool shrink_kv_layers(std::vector<Buf>& kv_k, std::vector<Buf>& kv_v, int64_t& k
     kv_cap = 0;
     for (size_t i = 0; i < n; ++i) {
         kv_k[i] = alloc_fn(spec.init_bytes);
-        kv_v[i] = alloc_fn(spec.init_bytes);
+        kv_v[i] = alloc_fn(v_init);
     }
     kv_cap = spec.init_cap;
     return true;

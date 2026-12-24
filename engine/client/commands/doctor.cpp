@@ -125,7 +125,7 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
     // A server that answers has started: an old error line at the end of a quiet log is not its state
     if (f.port_state != PortState::Ours && f.running_port == 0) f.last_error = last_start_error(env);
     apply_hw_facts(h, f);
-    f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;
+    f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = static_cast<double>(s.vram_limit) * s.vram_gb;  // 0: no limit
     apply_plan_facts(h, s, f);
     f.key_path = resolve_local_api_key_file(env);
     f.key_needed = !f.key_path.empty();
@@ -233,7 +233,9 @@ std::vector<Check> state_checks(const Facts& f) {
     std::vector<Check> out;
     const char* port_word = f.port_state == PortState::Free   ? "free"
                             : f.port_state == PortState::Ours ? "ours"
-                                                              : "busy";
+                            : f.port_state == PortState::Silent
+                                ? "accepts connections, no answer yet (a busy Tona server, or another program)"
+                                : "busy";
     if (f.running_port > 0) {
         out.push_back(check("port", false, std::format("{} saved, the server still runs on {}", f.port, f.running_port),
                             "tona restart"));

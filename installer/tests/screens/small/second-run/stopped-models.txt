@@ -2,9 +2,9 @@ Set up tona                                                    tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────
 You chose  Spoken: English
       Knowledge                                    Download                Speed
-▸ [x] Ornith 1.5 35B                  Recommended   21.7 GB           ~126 tok/s
+▸ [x] Ornith 1.5 35B                  Recommended   21.7 GB           ~127 tok/s
   [ ] Inkling 2 Mini                                11.9 GB            ~74 tok/s
-  [ ] Bienenelfe 1.1                                21.3 GB            ~82 tok/s
+  [ ] Bienenelfe 1.1                                21.3 GB            ~83 tok/s
   [ ] Nemotron 3.5 Bolt 74B                         23.0 GB            ~90 tok/s
   [ ] Qwen4 35B                                     34.9 GB            ~95 tok/s
   [ ] Ministral 3 14B                                8.2 GB            ~34 tok/s

@@ -20,6 +20,7 @@ struct Stats {
                 0;  // experts computed by the CPU (counted per pass and layer); refilled; dropped (TONA_MISS_DROP)
     double cpu_s = 0, fill_s = 0;                                     // CPU: compute experts; read for refilling
     int64_t prefetched = 0, prefetch_used = 0, prefetch_checked = 0;  // prefetched; of those used; checked
+    int64_t prefetch_waits = 0, prefetch_slow_waits = 0;              // settle waits; of those over 50 ms
     double prefetch_wait_s = 0;                                       // CPU: wait for prefetching
     int64_t mtp_passes = 0, mtp_stale = 0;  // MTP passes; entries without a known h (computed with 0)
     int64_t mtp_dyn = 0;                    // rows loaded into the truncated head on demand

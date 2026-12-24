@@ -103,17 +103,13 @@ public:
     // only higher positions are written afterwards. unstash sets running state and restore point.
     using HostSnap = backend::HostSnap;
     void stash(HostSnap& s) const override;
-    size_t state_bytes() const override {
-        size_t b = 0;
-        for (const auto& [p, n] : state_bufs_) b += n;
-        return b;
-    }
-    size_t dring_bytes() const override {
-        size_t b = 0;
-        for (const auto& [p, n] : dring_bufs_) b += n;
-        return b;
-    }
+    size_t state_bytes() const override;
+    size_t dring_bytes() const override;
     size_t stash_bytes() const override;
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override;
+    void stash_head(HostSnap& s) const override;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override;
     void unstash(const HostSnap& s) override;  // throws on foreign sizes (snap_fits)
     bool snap_fits(const HostSnap& s) const override;
     backend::SnapLayout snap_layout() const override;

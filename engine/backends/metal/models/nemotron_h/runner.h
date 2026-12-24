@@ -30,13 +30,14 @@ struct RunnerCfg {
 
 // Bytes of one slot's layout, for stashes
 struct Layout {
-    uint64_t recurrent = 0;  // all buffers of one Recurrent
-    uint64_t kv = 0;         // one position of K (or V) in one attention layer
+    uint64_t recurrent = 0;      // all buffers of one Recurrent
+    uint64_t kv = 0;             // one position of K (or V) in one attention layer
+    const char* kv_format = "";  // what the cache stores, set where the cache is sized (Info::kv_format)
     uint32_t n_attn = 0;
     uint64_t kv_row() const { return (uint64_t)n_attn * 2 * kv; }
 };
 
-class Runner {
+class Runner : public backend::PrefillStop {
 public:
     Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, const RunnerCfg& cfg);
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
@@ -59,6 +60,8 @@ public:
     void load_state();
     void stash(backend::HostSnap& s) const;
     size_t stash_bytes() const;
+    void stash_head(backend::HostSnap& s) const;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;
     void unstash(const backend::HostSnap& s);
     bool snap_fits(const backend::HostSnap& s) const;
 
@@ -82,7 +85,7 @@ private:
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup);
     void run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void prefill_chunk(Slot& s, const PrefillChunk& c);
-    void by_layer(State& st, const PassIn& in);
+    bool by_layer(State& st, const PassIn& in);
     void nll_of(const int32_t* next, int t0, int n, float* out);
     void check_idle(const char* what) const;
 

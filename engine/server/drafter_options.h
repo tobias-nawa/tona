@@ -6,6 +6,7 @@
 
 #include <string>
 
+#include "core/backend_types.h"
 #include "models/arch.h"
 
 namespace tona::server {
@@ -25,6 +26,17 @@ inline std::string drafter_error(const DrafterSupport& sup, const std::string& m
     if (sup.required && !have_dflash && !have_mtp)
         return "a " + model + " model needs one of " + drafters_accepted(sup);
     return "";
+}
+
+// What /status says about the drafter: the one the backend runs ("dflash", "mtp"), or "none" when none was given or the
+// backend skipped it (then `skipped` says why). The command line's flag names what was asked, not what runs.
+struct DrafterStatus {
+    std::string name, skipped;
+};
+
+inline DrafterStatus drafter_status(const std::string& flag, const backend::Info& info) {
+    if (!info.drafter_skipped.empty()) return {"none", info.drafter_skipped};
+    return {flag == "--dflash" ? "dflash" : flag == "--mtp" ? "mtp" : "none", ""};
 }
 
 }  // namespace tona::server

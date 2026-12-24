@@ -102,14 +102,14 @@ struct HipEncoder::Impl {
     const Mmproj& tower;
     TowerPlacement where;
     std::vector<Mats> mats;  // all layers (Resident) or one (Streamed)
-    std::vector<Small> small;
+    std::vector<Small> tiny;
     DevBuf post_w, post_b, mm0_b, mm2_b;
     Mats mm;  // mm0 in .qkv, mm2 in .out
     int mm0_type = 0, mm2_type = 0;
     DevBuf patch_pos;
 
     Impl(const Mmproj& t, TowerPlacement w) : tower(t), where(w) {
-        for (const TowerLayer& l : t.layers()) small.push_back(upload_small(l));
+        for (const TowerLayer& l : t.layers()) tiny.push_back(upload_small(l));
         mats.resize(w == TowerPlacement::Resident ? t.layers().size() : 1);
         if (w == TowerPlacement::Resident)
             for (size_t i = 0; i < mats.size(); i++) upload_mats(mats[i], t.layers()[i]);
@@ -170,7 +170,7 @@ std::vector<float> HipEncoder::Impl::run(const Image& resized, const Plan& plan)
     w.x.put(x0.data(), x0.size() * 4);
     for (size_t l = 0; l < tower.layers().size(); l++) {
         if (where == TowerPlacement::Streamed) upload_mats(mats[0], tower.layers()[l]);
-        block(d, n, mats[where == TowerPlacement::Streamed ? 0 : l], small[l], patch_pos, w);
+        block(d, n, mats[where == TowerPlacement::Streamed ? 0 : l], tiny[l], patch_pos, w);
     }
     layer_norm(w.x.as(), post_w, post_b, w.h.as(), n, d);
     // Merge: 4 consecutive rows are one row of 4 E (the buffers are contiguous), then the 2-layer MLP

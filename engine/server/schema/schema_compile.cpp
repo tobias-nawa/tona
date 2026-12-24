@@ -3,6 +3,7 @@
 // JSON Schema validation and compilation into CompiledSchema IR.
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -109,14 +110,14 @@ public:
         check_anyof_cycles();
         flatten_anyofs();
         compute_min_depths();
-        return out_;
+        return std::move(out_);
     }
 
     std::shared_ptr<const CompiledSchema> run_json_object() {
         init_any_helpers();
         out_->root = out_->any_object_node;
         compute_min_depths();
-        return out_;
+        return std::move(out_);
     }
 
 private:
@@ -463,7 +464,11 @@ private:
         uint16_t node = kNoNode;
     };
     const json& root_;
-    std::shared_ptr<CompiledSchema> out_ = std::make_shared<CompiledSchema>();
+    // Built as a plain object and handed to a shared_ptr at the end. With make_shared here, GCC 16 guesses at the
+    // control block that json::dump() frees in add_object_prop, inlines the destructor of CompiledSchema into that
+    // path, and reports an out-of-range access that cannot happen (-Warray-bounds, false alarm; every block that path
+    // frees is the 32-byte control block of the dump's output adapter).
+    std::unique_ptr<CompiledSchema> out_ = std::make_unique<CompiledSchema>();
     std::unordered_map<std::string, DefEntry> defs_;
     size_t total_string_bytes_ = 0;
     int depth_ = 0;

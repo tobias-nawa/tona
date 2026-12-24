@@ -9,6 +9,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -27,8 +28,12 @@ class Engine {
 public:
     Engine(Generator& gen, const tona::Tokenizer& tok);
     ~Engine();
+    // Ends the engine thread (running requests are cancelled); true if none was running, so the state of the
+    // generator is the end of a conversation. Idempotent; the destructor calls it.
+    bool halt();
     void submit(std::shared_ptr<Job> j);
     int64_t max_ctx() const { return gen_.max_ctx(); }
+    int64_t kv_fast_ctx() const { return gen_.kv_fast_ctx(); }
     // Image encoder of the loaded tower, once at start before the first request; without one, a job with images fails
     void set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width);
     // Callback invoked asynchronously on sustained critical OS memory pressure while idle.
@@ -40,6 +45,10 @@ public:
     // State for /status: running requests (engine: the first, active: all), counters, the latest requests
     json status() const;
     static json origin(const Job& j);
+    // A deleted chat (or all): its queued and running requests are cancelled, then the stash entries, idle slots and
+    // files of this model go (engine_forget.cpp). Waits at most `wait`; nullopt: the requests have not ended yet (the
+    // deletion is still done when they have).
+    std::optional<ForgetCounts> forget(uint64_t tag, bool all, std::chrono::milliseconds wait);
     IdleRecalibrator* idle_recalibrator() { return recal_.get(); }
 
 private:
@@ -85,8 +94,11 @@ private:
     std::shared_ptr<Job> pop_slice_admit(const Job& prefilling, int best_act_prio);
     void admit_at_slice_boundary(const Job& prefilling);
     bool prefill_job(Job& j, const std::vector<int>& busy);
+    bool prefill_failed(Job& j, const std::exception& e, bool had_slot);
     PrefillInfo prefill_with_images(Job& j);
     bool interrupted(const Job& j);
+    bool others_wait();
+    void pump_pieces();
     void finish_warm(Job& j);
     void start_generation(std::shared_ptr<Job> jp);
     bool on_token(Act& a, int32_t t);
@@ -100,6 +112,11 @@ private:
     int best_parked_idx() const;
     bool resume_parked(size_t idx);
     bool admit_with_free_slot();
+    // Other streams run and `j` would displace a conversation that is written to the SSD first: it waits
+    // (displace_admit.cpp)
+    bool displacement_waits(const Job& j);
+    // The job leaves q_ for admission. false: it stays (it waits for a displaced conversation) or is gone from q_
+    bool claim_queued(const std::shared_ptr<Job>& j);
     bool preempt_for_waiting();
     bool admit_or_resume();
     void cleanup_parked();
@@ -116,6 +133,7 @@ private:
     bool maybe_rotate_prefill(size_t idx);
     void cleanup_prefills();
     void init_idle_recal();
+    void serve_forgets();
     bool recal_active() const;
     void run_idle_housekeeping();
     void mark_recal_busy();
@@ -134,7 +152,9 @@ private:
     std::condition_variable cv_;
     std::deque<std::shared_ptr<Job>> q_;
     std::vector<std::shared_ptr<Job>> cur_;  // running or parked right now (under mu_)
-    mem_pressure::OsMonitor pressure_mon_;   // engine thread only
+    struct ForgetReq;
+    std::vector<std::shared_ptr<ForgetReq>> forgets_;  // under mu_
+    mem_pressure::OsMonitor pressure_mon_;             // engine thread only
     mem_pressure::Tracker pressure_tracker_;
     std::chrono::steady_clock::time_point last_pressure_tick_{};
     std::chrono::milliseconds pressure_interval_{1000};
@@ -145,7 +165,8 @@ private:
     double yield_ms_ = kPrefillYieldMs;
     int parked_n_ = 0;  // mirror of parked_.size() under mu_ for /status
     bool quit_ = false;
-    bool poll_idle_ = true;  // the backend wants a tick every 250 ms while idle
+    bool stopped_idle_ = true;  // written by the engine thread at its end, read after the join
+    bool poll_idle_ = true;     // the backend wants a tick every 250 ms while idle
     bool auto_preempt_ = true;
     bool slice_admit_ = true;
     bool pressure_enabled_ = mem_pressure::hook_enabled(env::text("TONA_MEM_PRESSURE"), backend::deterministic());

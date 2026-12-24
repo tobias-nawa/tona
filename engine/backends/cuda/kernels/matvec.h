@@ -16,6 +16,7 @@
 #include "backends/cuda/kernels/dequant_q8_iq1.h"
 #include "backends/cuda/kernels/dequant_q8_staged.h"
 #include "backends/cuda/kernels/matvec_exp_fast.h"
+#include "backends/cuda/kernels/matvec_exp_host.h"
 #include "backends/cuda/kernels/matvec_kquant_smem.h"
 #include "backends/cuda/kernels/matvec_warp.h"
 #include "backends/cuda/kernels/matvec_wide.h"
@@ -165,18 +166,6 @@ inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
 }
 
 template <uint32_t T>
-constexpr bool is_sb256_exp_w32() {
-    return T == 13 || T == 16 || T == 17 || T == 18 || T == 19 || T == 21 || T == 22 || T == 23 || T == 29;
-}
-
-template <uint32_t T>
-constexpr int exp_w32_rows() {
-    if constexpr (T == 16 || T == 17 || T == 18 || T == 19 || T == 22 || T == 29) return 4;
-    if constexpr (T == 21 || T == 13 || T == 23) return 2;
-    return 1;
-}
-
-template <uint32_t T>
 inline bool dispatch_q8_exp_fast(const MatvecArgs& a, int nw, cudaStream_t st) {
     if constexpr (T == 12) {
         if (!is_q4k_aligned(a)) return false;
@@ -202,7 +191,7 @@ inline bool dispatch_q8_exp_fast(const MatvecArgs& a, int nw, cudaStream_t st) {
 
 template <uint32_t T>
 inline void dispatch_q8_exp(const MatvecArgs& a, int nw, cudaStream_t st) {
-    if (dispatch_q8_exp_fast<T>(a, nw, st)) return;
+    if (dispatch_q8_exp_fast<T>(a, nw, st) || dispatch_exp_host<T>(a, nw, st)) return;
     if constexpr (is_sb256_exp_w32<T>()) {
         if ((a.k & 255) == 0 && a.k >= 1024) {
             constexpr int R = exp_w32_rows<T>();

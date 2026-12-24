@@ -10,6 +10,7 @@
 #include <mutex>
 #include <thread>
 
+#include "backends/hip/platform/wall_clock_rate.h"
 #include "backends/hip/runtime/mega.h"
 
 namespace tona::gpu {
@@ -28,10 +29,9 @@ public:
     bool init(void* stream) {
         std::lock_guard lk(mu_);
         if (th_.joinable() || dead_) return !dead_;
-        int wall_khz = 0;
+        const int wall_khz = wall_clock_khz();
         if (hipHostMalloc(reinterpret_cast<void**>(&flag_), sizeof(int), hipHostMallocMapped) != hipSuccess ||
-            hipHostGetDevicePointer(reinterpret_cast<void**>(&dflag_), flag_, 0) != hipSuccess ||
-            hipDeviceGetAttribute(&wall_khz, hipDeviceAttributeWallClockRate, 0) != hipSuccess || wall_khz <= 0 ||
+            hipHostGetDevicePointer(reinterpret_cast<void**>(&dflag_), flag_, 0) != hipSuccess || wall_khz <= 0 ||
             hipEventCreateWithFlags(&ev_, hipEventDisableTiming) != hipSuccess)
             return fail("setup");
         st_ = static_cast<hipStream_t>(stream);

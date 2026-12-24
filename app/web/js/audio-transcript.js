@@ -7,7 +7,7 @@ import { insertAtCursor } from "./audio-dictate.js";
 import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
-const AUDIO_EXTS = /\.(wav|mp3|m4a|ogg|opus|flac|mp4|webm)$/i;
+const AUDIO_EXTS = /\.(wav|mp3|m4a|aac|aiff|aif|caf|ogg|opus|flac|mp4|webm)$/i;
 const MAX_AUDIO_BYTES = 256 * 1024 * 1024;
 
 export function isAudioFile(file) {
@@ -129,9 +129,16 @@ export class AudioTranscriptPanel {
     const file = this.file;
     this.busy = true;
     this.onError?.("");
+    this.abort?.abort();
+    const controller = new AbortController();
+    this.abort = controller;
     this.render();
     try {
-      const result = await audioApi.transcribe(file, { diarize: this.diarize });
+      const result = await audioApi.transcribe(file, {
+        diarize: this.diarize,
+        signal: controller.signal,
+        onProgress: (done) => this.showProgress(file, done),
+      });
       if (seq !== this.runSeq || this.file !== file) {
         return;
       }
@@ -147,6 +154,14 @@ export class AudioTranscriptPanel {
         this.render();
       }
     }
+  }
+
+  // Shows how far the browser got while it reads a recording the engine could not (AAC on Linux).
+  showProgress(file, done) {
+    if (this.file !== file || !this.busy) {
+      return;
+    }
+    $("audio-progress-text").textContent = t("audio.browser_decoding", { name: file.name, percent: Math.round(done * 100) });
   }
 
   insertChat() {
@@ -195,6 +210,7 @@ export class AudioTranscriptPanel {
   }
 
   clear() {
+    this.abort?.abort();
     this.runSeq += 1;
     this.file = null;
     this.result = null;

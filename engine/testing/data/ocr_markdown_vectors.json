@@ -1,5 +1,5 @@
 {
- "description": "Answers of POST /v1/ocr for the seven recorded pages of engine/models/mineru/tests/data and the table-free pages of reference_cases.json there (block shape of the response, Markdown of the reference), with the Markdown the server built from the blocks (render_markdown of engine/models/mineru/post_process.cpp). The client of tona ocr renders the Markdown of a page again from its blocks when a table was joined across pages, and must give these bytes. Checked by engine/client/tests/test_client_ocr_markdown.cpp.",
+ "description": "Answers of POST /v1/ocr for the seven recorded pages of engine/models/mineru/tests/data and the table-free pages of reference_cases.json there (block shape of the response, Markdown of the reference), with the Markdown the server built from the blocks (render_markdown of engine/models/mineru/post_process.cpp). The client of tona ocr renders the Markdown of a page again from its blocks when a table was joined across pages, and must give these bytes. Checked by engine/client/tests/ocr/test_client_ocr_markdown.cpp.",
  "cases": [
   {
    "fixture": "s1-01-a-de",

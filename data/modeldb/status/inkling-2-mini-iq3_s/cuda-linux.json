@@ -1,0 +1,32 @@
+{
+  "cells": {
+    "measured-speed": {
+      "state": "done",
+      "evidence": [
+        "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md"
+      ]
+    },
+    "prompt-cache": {
+      "state": "unproven"
+    },
+    "drafting": {
+      "state": "unproven"
+    },
+    "warm-up": {
+      "state": "missing",
+      "ref": "#1638"
+    },
+    "kv-context": {
+      "state": "in-work",
+      "ref": "#1636"
+    },
+    "fixed-references": {
+      "state": "missing",
+      "ref": "#1638"
+    },
+    "expert-placement": {
+      "state": "missing",
+      "ref": "#1638"
+    }
+  }
+}

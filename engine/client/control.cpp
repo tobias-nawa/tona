@@ -12,6 +12,7 @@
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
 #include "client/background.h"
+#include "client/reach.h"
 #include "client/settings.h"
 #include "client/views/term.h"
 #include "core/catalog.h"
@@ -193,6 +194,7 @@ std::string extract_switch_error(const std::string& body, int status) {
 
 LiveSwitchResult live_switch_model(const Env& env, const std::string& model_id) {
     httplib::Client cli("http://127.0.0.1:" + std::to_string(env.port));
+    fast_refusal(cli);
     cli.set_connection_timeout(2, 0);
     cli.set_read_timeout(180, 0);
     httplib::Headers headers;
@@ -200,6 +202,9 @@ LiveSwitchResult live_switch_model(const Env& env, const std::string& model_id) 
         headers.emplace("Authorization", "Bearer " + key);
     const std::string payload = nlohmann::json({{"model", model_id}}).dump();
     const auto res = cli.Post("/admin/switch", headers, payload, "application/json");
+    // An accepted connection with no answer is a busy server, not a missing route: a restart would cut its work
+    if (!res && res.error() == httplib::Error::Read)
+        return {LiveSwitchStatus::Failed, "the server accepts connections but did not answer in 180 s: it is busy"};
     if (!res) return {LiveSwitchStatus::Unsupported, {}};
     if (res->status == 200) return {LiveSwitchStatus::Switched, {}};
     if (res->status == 404 || res->status == 405 || res->status == 501) return {LiveSwitchStatus::Unsupported, {}};

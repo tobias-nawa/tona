@@ -3,6 +3,7 @@
 // Small helpers shared by the HTTP routes and the engine thread
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -52,22 +53,40 @@ json anthropic_error(const std::string& type, const std::string& msg);
 void drain(Job& j, const std::function<bool(const std::string&)>& on_piece, const std::function<bool()>& alive,
            const std::function<bool()>& on_parked = {});
 
-// Waits until the prefill is done. ping() every 5 s: clients give up after 300 s without bytes and resend the request
-// (Claude Code, Codex, OpenCode; research/07-harnesses.md). If ping returns false the client is gone: mark the job
-// cancelled; the prefill still runs to the end and leaves its checkpoint behind.
-bool wait_started(Job& j, const std::function<bool()>& ping);
+// How long a client may be gone before the engine notices (drain and wait_started probe the connection this often) and
+// how often a stream that has not started sends its keepalive: clients give up after 300 s without bytes and resend the
+// request (Claude Code, Codex, OpenCode; research/07-harnesses.md)
+inline constexpr std::chrono::milliseconds kAliveCheckInterval{500};
+inline constexpr std::chrono::milliseconds kStreamPingInterval{5000};
 
-// Installs SIGINT/SIGTERM (POSIX self-pipe) or SetConsoleCtrlHandler (Windows) and invokes on_stop() from a watcher
-// thread so HTTP shutdown and RAII teardown run cleanly without blocking inside a signal handler.
+// Waits until the prefill is done. alive() every kAliveCheckInterval without sending a byte
+// (httplib's is_connection_closed peeks at the socket and never reads a pipelined request away), ping() every
+// kStreamPingInterval. If either says the client is gone: mark the job cancelled so that the prefill stops at its next
+// chunk boundary. Neither is called once the job has started.
+// The probe of a connection for wait_started: a copy of the request's own function (it holds the socket by value), so
+// it also works in a content provider that runs after the handler returned
+std::function<bool()> client_alive(const httplib::Request& req);
+bool wait_started(Job& j, const std::function<bool()>& ping, const std::function<bool()>& alive,
+                  std::chrono::milliseconds check = kAliveCheckInterval,
+                  std::chrono::milliseconds ping_every = kStreamPingInterval);
+
+// Installs SIGINT/SIGTERM (POSIX self-pipe) or SetConsoleCtrlHandler and the stop event of the supervisor (Windows) and
+// invokes on_stop() from a watcher thread so HTTP shutdown and RAII teardown run cleanly without blocking inside a
+// signal handler.
+// A second signal while the first one is handled calls `on_second` (the stop is to end at once).
+// The seconds a stop may spend saving: the share of the grace of base/stop_event.h; at the end of a Windows session
+// (logoff, shutdown, closed console) the time the system gives a process, from its own setting
+double stop_budget_s();
+
 class SignalStopGuard {
 public:
-    explicit SignalStopGuard(std::function<void()> on_stop);
+    explicit SignalStopGuard(std::function<void()> on_stop, std::function<void()> on_second = {});
     ~SignalStopGuard();
     SignalStopGuard(const SignalStopGuard&) = delete;
     SignalStopGuard& operator=(const SignalStopGuard&) = delete;
 
 private:
-    std::function<void()> on_stop_;
+    std::function<void()> on_stop_, on_second_;
     std::thread watcher_;
 #ifdef _WIN32
     void* event_ = nullptr;

@@ -13,7 +13,12 @@ Checks:
 - every model in offer.json exists in toolchain/models.toml as kind "model", is tested and published when listed, points
   to a modeldb record with compatible engine_support, verdict, architecture, task categories, and matching pinned
   variant revision;
-- every modeldb record with engine_support.tona == "runs" is referenced by offer.json or toolchain/models.toml.
+- every modeldb record with engine_support.tona == "runs" is referenced by offer.json or toolchain/models.toml;
+- the `hardware_fit` of every offered model names the quantization and the file size of the offered files, not those of
+  an earlier or community file (tools/gates/modeldb_fit.py);
+- the model status (tools/gates/model_status.py): every offered model has status files, every cell is well formed with
+  evidence that exists, standards of level `block` are met, open points of level `report` are only counted, and
+  docs/contribute/model-status.md is the generated overview.
 """
 
 import argparse
@@ -22,6 +27,11 @@ import re
 import sys
 import tomllib
 from pathlib import Path
+
+import model_status
+import model_status_render
+import modeldb_fit
+from offer import offered_ids
 
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -299,7 +309,19 @@ def check(root: Path) -> list[str]:
     problems.extend(check_catalog(catalog, records, offer))
     problems.extend(check_offer_sync(offer, catalog, records))
     problems.extend(check_running_orphans(offer, catalog, records))
+    problems.extend(modeldb_fit.check_hardware_fit(offer, catalog, records))
+    problems.extend(model_status.check(root, offer, catalog, records))
+    problems.extend(model_status_render.overview_problems(root, offer, catalog, records))
     return problems
+
+
+def open_points(root: Path) -> str:
+    """Applicable standards of offered models that are not done: reported, never blocking (see model_status.py)."""
+    offer = json.loads((root / "data/modeldb/offer.json").read_text(encoding="utf-8"))
+    catalog = tomllib.loads((root / "toolchain/models.toml").read_text(encoding="utf-8"))
+    records, _ = load_records(root, load_allowed_tasks(root))
+    lines = [x for m in offered_ids(offer) for x in model_status.gap_lines(root, m, offer, catalog, records)]
+    return model_status.counts_text(model_status.state_counts(lines)) if lines else ""
 
 
 def main() -> int:
@@ -316,6 +338,9 @@ def main() -> int:
         )
         return 1
     print("modeldb-sync: ok")
+    gaps = open_points(Path(ap.parse_args().root))
+    if gaps:
+        print(f"modeldb-sync: not done in the model status: {gaps} (python3 tools/model_table.py --gaps)")
     return 0
 
 

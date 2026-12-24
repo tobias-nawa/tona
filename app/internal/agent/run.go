@@ -238,6 +238,7 @@ func collect(ctx context.Context, s *engine.Stream, emit Emit) (Msg, error) {
 		msg.Stopped = true
 	} else if !msg.Stopped {
 		msg.Calls = s.Calls()
+		msg.Ended = s.Ended()
 	}
 	if err != nil && ctx.Err() != nil {
 		err = ctx.Err()

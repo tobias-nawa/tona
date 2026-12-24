@@ -9,6 +9,7 @@ compiler.
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -26,8 +27,10 @@ def run(build: Path, *binaries: str):
 
 
 def bump(path: Path):
-    """Make the file newer than everything built so far, whatever the clock resolution."""
-    later = path.stat().st_mtime + 10
+    """Make the file newer than everything built so far, whatever the clock resolution. Based on the clock, not on the
+    file: when the fixture build takes longer than 10 s (a loaded or paused machine), the binary ends up newer than the
+    old file time plus 10 s and the bumped file would not count as newer."""
+    later = max(path.stat().st_mtime, time.time()) + 10
     os.utime(path, (later, later))
 
 

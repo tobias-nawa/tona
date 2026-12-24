@@ -7,13 +7,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include "cpu/always_inline.h"
 #include "cpu/experts/experts.h"
-
-#if defined(_MSC_VER) && !defined(__clang__)
-#define TONA_ALWAYS_INLINE __forceinline
-#else
-#define TONA_ALWAYS_INLINE [[gnu::always_inline]] inline
-#endif
 
 namespace tona::cpu::detail {
 

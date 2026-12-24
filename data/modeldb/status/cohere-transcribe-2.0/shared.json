@@ -1,0 +1,13 @@
+{
+  "kind": "speech",
+  "moe": false,
+  "features": [],
+  "platforms": [
+    "cpu"
+  ],
+  "cells": {
+    "cpu-reference": {
+      "state": "unproven"
+    }
+  }
+}

@@ -4,10 +4,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 
 #include "base/env.h"
+#include "base/lookback_paths.h"
 #include "base/sha256.h"
 #include "context/ledger.h"
+#include "context/ledger_guard.h"
 #include "context/persist.h"
 #include "context/summary.h"
 #include "server/api_internal.h"
@@ -27,57 +30,11 @@ std::string lower_str(const char* raw) {
     return s;
 }
 
-std::string trim_ascii(std::string_view s) {
-    size_t first = 0;
-    while (first < s.size() && std::isspace(static_cast<unsigned char>(s[first])) != 0) first++;
-    size_t last = s.size();
-    while (last > first && std::isspace(static_cast<unsigned char>(s[last - 1])) != 0) last--;
-    return std::string(s.substr(first, last - first));
-}
-
-std::string extract_auth_credential(const httplib::Request& req) {
-    std::string tok = trim_ascii(req.get_header_value("x-api-key"));
-    if (!tok.empty()) return tok;
-    const std::string auth = trim_ascii(req.get_header_value("Authorization"));
-    constexpr std::string_view kBearer = "bearer ";
-    if (auth.size() <= kBearer.size()) return {};
-    for (size_t i = 0; i < kBearer.size(); i++) {
-        if (std::tolower(static_cast<unsigned char>(auth[i])) != kBearer[i]) return {};
-    }
-    return trim_ascii(std::string_view(auth).substr(kBearer.size()));
-}
-
-std::string extract_user_id(const json& body, bool openai_format) {
-    if (!body.is_object()) return {};
-    if (openai_format) {
-        if (body.contains("user") && body["user"].is_string()) return trim_ascii(body["user"].get<std::string>());
-        return {};
-    }
-    if (body.contains("metadata") && body["metadata"].is_object()) {
-        const json& meta = body["metadata"];
-        if (meta.contains("user_id") && meta["user_id"].is_string()) {
-            return trim_ascii(meta["user_id"].get<std::string>());
-        }
-    }
-    return {};
-}
-
-// Non-reversible domain-separated SHA-256 tenant hash (returns 0 only when both auth credential and user ID are empty).
-uint64_t hash_tenant_identity(std::string_view api_token, std::string_view user_id) {
-    if (api_token.empty() && user_id.empty()) return 0;
-    tona::Sha256 sha;
-    constexpr std::string_view kDomain = "tona-lookback-tenant-v1";
-    sha.update(kDomain.data(), kDomain.size());
-    const uint64_t tok_len = api_token.size();
-    sha.update(&tok_len, sizeof(tok_len));
-    if (!api_token.empty()) sha.update(api_token.data(), api_token.size());
-    const uint64_t uid_len = user_id.size();
-    sha.update(&uid_len, sizeof(uid_len));
-    if (!user_id.empty()) sha.update(user_id.data(), user_id.size());
-    const tona::Sha256Digest d = sha.finish();
-    uint64_t out = 0;
-    for (size_t i = 0; i < 8; i++) out |= static_cast<uint64_t>(d[i]) << (i * 8);
-    return out != 0 ? out : 1;
+// The project files sit in a folder of their own next to the session store (the store never reads below it). With
+// persistence off there is no folder, so no project memory.
+std::filesystem::path memory_dir(const ContextSettings& s) {
+    if (!s.persist) return {};
+    return (s.cache_dir.empty() ? tona::base::lookback_cache_dir() : std::filesystem::path(s.cache_dir)) / "projects";
 }
 
 std::shared_ptr<context::PersistStore> make_persist_store(const ContextSettings& s) {
@@ -86,47 +43,6 @@ std::shared_ptr<context::PersistStore> make_persist_store(const ContextSettings&
     cfg.enabled = true;
     if (!s.cache_dir.empty()) cfg.dir = s.cache_dir;
     return std::make_shared<context::PersistStore>(std::move(cfg));
-}
-
-struct MultimodalView {
-    std::vector<Message> clean;
-    const std::vector<Message>* orig = nullptr;
-    bool active = false;
-    const std::vector<Message>& msgs() const { return active ? clean : *orig; }
-};
-
-// Unescapes literal "\x1f\x1f" -> "\x1f" and replaces active image marks with "[image]" for plain-text SessionStore.
-MultimodalView prepare_context_view(const Request& q) {
-    if (q.images.empty()) return {{}, &q.msgs, false};
-    std::vector<bool> used(std::min(q.images.size(), kMaxRequestImages), false);
-    MultimodalView mv{q.msgs, &q.msgs, true};
-    for (Message& m : mv.clean) {
-        if (m.content.contains('\x1f')) m.content = strip_image_marks(m.content, used, "[image]");
-    }
-    return mv;
-}
-
-size_t compaction_cut(const context::Snapshot& snap, const context::Compacted& c, const std::vector<Message>& clean) {
-    if (c.fresh) return c.frozen.cut;
-    if (snap.frozen.valid() && snap.frozen.cut <= clean.size()) return snap.frozen.cut;
-    if (!c.recalled.keys.empty()) return context::body_start(clean);
-    return 0;
-}
-
-// Restores multimodal marks on verbatim messages and escapes literal "\x1f" in synthetic or rewritten messages.
-void restore_multimodal_messages(const std::vector<Message>& orig, const MultimodalView& mv,
-                                 const context::Snapshot& snap, context::Compacted& c) {
-    if (!mv.active) return;
-    const size_t cut = std::min(compaction_cut(snap, c, mv.clean), mv.clean.size());
-    const size_t body = context::body_start(mv.clean);
-    const size_t tail_len = mv.clean.size() - cut;
-    const size_t tail_begin = c.msgs.size() >= tail_len ? c.msgs.size() - tail_len : c.msgs.size();
-    for (size_t i = 0; i < c.msgs.size(); i++) {
-        const size_t qi = i >= tail_begin ? cut + (i - tail_begin) : i;
-        const bool verbatim = (i >= tail_begin || i < body) && qi < orig.size() &&
-                              c.msgs[i].role == mv.clean[qi].role && c.msgs[i].content == mv.clean[qi].content;
-        c.msgs[i].content = verbatim ? orig[qi].content : escape_image_marks(c.msgs[i].content);
-    }
 }
 
 }  // namespace
@@ -151,6 +67,45 @@ LookbackMode parse_lookback_mode(const char* raw) {
     return LookbackMode::Auto;
 }
 
+// TONA_LOOKBACK_RECALL_WORDS: comma list of identifiers (split snake_case and camelCase), stem (light English
+// stemming), unicode (words of any script, case folding, character pairs for Han/kana/Thai), start (words that start
+// alike match), inside (a word inside another matches), requests (words of most earlier requests count less),
+// unknown=<n> (share of its mass that a word no section holds counts), known (the share found counts words that
+// occur in the archive) and words (search-only words of the sections count when nothing else is found)
+namespace {
+
+void parse_recall_words(std::string_view list, context::CompactParams& p) {
+    p.recall_words = {};
+    p.recall_shared_start = false;
+    p.recall_unknown_weight = 1.0;
+    p.recall_search_fallback = false;
+    while (!list.empty()) {
+        const size_t cut = std::min(list.find(','), list.size());
+        const std::string_view w = list.substr(0, cut);
+        if (w == "identifiers")
+            p.recall_words.split_identifiers = true;
+        else if (w == "stem")
+            p.recall_words.stem = true;
+        else if (w == "unicode")
+            p.recall_words.unicode = true;
+        else if (w == "start")
+            p.recall_shared_start = true;
+        else if (w == "inside")
+            p.recall_contained = true;
+        else if (w == "requests")
+            p.recall_request_weight = true;
+        else if (w.starts_with("unknown="))
+            p.recall_unknown_weight = std::strtod(std::string(w.substr(8)).c_str(), nullptr);
+        else if (w == "known")
+            p.recall_cover_known = true;
+        else if (w == "words")
+            p.recall_search_fallback = true;
+        list.remove_prefix(std::min(cut + 1, list.size()));
+    }
+}
+
+}  // namespace
+
 ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     ContextSettings s;
     const bool deterministic = tona::env::flag("TONA_DETERMINISTIC");
@@ -169,6 +124,7 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     p.ranking = tona::env::integer("TONA_LOOKBACK_RANK", 1) != 0;
     p.recall = tona::env::integer("TONA_LOOKBACK_RECALL", 1) != 0;
     p.recall_cover = tona::env::number("TONA_LOOKBACK_RECALL_COVER", p.recall_cover);
+    if (const char* words = tona::env::text("TONA_LOOKBACK_RECALL_WORDS")) parse_recall_words(words, p);
     p.mask_tools = tona::env::integer("TONA_LOOKBACK_MASK_TOOLS", 1) != 0;
     s.max_sessions = context::default_max_sessions();
     if (tona::env::text("TONA_LOOKBACK_MAX_SESSIONS") != nullptr) {
@@ -176,8 +132,12 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
             1, tona::env::integer("TONA_LOOKBACK_MAX_SESSIONS", static_cast<int64_t>(s.max_sessions))));
     }
     s.step_tokens = static_cast<size_t>(std::max<int64_t>(512, tona::env::integer("TONA_LOOKBACK_STEP_TOKENS", 6000)));
-    s.idle_s = std::max(0.0, tona::env::number("TONA_LOOKBACK_IDLE_S", s.idle_s));
+    if (tona::env::text("TONA_LOOKBACK_IDLE_S") != nullptr) {
+        s.idle_s = std::max(0.0, tona::env::number("TONA_LOOKBACK_IDLE_S", kIdleDelayStartS));
+    }
     s.summaries = tona::env::integer("TONA_LOOKBACK_SUMMARIES", 1) != 0;
+    s.chunk_tokens = static_cast<size_t>(
+        std::max<int64_t>(0, tona::env::integer("TONA_LOOKBACK_CHUNK_TOKENS", static_cast<int64_t>(s.chunk_tokens))));
     if (tona::env::text("TONA_LOOKBACK_PERSIST") != nullptr) {
         s.persist = tona::env::integer("TONA_LOOKBACK_PERSIST", 1) != 0;
     } else {
@@ -187,36 +147,11 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     return s;
 }
 
-uint64_t tenant_hash_for_request(const httplib::Request& req, std::string_view user_id) {
-    const std::string api_token = extract_auth_credential(req);
-    const std::string trimmed_user = trim_ascii(user_id);
-    return hash_tenant_identity(api_token, trimmed_user);
-}
-
-context::SessionScope session_scope_from_request(const httplib::Request& req, const json& body, bool openai_format) {
-    context::SessionScope scope;
-    scope.tenant_hash = tenant_hash_for_request(req, extract_user_id(body, openai_format));
-
-    std::string session = trim_ascii(extract_session_header(req));
-    if (session.empty() && openai_format && body.is_object() && body.contains("prompt_cache_key") &&
-        body["prompt_cache_key"].is_string()) {
-        session = trim_ascii(body["prompt_cache_key"].get<std::string>());
-    }
-    const std::string agent = trim_ascii(extract_agent_header(req));
-    if (!session.empty() && !agent.empty()) {
-        scope.session_key = session + ":agent=" + agent;
-    } else if (!session.empty()) {
-        scope.session_key = std::move(session);
-    } else if (!agent.empty()) {
-        scope.session_key = "agent=" + agent;
-    }
-    return scope;
-}
-
 ContextHook::ForegroundGuard::ForegroundGuard(ContextHook* owner) : owner_(owner) {
     if (owner_) {
         {
             std::lock_guard lk(owner_->fg_mu_);
+            if (owner_->active_fg_ == 0) owner_->note_request_gap(std::chrono::steady_clock::now());
             owner_->active_fg_++;
         }
         owner_->cancel_background();
@@ -244,7 +179,13 @@ ContextHook::ContextHook(ServerContext& ctx, ContextSettings s)
     : ctx_(ctx),
       set_(std::move(s)),
       store_(set_.max_sessions, set_.step_tokens, context::default_archive_cap(), make_persist_store(set_)),
-      th_([this] { loop(); }) {}
+      memory_(memory_dir(set_)),
+      th_([this] { loop(); }) {
+    store_.set_term_options(set_.params.recall_words);
+    // The loaded model judges what the user's own sentences say, in idle time (TONA_MEMORY_JUDGE=0 leaves it to the
+    // phrase tables alone: the sentences they find become noted entries)
+    memory_.set_judge_enabled(set_.summaries && tona::env::integer("TONA_MEMORY_JUDGE", 1) != 0);
+}
 
 ContextHook::~ContextHook() {
     {
@@ -259,9 +200,32 @@ ContextHook::~ContextHook() {
 ContextHook::ForegroundGuard ContextHook::enter_foreground() { return ForegroundGuard(this); }
 
 void ContextHook::leave_foreground() {
+    {
+        std::lock_guard lk(fg_mu_);
+        if (active_fg_ > 0) active_fg_--;
+        if (active_fg_ == 0) last_fg_end_ = std::chrono::steady_clock::now();
+    }
+    cv_.notify_all();  // the worker re-arms its timer from this moment
+}
+
+// Quiet time before a request that follows another one (called under fg_mu_). Only gaps inside a work session count:
+// a gap of minutes means the user went away, not that the agent was running a tool.
+void ContextHook::note_request_gap(std::chrono::steady_clock::time_point now) {
+    constexpr int64_t kSessionGapCapMs = 30000;
+    const int64_t gap = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_fg_end_).count();
+    if (gap < 0 || gap > kSessionGapCapMs) return;
+    gaps_ms_.push_back(gap);
+    while (gaps_ms_.size() > kIdleGapSamples) gaps_ms_.pop_front();
+}
+
+int64_t ContextHook::idle_delay_ms() const {
+    if (set_.idle_s >= 0.0) return static_cast<int64_t>(set_.idle_s * 1000.0);
     std::lock_guard lk(fg_mu_);
-    if (active_fg_ > 0) active_fg_--;
-    if (active_fg_ == 0) last_fg_end_ = std::chrono::steady_clock::now();
+    if (gaps_ms_.size() < 3) return static_cast<int64_t>(kIdleDelayStartS * 1000.0);
+    std::vector<int64_t> g(gaps_ms_.begin(), gaps_ms_.end());
+    std::nth_element(g.begin(), g.begin() + static_cast<ptrdiff_t>(g.size() / 2), g.end());
+    const double median_s = static_cast<double>(g[g.size() / 2]) / 1000.0;
+    return static_cast<int64_t>(std::clamp(median_s * kIdleDelayGapShare, kIdleDelayMinS, kIdleDelayMaxS) * 1000.0);
 }
 
 void ContextHook::cancel_background() {
@@ -292,7 +256,7 @@ int64_t ContextHook::foreground_idle_ms() const {
 bool ContextHook::can_run_background(const ModelSlot& slot) const {
     if (quit_ || !set_.enabled() || !set_.summaries) return false;
     const int64_t idle_ms = foreground_idle_ms();
-    if (idle_ms < static_cast<int64_t>(set_.idle_s * 1000.0)) return false;
+    if (idle_ms < idle_delay_ms()) return false;
     ModelLifecycle::Lease lease;
     if (slot.lifecycle) {
         const LifecycleSnapshot snap = slot.lifecycle->snapshot();
@@ -312,42 +276,10 @@ context::TokenCounter ContextHook::counter_of(const ModelSlot& slot) {
     return [tok](const std::string& text) { return tok->encode(text, Tokenizer::Special::none).size(); };
 }
 
-// The OpenAI route's "no limit" value must stay the one the compactor ignores
-static_assert(kMaxTokensUnset == context::kMaxTokensUnset);
-
-void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::SessionScope& scope) {
-    if (!set_.enabled() || q.warm) return;
-    const auto count = counter_of(slot);
-    context::CompactParams params = set_.params;
-    if (slot.engine && slot.engine->max_ctx() > 0) params.n_ctx = static_cast<size_t>(slot.engine->max_ctx());
-    if (params.n_ctx == 0) return;
-    params.reserved_output_tokens =
-        tona::env::flag("TONA_DETERMINISTIC")
-            ? 0
-            : context::reserved_output_budget(q.thinking, q.think_budget, q.effort, q.max_tokens, params.n_ctx);
-
-    const MultimodalView mv = prepare_context_view(q);
-    const std::vector<Message>& view = mv.msgs();
-    const size_t overhead = count(q.tools.dump(-1, ' ', false, json::error_handler_t::replace)) + 64;
-    const context::Snapshot snap = store_.observe(view, count, scope);
-    context::Compacted c = context::compact(snap, view, overhead, params, count);
-    if (c.recall_changed && !c.fresh &&
-        store_.set_recalled(snap.id, c.recalled, snap.hashes.size(),
-                            context::prefix_hash(snap.hashes, snap.hashes.size()))) {
-        recalls_++;
-    }
-    if (c.fresh) {
-        store_.set_frozen(snap.id, c.frozen);
-        compactions_++;
-        digests_ += static_cast<int64_t>(c.digests);
-        fprintf(stderr, "%s Lookback v2 compacted: %zu old sections, %zu kept, prompt ~%zu tokens\n", hms().c_str(),
-                c.sections_old, c.sections_kept, c.prompt_tokens);
-    }
-    if (c.masked_tools > 0) masked_tools_ += static_cast<int64_t>(c.masked_tools);
-    if (!c.rewritten) return;
-    restore_multimodal_messages(q.msgs, mv, snap, c);
-    rewritten_++;
-    q.msgs = std::move(c.msgs);
+json ContextHook::client_status() const {
+    return {{"summary_requests", summary_requests_.load()}, {"resumes", resumes_.load()},
+            {"side_requests", side_requests_.load()},       {"guard_checked", guard_checked_.load()},
+            {"guard_missing", guard_missing_.load()},       {"guard_added", guard_added_.load()}};
 }
 
 json ContextHook::status() const {
@@ -365,21 +297,34 @@ json ContextHook::status() const {
             {"sections_summarized", sections_summarized_.load()},
             {"digests", digests_.load()},
             {"idle_jobs", idle_jobs_.load()},
+            {"summary_retries", summary_retries_.load()},
+            {"summary_retries_kept", summary_retries_kept_.load()},
+            {"words_calls", words_calls_.load()},
+            {"words_ms", words_ms_.load()},
             {"idle_cancelled", idle_cancelled_.load()},
             {"recalls", recalls_.load()},
+            {"head_changes_without_batch", stray_changes_.load()},
             {"masked_tools", masked_tools_.load()},
-            {"upgraded_summaries", upgraded_summaries_.load()}};
+            {"upgraded_summaries", upgraded_summaries_.load()},
+            {"idle_delay_ms", idle_delay_ms()},
+            {"client_compaction", client_status()},
+            {"project_memory", memory_.status()}};
 }
 
 void ContextHook::loop() {
     std::unique_lock lk(mu_);
     while (!quit_) {
-        cv_.wait_for(lk, std::chrono::milliseconds(250));
+        // Wake when the quiet time since the last request reaches the idle delay, else every 250 ms
+        const int64_t idle = foreground_idle_ms();
+        const int64_t delay = idle_delay_ms();
+        const int64_t wait_ms = idle >= 0 && idle < delay ? std::max<int64_t>(10, delay - idle) : 250;
+        cv_.wait_for(lk, std::chrono::milliseconds(wait_ms));
         if (quit_ || !set_.enabled() || !set_.summaries) continue;
         lk.unlock();
         try {
             while (!quit_ && summarize_one()) {
             }
+            if (!quit_) judge_idle_pass();
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Lookback v2 idle summary failed: %s\n", hms().c_str(), e.what());
         }
@@ -387,18 +332,26 @@ void ContextHook::loop() {
     }
 }
 
-Request ContextHook::make_idle_request(std::vector<Message> msgs, int max_tokens) {
+Request ContextHook::make_idle_request(std::vector<Message> msgs, int max_tokens, IdleAnswer kind) {
     static const std::shared_ptr<const schema::CompiledSchema> kSchema =
         schema::compile_json_schema(context::ledger_diff_json_schema());
+    static const std::shared_ptr<const schema::CompiledSchema> kWordsSchema =
+        schema::compile_json_schema(context::words_json_schema());
+    static const std::shared_ptr<const schema::CompiledSchema> kSummarySchema =
+        schema::compile_json_schema(context::summary_only_json_schema());
     Request q;
     q.msgs = std::move(msgs);
     q.thinking = false;
     q.max_tokens = max_tokens;
     q.temperature = 0;
     q.response_format = ResponseFormatKind::json_schema;
-    q.response_schema_name = "ledger_diff";
+    q.response_schema_name = kind == IdleAnswer::words          ? "search_words"
+                             : kind == IdleAnswer::summary_only ? "section_summary"
+                                                                : "ledger_diff";
     q.response_schema_strict = true;
-    q.response_schema = kSchema;
+    q.response_schema = kind == IdleAnswer::words          ? kWordsSchema
+                        : kind == IdleAnswer::summary_only ? kSummarySchema
+                                                           : kSchema;
     return q;
 }
 
@@ -408,6 +361,11 @@ static bool idle_preempted(const ModelSlot& slot, bool quit, int64_t idle_ms, bo
 }
 
 bool ContextHook::run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int max_tokens, std::string& out) {
+    return run_idle_request(slot, make_idle_request(std::move(msgs), max_tokens), nullptr, out);
+}
+
+bool ContextHook::run_idle_request(ModelSlot& slot, const Request& q, const std::function<void(Job&)>& prepare,
+                                   std::string& out) {
     // Non-blocking lease: succeeds ONLY if already Loaded and not draining; never triggers a load (#311)
     ModelLifecycle::Lease lease;
     if (slot.lifecycle) {
@@ -416,11 +374,10 @@ bool ContextHook::run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int m
     }
     if (!slot.engine || !slot.tok || !slot.chat) return false;
 
-    const Request q = make_idle_request(std::move(msgs), max_tokens);
-
     auto job = std::make_shared<Job>();
     job->prompt = prompt_of(slot, q);
     configure_job(*job, q);
+    if (prepare) prepare(*job);
     job->idle = true;
     job->role = "idle";
     idle_jobs_++;
@@ -465,31 +422,74 @@ bool ContextHook::summarize_one() {
         sm.text = context::digest(work->msgs);
         sm.scope = context::scope_of("", work->msgs);
         digests_++;
-        return store_.store_summary(work->session, work->key, std::move(sm), "", set_.ledger_cap_chars);
+        return store_.store_summary(work->session, work->key, std::move(sm), "");
     }
 
+    // A coding agent that is in the middle of its tool loop (the activity tracker keeps it active for 30 s after a tool
+    // call) asks again within seconds, and a model summary takes longer: it would be cancelled every time, and only
+    // cost energy. The model summaries run in the pause after a turn ended.
+    if (ctx_.coding.active()) return false;
+
+    const auto chunks = context::section_chunks(work->msgs, set_.chunk_tokens, counter_of(slot));
+    std::vector<std::string> outs = store_.partial_chunks(work->session, work->key, chunks.size());
+    if (outs.size() < chunks.size()) {
+        if (!summarize_chunk(slot, *work, chunks, outs)) return false;
+        if (outs.size() < chunks.size()) return true;  // the rest follows in the next pause
+    }
+    return finish_summary(slot, *work, sm, outs);
+}
+
+// One chunk of a section summary; a finished chunk is kept, so a cancelled job loses at most the chunk it was on.
+bool ContextHook::summarize_chunk(ModelSlot& slot, const context::SummaryWork& work,
+                                  const std::vector<std::pair<size_t, size_t>>& chunks,
+                                  std::vector<std::string>& outs) {
+    const auto [first, last] = chunks[outs.size()];
+    const std::vector<Message> part(work.msgs.begin() + static_cast<ptrdiff_t>(first),
+                                    work.msgs.begin() + static_cast<ptrdiff_t>(last));
+    std::string previous = work.previous;
+    if (!outs.empty()) {
+        context::Ledger probe;
+        const auto prior = probe.apply_json_diff(outs.back(), work.section_id);
+        if (!prior.section_summary.empty()) previous = prior.section_summary;
+    }
     std::string out;
-    if (!run_idle_job(slot,
-                      context::summary_request(work->msgs, work->ledger_listing, set_.transcript_chars, work->previous),
-                      1024, out)) {
-        return false;
+    const std::vector<Message> request = context::summary_request_in(part, work.ledger, set_.transcript_chars, previous,
+                                                                     set_.params.n_ctx, counter_of(slot));
+    if (!run_idle_job(slot, request, context::kSummaryAnswerTokens, out)) return false;
+    if (!json::accept(out)) {
+        const std::string retry = retry_summary(slot, request);
+        if (!retry.empty()) out = retry;
     }
+    const std::string words = words_of_chunk(slot, request, out, work.user_sample);
+    if (!words.empty()) out = context::with_words(out, words);
+    store_.add_partial_chunk(work.session, work.key, chunks.size(), out);
+    outs.push_back(std::move(out));
+    return true;
+}
 
+// All chunks are done: the summary is their texts in order plus the trail of the whole section; every diff is applied.
+bool ContextHook::finish_summary(ModelSlot& slot, const context::SummaryWork& work, context::SectionSummary sm,
+                                 const std::vector<std::string>& outs) {
     std::string section_text;
-    for (const auto& m : work->msgs) section_text += context::transcript(m, 1500);
-    context::Ledger probe;
-    const auto diff = probe.apply_json_diff(out, work->section_id, context::scope_of(out, work->msgs), section_text);
-    sm.scope = context::scope_of(diff.section_summary, work->msgs);
-    sm.model = diff.parsed_json || !diff.section_summary.empty();
+    for (const auto& m : work.msgs) section_text += context::transcript(m, 1500);
+    std::string joined;
+    bool parsed = false;
+    for (const auto& out : outs) {
+        context::Ledger probe;
+        const auto diff = probe.apply_json_diff(out, work.section_id, "", section_text);
+        parsed = parsed || diff.parsed_json || !diff.section_summary.empty();
+        if (!diff.section_summary.empty()) joined += (joined.empty() ? "" : "\n") + diff.section_summary;
+    }
+    sm.scope = context::scope_of(joined, work.msgs);
+    sm.model = parsed;
     if (sm.model) {
         sm.model_id = slot_model_id(ctx_, slot);
-        if (work->is_upgrade) upgraded_summaries_++;
+        if (work.is_upgrade) upgraded_summaries_++;
     }
-    sm.text = diff.section_summary.empty() ? context::digest(work->msgs)
-                                           : diff.section_summary + "\n" + context::artifact_trail(work->msgs);
+    sm.text = joined.empty() ? context::digest(work.msgs) : joined + "\n" + context::artifact_trail(work.msgs);
     if (!sm.model) digests_++;
     sections_summarized_++;
-    return store_.store_summary(work->session, work->key, std::move(sm), out, set_.ledger_cap_chars);
+    return store_.store_summary_parts(work.session, work.key, std::move(sm), outs);
 }
 
 }  // namespace tona::server

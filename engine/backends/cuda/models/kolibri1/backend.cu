@@ -7,10 +7,12 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/kolibri1/kernels_sparse.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/kolibri1/runner.h"
 #include "backends/cuda/models/kolibri1/weights.h"
+#include "backends/cuda/refusal.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -53,7 +55,7 @@ static_assert(kolibri::kKolibriShapeMaxCells == static_cast<uint32_t>(kolibri::k
 class KolibriCudaBackend final : public backend::Backend {
 public:
     KolibriCudaBackend(const Kolibri1Model& m, const backend::CreateOptions& o)
-        : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        : dev_(init_device_for_kv()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) kolibri_unsupported("the DFlash drafter");
         if (o.mtp) kolibri_unsupported("an external MTP head");
         kolibri::kolibri_check_shapes(m.hp());
@@ -62,9 +64,8 @@ public:
         const OffloadLimits lim = kolibri_read_limits(dev_, max_ctx_, seqs);
         const kolibri::KolibriOffloadPlan op = kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, lim);
         if (!op.base.dense_fits) {
-            throw std::runtime_error("CUDA kolibri1: dense weights + KV require " +
-                                     std::to_string(op.base.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
-                                     std::to_string(op.base.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
+            throw std::runtime_error(cuda_refusal_text("Kolibri 1", op.base.fixed_vram_bytes, op.base.usable_vram_bytes,
+                                                       lim.reserve_vram, dev_));
         }
         w_ = std::make_unique<kolibri::KolibriWeights>(m, op);
         run_ = std::make_unique<kolibri::KolibriRunner>(dev_, *w_, m, max_ctx_, seqs);
@@ -74,6 +75,7 @@ public:
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes();
         info_.pinned_bytes = w_->pinned_bytes();
         info_.kv_bytes = static_cast<size_t>(seqs) * (2 * sl.state_bytes + sl.kv_total_bytes);
+        info_.kv_format = "NVFP4";  // kv_own_row of the plan: 2 * n_kv * kNvfp4HeadBytes
         info_.expert_slots = w_->slots_per_layer();
     }
 
@@ -99,7 +101,7 @@ public:
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
         if (run_->prefill_chunk() > 0) {
-            run_->prefill(tokens, n, nll);
+            run_->prefill(tokens, n, nll, &prefill_abort());
             stats_.launches += (n + run_->prefill_chunk() - 1) / run_->prefill_chunk();
             sync_stats();
             return;
@@ -107,6 +109,7 @@ public:
         const int s = run_->slot();
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i += backend::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(backend::BMAX, n - i);
             const float* lg = run_->forward(&s, &nb, 1, tokens + i);
             for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
@@ -131,6 +134,13 @@ public:
     const std::vector<int32_t>& snap_tokens() const override { return run_->cur().snap_tokens; }
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_->at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_->stash(s); }
+    // The file through a small buffer: one plane per KV-owning layer as stash() lays them out
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return run_->stash_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override { run_->stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        return run_->stash_kv_rows(plane, row0, rows, scratch);
+    }
     size_t stash_bytes() const override { return run_->stash_bytes(); }
     void unstash(const backend::HostSnap& s) override { run_->unstash(s); }
     bool snap_fits(const backend::HostSnap& s) const override { return run_->snap_fits(s); }

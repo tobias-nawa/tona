@@ -148,7 +148,7 @@ bool inside_spoken_run(const std::vector<SpeechRun>& runs, const SpeechRun& piec
     });
 }
 
-bool near(const SpeechRun& span, const SpeechRun& r, size_t gap) {
+bool close_to(const SpeechRun& span, const SpeechRun& r, size_t gap) {
     return r.start <= span.end + gap && r.end + gap >= span.start;
 }
 
@@ -163,7 +163,7 @@ std::vector<Group> join_neighbors(const std::vector<SpeechRun>& runs, const std:
         for (bool changed = true; changed;) {
             changed = false;
             for (const SpeechRun& r : runs) {
-                if (has_word(r, words, sample_rate) || !near(grp.alone, r, gap)) continue;
+                if (has_word(r, words, sample_rate) || !close_to(grp.alone, r, gap)) continue;
                 const SpeechRun next{std::min(grp.alone.start, r.start), std::max(grp.alone.end, r.end)};
                 changed = changed || next.start != grp.alone.start || next.end != grp.alone.end;
                 grp.alone = next;
@@ -176,7 +176,7 @@ std::vector<Group> join_neighbors(const std::vector<SpeechRun>& runs, const std:
             changed = false;
             for (const SpeechRun& r : runs) {
                 SpeechRun next{std::min(grp.with_neighbors.start, r.start), std::max(grp.with_neighbors.end, r.end)};
-                if (!near(grp.with_neighbors, r, gap) || next.end - next.start > max_span ||
+                if (!close_to(grp.with_neighbors, r, gap) || next.end - next.start > max_span ||
                     (next.start == grp.with_neighbors.start && next.end == grp.with_neighbors.end)) {
                     continue;
                 }

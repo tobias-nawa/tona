@@ -24,6 +24,7 @@
 #include "gguf/quant.h"
 #include "models/granite_docling/granite_docling.h"
 #include "models/granite_docling/ref/ref_granite_docling.h"
+#include "testing/test_guard.h"
 
 namespace {
 
@@ -316,7 +317,7 @@ void check_encoder_unwind_recovery(tona::backend::Backend& bk, size_t V, const s
         }
         EXPECT(threw);
     }
-    const float* lg_ok = bk.forward(&seq[0], 1);
+    const float* lg_ok = bk.forward(seq.data(), 1);
     EXPECT(bits_eq(w1_ref[0].data(), lg_ok, V));
     bk.commit(1);
 }
@@ -343,7 +344,7 @@ void run_preset(const MiniConfig& cfg, const std::string& tag) {
 
 }  // namespace
 
-int main() {
+static int test_main() {
     setenv("TONA_DETERMINISTIC", "1", 1);
     setenv("TONA_SEQS", "2", 1);
     setenv("TONA_PREFILL_CHUNK", "32", 1);
@@ -351,4 +352,8 @@ int main() {
     run_preset({64, 128, 8, 2, 64, 0.263f, 4.0f}, "500m_hd64");
     run_preset({64, 128, 8, 2, 128, 0.22f, 8.0f}, "2b_hd128");
     return g_fail ? 1 : 0;
+}
+
+int main() {
+    return tona::test::guard("granite_docling_metal", [] { return test_main(); });
 }

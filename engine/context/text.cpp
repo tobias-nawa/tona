@@ -4,21 +4,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <unordered_set>
 
 namespace tona::context {
 
 namespace {
-
-bool is_stop_word(std::string_view w) {
-    static const std::unordered_set<std::string_view> kStop = {
-        "the",  "and",   "for",   "that",  "this",   "with", "from", "have",  "has",    "had",   "are",  "was",
-        "were", "will",  "would", "could", "should", "into", "onto", "about", "there",  "their", "then", "than",
-        "they", "them",  "been",  "being", "also",   "just", "only", "more",  "most",   "some",  "such", "what",
-        "when", "where", "which", "while", "your",   "ours", "here", "after", "before", "does",  "done", "each",
-    };
-    return kStop.contains(w);
-}
 
 bool is_anchor_char(unsigned char c) {
     return std::isalnum(c) != 0 || c == '_' || c == '/' || c == '.' || c == '-' || c == ':';
@@ -150,22 +141,30 @@ std::vector<std::string> split_lines(std::string_view text) {
     return out;
 }
 
-std::vector<std::string> terms(std::string_view text) {
-    std::vector<std::string> out;
-    std::string cur;
-    const auto flush = [&] {
-        if (cur.size() >= 3 && !is_stop_word(cur)) out.push_back(cur);
-        cur.clear();
-    };
-    for (const unsigned char c : text) {
-        if (std::isalnum(c) != 0 || c == '_') {
-            cur.push_back(static_cast<char>(std::tolower(c)));
-        } else {
-            flush();
-        }
+std::vector<std::string> section_terms(const std::vector<Message>& msgs, size_t first, size_t last,
+                                       const TermOptions& opts) {
+    std::string text;
+    for (size_t i = first; i < last && i < msgs.size(); i++) {
+        text += msgs[i].content + "\n";
+        for (const auto& c : msgs[i].calls) text += c.args.dump() + "\n";
     }
-    flush();
+    std::vector<std::string> out = terms(text, opts);
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
     return out;
+}
+
+void add_search_terms(std::vector<std::string>& sorted_terms, const std::vector<std::string>& words,
+                      const TermOptions& opts) {
+    if (words.empty()) return;
+    std::string joined;
+    for (const auto& w : words) joined += w + "\n";
+    for (auto& t : terms(joined, opts)) {
+        if (std::binary_search(sorted_terms.begin(), sorted_terms.end(), t)) continue;
+        sorted_terms.push_back(kSearchMark + t);
+    }
+    std::sort(sorted_terms.begin(), sorted_terms.end());
+    sorted_terms.erase(std::unique(sorted_terms.begin(), sorted_terms.end()), sorted_terms.end());
 }
 
 std::vector<std::string> anchors(std::string_view text, size_t max_anchors) {
@@ -228,6 +227,31 @@ std::string transcript(const Message& m, size_t result_chars) {
     if (!m.content.empty()) out += "[" + m.role + "] " + clip_middle(m.content, head, tail) + "\n";
     for (const auto& c : m.calls) {
         out += "[call] " + c.name + "(" + clip_middle(c.args.dump(), head, tail) + ")\n";
+    }
+    return out;
+}
+
+std::string current_request(const std::vector<Message>& msgs) {
+    size_t from = msgs.size();
+    while (from > 0 && !(msgs[from - 1].role == "user" && !msgs[from - 1].content.empty())) from--;
+    std::string q;
+    for (size_t i = from > 0 ? from - 1 : 0; i < msgs.size(); i++) q += transcript(msgs[i], 800);
+    return clip(q, 3000);
+}
+
+std::vector<std::vector<std::string>> request_term_sets(const std::vector<Message>& msgs, const TermOptions& opts,
+                                                        bool skip_newest) {
+    constexpr size_t kRequestChars = 2000;  // a pasted log must not decide which words are common
+    std::vector<std::vector<std::string>> out;
+    size_t newest = msgs.size();
+    while (skip_newest && newest > 0 && !(msgs[newest - 1].role == "user" && !msgs[newest - 1].content.empty()))
+        newest--;
+    for (size_t i = 0; i < msgs.size(); i++) {
+        if (msgs[i].role != "user" || msgs[i].content.empty() || (skip_newest && i + 1 == newest)) continue;
+        auto t = terms(clip(msgs[i].content, kRequestChars), opts);
+        std::sort(t.begin(), t.end());
+        t.erase(std::unique(t.begin(), t.end()), t.end());
+        out.push_back(std::move(t));
     }
     return out;
 }

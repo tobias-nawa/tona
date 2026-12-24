@@ -47,6 +47,7 @@ void Qwen4ExpProgram::alloc_streams() {
         b_.qxn = g_.alloc_q8_b(dm_.hd_all);
         b_.qlo = g_.alloc_q8_b(h_.hc_rank);
     }
+    if (hc2_) b_.qxn2 = g_.alloc_q8_b(dm_.hd_all);
     b_.inject_a = g_.alloc_b(32);
     b_.inject_f = g_.alloc_b(32);
     b_.y = g_.alloc_b(dm_.d);
@@ -78,6 +79,7 @@ void Qwen4ExpProgram::alloc_step_buffers() {
 void Qwen4ExpProgram::setup_kv() {
     const Dims& s = dm_;
     g_.kv_row_ = (int64_t)s.nkv * 2 * s.hd + (int64_t)s.nkv * 2 * (s.hd / 32) * (int64_t)sizeof(float);
+    g_.kv_format_ = "int8";
     int n_qsa = 0;
     for (uint32_t l = 0; l < h_.n_layer; l++) n_qsa += h_.is_qsa(l);
     g_.kv_bytes_ = (size_t)n_qsa * g_.max_ctx_ * g_.kv_row_;

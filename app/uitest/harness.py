@@ -100,10 +100,12 @@ class Fixture:
 
     def __init__(self, binary: Path, extra_args: list[str] | None = None):
         cmd = [str(binary), "-port", "0", "-control-port", "0", "-engine-port", "0", "-tmp-dir", str(FIXTURE_TMP)]
+        cmd.append("-exit-on-stdin-eof")  # a killed test run closes the pipe, and the fixture removes its folder
         if extra_args:
             cmd.extend(extra_args)
         self.proc = subprocess.Popen(
             cmd,
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
         )

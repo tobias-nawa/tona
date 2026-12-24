@@ -12,6 +12,7 @@
 #include "backends/hip/models/granite_docling/vision_hip.h"
 #include "backends/hip/platform/graph_raii.h"
 #include "backends/hip/platform/hip_device.h"
+#include "backends/hip/platform/vram_sysfs.h"
 #include "base/env.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
@@ -135,14 +136,12 @@ void Forward::alloc_kv_and_scratch() {
     if (env_chunk > 0) {
         prefill_chunk_ = (int)std::clamp<int64_t>(env_chunk, 256, 4096);
     } else {
-        size_t free_b = 0, tot_b = 0;
-        const bool ok = hipMemGetInfo(&free_b, &tot_b) == hipSuccess;
-        int64_t free_vram = ok ? (int64_t)free_b : 0;
+        int64_t free_vram = vram_info_sysfs().free;  // all programs counted
         if (const double cap_gb = backend::vram_limit_gb(); cap_gb > 0.0)
             free_vram = std::min(free_vram, std::max<int64_t>(0, (int64_t)(cap_gb * 1e9) - (int64_t)vram_bytes_));
         const int64_t spare = std::max<int64_t>(0, free_vram - backend::vram_reserve_bytes(backend::priority()));
         const size_t w8_need = fp8_on_ ? gd_fp8_weight_scratch_bytes(h_) : 0;
-        prefill_chunk_ = ok ? gd_prefill_chunk(spare, gd_scratch_per_token_bytes(h_, fp8_on_), w8_need) : 1024;
+        prefill_chunk_ = gd_prefill_chunk(spare, gd_scratch_per_token_bytes(h_, fp8_on_), w8_need);
     }
     const size_t T = (size_t)prefill_chunk_;
     const size_t qd = (size_t)h_.n_head * h_.head_dim, kvd = (size_t)h_.n_head_kv * h_.head_dim;
@@ -317,7 +316,9 @@ void Forward::decode_layer(uint32_t l, int64_t cur_pos, const int64_t* pos_dev, 
 
 void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool with_logits) {
     const int d = (int)h_.d;
-    const int splits = pos_dev ? attn_splits_ : ((cur_pos + 1 >= 64) ? attn_splits_ : 1);
+    // One split count for every pass and position: the key chunks and their merge order fix the rounding of the
+    // softmax sums (docs/backends/README.md#bit-identity)
+    const int splits = attn_splits_;
     for (uint32_t l = 0; l < h_.n_layer; ++l) decode_layer(l, cur_pos, pos_dev, splits);
     if (with_logits) {
         const bool lm_q8 = matvec_q8_direct_supported(lm_head_.type);

@@ -20,6 +20,7 @@
 #endif
 
 #include "base/io/httplib_include.h"
+#include "testing/free_port.h"
 #include "testing/qwen3_embed_fixture.h"
 #include "testing/test_support.h"
 #include "third_party/nlohmann/json.hpp"
@@ -92,15 +93,8 @@ void test_tona_embed_cli(const std::string& bin, const std::string& model, const
 }
 
 #ifndef _WIN32
-int pick_free_port() {
-    httplib::Server probe;
-    const int port = probe.bind_to_any_port("127.0.0.1");
-    probe.stop();
-    return port;
-}
-
 void test_tona_server_embed_mode(const std::string& bin, const std::string& model) {
-    const int port = pick_free_port();
+    const int port = tona::test::free_port();
     const std::string port_str = std::to_string(port);
     const pid_t child = fork();
     EXPECT(child >= 0);
@@ -133,7 +127,7 @@ void test_tona_server_embed_mode(const std::string& bin, const std::string& mode
 
     // Invalid backend / drafter with embedding model -> non-zero exit (linger 0s)
     tona::test::set_env("TONA_ERROR_LINGER_S", "0");
-    const std::string bad_port = std::to_string(pick_free_port());
+    const std::string bad_port = std::to_string(tona::test::free_port());
     EXPECT(run_proc(bin, {model, "--host", "127.0.0.1", "--port", bad_port, "--backend", "hip"}) != 0);
     EXPECT(run_proc(bin,
                     {model, "--host", "127.0.0.1", "--port", bad_port, "--backend", "cpu", "--mtp", "fake.gguf"}) != 0);

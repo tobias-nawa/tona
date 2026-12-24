@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "core/backend_types.h"
 
@@ -41,6 +42,8 @@ struct KolibriSeqState {
     void reset(cudaStream_t st);
     void save_state(cudaStream_t st);
     void load_state(cudaStream_t st);
+    std::vector<KvPlane> kv_planes(const KolibriSeqLayout& sl) const;
+    void stash_head(backend::HostSnap& out, cudaStream_t st) const;
     void stash(const KolibriSeqLayout& sl, backend::HostSnap& out, cudaStream_t st) const;
     size_t stash_bytes(const KolibriSeqLayout& sl) const;
     void unstash(const KolibriSeqLayout& sl, const backend::HostSnap& in, cudaStream_t st);

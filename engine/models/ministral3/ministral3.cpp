@@ -6,6 +6,8 @@
 #include <format>
 #include <stdexcept>
 
+#include "models/ministral3/kv_format.h"
+
 namespace tona {
 
 namespace {
@@ -105,6 +107,7 @@ void Mistral3Model::fingerprint(Hasher& h) const {
     h.value(hp_.rope_base);
     h.value(hp_.rope_factor);
     h.value(hp_.attn_temp_scale);
+    ministral3::hash_kv_format(h, hp_, ministral3::kv_format_for(hp_));
 }
 
 std::string Mistral3Model::describe() const {

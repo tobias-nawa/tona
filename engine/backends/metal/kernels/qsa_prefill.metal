@@ -155,12 +155,25 @@ static inline bool cell_used(constant AttnTParams& P, device const uint* bits, u
     return (bits[ulong(t) * P.bm_row + b / 32] >> (b % 32)) & 1u;
 }
 
+template <typename T>
 struct AttnIo {
     device const float* q;
-    device const float* kc;
-    device const float* vc;
+    device const T* kc;
+    device const T* vc;
     device const uint* bits;
 };
+
+// An 8x8 tile of the K or V cache as f32: loaded as is, or as half and widened element by element (both matrices
+// spread their elements over the lanes the same way)
+static inline void load_kv8(thread simdgroup_float8x8& m, device const float* p, ulong stride, bool transpose) {
+    simdgroup_load(m, p, stride, ulong2(0, 0), transpose);
+}
+static inline void load_kv8(thread simdgroup_float8x8& m, device const half* p, ulong stride, bool transpose) {
+    simdgroup_half8x8 h;
+    simdgroup_load(h, p, stride, ulong2(0, 0), transpose);
+    m.thread_elements()[0] = float(h.thread_elements()[0]);
+    m.thread_elements()[1] = float(h.thread_elements()[1]);
+}
 
 struct AttnAt {
     uint tid, sg, h0, kvh, t0;
@@ -176,8 +189,8 @@ struct AttnTg {
 };
 
 // Online softmax update of window w for the rows of this threadgroup (rows: 3 heads × 8 tokens)
-template <uint H>
-static inline void attn_window(constant AttnTParams& P, AttnIo io, AttnTg g, uint w, AttnAt at,
+template <uint H, typename T>
+static inline void attn_window(constant AttnTParams& P, AttnIo<T> io, AttnTg g, uint w, AttnAt at,
                                thread simdgroup_float8x8 (&acc)[H][8]) {
     const uint tid = at.tid, sg = at.sg, h0 = at.h0, kvh = at.kvh;
     const ulong kv_row = ulong(P.nkv) * P.hd, c0 = ulong(w) * 8;
@@ -185,11 +198,11 @@ static inline void attn_window(constant AttnTParams& P, AttnIo io, AttnTg g, uin
     if (sg < H) {
         simdgroup_float8x8 s = make_filled_simdgroup_matrix<float, 8, 8>(0.f);
         device const float* qh = io.q + ulong(at.t0) * P.q_row + (h0 + sg) * 2 * P.hd;
-        device const float* kh = io.kc + c0 * kv_row + kvh * P.hd;
+        device const T* kh = io.kc + c0 * kv_row + kvh * P.hd;
         for (uint k = 0; k < P.hd; k += 8) {
             simdgroup_float8x8 a, b;
             simdgroup_load(a, qh + k, P.q_row);
-            simdgroup_load(b, kh + k, kv_row, ulong2(0, 0), true);
+            load_kv8(b, kh + k, kv_row, true);
             simdgroup_multiply_accumulate(s, a, b, s);
         }
         simdgroup_store(s, g.s + sg * 64, 8);
@@ -214,14 +227,14 @@ static inline void attn_window(constant AttnTParams& P, AttnIo io, AttnTg g, uin
         g.dg[h * 64 + tt * 9] = f;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    device const float* vh = io.vc + c0 * kv_row + kvh * P.hd + sg * 64;
+    device const T* vh = io.vc + c0 * kv_row + kvh * P.hd + sg * 64;
     for (uint h = 0; h < H; ++h) {
         simdgroup_float8x8 p, d;
         simdgroup_load(p, g.s + h * 64, 8);
         simdgroup_load(d, g.dg + h * 64, 8);
         for (uint j = 0; j < 8; ++j) {
             simdgroup_float8x8 v;
-            simdgroup_load(v, vh + j * 8, kv_row);
+            load_kv8(v, vh + j * 8, kv_row, false);
             simdgroup_multiply(acc[h][j], d, acc[h][j]);
             simdgroup_multiply_accumulate(acc[h][j], p, v, acc[h][j]);
         }
@@ -230,8 +243,8 @@ static inline void attn_window(constant AttnTParams& P, AttnIo io, AttnTg g, uin
 }
 
 // The windows of the blocks below b_tail that any token of the tile selected, ascending; each once
-template <uint H>
-static inline void attn_selected(constant AttnTParams& P, AttnIo io, AttnTg g, AttnAt at, uint b_tail,
+template <uint H, typename T>
+static inline void attn_selected(constant AttnTParams& P, AttnIo<T> io, AttnTg g, AttnAt at, uint b_tail,
                                  threadgroup uint* uni, thread simdgroup_float8x8 (&acc)[H][8]) {
     int last_w = -1;
     for (uint wd = 0; wd * 32 < b_tail; ++wd) {
@@ -248,7 +261,7 @@ static inline void attn_selected(constant AttnTParams& P, AttnIo io, AttnTg g, A
             if (b >= b_tail || !((u >> j) & 1u)) continue;
             if (int(w) == last_w) continue;  // window already done
             last_w = int(w);
-            attn_window<H>(P, io, g, w, at, acc);
+            attn_window<H, T>(P, io, g, w, at, acc);
         }
     }
 }
@@ -267,8 +280,8 @@ struct AttnThread {
 // only the number of threadgroups, never a bit. H = 1 is faster than H = 3 (which shares the K and V loads of a window
 // over 3 heads): -32 % on a 35-token chunk at 7900 tokens of context (3 times the threadgroups, 40 on 32 cores with
 // H = 3), -2 to -5 % on 2048-token chunks (research/measurements/2026-11-15-mac-attn-h1.md).
-template <uint H>
-static inline void attend_tile(AttnIo io, device float* o, constant AttnTParams& P, AttnTg g, threadgroup uint* uni,
+template <uint H, typename T>
+static inline void attend_tile(AttnIo<T> io, device float* o, constant AttnTParams& P, AttnTg g, threadgroup uint* uni,
                                AttnThread th) {
     const uint3 tg = th.tg;
     const uint tid = th.tid, sg = th.sg, lane = th.lane;
@@ -284,8 +297,8 @@ static inline void attend_tile(AttnIo io, device float* o, constant AttnTParams&
     const AttnAt at{tid, sg, h0, kvh, t0};
     const uint first = P.pos0 + t0, last = min(first + 7, P.pos0 + P.nb - 1);
     const uint w_tail = (first + 1) / P.blk * P.blk / 8;  // first window that may hold a block in progress
-    attn_selected<H>(P, io, g, at, w_tail * 8 / P.blk, uni, acc);
-    for (uint w = w_tail; w * 8 <= last; ++w) attn_window<H>(P, io, g, w, at, acc);
+    attn_selected<H, T>(P, io, g, at, w_tail * 8 / P.blk, uni, acc);
+    for (uint w = w_tail; w * 8 <= last; ++w) attn_window<H, T>(P, io, g, w, at, acc);
     // Stage through threadgroup memory so partial final slices (t0 + tt >= P.nb) never write past o[P.nb]
     threadgroup float* stage = g.st + sg * 64;
     for (uint h = 0; h < H; ++h) {
@@ -303,13 +316,24 @@ static inline void attend_tile(AttnIo io, device float* o, constant AttnTParams&
     }
 }
 
-kernel void attend_t(device const float* q [[buffer(0)]], device const float* kc [[buffer(1)]],
-                     device const float* vc [[buffer(2)]], device const uint* bits [[buffer(3)]],
-                     device float* o [[buffer(4)]], constant AttnTParams& P [[buffer(5)]],
-                     uint3 tg [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
-                     uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+template <typename T>
+kernel void attend_t_impl(device const float* q [[buffer(0)]], device const T* kc [[buffer(1)]],
+                          device const T* vc [[buffer(2)]], device const uint* bits [[buffer(3)]],
+                          device float* o [[buffer(4)]], constant AttnTParams& P [[buffer(5)]],
+                          uint3 tg [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                          uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     threadgroup float s[64], dg[64], m[8], l[8], st[256];
     threadgroup uchar used[64];
     threadgroup uint uni[1];
-    attend_tile<1>(AttnIo{q, kc, vc, bits}, o, P, AttnTg{s, dg, m, l, used, st}, uni, AttnThread{tg, tid, sg, lane});
+    attend_tile<1, T>(AttnIo<T>{q, kc, vc, bits}, o, P, AttnTg{s, dg, m, l, used, st}, uni,
+                      AttnThread{tg, tid, sg, lane});
 }
+
+// clang-format off
+template [[host_name("attend_t")]] kernel void attend_t_impl<float>(
+    device const float*, device const float*, device const float*, device const uint*, device float*,
+    constant AttnTParams&, uint3, uint, uint, uint);
+template [[host_name("attend_t_f16")]] kernel void attend_t_impl<half>(
+    device const float*, device const half*, device const half*, device const uint*, device float*,
+    constant AttnTParams&, uint3, uint, uint, uint);
+// clang-format on

@@ -118,7 +118,12 @@ void compare_row(RowPos r, const float* a, const float* b, size_t vocab, int32_t
 
 void apply_env(const std::string& kv) {
     const size_t eq = kv.find('=');
-    setenv(kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str(), 1);  // read when B's passes are built
+    // Read when B's passes are built
+#ifdef _WIN32
+    _putenv_s(kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str());
+#else
+    setenv(kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str(), 1);
+#endif
 }
 
 std::vector<std::vector<int32_t>> encode_texts(const tona::Tokenizer& tok, const Options& o) {

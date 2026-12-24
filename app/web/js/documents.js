@@ -12,16 +12,32 @@ import {
 import { DocumentsReorg } from "./documents-reorg.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { attachDropZone } from "./drop-overlay.js";
+import { isAudioFile } from "./audio-transcript.js";
 
 const $ = (id) => document.getElementById(id);
 const DOC_PAGE_SIZE = 100;
+
+// recoverAudioWithBrowser handles a recording the engine could not read (AAC on Linux): the page decodes it and adds the
+// 16 kHz WAV as the next version of the document, which is then transcribed. Returns null when nothing applies or the
+// browser cannot read the file either (the document keeps the engine's plain message).
+async function recoverAudioWithBrowser(res, file) {
+  const doc = res?.document;
+  if (!doc || doc.state !== "failed" || !isAudioFile(file)) return null;
+  try {
+    const { decodeToWav16k } = await import("./audio-browser-decode.js");
+    return await docsApi.uploadVersion(doc.id, await decodeToWav16k(file), "Read in the browser");
+  } catch {
+    return null;
+  }
+}
 
 // uploadAll sends every file; one bad file must not drop the rest, and its error names it.
 async function uploadAll(files) {
   const out = { lastDoc: null, autoAttached: false, failures: [] };
   for (const file of files) {
     try {
-      const res = await docsApi.uploadFile(file);
+      let res = await docsApi.uploadFile(file);
+      res = (await recoverAudioWithBrowser(res, file)) || res;
       out.lastDoc = res.document || out.lastDoc;
       out.autoAttached = Boolean(res.auto_attached);
     } catch (err) {

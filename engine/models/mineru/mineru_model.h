@@ -62,7 +62,7 @@ struct GenerateResult {
 };
 
 struct LoadOptions {
-    int n_threads = 0;           // 0: TONA_MINERU_THREADS or a share of the cores (at most 8)
+    int n_threads = 0;           // 0: TONA_READER_THREADS or a share of the cores (at most 8)
     bool deterministic = false;  // also on when TONA_DETERMINISTIC=1
     bool oracle = false;         // FP32 reference path (slow); the parity tests use it
 };

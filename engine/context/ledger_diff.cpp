@@ -1,11 +1,14 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Structured JSON diff schema and parser for Lookback v2 Ledger (#74, #278).
+#include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <unordered_set>
 
 #include "base/json_safe.h"
 #include "context/ledger.h"
+#include "context/secrets.h"
 
 namespace tona::context {
 
@@ -114,9 +117,73 @@ json ledger_diff_json_schema() {
              {{"add", {{"type", "array"}, {"items", item_schema}}},
               {"supersede", {{"type", "array"}, {"items", supersede_schema}}},
               {"resolve", {{"type", "array"}, {"items", resolve_schema}}},
-              {"section_summary", {{"type", "string"}}}}},
+              {"section_summary", {{"type", "string"}}},
+              {"search_words", {{"type", "array"}, {"items", {{"type", "string"}}}}}}},
             {"required", {"add", "supersede", "resolve", "section_summary"}},
             {"additionalProperties", false}};
+}
+
+// The answer of the words call; the grammar needs both lists, so that the model writes them
+json words_json_schema() {
+    const json list = {{"type", "array"}, {"items", {{"type", "string"}}}};
+    return {{"type", "object"},
+            {"properties", {{kWordsEn, list}, {kWordsUser, list}}},
+            {"required", {kWordsEn, kWordsUser}},
+            {"additionalProperties", false}};
+}
+
+json summary_only_json_schema() {
+    return {{"type", "object"},
+            {"properties", {{"section_summary", {{"type", "string"}}}}},
+            {"required", {"section_summary"}},
+            {"additionalProperties", false}};
+}
+
+std::string with_words(const std::string& summary_answer, const std::string& words_answer) {
+    json doc = json::parse(summary_answer, nullptr, false);
+    const json words = json::parse(words_answer, nullptr, false);
+    if (!doc.is_object() || !words.is_object()) return summary_answer;
+    for (const char* key : {kWordsUser, kWordsEn}) {
+        if (words.contains(key) && words[key].is_array()) doc[key] = words[key];
+    }
+    return doc.dump();
+}
+
+// The word lists of an answer (the summary answer has none; the words call of the hook adds them): at most
+// kMaxDiffWordsPerList short words in each of "words_user" and "words_en", and the old optional "search_words", none
+// that looks like a secret, the user's list first, no word twice
+std::vector<std::string> parse_search_words(const json& doc) {
+    std::vector<std::string> out;
+    for (const char* key : {kWordsUser, kWordsEn, "search_words"}) {
+        if (!doc.contains(key) || !doc[key].is_array()) continue;
+        std::vector<std::string> list;
+        for (const auto& w : doc[key]) {
+            if (!w.is_string() || list.size() >= kMaxDiffWordsPerList) continue;
+            const std::string word = trim(w.get<std::string>());
+            if (word.empty() || word.size() > kMaxSearchWordBytes || word.contains('\n') || contains_secret(word))
+                continue;
+            list.push_back(word);
+        }
+        merge_search_words(out, list);
+    }
+    return out;
+}
+
+void merge_search_words(std::vector<std::string>& into, const std::vector<std::string>& more) {
+    const auto lower = [](std::string w) {
+        std::transform(w.begin(), w.end(), w.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return w;
+    };
+    for (const auto& w : more) {
+        if (into.size() >= kMaxSummarySearchWords) break;
+        const std::string lw = lower(w);
+        const bool seen = std::any_of(into.begin(), into.end(), [&](const std::string& o) { return lower(o) == lw; });
+        if (!seen) into.push_back(w);
+    }
+    std::string joined;
+    for (const auto& w : into) joined += (joined.empty() ? "" : " ") + w;
+    if (contains_secret(joined)) into.clear();
 }
 
 void Ledger::apply_json_adds(const json& doc, int section_id, const std::string& scope, DiffResult& out) {
@@ -223,6 +290,7 @@ DiffResult Ledger::apply_json_diff(const std::string& raw, int section_id, const
             if (doc.contains("section_summary") && doc["section_summary"].is_string()) {
                 out.section_summary = trim(doc["section_summary"].get<std::string>());
             }
+            out.search_words = parse_search_words(doc);
             apply_json_adds(doc, section_id, default_scope, out);
             apply_json_supersedes(doc, section_id, default_scope, out);
             apply_json_resolves(doc, section_id, section_text, out);
@@ -252,7 +320,12 @@ json Ledger::to_json() const {
     }
     json cnt = json::object();
     for (const auto& [k, v] : counters_) cnt[std::to_string(k)] = v;
-    return {{"items", std::move(items_arr)}, {"counters", std::move(cnt)}};
+    json out = {{"items", std::move(items_arr)}, {"counters", std::move(cnt)}};
+    if (salt_ != 0) {
+        out["salt"] = std::to_string(salt_);
+        out["forgotten"] = json(std::vector<std::string>(forgotten_.begin(), forgotten_.end()));
+    }
+    return out;
 }
 
 namespace {
@@ -294,6 +367,11 @@ Ledger Ledger::from_json(const json& doc) {
                 out.counters_[key] = v.get<int>();
             }
         }
+    }
+    if (doc.contains("salt") && doc["salt"].is_string()) {
+        const std::string s = doc["salt"].get<std::string>();
+        std::from_chars(s.data(), s.data() + s.size(), out.salt_);
+        for (const auto& h : read_string_array(doc, "forgotten")) out.forgotten_.insert(h);
     }
     if (!doc.contains("items") || !doc["items"].is_array()) return out;
     for (const auto& e : doc["items"]) {

@@ -256,3 +256,5 @@ were identical to the old references.
   per length this is one sample of the MTP acceptance; the A/B of 2026-11-02 had the other sign at 30K (+9.0 %). The
   `set` workload of the scale run of 2026-11-03 (several answers, FP8 off in part 1 and on in part 2) decides whether
   the acceptance moves systematically.
+
+> Note (#1637): `bench/needle` was changed after this was measured (neutral wording, one independent request per question, larger token limits, outcomes counted apart). Needle hit rates in this file are not comparable with runs of the changed test; the numbers above are unchanged.

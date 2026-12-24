@@ -156,6 +156,10 @@ function appendMessageExtras(li, m, streaming, opts) {
   }
   if (m.stopped) {
     li.append(el("span", "cut", t("chat.stopped_early")));
+  } else if (!streaming && (m.ended === "length" || m.ended === "loop")) {
+    const note = el("span", "cut", t(m.ended === "loop" ? "chat.ended_loop" : "chat.ended_length"));
+    note.dataset.ended = m.ended;
+    li.append(note);
   }
   const actions = messageActionRow(m, opts);
   if (actions) {

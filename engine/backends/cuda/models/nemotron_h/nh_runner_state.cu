@@ -10,6 +10,7 @@
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/mamba2.h"
 #include "backends/cuda/kernels/ops.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
 #include "base/env.h"
 #include "base/stall.h"
@@ -99,8 +100,10 @@ void NhRunner::exec_moe_hit(int moe_idx, uint32_t l, int nb) {
     });
 }
 
-NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs)
-    : dev_(dev), w_(w), h_(m.hp()), layout_(compute_nh_seq_layout(h_, m.layers())), max_ctx_(max_ctx) {
+NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs,
+                   const NhKvOptions& kv)
+    : dev_(dev), w_(w), h_(m.hp()), layout_(compute_nh_seq_layout(h_, m.layers(), kv.int8)), max_ctx_(max_ctx) {
+    layout_.kv_hot = kv.hot;
     nh_check_shapes(h_, w_.plan(), layout_);
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
     split_hits_ = (env::integer("TONA_CUDA_SPLIT_HITS", 1) != 0);
@@ -150,9 +153,10 @@ NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoe
     h_nan_.alloc(sizeof(int));
     *h_nan_.as<int>() = 0;
 
-    alloc_bytes_ =
-        sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) + pend_xbc_.bytes() + pend_dt_.bytes() +
-        static_cast<size_t>(seqs) * (3 * layout_.recurrent + static_cast<size_t>(max_ctx_) * layout_.kv_row_bytes);
+    alloc_bytes_ = sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) + pend_xbc_.bytes() +
+                   pend_dt_.bytes() +
+                   static_cast<size_t>(seqs) *
+                       (3 * layout_.recurrent + static_cast<size_t>(std::min(max_ctx_, kv.hot)) * layout_.kv_row_bytes);
     stream_.sync();
 }
 
@@ -253,6 +257,17 @@ void NhRunner::load_state() {
 }
 
 void NhRunner::stash(backend::HostSnap& out) const { stash_nh_seq(slots_[cur_slot_], h_, layout_, out, stream_.get()); }
+
+void NhRunner::stash_head(backend::HostSnap& out) const {
+    stash_nh_seq_head(slots_[cur_slot_], h_, layout_, out, stream_.get());
+}
+
+std::vector<size_t> NhRunner::stash_plane_bytes() const { return kv_widths(layout_); }
+
+const uint8_t* NhRunner::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
+    kv_plane_read(nh_kv_planes(slots_[cur_slot_], layout_).at(plane), row0, rows, scratch, stream_.get());
+    return scratch;
+}
 
 size_t NhRunner::stash_bytes() const {
     const NhSeqState& s = slots_[cur_slot_];

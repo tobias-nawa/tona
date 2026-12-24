@@ -22,6 +22,7 @@ struct NemotronHProfile {
     static constexpr ExtraQuants quants = ExtraQuants::kNvfp4Iq2xxs;
     // Up to 496 experts per layer: the router rows of the mailbox are 512 wide (expert_cap)
     static constexpr int max_experts = MEGA_MAX_EXPERTS_WIDE;
+    static_assert(mailbox_matches_profile(max_experts, ArchId::NemotronHMoe, 1), "host mailbox width of Nemotron");
 
     template <int NB>
     static __device__ __forceinline__ bool dispatch(const MegaOp& op, const Ctx& c) {

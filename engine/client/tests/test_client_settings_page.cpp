@@ -359,6 +359,12 @@ void test_stale_port_note_is_dropped() {
     remember_running_port(env, kOldPort);
     EXPECT(following_running_server(env).port == kNewPort);
     EXPECT(!fs::exists(env.state_dir + "/running-port"));
+    // The server of before is busy and does not answer, but it holds its port: the note stays, so `tona status` asks
+    // the port that server runs on and does not say "not running"
+    in::set_port_probe([](int port) { return port == kOldPort ? in::PortState::Silent : in::PortState::Free; });
+    remember_running_port(env, kOldPort);
+    EXPECT(following_running_server(env).port == kOldPort);
+    EXPECT(fs::exists(env.state_dir + "/running-port"));
     in::set_port_probe({});
     // No server answers on the old port: the first command after the save says nothing about a running server
     FakeControl control;

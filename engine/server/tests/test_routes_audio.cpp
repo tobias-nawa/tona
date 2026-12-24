@@ -189,11 +189,16 @@ void check_bad_model_params(httplib::Client& cli, const std::string& small_wav) 
 }
 
 void check_bad_audio_containers(httplib::Client& cli) {
-    // Corrupted MP3 -> 400 audio_decode_failed; unsupported container -> 400 unsupported_audio_format
+    // Corrupted MP3 -> 400 audio_decode_failed; unsupported codec in WebM -> 400 unsupported_audio_format
     const auto bad_mp3 = cli.Post("/v1/audio/transcriptions",
                                   httplib::UploadFormDataItems{{"file", "ID3fake-mp3-bytes", "a.mp3", "audio/mpeg"}});
     EXPECT(bad_mp3 && bad_mp3->status == 400 && json::parse(bad_mp3->body)["error"]["code"] == "audio_decode_failed");
-    const std::string fake_webm("\x1A\x45\xDF\xA3\x93\x42", 6);
+    // A WebM file whose only audio track is Vorbis: a codec Tona reads in OGG but not in WebM.
+    const std::string fake_webm(
+        "\x1A\x45\xDF\xA3\x80\x18\x53\x80\x67\x97\x16\x54\xAE\x6B\x92\xAE\x90\xD7\x81\x01\x83\x81\x02"
+        "\x86\x88"
+        "A_VORBIS",
+        33);
     const auto bad_webm =
         cli.Post("/v1/audio/transcriptions", httplib::UploadFormDataItems{{"file", fake_webm, "a.webm", "audio/webm"}});
     EXPECT(bad_webm && bad_webm->status == 400 &&

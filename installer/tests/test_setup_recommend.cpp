@@ -219,13 +219,13 @@ void test_red_language_and_mark() {
     EXPECT(alpha && alpha->recommended && alpha->tests.size() == 2);
     // Rust 1 of 10: smoothed error 10/12 against 1/12 for the best model, far past 4x
     EXPECT(alpha->tests[0].label == "Python" && alpha->tests[0].pct == 100 && alpha->tests[0].chosen &&
-           !alpha->tests[0].far);
-    EXPECT(alpha->tests[1].label == "Rust" && alpha->tests[1].pct == 10 && alpha->tests[1].far);
+           !alpha->tests[0].distant);
+    EXPECT(alpha->tests[1].label == "Rust" && alpha->tests[1].pct == 10 && alpha->tests[1].distant);
     // A language the user did not choose is never red
     const in::TaskTable py = in::rank_task("coding", {"python"}, pc64, cards);
-    EXPECT(!row_of(py, "alpha")->tests[1].chosen && !row_of(py, "alpha")->tests[1].far);
+    EXPECT(!row_of(py, "alpha")->tests[1].chosen && !row_of(py, "alpha")->tests[1].distant);
     // Gamma is 12 of 18 in Python: 7/20 against 1/20, which is 7x
-    EXPECT(row_of(py, "gamma")->tests[0].far);
+    EXPECT(row_of(py, "gamma")->tests[0].distant);
 }
 
 void test_speed_is_weighed_but_does_not_decide_alone() {

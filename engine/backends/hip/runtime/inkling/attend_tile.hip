@@ -11,6 +11,7 @@
 
 #include "backends/hip/kernels/fattn_wave.h"
 #include "backends/hip/runtime/inkling/kernels.h"
+#include "backends/hip/runtime/inkling/kv8_dev.h"
 #include "backends/hip/runtime/inkling/reduce_dev.h"
 #include "base/env.h"
 
@@ -84,7 +85,7 @@ __device__ void load_keys(const AttendRel& a, const TileJob& j, int64_t k0, Tile
         if (pk <= j.key_hi) {
             const int64_t cell = a.ring ? pk % a.ring : pk;
             const int64_t at = cell * a.nkv * kD + (int64_t)j.kvh * kD + 4 * d4;
-            kk = load_f16x4(a.K + at);
+            kk = a.kv8 ? kv8_load4(kv8_row(a, pk), a, j.kvh, false, 4 * d4) : load_f16x4(a.K + at);
         }
         *reinterpret_cast<float4*>(&s.kv.k[key][4 * d4]) = kk;
     }
@@ -99,7 +100,7 @@ __device__ void load_values(const AttendRel& a, const TileJob& j, int64_t k0, Ti
         if (pk <= j.key_hi) {
             const int64_t cell = a.ring ? pk % a.ring : pk;
             const int64_t at = cell * a.nkv * kD + (int64_t)j.kvh * kD + 4 * d4;
-            vv = load_f16x4(a.V + at);
+            vv = a.kv8 ? kv8_load4(kv8_row(a, pk), a, j.kvh, true, 4 * d4) : load_f16x4(a.V + at);
         }
         *reinterpret_cast<float4*>(&s.kv.v[key][4 * d4]) = vv;
     }
@@ -202,7 +203,7 @@ constexpr int kWmmaToksPerWave = 5;
 constexpr int kWmmaBlockToks = kWmmaWaves * kWmmaToksPerWave;  // 40 tokens/block
 constexpr int kWmmaCcb = 64;
 
-template <int THREADS>
+template <int THREADS, tona::kv8::RowFormat F>
 __device__ __forceinline__ void stage_inkling_kv(const AttendRel& a, int kvh, int64_t k_hi, _Float16* Ks, _Float16* Vt,
                                                  int64_t c0) {
     using Geo = tona::gpu::fw::Geo<kD, kWmmaCcb>;
@@ -214,10 +215,16 @@ __device__ __forceinline__ void stage_inkling_kv(const AttendRel& a, int kvh, in
         const int64_t pk = c0 + cc;
         tona::gpu::fa::half8 kh8 = {}, vh8 = {};
         if (pk <= k_hi) {
-            const int64_t cell = a.ring ? pk % a.ring : pk;
-            const int64_t at = (cell * a.nkv + kvh) * kD + gq * 8;
-            kh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.K + at);
-            vh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.V + at);
+            if (a.kv8) {
+                const uint8_t* r8 = kv8_row_f<F>(a, pk);
+                kh8 = kv8_load8_f16_f<F>(r8, a, kvh, false, gq * 8);
+                vh8 = kv8_load8_f16_f<F>(r8, a, kvh, true, gq * 8);
+            } else {
+                const int64_t cell = a.ring ? pk % a.ring : pk;
+                const int64_t at = (cell * a.nkv + kvh) * kD + gq * 8;
+                kh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.K + at);
+                vh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.V + at);
+            }
         }
         *reinterpret_cast<tona::gpu::fa::half8*>(&Ks[cc * Geo::LQ + gq * 8]) = kh8;
 #pragma unroll
@@ -342,7 +349,8 @@ __device__ __forceinline__ InkRowCtx load_ink_row_ctx(const AttendRel& a, int to
 namespace tona::gpu::inkling {
 namespace {
 
-template <bool kOzaki>
+// spill-limit: inkling::k_attend_wmma vgpr=137 sgpr=0 scratch=416: the Ozaki split doubles the live WMMA fragments
+template <bool kOzaki, tona::kv8::RowFormat F>
 __global__ void __launch_bounds__(kWmmaWaves * 32) k_attend_wmma(AttendRel a) {
     using Geo = tona::gpu::fw::Geo<kD, kWmmaCcb>;
     __shared__ __attribute__((aligned(16))) _Float16 sm[Geo::BYTES / 2];
@@ -371,7 +379,7 @@ __global__ void __launch_bounds__(kWmmaWaves * 32) k_attend_wmma(AttendRel a) {
 
     for (int64_t c0 = key_lo; c0 <= key_hi; c0 += kWmmaCcb) {
         __syncthreads();
-        stage_inkling_kv<kWmmaWaves * 32>(a, kvh, key_hi, Ks, Vt, c0);
+        stage_inkling_kv<kWmmaWaves * 32, F>(a, kvh, key_hi, Ks, Vt, c0);
         __syncthreads();
 #pragma unroll
         for (int sub = 0; sub < kWmmaCcb / 16; sub++) {
@@ -405,10 +413,15 @@ void attend_tile(const AttendRel& a, hipStream_t s) {
     static const bool fp16 = tona::env::integer("TONA_INKLING_WMMA_FP16", 0) != 0;
     if (!legacy) {
         const unsigned grid_y = (unsigned)((a.tokens + kWmmaBlockToks - 1) / kWmmaBlockToks);
-        if (fp16)
-            hipLaunchKernelGGL(k_attend_wmma<false>, dim3((unsigned)a.nkv, grid_y), dim3(kWmmaWaves * 32), 0, s, a);
-        else
-            hipLaunchKernelGGL(k_attend_wmma<true>, dim3((unsigned)a.nkv, grid_y), dim3(kWmmaWaves * 32), 0, s, a);
+        dispatch_row_format(a.kv8_fmt, [&](auto fc) {
+            constexpr tona::kv8::RowFormat F = fc.value;
+            if (fp16)
+                hipLaunchKernelGGL((k_attend_wmma<false, F>), dim3((unsigned)a.nkv, grid_y), dim3(kWmmaWaves * 32), 0,
+                                   s, a);
+            else
+                hipLaunchKernelGGL((k_attend_wmma<true, F>), dim3((unsigned)a.nkv, grid_y), dim3(kWmmaWaves * 32), 0, s,
+                                   a);
+        });
         return;
     }
     hipLaunchKernelGGL(k_attend_tile, dim3(a.nkv, (a.tokens + kTq - 1) / kTq), dim3(kThreads), 0, s, a);
@@ -417,12 +430,15 @@ void attend_tile(const AttendRel& a, hipStream_t s) {
 void attend_verify_wmma_split(const AttendRel& a, int splits, hipStream_t s) {
     static const bool fp16 = tona::env::integer("TONA_INKLING_WMMA_FP16", 0) != 0;
     const unsigned groups = (unsigned)((a.tokens + kVerifyToks - 1) / kVerifyToks);
-    if (fp16)
-        hipLaunchKernelGGL(k_attend_wmma_split<false>, dim3((unsigned)a.nkv, (unsigned)splits, groups),
-                           dim3(kVerifyWaves * 32), 0, s, a, splits);
-    else
-        hipLaunchKernelGGL(k_attend_wmma_split<true>, dim3((unsigned)a.nkv, (unsigned)splits, groups),
-                           dim3(kVerifyWaves * 32), 0, s, a, splits);
+    dispatch_row_format(a.kv8_fmt, [&](auto fc) {
+        constexpr tona::kv8::RowFormat F = fc.value;
+        if (fp16)
+            hipLaunchKernelGGL((k_attend_wmma_split<false, F>), dim3((unsigned)a.nkv, (unsigned)splits, groups),
+                               dim3(kVerifyWaves * 32), 0, s, a, splits);
+        else
+            hipLaunchKernelGGL((k_attend_wmma_split<true, F>), dim3((unsigned)a.nkv, (unsigned)splits, groups),
+                               dim3(kVerifyWaves * 32), 0, s, a, splits);
+    });
 }
 
 }  // namespace tona::gpu::inkling

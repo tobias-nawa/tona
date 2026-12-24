@@ -78,8 +78,8 @@ void test_vram_tick_decoupled_work_mode() {
     const VramTickResult spike =
         vram_tick_step(reserve, pool, nullptr, {{16 * kGiB, 512 * kMiB, 11 * kGiB, 2.0}, false, false});
     EXPECT(spike.request_park);
-    EXPECT(spike.elastic_delta == 0);  // elastic pool stays untouched when governor is off
-    EXPECT(spike.effective_reserve > cfg.floor_bytes);
+    EXPECT(spike.elastic_delta == 0);                    // elastic pool stays untouched when governor is off
+    EXPECT(spike.effective_reserve == cfg.floor_bytes);  // the use of others is not part of the reserve
     EXPECT(pool.effective_reserve_bytes() == static_cast<size_t>(spike.effective_reserve));
     EXPECT(pool.observed_other_vram_bytes() == static_cast<size_t>(4608 * kMiB));
 
@@ -101,8 +101,8 @@ void test_vram_tick_balanced_and_elastic() {
     const VramTickResult low_bal =
         vram_tick_step(reserve, bal_pool, nullptr, {{8 * kGiB, 256 * kMiB, 5 * kGiB, 1.0}, false, false});
     EXPECT(!low_bal.request_park && low_bal.elastic_delta == 0);
-    EXPECT(low_bal.effective_reserve > cfg.floor_bytes);
-    EXPECT(low_bal.effective_reserve <= 4 * kGiB);  // bounded by 50% cap on 8 GiB card
+    EXPECT(low_bal.effective_reserve == cfg.floor_bytes);
+    EXPECT(low_bal.effective_reserve <= 4 * kGiB);  // never above half the 8 GiB card
 
     // With elastic governor active, vram_tick_step updates governor reserve and forwards shrink delta
     VramMarks marks;

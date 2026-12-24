@@ -1,0 +1,40 @@
+{
+  "kind": "text",
+  "moe": true,
+  "features": [
+    "drafter"
+  ],
+  "platforms": [
+    "hip-linux",
+    "hip-windows",
+    "cuda-linux",
+    "cuda-windows",
+    "metal"
+  ],
+  "cells": {
+    "chat-format": {
+      "state": "done",
+      "evidence": [
+        "engine/server/tests/families/test_chat_families.cpp"
+      ]
+    },
+    "tool-calls": {
+      "state": "done",
+      "evidence": [
+        "engine/server/tests/families/test_chat_families.cpp"
+      ]
+    },
+    "json-output": {
+      "state": "done",
+      "evidence": [
+        "engine/server/tests/test_json_schema.cpp"
+      ]
+    },
+    "tokenizer": {
+      "state": "unproven"
+    },
+    "cpu-reference": {
+      "state": "unproven"
+    }
+  }
+}

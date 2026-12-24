@@ -12,9 +12,12 @@
 #include "backends/hip/models/ministral3/shape_check.h"
 #include "backends/hip/platform/graph_raii.h"
 #include "backends/hip/platform/hip_device.h"
+#include "backends/hip/platform/vram_sysfs.h"
 #include "base/env.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
+#include "models/kv_int8.h"
+#include "models/ministral3/kv_format.h"
 #include "models/ref/ref_ops.h"
 
 namespace tona::gpu::ministral3 {
@@ -107,7 +110,8 @@ void Forward::release() noexcept {
     auto freeh = [](auto*& p) {
         if (p) (void)hipHostFree(p), p = nullptr;
     };
-    freep(w_arena_), freep(inv_freq_dev_), freep(kv_buf_), freep(x_), freep(xn_), freep(q_), freep(k_), freep(v_);
+    freep(w_arena_), freep(inv_freq_dev_), freep(kv_buf_), freep(kv8_), freep(x_), freep(xn_), freep(q_), freep(k_),
+        freep(v_);
     freep(attn_o_), freep(g_), freep(u_), freep(act_), freep(logits_), freep(part_o_), freep(part_m_), freep(part_s_);
     freep(x16_), freep(x8_), freep(w8_), freep(sx_), freep(sw_), freep(xq_buf_), freep(xq_meta_), freep(pos_dev_);
     freeh(host_emb_pin_), freeh(host_pos_pin_), freeh(host_logits_pin_);
@@ -138,26 +142,30 @@ void Forward::upload_weights() {
 }
 
 void Forward::alloc_kv_and_scratch() {
-    const size_t one_kv = (size_t)max_ctx_ * h_.n_head_kv * h_.head_dim;
-    kv_buf_ = static_cast<_Float16*>(alloc_dev((size_t)h_.n_layer * 2 * one_kv * sizeof(_Float16), vram_bytes_));
     kc_.resize(h_.n_layer), vc_.resize(h_.n_layer);
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        kc_[l] = kv_buf_ + (size_t)(2 * l) * one_kv;
-        vc_[l] = kv_buf_ + (size_t)(2 * l + 1) * one_kv;
+    kv_fmt_ = tona::ministral3::kv_format_for(h_);
+    if (tona::kv8::is_quantized(kv_fmt_)) {
+        kv8_layer_bytes_ = max_ctx_ * tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+        kv8_ = static_cast<uint8_t*>(alloc_dev((size_t)h_.n_layer * (size_t)kv8_layer_bytes_, vram_bytes_));
+    } else {
+        const size_t one_kv = (size_t)max_ctx_ * h_.n_head_kv * h_.head_dim;
+        kv_buf_ = static_cast<_Float16*>(alloc_dev((size_t)h_.n_layer * 2 * one_kv * sizeof(_Float16), vram_bytes_));
+        for (uint32_t l = 0; l < h_.n_layer; ++l) {
+            kc_[l] = kv_buf_ + (size_t)(2 * l) * one_kv;
+            vc_[l] = kv_buf_ + (size_t)(2 * l + 1) * one_kv;
+        }
     }
     attn_splits_ = hip_ministral3_attn_splits(hip_mp_count());
     const int64_t env_chunk = env::integer("TONA_M3_CHUNK", 0);
     if (env_chunk > 0) {
         prefill_chunk_ = (int)std::clamp<int64_t>(env_chunk, 256, 4096);
     } else {
-        size_t free_b = 0, tot_b = 0;
-        const bool ok = hipMemGetInfo(&free_b, &tot_b) == hipSuccess;
-        int64_t free_vram = ok ? (int64_t)free_b : 0;
+        int64_t free_vram = vram_info_sysfs().free;  // all programs counted
         if (const double cap_gb = backend::vram_limit_gb(); cap_gb > 0.0)
             free_vram = std::min(free_vram, std::max<int64_t>(0, (int64_t)(cap_gb * 1e9) - (int64_t)vram_bytes_));
         const int64_t spare = std::max<int64_t>(0, free_vram - backend::vram_reserve_bytes(backend::priority()));
         const size_t w8_need = fp8_on_ ? fp8_weight_scratch_bytes(h_) : 0;
-        prefill_chunk_ = ok ? hip_ministral3_prefill_chunk(spare, scratch_per_token_bytes(h_, fp8_on_), w8_need) : 1024;
+        prefill_chunk_ = hip_ministral3_prefill_chunk(spare, scratch_per_token_bytes(h_, fp8_on_), w8_need);
     }
     const size_t T = (size_t)prefill_chunk_, qd = (size_t)h_.n_head * h_.head_dim,
                  kvd = (size_t)h_.n_head_kv * h_.head_dim;
@@ -259,7 +267,9 @@ void Forward::proj_prefill(const WeightView& w, float* y, int nt, bool allow_fp8
 
 void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool with_logits) {
     const int d = (int)h_.d, ff = (int)h_.d_ff, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
-    const int splits = pos_dev ? attn_splits_ : ((cur_pos + 1 >= 64) ? attn_splits_ : 1);
+    // The split count must not depend on the pass width or the position: the key chunks and their merge order fix
+    // the rounding of the softmax sums (docs/backends/README.md#bit-identity).
+    const int splits = attn_splits_;
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const LayerWeights& L = layers_[l];
         const bool qkv_q8 = matvec_q8_direct_supported(L.q.type) && matvec_q8_direct_supported(L.k.type) &&
@@ -269,13 +279,12 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
         mv(L.q, xn_, q_, true);
         mv(L.k, xn_, k_, true);
         mv(L.v, xn_, v_, true);
-        launch_rope_kv({q_, k_, v_, kc_[l], vc_[l], inv_freq_dev_, nh, nkv, hd, (int)h_.n_rot, 1, cur_pos,
-                        (int64_t)h_.yarn_orig_ctx, h_.attn_temp_scale, pos_dev},
-                       st_);
+        rope_and_store(l, 1, cur_pos, pos_dev);
         const bool o_q8 = matvec_q8_direct_supported(L.o.type);
-        const AttnArgs aa{q_,      kc_[l],  vc_[l],  part_o_, part_m_, part_s_, o_q8 ? nullptr : attn_o_,
-                          nullptr, nh,      nkv,     hd,      1,       splits,  cur_pos,
-                          pos_dev, xq_buf_, xq_meta_};
+        AttnArgs aa{q_, kc_[l], vc_[l],  part_o_, part_m_, part_s_, o_q8 ? nullptr : attn_o_, nullptr, nh, nkv, hd,
+                    1,  splits, cur_pos, pos_dev, xq_buf_, xq_meta_};
+        aa.kv8 = kv8_layer(l);
+        aa.kv8_fmt = kv_row_format();
         bool o_xq = true;
         if (!launch_attn_decode_gqa(aa, st_)) {
             AttnArgs la = aa;
@@ -287,11 +296,14 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
 
         const bool gu_q8 = matvec_q8_direct_supported(L.gate.type) && matvec_q8_direct_supported(L.up.type);
         launch_add_rmsnorm_q8({x_, xn_, L.ffn_norm, gu_q8 ? nullptr : xn_, xq_buf_, xq_meta_, d, h_.rms_eps}, st_);
+        tap_at(TapStage::Mid, 0);
         mv(L.gate, xn_, g_, true);
         mv(L.up, xn_, u_, true);
+        tap_at(TapStage::GateUp, ff);
         const bool dn_q8 = matvec_q8_direct_supported(L.down.type);
         launch_swiglu_q8({g_, u_, dn_q8 ? nullptr : act_, xq_buf_, xq_meta_, ff}, st_);
         mv(L.down, act_, xn_, true);
+        tap_at(TapStage::Down, d);
     }
     if (with_logits) {
         const bool lm_q8 = matvec_q8_direct_supported(lm_head_.type);
@@ -354,11 +366,11 @@ void Forward::run_narrow_legacy(int64_t cur_pos, bool want_logits) {
         mv(L.q, xn_, q_, q8_a);
         mv(L.k, xn_, k_, q8_a);
         mv(L.v, xn_, v_, q8_a);
-        launch_rope_kv({q_, k_, v_, kc_[l], vc_[l], inv_freq_dev_, nh, nkv, hd, (int)h_.n_rot, 1, cur_pos,
-                        (int64_t)h_.yarn_orig_ctx, h_.attn_temp_scale},
-                       st_);
-        launch_attn_decode(
-            {q_, kc_[l], vc_[l], part_o_, part_m_, part_s_, attn_o_, nullptr, nh, nkv, hd, 1, splits, cur_pos}, st_);
+        rope_and_store(l, 1, cur_pos, nullptr);
+        AttnArgs da{q_, kc_[l], vc_[l], part_o_, part_m_, part_s_, attn_o_, nullptr, nh, nkv, hd, 1, splits, cur_pos};
+        da.kv8 = kv8_layer(l);
+        da.kv8_fmt = kv_row_format();
+        launch_attn_decode(da, st_);
         const bool q8_o = maybe_quantize_q8(attn_o_, (int64_t)nh * hd, {xq_buf_, xq_meta_}, st_);
         mv(L.o, attn_o_, xn_, q8_o);
         launch_add(x_, xn_, d, st_);
@@ -406,11 +418,13 @@ void Forward::run_wide_attn(uint32_t l, int n) {
     launch_add_rmsnorm_fp8({x_, l > 0 ? xn_ : nullptr, L.attn_norm, need_f16 ? x16_ : nullptr, fp8_on_ ? x8_ : nullptr,
                             fp8_on_ ? sx_ : nullptr, d, n, h_.rms_eps},
                            st_);
+    fault_fp8_row(l, n, d);
     proj_fp8_qkv(L, n);
-    launch_rope_kv({q_, k_, v_, kc_[l], vc_[l], inv_freq_dev_, nh, nkv, hd, (int)h_.n_rot, n, pos_,
-                    (int64_t)h_.yarn_orig_ctx, h_.attn_temp_scale},
-                   st_);
-    launch_attn_prefill({q_, kc_[l], vc_[l], nullptr, nullptr, nullptr, nullptr, x16_, nh, nkv, hd, n, 1, pos_}, st_);
+    rope_and_store(l, n, pos_, nullptr);
+    AttnArgs pa{q_, kc_[l], vc_[l], nullptr, nullptr, nullptr, nullptr, x16_, nh, nkv, hd, n, 1, pos_};
+    pa.kv8 = kv8_layer(l);
+    pa.kv8_fmt = kv_row_format();
+    launch_attn_prefill(pa, st_);
     if (fp8_out_ && (qd % 64 == 0) && (L.o.out >= 512)) {
         to_fp8_rows({x16_, qd, n, qd, x8_, qd, sx_}, st_);
         proj_fp8_prequant(L.o, xn_, n);
@@ -425,6 +439,7 @@ void Forward::run_wide_ffn(uint32_t l, int n) {
     launch_add_rmsnorm_fp8({x_, xn_, L.ffn_norm, need_f16 ? x16_ : nullptr, fp8_on_ ? x8_ : nullptr,
                             fp8_on_ ? sx_ : nullptr, d, n, h_.rms_eps},
                            st_);
+    tap_wide(false, n);
     proj_prefill(L.gate, g_, n, true);
     proj_prefill(L.up, u_, n, true);
     const bool down_fp8 = fp8_out_ && (ff % 64 == 0) && (L.down.out >= 512);
@@ -443,7 +458,10 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
         std::memcpy(host_emb_.data() + (size_t)t * d, e.data(), (size_t)d * 4);
     }
     HIPCHECK(hipMemcpyAsync(x_, host_emb_.data(), host_emb_.size() * 4, hipMemcpyHostToDevice, st_));
-    for (uint32_t l = 0; l < h_.n_layer; ++l) run_wide_attn(l, n), run_wide_ffn(l, n);
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        run_wide_attn(l, n), run_wide_ffn(l, n);
+        tap_wide(true, n);
+    }
     launch_add(x_, xn_, (int64_t)n * d, st_);
     for (int t = n - n_logits; t < n; ++t) {
         launch_rmsnorm({x_ + (size_t)t * d, out_norm_, xn_, nullptr, d, 1, h_.rms_eps}, st_);
@@ -472,28 +490,6 @@ void Forward::run(const int32_t* tokens, int n, int n_logits, float* logits_out)
         run_wide(tokens + off, c, nl, out);
     }
     if (n_logits == 0) HIPCHECK(hipStreamSynchronize(st_));
-}
-
-void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
-    if (n_pos <= 0) return;
-    HIPCHECK(hipStreamSynchronize(st_));
-    const size_t bytes = (size_t)n_pos * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        HIPCHECK(hipMemcpy(dst, kc_[l], bytes, hipMemcpyDeviceToHost));
-        HIPCHECK(hipMemcpy(dst + bytes, vc_[l], bytes, hipMemcpyDeviceToHost));
-        dst += 2 * bytes;
-    }
-}
-
-void Forward::import_kv(const uint8_t* src, int64_t n_pos) {
-    if (n_pos <= 0) return;
-    HIPCHECK(hipStreamSynchronize(st_));
-    const size_t bytes = (size_t)n_pos * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        HIPCHECK(hipMemcpy(kc_[l], src, bytes, hipMemcpyHostToDevice));
-        HIPCHECK(hipMemcpy(vc_[l], src + bytes, bytes, hipMemcpyHostToDevice));
-        src += 2 * bytes;
-    }
 }
 
 }  // namespace tona::gpu::ministral3

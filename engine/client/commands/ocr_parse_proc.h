@@ -33,7 +33,18 @@ namespace fs = std::filesystem;
 inline constexpr size_t kMaxParseOutputBytes = 4ULL << 20;  // 4 MiB JSON cap (matches parseclient::maxRenderOutput)
 inline constexpr size_t kMaxParseStderrBytes = 4096;        // 4 KiB stderr diagnostic cap
 inline constexpr int kParseExitSandbox = 3;                 // tona-parse exitSandbox code
-inline constexpr int kParseWallTimeoutMs = 75000;           // 75 s parent backstop (tona-parse watchdog is 60 s)
+// STATUS_DLL_INIT_FAILED: a library of the confined reader (pdfium.dll needs user32) cannot start where no desktop
+// session exists, for example over ssh or in a service.
+inline constexpr unsigned kWinDllInitFailed = 0xC0000142u;
+inline constexpr int kParseWallTimeoutMs = 75000;  // 75 s parent backstop (tona-parse watchdog is 60 s)
+
+// What to tell the user when tona-parse ended with `code` and wrote nothing to stderr.
+inline std::string describe_silent_parse_exit(int code) {
+    if (static_cast<unsigned>(code) == kWinDllInitFailed) {
+        return "exit code 0xC0000142: reading PDF files on Windows needs a signed-in desktop session; run it there";
+    }
+    return "exit code " + std::to_string(code);
+}
 
 struct ParseProcResult {
     int exit_code = -1;
@@ -43,14 +54,23 @@ struct ParseProcResult {
     std::string stderr_data;
 };
 
-// Build a minimal double-NUL-terminated UTF-16 Windows environment block containing only SYSTEMROOT (if set)
-// so Windows DLL loading works without inheriting parent tokens, secrets, or user paths.
-inline std::wstring build_minimal_win_env_block(const std::wstring& sysroot) {
-    if (sysroot.empty() || sysroot.contains(L'\0')) return std::wstring(2, L'\0');
-    std::wstring block = L"SYSTEMROOT=";
-    block += sysroot;
+// Build a minimal double-NUL-terminated UTF-16 Windows environment block containing only SYSTEMROOT (if set) and
+// LOCALAPPDATA (if given), so Windows DLL loading works without inheriting parent tokens, secrets, or user paths.
+// CreateProcessW with an AppContainer fails with ERROR_ENVVAR_NOT_FOUND (203) when the block has no LOCALAPPDATA:
+// Windows rewrites that variable (and TEMP, TMP) to the container's own folders and needs it to do so. The child sees
+// the container folder, never this value (app/internal/parseclient/proc_windows.go does the same).
+inline std::wstring build_minimal_win_env_block(const std::wstring& sysroot, const std::wstring& local_app_data = {}) {
+    std::wstring block;
+    const auto add = [&block](const wchar_t* name, const std::wstring& value) {
+        if (value.empty() || value.contains(L'\0')) return;
+        block += name;
+        block += value;
+        block.push_back(L'\0');
+    };
+    add(L"SYSTEMROOT=", sysroot);
+    add(L"LOCALAPPDATA=", local_app_data);
     block.push_back(L'\0');
-    block.push_back(L'\0');
+    if (block.size() == 1) block.push_back(L'\0');
     return block;
 }
 

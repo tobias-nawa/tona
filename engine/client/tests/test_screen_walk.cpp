@@ -14,6 +14,7 @@
 #include "client/views/screen.h"
 #include "client/views/text.h"
 #include "client/views/view.h"
+#include "testing/sanitizer.h"
 #include "testing/screen_check.h"
 #include "testing/test_support.h"
 
@@ -79,7 +80,10 @@ UiState walk_screen(const Screen& screen, const World& world, const std::filesys
         UiState at_size = s;
         at_size.width = size.w, at_size.height = size.h;
         tona::test::set_env("NO_COLOR", "");
-        add(check_keys(at_size, screen.path + " " + std::to_string(size.w) + "x" + std::to_string(size.h)));
+        // Every key at every size is 100 renders of the page; under a sanitizer that is most of the walk. The keys
+        // still run on every screen, at the size of the snapshots only (the other sizes are checked without it).
+        if (!tona::test::kAddressSanitized || (size.w == kSnapshotSize.w && size.h == kSnapshotSize.h))
+            add(check_keys(at_size, screen.path + " " + std::to_string(size.w) + "x" + std::to_string(size.h)));
         if (size.w == kSnapshotSize.w && size.h == kSnapshotSize.h)
             add(sc::check_snapshot(snapshots, screen.path + ".txt", sc::plain_text(colored), update));
     }
@@ -134,6 +138,9 @@ int main(int argc, char** argv) {
         const tona::test::TempDir home("walk-home");  // nothing of a real install is read or written
         tona::test::set_home(home.path());
         const auto t0 = std::chrono::steady_clock::now();
+        if (tona::test::kAddressSanitized)
+            tona::test::note_skipped_under_asan("the key probes at the sizes other than the snapshot size",
+                                                "each probe renders the page about 100 times");
         const World world(data);
         const std::vector<Screen> screens = all_screens();
         std::vector<std::string> paths;

@@ -15,6 +15,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "gguf/quant.h"
+#include "models/inkling/kv_format.h"
 
 namespace tona::gpu::inkling {
 
@@ -52,9 +53,7 @@ void run_gemm_q1(const DevMat& m, const _Float16* xh, float* y, int t, hipStream
 }  // namespace
 
 float* Forward::alloc(size_t floats) {
-    void* p = nullptr;
-    HIPCHECK(hipMalloc(&p, floats * sizeof(float) + kMatvecReadPad));
-    allocs_.push_back(p);
+    void* p = arena_.alloc(floats * sizeof(float), arena_block_bytes());
     vram_ += floats * sizeof(float);
     HIPCHECK(hipMemset(p, 0, floats * sizeof(float)));
     return static_cast<float*>(p);
@@ -125,28 +124,37 @@ void Forward::alloc_slots(int64_t max_ctx) {
         s.hist_k = base, s.hist_v = base + hist * kv, s.hist_o = base + 2 * hist * kv, s.hist_f = s.hist_o + hist * d;
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         const size_t cells = h_.is_local(il) ? h_.window + (size_t)chunk_ : (size_t)max_ctx;
-        s.K = reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
-        s.V = reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
+        const bool int8 = kv8_ && !h_.is_local(il);
+        s.K = int8 ? nullptr : reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
+        s.V = int8 ? nullptr : reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
+        s.K8 = int8 ? alloc_kv8(cells) : nullptr;
     }
 }
 
-Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter, std::vector<int> vram_experts,
+// The context the card holds right now: free memory less the reserve less what is still to come (the rest of the
+// fixed buffers, the drafter's weights and rings, its feature buffers), over the bytes one position takes in the main
+// and the drafter cache. Never more than planned.
+Forward::Forward(const Inkling2LoopModel& m, CtxLimit ctx, const Gguf* drafter, std::vector<int> vram_experts,
                  int chunk, bool fp8_core)
     : m_(m),
       h_(validated_hp(m)),
       w_(m, std::move(vram_experts), fp8_core),
-      max_ctx_(max_ctx),
+      max_ctx_(ctx.planned),
       chunk_(std::max(1, chunk)),
       prof_(std::make_unique<Prof>()),
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0 && fast_moe_ready(h_, w_)),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     try {
+        kv8_ = tona::kv8::is_quantized(kv_fmt_ = tona::inkling::kv_format_for(h_));
         qa_ = fast_ && quantize_q8_len_supported(h_.d) && env::integer("TONA_INKLING_QA", 1) != 0;
         fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
+        log_vram_reading("the weights");
         alloc_buffers();
-        alloc_slots(max_ctx);
+        picks_.init((int)h_.n_layer, (int)h_.n_expert), reads_.init(w_.layers, (int)h_.n_expert);
+        max_ctx_ = fit_context(ctx, drafter);
+        alloc_slots(max_ctx_);
         if (drafter) {
-            dspark_ = std::make_unique<DSpark>(*drafter, DsparkCfg{max_ctx, (int64_t)h_.d, (int64_t)h_.n_visits(),
+            dspark_ = std::make_unique<DSpark>(*drafter, DsparkCfg{max_ctx_, (int64_t)h_.d, (int64_t)h_.n_visits(),
                                                                    (int64_t)h_.vocab_real, (int64_t)h_.vocab, chunk_});
             dspark_check_target_layers(dspark_->target_layers(), (int64_t)h_.n_visits());
             feat_buf_ = alloc((size_t)DSpark::kTargets * (size_t)chunk_ * h_.d);
@@ -165,6 +173,15 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
 
 size_t Forward::vram_bytes() const { return w_.vram + vram_ + (dspark_ ? dspark_->vram_bytes() : 0); }
 
+Forward::ArenaTotals Forward::arena_totals() const {
+    const size_t g = arena_granule_bytes();
+    ArenaTotals t;
+    t.weights = w_.arena.card_bytes(g), t.main = arena_.card_bytes(g);
+    t.allocations = w_.arena.allocations() + arena_.allocations();
+    if (dspark_) t.drafter = dspark_->arena().card_bytes(g), t.allocations += dspark_->arena().allocations();
+    return t;
+}
+
 Forward::~Forward() { release(); }
 
 void Forward::release() noexcept {
@@ -177,9 +194,7 @@ void Forward::release() noexcept {
         if (p) (void)hipHostFree(p), p = nullptr;
     };
     freeh(logits_pin_), freeh(embed_pin_), freeh(moe_off_pin_);
-    for (void* p : allocs_)
-        if (p) (void)hipFree(p);
-    allocs_.clear(), dspark_.reset();
+    arena_.release(), dspark_.reset();
 }
 
 void Forward::reset() {
@@ -187,8 +202,7 @@ void Forward::reset() {
     const uint32_t n_core = h_.loop_end - h_.loop_start;
     const size_t ring_bytes = (h_.window + (size_t)chunk_) * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
     HIPCHECK(hipMemsetAsync(hist_, 0, hist_floats_ * sizeof(float), st_));
-    // Local KV rings are exported in full by export_state(); zero them so prior sequences cannot leak into HostSnap.
-    // all slots: per-layer ring slots of the single sequence, not request slots
+    // all slots: per-layer ring slots of the single sequence, zeroed so prior sequences cannot leak into HostSnap
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         if (!h_.is_local(il)) continue;
@@ -377,7 +391,6 @@ void Forward::embed_upload(const int32_t* tokens, int n) {
     HIPCHECK(hipMemcpyAsync(cur_, dst, (size_t)n * d * sizeof(float), hipMemcpyHostToDevice, st_));
 }
 
-// Their norm (with weight) runs on the device
 void Forward::embed(const int32_t* tokens, int n) {
     embed_upload(tokens, n);
     rms_rows({cur_, w_.tok_norm, cur_, n, (int)h_.d, h_.rms_eps}, st_);
@@ -457,6 +470,7 @@ const std::vector<float>& Forward::step(int32_t token) {
 
 const std::vector<float>& Forward::verify(const int32_t* tokens, int n) {
     if (n > kVerify) throw std::runtime_error("inkling::Forward: verify width out of range");
+    if (det_steps_ && n > 1) return verify_by_steps(tokens, n);
     if (fast_ && !tap_ && n > 1) return verify_graph(tokens, n);
     recording_steps_ = n > 1;
     try {
@@ -480,16 +494,6 @@ void Forward::head_nll(const int32_t* tokens, int total, int base, int count, fl
             if (at + 1 < total)
                 out[at] = (float)backend::neg_log_p(&logits_[(size_t)r * h_.vocab], h_.vocab_real, tokens[at + 1]);
         }
-    }
-}
-
-void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
-    if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "inkling::Forward prefill");
-    if (nll) nll->assign(n > 1 ? static_cast<size_t>(n - 1) : 0, 0.0f);
-    for (int i = 0; i < n; i += chunk_) {
-        const int c = std::min(chunk_, n - i);
-        run(tokens + i, c, Logits::None, nll != nullptr);
-        if (nll) head_nll(tokens, n, i, c, nll->data());
     }
 }
 

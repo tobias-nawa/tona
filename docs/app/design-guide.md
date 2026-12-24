@@ -268,7 +268,10 @@ flush `y = 44px` `12px`-rounded elevated sheet (`#ffffff` light, `#1c1d21` dark)
 6. **Sources:** Tonal list + preview detail inside the flush `12px` sheet with lock cues for chat-scoped sources.
 7. **Knowledge (Graph + Inspector):** Full-sheet dot-grid SVG graph canvas (Ocean-Navy and Steel-Blue concentric scopes,
    dashed superseded history arrows) with layer filters, zoom controls, and a `312px` right-hand node inspector panel.
-8. **Settings (2-Column Layout):** Quiet `212px` left category list paired with a single `600px` max-width right column
+8. **Project memory:** One flat sheet with a `920px` reading column: heading, two switches (this project, all projects), a
+   hint line, hairline-divided entry rows newest first with a quiet strength label grouped as rules, decisions, facts, and dead
+   ends, and a preview block. States (no project, off, empty, engine stopped or busy) use one tonal block. No badge or counter asks for attention.
+9. **Settings (2-Column Layout):** Quiet `212px` left category list paired with a single `600px` max-width right column
    of flat hairline-divided rows (concentric segmented controls, toggle switches, zero nested boxes).
 
 ### Pairing matrix (Do / Don't)

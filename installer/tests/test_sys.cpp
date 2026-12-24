@@ -352,12 +352,12 @@ void test_probe_port_time_wait_is_free() {
     if (sfd >= 0) EXPECT(in::probe_port(port) == in::PortState::Free);
 }
 
-// A listener that is not Tona (accepts, never answers) is Busy.
+// A listener that is not Tona (accepts, never answers) is Silent: taken, but it may only be slow.
 void test_probe_port_plain_listener_is_busy() {
     int port = 0;
     const int lfd = open_listener(port);
     if (lfd < 0) return;
-    EXPECT(in::probe_port(port) == in::PortState::Busy);
+    EXPECT(in::probe_port(port) == in::PortState::Silent);
     ::close(lfd);
 }
 #endif

@@ -7,8 +7,10 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/stop_queue.h"
 #include "core/host_logits.h"
 #include "core/memory/snap_layout.h"
+#include "models/kv_int8.h"
 
 namespace tona::metal::m3 {
 
@@ -26,6 +28,12 @@ Layout layout_of(const Mistral3Hparams& h, const Pass& pass) {
     Layout l;
     l.n_layer = h.n_layer;
     l.kv_stride = (uint64_t)h.n_head_kv * h.head_dim * (pass.kv_fp16() ? 2u : 4u);
+    l.kv_format = pass.kv_fp16() ? "F16" : "F32";
+    if (pass.kv_int8()) {  // a row is K and V of every head plus the scales; kv_row() counts it as two strides
+        l.kv_stride = (uint64_t)tona::kv8::row_bytes((int)h.n_head_kv, (int)h.head_dim) / 2;
+        l.kv_format = "int8";
+        l.int8 = true;
+    }
     return l;
 }
 
@@ -122,13 +130,16 @@ void Runner::commit(int m) {
     s.pass.clear();
 }
 
-void Runner::by_layer(State& st, const PassIn& in) {
-    struct TimedCb {
-        id<MTLCommandBuffer> cb;
+// One buffer per layer (and per attention slice). Buffer k + 1 is committed only after k finished and the stop was not
+// asked (stop_queue.h): the cache is plain KV, so a stop leaves the rows of the chunk behind pos, where nothing reads
+// them, and the slot at the chunk's start. False: the stop came.
+bool Runner::by_layer(State& st, const PassIn& in) {
+    struct Timed {
         uint64_t pos = 0;
         uint32_t tok = 0;
     };
-    std::vector<TimedCb> cbs;
+    StopQueue q(true, [this] { return aborted(); });
+    std::vector<Timed> timed;
     id<MTLCommandBuffer> cb = nil;
     id<MTLComputeCommandEncoder> enc = nil;
     uint64_t cur_pos = 0;
@@ -138,8 +149,7 @@ void Runner::by_layer(State& st, const PassIn& in) {
         PassSplitGuard guard{pass_.split,
                              [&](const char* name) {
                                  enc_guard.end();
-                                 [cb commit];
-                                 cbs.push_back({cb, cur_pos, cur_tok});
+                                 if (q.submit(cb, 1)) timed.push_back({cur_pos, cur_tok});
                                  const bool is_att = std::strcmp(name, "attend") == 0;
                                  cur_pos = is_att ? pass_.attend_pos : 0;
                                  cur_tok = is_att ? pass_.attend_tok : 0;
@@ -148,7 +158,7 @@ void Runner::by_layer(State& st, const PassIn& in) {
                              },
                              &pass_.concurrent, true};
         const uint32_t layers = pass_.layers();
-        for (uint32_t part = 0; part < layers + 2; part++) {
+        for (uint32_t part = 0; part < layers + 2 && !q.stopped(); part++) {
             cb = [dev_.queue() commandBuffer];
             enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
             cur_pos = 0, cur_tok = 0;
@@ -159,20 +169,18 @@ void Runner::by_layer(State& st, const PassIn& in) {
             else
                 pass_.finish(enc, in);
             enc_guard.end();
-            [cb commit];
-            cbs.push_back({cb, cur_pos, cur_tok});
+            if (q.submit(cb, 1)) timed.push_back({cur_pos, cur_tok});
         }
     }
-    for (const TimedCb& c : cbs) {
-        [c.cb waitUntilCompleted];
-        if (c.cb.error)
-            throw std::runtime_error(std::string("Metal: prefill failed: ") + c.cb.error.description.UTF8String);
-        if (c.tok > 0) {
-            double sec = c.cb.GPUEndTime - c.cb.GPUStartTime;
-            if (sec <= 0.0) sec = c.cb.kernelEndTime - c.cb.kernelStartTime;
-            pass_.attn_sizer().observe(c.pos, c.tok, sec);
-        }
+    q.drain();
+    for (size_t i = 0; i < timed.size(); i++) {
+        if (timed[i].tok == 0) continue;
+        id<MTLCommandBuffer> c = q.ran()[i];
+        double sec = c.GPUEndTime - c.GPUStartTime;
+        if (sec <= 0.0) sec = c.kernelEndTime - c.kernelStartTime;
+        pass_.attn_sizer().observe(timed[i].pos, timed[i].tok, sec);
     }
+    return !q.stopped();
 }
 
 void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
@@ -190,7 +198,7 @@ void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
 
 void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total) {
     @autoreleasepool {
-        by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true});
+        if (!by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true})) throw backend::PrefillAborted();  // slot unchanged
     }
     s.tokens.insert(s.tokens.end(), tok, tok + nb);
     s.pos += nb;
@@ -205,7 +213,10 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     dev_.touch();
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     Slot& s = cur();
-    for (int at = 0; at < n; at += chunk_) prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
+    for (int at = 0; at < n; at += chunk_) {
+        if (aborted()) throw backend::PrefillAborted();  // between chunks nothing is in flight
+        prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
+    }
 }
 
 void Runner::reset() {
@@ -237,10 +248,36 @@ void Runner::stash(backend::HostSnap& out) const {
     out.kv.resize((size_t)layout_.n_layer * 2 * kvb);
     uint8_t* p = out.kv.data();
     for (uint32_t l = 0; l < layout_.n_layer; l++) {
+        if (layout_.int8) {  // one buffer per layer holds K, V and the scales of every position
+            std::memcpy(p, s.st.kv_k[l].b.contents, 2 * kvb), p += 2 * kvb;
+            continue;
+        }
         std::memcpy(p, s.st.kv_k[l].b.contents, kvb), p += kvb;
         std::memcpy(p, s.st.kv_v[l].b.contents, kvb), p += kvb;
     }
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+// Planes as stash() copies them: in int8 one per layer (K, V and scales of a position, 2 * kv_stride bytes), otherwise
+// K and V of each layer
+std::vector<size_t> Runner::stash_plane_bytes() const {
+    if (layout_.int8) return std::vector<size_t>(layout_.n_layer, 2 * layout_.kv_stride);
+    return std::vector<size_t>(2 * (size_t)layout_.n_layer, layout_.kv_stride);
+}
+
+void Runner::stash_head(backend::HostSnap& out) const {
+    const Slot& s = cur();
+    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+    out.state.clear(), out.kv.clear(), out.pool.clear();
+    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+// Row `row0` of the plane in place (shared memory); the int8 buffer's first 2 * kv_stride * pos bytes are the rows
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
+    const Slot& s = cur();
+    if (layout_.int8) return static_cast<const uint8_t*>(s.st.kv_k[plane].b.contents) + row0 * 2 * layout_.kv_stride;
+    const Buf& b = plane % 2 == 0 ? s.st.kv_k[plane / 2] : s.st.kv_v[plane / 2];
+    return static_cast<const uint8_t*>(b.b.contents) + row0 * layout_.kv_stride;
 }
 
 size_t Runner::stash_bytes() const {
@@ -251,7 +288,7 @@ size_t Runner::stash_bytes() const {
 
 bool Runner::snap_fits(const backend::HostSnap& in) const {
     return in.commit == 0 && in.parity == 0 && backend::snap_pos_ok(in, max_ctx_) && in.state.empty() &&
-           in.kv.size() == (size_t)in.pos * layout_.kv_row() && in.pool.empty();
+           in.kv_size() == (size_t)in.pos * layout_.kv_row() && in.pool.empty();
 }
 
 void Runner::unstash(const backend::HostSnap& in) {
@@ -259,8 +296,12 @@ void Runner::unstash(const backend::HostSnap& in) {
     if (!snap_fits(in)) throw std::runtime_error("Metal backend: stash of another layout");
     Slot& s = cur();
     const size_t kvb = (size_t)in.pos * layout_.kv_stride;
-    const uint8_t* p = in.kv.data();
+    const uint8_t* p = in.kv_data();
     for (uint32_t l = 0; l < layout_.n_layer; l++) {
+        if (layout_.int8) {
+            std::memcpy(s.st.kv_k[l].b.contents, p, 2 * kvb), p += 2 * kvb;
+            continue;
+        }
         std::memcpy(s.st.kv_k[l].b.contents, p, kvb), p += kvb;
         std::memcpy(s.st.kv_v[l].b.contents, p, kvb), p += kvb;
     }

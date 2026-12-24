@@ -35,7 +35,7 @@
     {"close_cut", "{} running conversations are cut"}, {"close_remember", "Remember my choice and do not ask again"},
     {"close_remember_where", "change under Settings › Start, updates"}, {"cmd_server", "Server"},
     {"cmd_state_running", "running"}, {"cmd_state_loading", "loading"}, {"cmd_state_unloaded", "idle (model unloaded)"},
-    {"cmd_state_down", "not running"}, {"cmd_state_failed", "load failed"}, {"cmd_state_start_failed", "start failed"}, {"cmd_error", "Error"},
+    {"cmd_state_down", "not running"}, {"cmd_state_busy", "busy (accepts connections, no answer yet)"}, {"cmd_state_failed", "load failed"}, {"cmd_state_start_failed", "start failed"}, {"cmd_error", "Error"},
     {"cmd_model", "Model"}, {"cmd_loading", "Loading"}, {"cmd_conversations", "Conversations"},
     {"cmd_memory", "Graphics memory {} of {} GB, Tona in main memory {} GB"},
     {"cmd_memory_unified", "Memory shared by CPU and GPU: Tona {} of {} GB"},

@@ -73,7 +73,7 @@ struct TileGrid {
 
 class VisionForward {
 public:
-    VisionForward(Device& dev, const GraniteDoclingVisionWeights& w, const GraniteDoclingVisionHparams& v);
+    VisionForward(Device& dev, const GraniteDoclingVisionWeights& w, GraniteDoclingVisionHparams v);
 
     GraniteDoclingVisionOutput encode(const VisionTileInput& in);
     uint64_t weight_bytes() const { return weight_bytes_; }
