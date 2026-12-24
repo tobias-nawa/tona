@@ -338,11 +338,14 @@ func (c *Client) Complete(ctx context.Context, msgs []Message) (string, error) {
 }
 
 // CompleteJSON requests one non-streaming completion constrained by a JSON Schema via response_format.
+// The answer is bounded by max_tokens: the engine's default is "until the context is full", minutes at local speeds if a
+// constrained answer loops (an endless array). See jsonAnswerBudget.
 func (c *Client) CompleteJSON(ctx context.Context, msgs []Message, name string, schema json.RawMessage) (string, error) {
 	req := map[string]any{
 		"messages":    msgs,
 		"stream":      false,
 		"temperature": 0,
+		"max_tokens":  jsonAnswerBudget(msgs, schema),
 		"response_format": ResponseFormat{
 			Type: "json_schema",
 			JSONSchema: &JSONSchemaSpec{
@@ -373,6 +376,7 @@ func (c *Client) completeReq(ctx context.Context, req map[string]any) (string, e
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&out); err != nil {
@@ -380,6 +384,9 @@ func (c *Client) completeReq(ctx context.Context, req map[string]any) (string, e
 	}
 	if len(out.Choices) == 0 {
 		return "", errors.New("engine returned no choices")
+	}
+	if _, bounded := req["max_tokens"]; bounded && out.Choices[0].FinishReason == "length" {
+		return "", ErrAnswerCut
 	}
 	return out.Choices[0].Message.Content, nil
 }
