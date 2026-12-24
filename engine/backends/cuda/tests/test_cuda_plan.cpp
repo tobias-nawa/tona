@@ -14,6 +14,7 @@
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/share_model.h"
 #include "backends/cuda/split_pick.h"
+#include "backends/cuda/tests/test_cuda_early_bank.h"
 #include "backends/cuda/tests/test_cuda_lru.h"
 #include "backends/cuda/tests/test_cuda_plan_nh.h"
 #include "backends/cuda/tests/test_cuda_prefill_scratch.h"
@@ -166,7 +167,7 @@ void test_resident_and_offload_plan() {
     EXPECT(op.dense_fits && !op.resident);
     EXPECT(op.slots_per_layer >= 170 && op.slots_per_layer < 256);
     EXPECT(op.pin_experts && op.host_embd && op.pinned_ram_bytes == wp.experts + wp.embedding);
-    EXPECT(op.borrow_prefill_scratch && op.borrow_layers == 1);
+    EXPECT(op.borrow_prefill_scratch && test_early_bank::borrow_ok(op, wp, hp, 2));
 
     // Tight RAM cap disables pinning cleanly
     lim.ram_cap_bytes = 12ull * 1024 * 1024 * 1024;
@@ -226,7 +227,7 @@ void test_mtp_and_prefill_plan() {
     lim.free_ram_bytes = 64ull * 1024 * 1024 * 1024;
     const OffloadPlan op = plan_offload_vram(wp, hp, l, lim);
     EXPECT(op.dense_fits && op.mtp_enabled && op.mtp_vram_bytes == mtp_b);
-    EXPECT(op.prefill_chunk == 2048 && op.borrow_prefill_scratch && op.borrow_layers == 1);
+    EXPECT(op.prefill_chunk == 2048 && op.borrow_prefill_scratch && test_early_bank::borrow_ok(op, wp, hp, 2));
     EXPECT(op.prefill_scratch_bytes == 0);
     EXPECT(op.slots_per_layer >= 155 && op.slots_per_layer < 256);
 
