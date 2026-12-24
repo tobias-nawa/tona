@@ -6,6 +6,7 @@
 // start --foreground`). This is the one place of the client that knows the difference.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +39,10 @@ struct Env {
     std::string state_dir;     // server pid and log, running port, agent files
     std::string config_error;  // release: a saved setting that was refused (the default is used instead)
     int port = tona::kDefaultPort;
+    // Free bytes under a folder; empty: the drive's own figure. A test that downloads sets it so that the product's
+    // rule (the download and the kept-free buffer must fit) is checked against a size it controls, not the test
+    // drive's.
+    std::function<uint64_t(const std::string&)> free_bytes;
 
     // No service manager: the server is a background process of the user (macOS: through sh, Windows/no-systemd Linux:
     // natively via `start --detach` / `stop --detach`)

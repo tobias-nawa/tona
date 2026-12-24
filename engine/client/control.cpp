@@ -104,7 +104,10 @@ public:
         uint64_t need = 0;
         for (const std::string& id : {model_id, drafter})
             if (!id.empty()) need += install::entry_split(id, env_.models_dir).download;
-        if (const std::string err = space_error(model_id, need, free_under(env_.models_dir)); !err.empty()) return err;
+        if (const std::string err = space_error(
+                model_id, need, env_.free_bytes ? env_.free_bytes(env_.models_dir) : free_under(env_.models_dir));
+            !err.empty())
+            return err;
         for (const std::string& id : {model_id, drafter}) {
             if (id.empty()) continue;
             const std::string err = env_.release ? fetch_release(id, line) : fetch_checkout(id, line);

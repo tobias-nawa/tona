@@ -284,7 +284,10 @@ void test_checkout_download_enforces_policy() {
     if (!entry) return;
     PolicyOn on(id);
     TempDir dir("checkout-download-policy");
-    const Env env = checkout_on(dir);
+    Env env = checkout_on(dir);
+    // The product's rule stays (download plus the kept-free buffer must fit); the test drive's own free space does not
+    // decide
+    env.free_bytes = [](const std::string&) { return uint64_t{1} << 50; };
     fs::create_directories(dir.path() / "tools");
     const fs::path marker = dir.path() / "work/get_model_called";
     std::ofstream(dir.path() / "tools/get_model.py")
@@ -308,6 +311,13 @@ void test_checkout_download_enforces_policy() {
     const std::string after = ctrl->download(id, "", [](const std::string&) {});
     EXPECT(after.empty());
     EXPECT(fs::exists(marker));
+
+    // The rule itself: with less than the kept-free buffer left, the download is refused before the first byte
+    fs::remove(marker);
+    env.free_bytes = [](const std::string&) { return uint64_t{1} << 30; };
+    const std::string full = system_control(env)->download(id, "", [](const std::string&) {});
+    EXPECT(has(full, "not enough free space"));
+    EXPECT(!fs::exists(marker));
 }
 
 #ifndef _WIN32
