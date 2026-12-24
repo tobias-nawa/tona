@@ -286,6 +286,30 @@ void test_pass_choice_on_the_engines_path() {
     }
 }
 
+// The starts the engine made on the RTX 5060 Ti (16,311 MiB, 464 MiB reserved by the driver) with Inkling, one
+// conversation, auto context, 262,144 requested: nvidia-smi's free memory before the start and the context the engine
+// gave (farm, 2026-12-24, binary d5d176d7). What the setup shows must not be above it, and not far below it.
+void test_shown_context_against_the_engines_starts() {
+    struct Start {
+        double used_mib;
+        int64_t given;
+    };
+    for (const Start& st : {Start{0.0, 145793}, Start{2184.0, 75922}}) {
+        in::Settings s;
+        s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58, s.ctx_auto = true;
+        s.drafter = in::default_drafter(s.model, s);
+        const double mib = 1.048576e6 / 1e9;  // GB per MiB
+        s.vram_total_gb = 16311.0 * mib, s.vram_reserved_gb = 464.0 * mib, s.vram_used_gb = st.used_mib * mib;
+        s.vram_headless = true;
+        s.vram_gb = s.vram_total_gb - s.vram_reserved_gb - s.vram_used_gb;
+        const int64_t shown = in::kv_engine_ctx("cuda", s, 262144, 0, 0);
+        EXPECT(shown <= st.given);
+        EXPECT(static_cast<double>(shown) >= 0.97 * static_cast<double>(st.given));
+        const in::Settings idle = in::idle_card(s);  // the reserved memory is not the card's to give, even when idle
+        EXPECT(idle.vram_gb < s.vram_total_gb - s.vram_reserved_gb + 0.1);
+    }
+}
+
 int main() {
     return tona::test::guard("kv_shown", [&] {
         return run("kv_shown", [&] {
@@ -299,6 +323,7 @@ int main() {
             test_recommendation_is_quick();
             test_card_against_the_engine_plan();
             test_pass_choice_on_the_engines_path();
+            test_shown_context_against_the_engines_starts();
         });
     });
 }

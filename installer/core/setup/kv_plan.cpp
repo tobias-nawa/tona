@@ -77,10 +77,6 @@ constexpr int kTopContext = 262144;
 // Host RAM the engine may map for experts that stay out of the card: the RAM of the setup less the engine's headroom
 int64_t free_host_bytes(const Settings& s) { return inkling::free_host_bytes_after_headroom(s.ram_gb * GB); }
 
-}  // namespace
-
-namespace {
-
 // The drafter's share of the load that does not grow with the planned context: its weights, rings and scratch. HIP
 // charges its cache per planned position (drafter_row_bytes, like the main rows: backends/hip/runtime/inkling/
 // backend.hip); Metal charges the whole cache for the requested context, and knows its scratch and feature buffer
@@ -110,10 +106,6 @@ int64_t fixed_buffer_bytes(const InklingFiles& f, bool unified, double vram_gb) 
 int64_t drafter_row_bytes(const InklingFiles& f, bool unified) {
     return unified ? 0 : inkling::dspark_bytes_per_position(f.drafter_kv_heads, f.drafter_key_length);
 }
-
-}  // namespace
-
-namespace {
 
 // The CUDA planner's budget for Inkling, fed as the backend feeds it (backends/cuda/models/inkling2/ik_backend.cu
 // ik_make_budget): the state twice and the work buffers of the pass, the drafter's weights, the file's expert bytes
@@ -195,8 +187,7 @@ static void hip_engine_terms(const Settings& s, tona::inkling::VramBudget& b) {
     b.decode_loss = inkling::make_decode_loss(std::move(shape), device, link, b.cold_share);
 }
 
-// The CUDA engine's context: with `cuda_pass` 0 the pass it chooses (ik_choose_pass, models/inkling/pass_choice.h): the
-// wide one when its faster prefill is worth more than the decode lost on the experts its buffers move to host RAM
+// The CUDA engine's context: with `cuda_pass` 0 the pass it chooses (ik_choose_pass, models/inkling/pass_choice.h)
 static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve, int64_t wanted, int64_t kv_row,
                                int cuda_pass) {
     int pass = cuda_pass;
@@ -217,7 +208,12 @@ static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve,
              inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays))
             pass = inkling::kCudaFullCardPass;
     }
-    return tona::cuda::plan_ik_vram(cuda_budget(s, card, reserve, wanted, kv_row, pass)).max_ctx;
+    const auto budget = cuda_budget(s, card, reserve, wanted, kv_row, pass);
+    const int64_t planned = tona::cuda::plan_ik_vram(budget).max_ctx;
+    // a request that fits has room to spare; else the engine's start gives up positions against its plan
+    return planned >= wanted ? planned
+                             : std::max<int64_t>(0, planned - inkling::kCudaPlanShortfallBytes /
+                                                                  std::max<int64_t>(1, budget.kv_per_pos));
 }
 
 namespace {
@@ -262,7 +258,8 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
     const std::vector<int64_t> per_layer(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     try {
         if (backend == "cuda")
-            return cuda_engine_ctx(s, card, reserve, wanted, row_bytes > 0 ? row_bytes : row.pos_bytes, cuda_pass);
+            return cuda_engine_ctx(s, card - inkling::kCudaContextBytes, reserve, wanted,
+                                   row_bytes > 0 ? row_bytes : row.pos_bytes, cuda_pass);
         tona::inkling::VramBudget b;
         if (backend == "hip") hip_engine_terms(s, b);
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
@@ -410,7 +407,8 @@ double engine_reserve_gb(const Settings& s) {
 
 Settings idle_card(const Settings& s) {
     Settings t = s;
-    if (s.vram_total_gb > 0 && !s.vram_limit) t.vram_gb = std::floor(s.vram_total_gb * 10) / 10, t.vram_used_gb = 0;
+    if (s.vram_total_gb > 0 && !s.vram_limit)
+        t.vram_gb = std::floor((s.vram_total_gb - s.vram_reserved_gb) * 10) / 10, t.vram_used_gb = 0;
     return t;
 }
 
