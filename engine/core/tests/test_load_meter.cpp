@@ -37,11 +37,27 @@ void test_the_next_start_reads_what_the_last_stored() {
     EXPECT(tona::backend::outside_read(dir.path(), k, limit) == 0);
 }
 
+// A deterministic run neither reads nor writes the store; a folder named on purpose (a test, a harness) still works
+void test_a_deterministic_run_does_not_use_the_store() {
+    tona::test::unset_env("TONA_START_CALIB_DIR");
+    tona::test::set_env("TONA_DETERMINISTIC", "1");
+    EXPECT(tona::backend::outside_store_dir().empty());
+    tona::backend::OutsideKey k;
+    EXPECT(tona::backend::outside_read(tona::backend::outside_store_dir(), k, 1 << 30) == 0);
+    EXPECT(!tona::backend::outside_record(tona::backend::outside_store_dir(), k, 1 << 20, 1 << 30));
+    const tona::test::TempDir dir("load-meter-det");
+    tona::test::set_env("TONA_START_CALIB_DIR", dir.path().string().c_str());
+    EXPECT(tona::backend::outside_store_dir() == dir.path());
+    tona::test::unset_env("TONA_START_CALIB_DIR");
+    tona::test::unset_env("TONA_DETERMINISTIC");
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("test_load_meter", [] {
         test_a_load_that_takes_more_than_it_allocated();
         test_the_next_start_reads_what_the_last_stored();
+        test_a_deterministic_run_does_not_use_the_store();
     });
 }

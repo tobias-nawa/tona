@@ -31,6 +31,7 @@ tona_unit_test(kv_place_core SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_pla
 tona_unit_test(slot_patch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_patch.cpp)
 tona_unit_test(cpu_cost SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_cost.cpp)
 tona_unit_test(load_meter SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_load_meter.cpp)
+tona_unit_test(outside_cap SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_outside_cap.cpp LIBS tona_model)
 tona_unit_test(kv_format_notice SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_format_notice.cpp LIBS tona_backend)
 tona_unit_test(shared_expert_rules SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_shared_expert_rules.cpp)
 tona_unit_test(route_rank SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_route_rank.cpp)
