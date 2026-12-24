@@ -6,6 +6,7 @@
 
 #include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/kernels/attn.h"
+#include "backends/cuda/kernels/dn_prefill.h"
 #include "backends/cuda/kernels/flash_attn_tc.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
@@ -293,7 +294,7 @@ void Q4PrefillEngine::run_deltanet_layer(Q4SeqState& seq, uint32_t l, uint32_t d
                            h_.rms_eps,
                            true};
     if (h_.dn_head_dim == 128) {
-        kern::k_deltanet_prefill_128_fast<<<dim3(vh, 8), 128, 0, st>>>(dna);
+        kern::launch_dn_prefill(dna, dn_out, static_cast<size_t>(n_tok) * (ch - vd), st);
         kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(
             {dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh, 128, h_.rms_eps, true});
     } else {
