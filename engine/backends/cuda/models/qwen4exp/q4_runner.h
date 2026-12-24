@@ -51,6 +51,9 @@ public:
     const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const;
     size_t stash_bytes() const;
     backend::HeadStashShape head_shape() const { return mtp_ ? mtp_->stash_shape() : backend::HeadStashShape{}; }
+    // Sizes of a snapshot with the head's part: a file is checked against them when it is read (checkpoint_file.cpp)
+    size_t snap_state_bytes() const { return layout_.recurrent + head_shape().fixed(); }
+    size_t snap_row_bytes() const { return layout_.kv_row() + head_shape().row(); }
     void unstash(const backend::HostSnap& in);
     bool snap_fits(const backend::HostSnap& in) const;
 

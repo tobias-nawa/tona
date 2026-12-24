@@ -68,6 +68,19 @@ Run continue_with(backend::Backend& be, int32_t first, int n, int steps, size_t 
     return r;
 }
 
+// The sizes a checkpoint file is checked against when it is read (server/checkpoint_file.cpp): a backend whose snapshot
+// has other sizes writes files that it refuses later
+bool sizes_as_announced(const backend::Backend& be, const backend::HostSnap& snap) {
+    size_t row = 0;
+    for (const size_t b : be.snap_layout().kv_plane_bytes) row += b;
+    const bool ok =
+        snap.state.size() == be.state_bytes() && (row == 0 || snap.kv_size() == static_cast<size_t>(snap.pos) * row);
+    if (!ok)
+        std::fprintf(stderr, "MTP switch: snapshot of %zu state and %zu KV bytes, the backend announces %zu and %zu\n",
+                     snap.state.size(), snap.kv_size(), be.state_bytes(), static_cast<size_t>(snap.pos) * row);
+    return ok;
+}
+
 }  // namespace
 
 int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOptions& o, size_t vocab) {
@@ -83,6 +96,7 @@ int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOption
     be.save_state();
     backend::HostSnap snap;
     be.stash(snap);
+    const bool sizes = sizes_as_announced(be, snap);
     const Run stay = continue_with(be, first, n, o.steps, vocab, nullptr);
 
     be.use_slot(1);
@@ -105,7 +119,7 @@ int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOption
                  static_cast<long long>(back.passes_and_stale.passes),
                  static_cast<long long>(stay.passes_and_stale.stale),
                  static_cast<long long>(back.passes_and_stale.stale));
-    return same_tokens && same_picks && same_passes && no_stale ? 0 : 1;
+    return sizes && same_tokens && same_picks && same_passes && no_stale ? 0 : 1;
 }
 
 }  // namespace tona::check
