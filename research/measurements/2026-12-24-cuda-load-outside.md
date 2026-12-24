@@ -31,7 +31,7 @@ counts the stored value.
 | Model | Conversations | Start | Expert slots per layer | Outside our buffers (MiB) | Free at the full cache (MiB) |
 |---|---|---|---|---|---|
 | Ornith 1.5 35B A3B | 2 | 1 | 129 | 48 (weights 39, runner 9) | 770 |
-| Ornith 1.5 35B A3B | 2 | 2 | - | 50 counted | - |
+| Ornith 1.5 35B A3B | 2 | 2 | 128 | 50 counted (weights +40) | 842 by plan |
 | Bolt 74B A9B | 1 | 1 | 118 | 145 (weights 33, runner 9, drafter and prefill 103) | 642 to 650 |
 | Bolt 74B A9B | 1 | 2 | 116 | 145 counted | 798 after the load, 760 lowest |
 | Qwen4 35B A3B | 1 | - | - | - | - |
