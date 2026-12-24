@@ -290,3 +290,5 @@ Stop rule: stop only for harm (two pairs with on more than 25% slower, a rule lo
 No misquote in either format, and all four shelves were visited in both. hi1 is cut at the limit in both formats, so the question is hard at this length, not the format. int4 repeats less than int8 on both questions, so int4 is not worse on reasoning output at 130K.
 
 Build for the Lookback agent run (P21), the low-RAM run (P16) and the soak (P20): joined HIP build at commit de9c9aaf, the nine minis identical 9 of 9. All pairs of a run use this one binary and it does not change in the middle.
+
+First pair of the Lookback agent run (Claude Code, 130% window, 3 files read per turn): a tie. Both arms solved 9 of 9 tasks and kept 18 of 18 rules; on 361 s, off 333 s. The largest prompt was 207K tokens against a server context of 262K, so neither arm compacted and the window was not exceeded; the pair does not count. By the rule above the task is made harder before any further pair: 6 files read per turn (about 415K tokens over the 9 turns), the rule still given once at the start, same build. The first pair is kept as the checkpoint-count input (synthetic task).
