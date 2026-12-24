@@ -267,8 +267,6 @@ public:
         return s;
     }
 
-    // Experts first (every GB of KV cache is a GB less for pinned experts, decode 0.6x without them), then the
-    // largest context for all agents in the RAM that is left
     // Decode rate under the settings with the context the plan gives them
     double decode_of(const Hardware& h, Settings t) const {
         t.ctx = auto_context(t);
@@ -287,6 +285,8 @@ public:
         return t.seqs;
     }
 
+    // Experts first (every GB of KV cache is a GB less for pinned experts, decode 0.6x without them), then the
+    // largest context for all agents in the RAM that is left
     int auto_context(const Settings& s) const override { return plan_kv_context("hip", s); }
 
     Estimate estimate(const Hardware& h, const Settings& s, const std::string& model) const override {
