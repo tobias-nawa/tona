@@ -41,7 +41,10 @@ public:
     T* take(int64_t count) {
         off_ = (off_ + 255) / 256 * 256;
         const size_t bytes = static_cast<size_t>(count) * sizeof(T);
-        if (off_ + bytes > cap_) throw tona::mineru::GpuFailed("the memory given to the reader tower does not suffice");
+        if (off_ + bytes > cap_)
+            throw tona::mineru::GpuFailed(std::format(
+                "the memory given to the reader tower does not suffice: {} bytes used, {} more wanted, {} given", off_,
+                bytes, cap_));
         T* p = reinterpret_cast<T*>(base_ + off_);
         off_ += bytes;
         return p;
