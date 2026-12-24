@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "server/ocr/mineru_reader.h"
 
+#include "core/registry.h"
+#include "models/mineru/gpu_reader.h"
 #include "models/mineru/mineru_model.h"
 #include "models/mineru/page_reader.h"
 
@@ -68,8 +70,24 @@ uint64_t kv_cache_bytes(const mineru::TextHparams& hp) {
     return per_position * static_cast<uint64_t>(hp.n_ctx);
 }
 
+namespace {
+
+// What the card of the usable backend offers the reader now (null: no card, the CPU path)
+std::shared_ptr<const mineru::GpuOffer> gpu_offer() {
+    const auto entry = backend::registry::pick_reader();
+    if (!entry) return nullptr;
+    auto offer = std::make_shared<mineru::GpuOffer>();
+    offer->available = entry->available ? entry->available() : 0;
+    offer->build = entry->build;
+    return offer;
+}
+
+}  // namespace
+
 std::unique_ptr<mineru::BlockReader> load_mineru_reader(const OcrFiles& files) {
-    auto model = mineru::Model::load(files.text_gguf, files.mmproj_gguf);  // checks both files first
+    mineru::LoadOptions opts;
+    opts.gpu = gpu_offer();
+    auto model = mineru::Model::load(files.text_gguf, files.mmproj_gguf, opts);  // checks both files first
     const Gguf text(files.text_gguf);
     return std::make_unique<ModelReader>(std::move(model), kv_cache_bytes(mineru::read_text_hparams(text)));
 }

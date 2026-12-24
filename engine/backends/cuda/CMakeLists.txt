@@ -91,6 +91,8 @@ add_library(tona_backend_cuda STATIC
     models/granite_docling/backend.cu
     models/qwen3_embed/embedder.cu
     pin/host_exps_tier.cpp
+    models/mineru/tower.cu
+    models/mineru/text.cu
     register.cpp)
 # --fmad=false: a multiply and an add stay two roundings, as in the CPU reference; the kernels write fmaf where the
 # reference has std::fma
@@ -103,7 +105,8 @@ if(TONA_RELEASE)
 else()
     set(TONA_CUDART CUDA::cudart)
 endif()
-target_link_libraries(tona_backend_cuda PUBLIC tona_backend tona_model tona_cpu tona_qwen3_embed tona_vision ${TONA_CUDART})
+target_link_libraries(tona_backend_cuda PUBLIC tona_backend tona_model tona_cpu tona_qwen3_embed tona_vision
+                      tona_mineru_models ${TONA_CUDART})
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::cuda)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_cuda)
@@ -128,6 +131,13 @@ else()
     target_compile_options(tona_backend_cuda PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror>)
 endif()
 
+# One page through the page reader on the CPU path and on the card: text comparison and stage times; needs the GPU and
+# the reader's model files
+add_executable(tona-reader-cuda tools/tona_reader_cuda.cu)
+target_include_directories(tona-reader-cuda PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona-reader-cuda PRIVATE tona_backend_cuda)
+set_target_properties(tona-reader-cuda PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+
 # Time of the decode attention over split count, context and width (the data of the split model)
 add_executable(tona-attn-sweep tools/attn_sweep.cu)
 target_link_libraries(tona-attn-sweep PRIVATE tona_backend_cuda)
@@ -145,6 +155,24 @@ add_executable(test_cuda_matvec tests/test_cuda_matvec.cu)
 target_link_libraries(test_cuda_matvec PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_matvec PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_matvec COMMAND test_cuda_matvec)
+# Q8_0 matrix products of the reader's text model against a CPU product; needs the GPU, no model file
+add_executable(test_cuda_reader_q8 tests/reader/test_cuda_reader_q8.cu)
+target_include_directories(test_cuda_reader_q8 PRIVATE ${PROJECT_SOURCE_DIR})
+set_target_properties(test_cuda_reader_q8 PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_reader_q8 COMMAND test_cuda_reader_q8)
+set_tests_properties(cuda_reader_q8 PROPERTIES LABELS gpu)
+add_executable(test_cuda_reader_text tests/reader/test_cuda_reader_text.cu)
+target_include_directories(test_cuda_reader_text PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_reader_text PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_reader_text PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_reader_text COMMAND test_cuda_reader_text)
+set_tests_properties(cuda_reader_text PROPERTIES LABELS gpu)
+add_executable(test_cuda_reader_tower tests/reader/test_cuda_reader_tower.cu)
+target_include_directories(test_cuda_reader_tower PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_reader_tower PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_reader_tower PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_reader_tower COMMAND test_cuda_reader_tower)
+set_tests_properties(cuda_reader_tower PROPERTIES LABELS gpu)
 add_executable(test_cuda_deltanet tests/test_cuda_deltanet.cu)
 target_link_libraries(test_cuda_deltanet PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_deltanet PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")

@@ -28,6 +28,12 @@ target_link_libraries(tona-chat PRIVATE tona_chat_lib tona_model)
 add_executable(tona-embed ${CMAKE_CURRENT_LIST_DIR}/tona_embed.cpp)
 target_link_libraries(tona-embed PRIVATE tona_qwen3_embed tona_backends)
 
+# Development tool: whole pages through the page reader, CPU path against the card
+add_executable(tona-reader-pages EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/tona_reader_pages.cpp
+               ${PROJECT_SOURCE_DIR}/server/ocr/mineru_reader.cpp)
+target_link_libraries(tona-reader-pages PRIVATE tona_mineru_pipeline tona_mineru_models tona_vision tona_cpu tona_backend
+                      tona_backends ${TONA_THREAD_LIB})
+
 # Server and backend tools: plain C++ across all platforms; compiled-in backends link through tona_backends
 add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
 target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_context tona_backend tona_qwen3_embed
