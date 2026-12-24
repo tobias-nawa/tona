@@ -149,8 +149,10 @@ void test_hip_counts_what_the_engine_counts() {
     EXPECT(deferred(3) - deferred(1) == 2 * kState);  // no cache of the further chats
     for (const char* id : {"ornith-1.5-35b-a3b", "coder-iq1_m", "nemotron-bolt-74b-a9b-24gb", "bienenelfe-1.1-iq2_xs"})
         EXPECT(in::kv_full_copies("hip", id, 3) == 1);
-    // Ministral and Inkling hold every resident chat in regions of one cache (core/memory/kv_regions.h)
-    for (const char* id : {"ministral-3-14b", "inkling-2-mini-iq3_s"}) EXPECT(in::kv_full_copies("hip", id, 3) == 1);
+    // Ministral holds every resident chat in regions of one cache (core/memory/kv_regions.h); Inkling offers one chat
+    // on HIP until its row says two
+    EXPECT(in::kv_full_copies("hip", "ministral-3-14b", 3) == 1);
+    EXPECT(in::kv_max_agents("hip", "inkling-2-mini-iq3_s") == 1);
     in::Settings h = setup_of("coder-iq1_m", 16.0, "mtp");
     h.backend = "hip", h.seqs = 2;
     EXPECT(in::second_chat_note("hip", h) ==
