@@ -37,7 +37,8 @@ name: tests
 #                                                      py = a Python test or gate can read the change
 #   e2e-cpu              shared installer py           builds tona and the installer, installs and chats on the cpu
 #                                                      backend; no GPU backend is built
-#   ubuntu-no-gpu        shared hip installer          `just lint` and `just test`: gates, installer, Python tests
+#   ubuntu-no-gpu        shared hip installer          `just lint-gates` and `just test`: gates, installer, Python tests
+#   lint-tidy            shared hip installer          the clang-tidy of `just lint` with the ROCm toolchain, beside ubuntu-no-gpu
 #   coverage             shared hip cuda installer     gcov build of the host code, Python coverage, and the 80% check
 #                                                      on changed lines (cuda/plan.h counts; hip is excluded from the
 #                                                      report but built with the same flags)
@@ -290,9 +291,13 @@ jobs:
     # (the toolchain's is a development build of LLVM, no stock release matches it), so this job is a second opinion on
     # the host code; `just lint` with the toolchain also lints the GPU sources and decides in a disagreement.
     # libomp-devel: the sources that include omp.h; clang looks for it in its own resource directory, not in GCC's.
-    name: clang-tidy
+    # Two parts (`tidy.py --shard K/N`): together they lint exactly the plan of one run. No fail-fast, so every part shows its findings at once.
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/2", "2/2"]
     runs-on: ubuntu-24.04
     container: registry.fedoraproject.org/fedora:44@sha256:a329903517f5dbd709721cba0cb1b6d0cc05f01b9e5feb59c2b6bbe9eb083ade
     steps:
@@ -310,6 +315,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          PART: ${{ matrix.part }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           # A pull request lints what it changed (a changed header through the sources that include it), as `just lint`
@@ -320,7 +326,7 @@ jobs:
           else
             scope=(--all)
           fi
-          python3 tools/gates/tidy.py --system "${scope[@]}" -j4 --engine-db build/engine --installer-db build/installer
+          python3 tools/gates/tidy.py --system "${scope[@]}" --shard "$PART" --engine-db build/engine --installer-db build/installer
 
   hardening:
     needs: changes
@@ -542,8 +548,8 @@ jobs:
           restore-keys: pip-tools-ubuntu-no-gpu-
       - name: Toolchain and gate tools (no GPU)
         run: scripts/setup.sh --no-gpu
-      - name: Gates with clang-tidy
-        run: just lint
+      - name: Gates (clang-tidy runs in lint-tidy)
+        run: just lint-gates
       - name: CPU unit tests
         run: just test
       - name: ccache statistics
@@ -561,6 +567,52 @@ jobs:
         with:
           path: ~/.cache/pip
           key: pip-tools-ubuntu-no-gpu-${{ hashFiles('tools/gates/requirements.txt', 'tools/tests/requirements.txt') }}
+
+  lint-tidy:
+    needs: changes
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    # The clang-tidy of `just lint` (the ROCm toolchain's, which also lints the GPU sources) as a job
+    # of its own beside the tests, with the same setup as ubuntu-no-gpu. The gates and the tests stay there.
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # GCC 14 is the first with a complete <format> and the znver5 target; Ubuntu 24.04 ships 13 as g++
+      CC: gcc-14
+      CXX: g++-14
+      # The packaged `just` (1.21) rejects the justfile; the release binary is pinned by its hash
+      JUST_VERSION: "1.43.0"
+      JUST_SHA256: a1bc93654f31669fd964ea3011a5e5e9676b9b6f8adcd762606e5140632ea72d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # `just lint` measures against the merge base with origin/main
+          persist-credentials: false
+      - name: Packages
+        run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config python3-venv python3-pip jq curl
+      - name: just (release binary, hash-checked)
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/just.tgz" "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${JUST_SHA256}  $RUNNER_TEMP/just.tgz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/just.tgz" -C /usr/local/bin just
+      - name: Free disk space
+        # The ROCm wheels of the gate toolchain unpack to ~7 GB; the runner has ~14 GB free
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          df -h /
+      - name: Restore pip wheels
+        # scripts/setup.sh installs ROCm wheels with --no-cache-dir so ~/.cache/pip holds only gate/test tools.
+        id: cache-pip
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-tools-ubuntu-no-gpu-${{ hashFiles('tools/gates/requirements.txt', 'tools/tests/requirements.txt') }}
+          restore-keys: pip-tools-ubuntu-no-gpu-
+      - name: Toolchain and gate tools (no GPU)
+        run: scripts/setup.sh --no-gpu
+      - name: clang-tidy
+        run: just lint-tidy
 
   coverage:
     needs: changes
@@ -1491,7 +1543,7 @@ jobs:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: tests-ok
     if: always()
-    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, coverage-py, engine-macos, engine-windows, engine-windows-cuda, engine-windows-hip, ui-app, app-windows, backup-remote-integration, fullstack-e2e, release-build-windows]
+    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, lint-tidy, coverage, coverage-py, engine-macos, engine-windows, engine-windows-cuda, engine-windows-hip, ui-app, app-windows, backup-remote-integration, fullstack-e2e, release-build-windows]
     runs-on: ubuntu-24.04
     permissions: {}
     outputs:
