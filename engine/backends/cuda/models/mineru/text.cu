@@ -98,7 +98,8 @@ private:
 
 int64_t text_bytes(const ReaderBuild& b) {
     const ReaderBytes need = reader_bytes(*b.text, *b.text_weights, *b.vision, *b.vision_weights, b.limits);
-    return need.text_weights + need.text_kv + need.text_work + 64 * 256;  // alignment of the pieces
+    // every piece starts on 256 bytes: 7 matrices and 5 vectors per layer, and the pieces besides
+    return need.text_weights + need.text_kv + need.text_work + (12 * int64_t(b.text->n_layer) + 40) * 256;
 }
 
 CudaText::CudaText(const ReaderBuild& b, const GpuArena& lent)
