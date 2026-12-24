@@ -10,7 +10,7 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/audio/routes_audio.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ocr/ocr_service.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/mineru_reader.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ocr/routes_ocr.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/ledger_export.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/memory_routes.cpp
@@ -226,7 +226,7 @@ tona_unit_test(model_scheduler
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
                ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp
@@ -249,7 +249,7 @@ tona_unit_test(request_http
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
                ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp
@@ -284,7 +284,7 @@ tona_unit_test(lifecycle_routes
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lifecycle_routes.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
@@ -306,7 +306,7 @@ tona_unit_test(forget_routes
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/routes/test_forget_routes.cpp ${CMAKE_CURRENT_LIST_DIR}/routes/forget.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
@@ -328,7 +328,7 @@ tona_unit_test(routes_openai
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_routes_openai.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
@@ -351,7 +351,7 @@ target_link_options(test_routes_openai PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(embeddings_routes
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_embeddings_routes.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/routes/embeddings.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/routes/embeddings.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
@@ -374,7 +374,7 @@ tona_unit_test(routes_audio
                ${CMAKE_CURRENT_LIST_DIR}/audio/routes_audio.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
                ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
@@ -398,7 +398,7 @@ tona_unit_test(routes_ocr
                ${CMAKE_CURRENT_LIST_DIR}/ocr/mineru_reader.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
                ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
@@ -432,7 +432,7 @@ tona_unit_test(context_hook
                ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_shutdown.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp
                ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
@@ -457,7 +457,7 @@ tona_unit_test(tona_v1
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/memory_routes.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/routes_v1.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
                ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
@@ -660,7 +660,7 @@ tona_unit_test(think_http
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/sampling/test_think_http.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
@@ -684,7 +684,7 @@ tona_unit_test(loop_stop_http
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/sampling/test_loop_stop_http.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp

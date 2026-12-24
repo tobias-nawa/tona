@@ -47,12 +47,59 @@ answer in only 3 of 8 repeats. Non-deterministic run on 10 sections: summary 1.6
 106 of 200 sections with words have German words (user sample in German), but the exact match needs the model's compound to
 equal the one in the question. "below threshold" and "no shared word" are the two ways a query misses.
 
-## Cut summaries (open)
+## Cut summaries and the retry
 
-16 of 114 summaries (14%) of Ornith are cut at 1,024 tokens (26 of 228 in this run). In 14 of the 16, the loop is inside the
-text of the first `add` item; the grammar writes `add` before `section_summary`, so the summary was never written. The
-loop guard does not fire for them: its bound is 4,096 periodic tokens and these calls end at 1,024. A section with a cut
-answer gets its extractive digest; the parser reads none of the 16 as a summary, so no looped text reaches the index.
+16 of 114 summaries (14%) of Ornith are cut at 1,024 tokens (26 of 228 in the run above). In 14 of the 16 the loop is inside
+the text of the first `add` item; the grammar writes `add` before `section_summary`, so the summary was never written. The
+loop guard does not fire for them: its bound is 4,096 periodic tokens and these calls end at 1,024. Without a retry a
+section with a cut answer gets its extractive digest; the parser reads none of the 16 as a summary, so no looped text reaches
+the index. A rescue of the text before the loop was tried on the 16 recorded answers and found nothing, because no summary
+text exists in them.
+
+Decision: when a summary answer is cut or does not parse, one more call asks the same conversation for `section_summary` alone
+(`kSummaryOnlyTokens` = 60 words at 3 tokens plus 16 for the frame = 196). No ledger items come from it. Whole answers keep
+request, answer and path.
+
+Run: set 4, 6 sessions, Ornith, German sample, the same server and settings as above. 17 of 228 sections needed the retry
+(7.5%); 17 of 17 retries were whole JSON (none cut again), 1.0 s and 39 tokens on average. All 17 summaries were read against
+their section (messages and the Edit calls): each is true; the renames, test counts, failing tests and the planted values
+(beehive interval, shift length, booking limit) match the section. One is loosely worded (2/30: "rates-in-CSV note not added
+to ledger"). The 3 first sections of a session (`ledgerd` start) read as the opening goal.
+
+| Class | Without retry | With retry |
+|---|---|---|
+| xlang_en/ask, xlang_en/task | 27.8%, 16.7% | 38.9%, 16.7% |
+| role/ask, role/task | 95.2%, 59.5% | 95.2%, 59.5% |
+| xlang_de/ask, xlang_de/task | 0.0%, 0.0% | 0.0%, 0.0% |
+| false alarms none/general, none/new (30 each) | 0, 0 | 0, 0 |
+
+Changed answers where the plain search hits: 0 of 274, 16 newly answered (as without the retry). The difference in xlang_en
+between the two runs is the run to run spread of the words, not an effect of the retry.
+
+## Compound parts for the German direction (dropped)
+
+Ceiling, counted offline on the recorded set 4 words (84 xlang_de requests, 6 sessions): in 57 of 84 a stored word is the
+beginning or end of a question word (or the reverse, parts of 4 letters or more), and in 42 of 84 such a part is held by
+one section only (the gold section); the parts held by at most 3 sections reach 46. Generic parts ("einstellung") are held
+by 14 sections and fall out by rarity.
+
+Tried: in the second pass, a search-only word that is a part of a query word counts as that word when at most ln(n + 1)
+sections hold a part of it (n = sections of the session, no length and no list). Result at the same cover (0.5): xlang_de
+0.0% and 0.0% as before (the compound adds 1 or 2 matched words of about 8, the best candidate reaches a cover of 0.38 to
+0.42), the first pass untouched (0 of 274 changed answers where the plain search hits). Lowering the cover of the second
+pass to make the parts count gives false alarms at once:
+
+| Cover of the second pass | xlang_de/ask, task | other/ask | none/general, none/new false alarms (of 30 each) |
+|---|---|---|---|
+| 0.50 | 0.0%, 0.0% | 0.0% | 0, 0 |
+| 0.40 | 0.0%, 2.4% | 0.0% | 7, 2 |
+| 0.35 | 2.4%, 4.8% | 19.0% | 9, 9 |
+| 0.30 | 2.4%, 11.9% | 28.6% | 16, 13 |
+| 0.25 | 2.4%, 23.8% | 28.6% | 22, 13 |
+
+The rarity bound does not remove these false alarms, so the code was not kept (the stop rule). Open point: the cover is
+low because the question's other words (filler in another language) count at 0.4 of their mass; a match of the part against
+the section's own text (the trigram index) was not tried.
 
 ## Test conditions
 
