@@ -15,7 +15,7 @@ is the load latency that makes one tile ahead enough? Based on branch `exp/cuda-
 - Share of attention: Ministral prefill at 32K once with the current server (no profile exists), and the kernel alone
   over one layer in the harness; share = 40 x layer time / prefill time. Stop if below 20% (it is not: see below).
 - Variants, at most two, in the harness (one layer, all 2,048-token passes, 3 runs): (a) cp.async one tile ahead, Q in
-  registers, 4 blocks per SM as the old kernel; (b) the same at 3 blocks per SM. Proof: 0 differing floats at 32K, at
+  registers, at the occupancy bound of the old kernel (4 blocks per SM); (b) the same at 3 blocks per SM. Proof: 0 differing floats at 32K, at
   least 20% faster. Not bigger: one layer, one length. Stop: after two variants.
 - Load latency by pointer chase (one thread, random cycle through a buffer, `clock64` per hop) for buffer sizes that fit
   L1, fit L2, and exceed L2 (32 MiB on this card). Tiles ahead = ceil(latency / time of one tile step); the tile step
@@ -42,11 +42,15 @@ its tile step needs ceil(latency / step) tiles and the shared memory for that ma
 
 ## Result, kernel alone (Ministral shape, one layer, F16 cache, 32K, 3 runs)
 
-| Variant | ms | TFLOP/s | Registers | Differing floats |
-|---|---:|---:|---:|---:|
-| Current kernel | 285.0 (284.6 to 285.9) | 30.87 | 40 | - |
-| (a) cp.async one tile ahead, Q in registers, 4 blocks per SM | 221.9 (221.1 to 222.2) | 39.64 | 128, 80 B spilled | 0 of 8,388,608 |
-| (b) same, 3 blocks per SM | 197.6 (197.4 to 197.6) | 44.52 | 164, no spill | 0 of 8,388,608 |
+| Variant | ms | TFLOP/s | Registers per thread | Blocks per SM | Differing floats |
+|---|---:|---:|---:|---:|---:|
+| Current kernel | 285.0 (284.6 to 285.9) | 30.87 | 128 | 4 | - |
+| (a) cp.async one tile ahead, Q in registers, compiled for 4 blocks per SM (first build) | 208.7 (208.4 to 208.7) | 42.16 | 128, 80 B spilled | 4 | 0 of 8,388,608 |
+| (a) same, compiler free to use registers (second build) | 221.9 (221.1 to 222.2) | 39.64 | 186 | 2 | 0 of 8,388,608 |
+| (b) same, compiled for 3 blocks per SM | 197.6 (197.4 to 197.6) | 44.52 | 164, no spill | 3 | 0 of 8,388,608 |
+
+Variant (a) was built twice: first for 4 blocks per SM, which spills 80 bytes per thread, then with no occupancy
+bound, where the compiler takes 186 registers and only 2 blocks fit. The middle point, 3 blocks per SM, is (b).
 
 (b) is 30.7% faster and went into the server. One layer is 8.80 TFLOP of useful work at 32K.
 
