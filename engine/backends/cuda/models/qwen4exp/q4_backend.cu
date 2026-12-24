@@ -50,10 +50,10 @@ OffloadLimits q4_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     const double ram_gb = backend::ram_limit_gb();
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
-    lim.enable_mtp = (env::integer("TONA_CUDA_MTP", 1) != 0);
+    lim.enable_mtp = !env::flag("TONA_NO_MTP") && !env::old_switch_off("TONA_CUDA_MTP", "TONA_NO_MTP");
     lim.sweep_override = static_cast<int>(std::clamp<int64_t>(env::integer("TONA_CUDA_PF_SWEEP", 0), 0, 64));
     lim.ring_depth = static_cast<int>(std::clamp<int64_t>(env::integer("TONA_CUDA_PF_RING", -1), -1, 8));
-    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_CUDA_PREFILL_CHUNK", 0));
+    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_PREFILL_CHUNK", 0));
     lim.can_map_host = dev.can_map_host && (env::integer("TONA_CUDA_HOST_EMBD", 1) != 0);
     return lim;
 }

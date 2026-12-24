@@ -9,6 +9,8 @@
 #include <stdexcept>
 
 #include "models/audio/registry.h"
+#include "models/kv_choice.h"
+#include "models/model_registry.h"
 #include "models/qwen3_embed/embedder.h"
 
 namespace tona::backend::registry {
@@ -222,9 +224,21 @@ void check_weight_types(const Entry& e, const ModelBase& m) {
                                                  type_name(w.type), e.name, arch_name(m.arch())));
 }
 
+std::string kv_format_notice(std::string_view backend, ArchId arch) {
+    const KvPlatform p = backend == "hip"     ? KvPlatform::Hip
+                         : backend == "cuda"  ? KvPlatform::Cuda
+                         : backend == "metal" ? KvPlatform::Metal
+                                              : KvPlatform::Cpu;
+    if (p == KvPlatform::Cpu) return "";
+    for (const ModelDescriptor& d : registered_models())
+        if (d.id == arch) return kv8::resolve_from_env(d.kv_formats, p).notice;
+    return "";
+}
+
 std::unique_ptr<Backend> create(std::string_view name, const ModelBase& m, const CreateOptions& o) {
     const Entry& e = pick(name, m.arch());
     check_weight_types(e, m);
+    kv8::say_once(kv_format_notice(e.name, m.arch()));
     return e.create(m, o);
 }
 

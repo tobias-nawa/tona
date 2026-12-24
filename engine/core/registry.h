@@ -127,6 +127,11 @@ void check_weight_types(const Entry& e, const ModelBase& m);
 // pick, then check_weight_types, then the entry's create
 std::unique_ptr<Backend> create(std::string_view name, const ModelBase& m, const CreateOptions& o);
 
+// The line for the log when TONA_KV_FORMAT asks for a row format that the model does not support on this backend
+// ("hip", "cuda", "metal"; empty for the cpu or when the setting fits). `create` says it once, so every backend answers
+// the setting in the same place instead of each model reading it or ignoring it.
+std::string kv_format_notice(std::string_view backend, ArchId arch);
+
 // Embed modality registration & selection (replaces models/qwen3_embed ad-hoc registry)
 void add_embed(EmbedEntry e);
 void remove_embed(std::string_view name);

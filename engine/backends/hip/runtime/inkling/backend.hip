@@ -18,6 +18,7 @@
 #include "backends/hip/runtime/inkling/device_arena.h"
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/expert_key.h"
+#include "backends/hip/runtime/inkling/outside_hip.h"
 #include "base/env.h"
 #include "core/experts/pick_order.h"
 #include "core/memory/budget.h"
@@ -36,13 +37,14 @@ struct InitPlan {
     tona::inkling::VramPlan vram;
     int chunk = Forward::kChunk;
     bool fp8_core = false;
-    int64_t reserve = 0;  // bytes of the card that stay free
+    int64_t reserve = 0;      // bytes of the card that stay free
+    backend::OutsideKey key;  // this load, for the bytes it takes outside the buffers (core/memory/start_outside.h)
 };
 
 // slack: what the buffers may round up to beyond their size (one arena block); the reserve is already out of spare
 void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int64_t fixed_1024, int64_t spare,
                            int64_t slack, InitPlan& out) {
-    const int64_t env_chunk = env::integer("TONA_INKLING_CHUNK", 0);
+    const int64_t env_chunk = env::integer("TONA_PREFILL_CHUNK", 0);
     const int want_chunk = env_chunk > 0 ? (int)std::clamp<int64_t>(env_chunk, 256, 2048) : 2048;
     const int64_t extra_chunk = Forward::fixed_bytes(m, want_chunk) - fixed_1024 +
                                 (drafter ? (int64_t)(want_chunk - Forward::kChunk) * (int64_t)m.hp().d * 32 : 0);
@@ -84,6 +86,9 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     if (cap_gb > 0.0) free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
     const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), total);
     const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, free_b, 0);
+    // what an earlier start of this model took outside its buffers: counted off the free memory instead of the constant
+    const backend::OutsideKey okey = outside_key(m.gguf(), total, drafter != nullptr);
+    const uint64_t outside = take_outside_off(okey, reserve, free_vram);
     const int64_t total_w = (int64_t)Forward::weight_bytes(m);
     const int64_t exp_w = (int64_t)Forward::expert_weight_bytes(m);
     // the drafter's weights and work buffers, plus the target features it keeps for one prompt chunk
@@ -115,7 +120,8 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     // the share of the VRAM that the cache may take is counted on the main cache row (the drafter row follows it)
     budget.cap_bytes_per_pos = Forward::bytes_per_position(m);
     // "auto" (set by the setup) takes the context of the loss-share formula; a number the user set always wins
-    budget.runtime_bytes = tona::inkling::kHipLateRuntimeBytes;  // the part the probe above cannot see (Windows)
+    // the part the probe above cannot see (Windows): the constant until a start has measured it, then the measure
+    budget.runtime_bytes = outside > 0 ? 0 : tona::inkling::kHipLateRuntimeBytes;
     budget.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
     // the share of the router's picks that the coldest experts take, from the profile that decides which stay in VRAM
     budget.cold_share = tona::inkling::expert_pick_order(m).cold_share;
@@ -125,6 +131,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
         std::fprintf(stderr, "inkling plan: predicted decode loss %.2f %% against every expert resident\n",
                      100.0 * budget.decode_loss(out.vram.vram_experts));
     out.reserve = reserve;
+    out.key = okey;
     if (!out.vram.offload()) {
         const int64_t spare = (free_vram - reserve) - (total_w + fixed_1024 + drf + out.vram.max_ctx * kv_per_pos);
         choose_prefill_extras(m, drafter, fixed_1024, spare, (int64_t)DeviceArena::block_bytes_for((size_t)total), out);
@@ -137,6 +144,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
 
 Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter) : m_(m), max_ctx_(0) {
     const InitPlan plan = make_init_plan(m, max_ctx, drafter);
+    const backend::LoadMeter load(card_memory_now);
     fwd_ = std::make_unique<Forward>(m, Forward::CtxLimit{plan.vram.max_ctx, plan.reserve}, drafter,
                                      plan.vram.vram_experts, plan.chunk, plan.fp8_core);
     max_ctx_ = fwd_->max_ctx();
@@ -159,6 +167,7 @@ Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
         "%.0f, drafter %.0f\n",
         (double)(at.weights + at.main + at.drafter) / 1048576.0, at.allocations, arena_granule_bytes() >> 20,
         (double)at.weights / 1048576.0, (double)at.main / 1048576.0, (double)at.drafter / 1048576.0);
+    record_outside_of_load(load, plan.key, fwd_->vram_bytes(), plan.reserve);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = fwd_->kv_row_bytes();
 }
