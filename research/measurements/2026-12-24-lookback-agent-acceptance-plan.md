@@ -67,3 +67,21 @@ repeated, not read. Clients: `claude` and `pi` as installed on this machine, sta
 ## Dry run (harness check, 1 task)
 
 Done before 19:00 with `TURNS=1`: server start, one Claude Code turn, hidden grading, status file. Result below.
+
+## Order of the night (decided 2026-12-24, replaces the stages above; starts after the common check on the frozen head)
+
+Inside the window of the client Lookback can only cost something; its use shows when the chat no longer fits. So:
+
+1. **100% window, 2 pairs per agent** (Claude Code, pi; 8 sessions): the cost question. Both agents within 10% in seconds and
+   no task lost: enough. Otherwise 4 pairs per agent.
+2. **130% window (`CLIENT_WINDOW_PCT=130`), 3 pairs per agent, Claude Code and pi (12 sessions): this decides.** The client
+   is told 1.3 times the window, so it compacts later than our window: with Lookback off the prompt grows past the window and
+   the server answers 400 "prompt is too long" (the client must recover); with Lookback on the engine keeps the chat in
+   the window itself. Questions: are the rule of turn 0 (`[LK-7]`) and the tasks that stand far back kept, and is the
+   session faster than with the client's own compaction? Quality counts more than time: a lost rule or a wrong task in
+   2 of the pairs is reported at once, with the reason from the server log and the request dump, not only as a number.
+3. **Pauses (60 s between turns), Claude Code, 2 pairs.**
+4. **PM1** (project memory).
+
+Together at most 5 hours (starts about 22:00, ends about 03:00); the low-RAM runs (item 3 of this series) follow until the
+morning. The stop rules above stay: after any two pairs with on more than 25% slower, stop and report.
