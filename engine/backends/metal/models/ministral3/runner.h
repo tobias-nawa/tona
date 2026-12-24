@@ -49,6 +49,7 @@ public:
     int slot() const { return cur_; }
     void use(int s);
     int chunk() const { return chunk_; }
+    bool kv_int8() const { return pass_.kv_int8(); }
     const Slot& cur() const { return *slots_[cur_]; }
     const Slot& at(int s) const { return *slots_[s]; }
     const Layout& layout() const { return layout_; }

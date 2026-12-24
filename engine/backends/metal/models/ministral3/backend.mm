@@ -4,6 +4,7 @@
 // points and stashes, chunked prefill. Pure dense GQA transformer with no MTP or DFlash drafter.
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <stdexcept>
 #include <string>
 
@@ -13,6 +14,7 @@
 #include "backends/metal/pool_check.h"
 #include "base/env.h"
 #include "core/host_logits.h"
+#include "models/ministral3/vram_geometry.h"
 
 namespace tona::metal {
 
@@ -27,6 +29,10 @@ std::string device_name(id<MTLDevice> dev) {
     const char* name = dev.name.UTF8String;
     for (const char* p = name ? name : ""; *p; p++) n += *p == ' ' ? '-' : (char)std::tolower((unsigned char)*p);
     return n;
+}
+
+ministral3::BufferShape shape_of(const Mistral3Hparams& h) {
+    return {h.d, h.n_head, h.n_head_kv, h.head_dim, h.d_ff, h.n_rot, h.n_layer, h.vocab};
 }
 
 int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX); }
@@ -49,8 +55,22 @@ public:
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
         info_.kv_bytes = (uint64_t)run_.seqs() * (uint64_t)max_ctx_ * run_.layout().kv_row();
         info_.kv_format = run_.layout().kv_format;
-        refuse_if_pool_short("Ministral 3", (int64_t)info_.vram_bytes,
-                             (int64_t)dev_.dev().recommendedMaxWorkingSetSize);
+        // The peak by the setup's formula (it holds the dequant scratch the first prompt chunk adds), or what the load
+        // allocated if that is more: the check refuses what the setup would not have planned
+        const ministral3::MetalLoad load{shape_of(m.hp()), (int64_t)w_.mapped_bytes(),
+                                         run_.chunk(),     (int64_t)run_.layout().kv_row(),
+                                         run_.seqs(),      run_.kv_int8()};
+        const int64_t needed =
+            std::max<int64_t>((int64_t)info_.vram_bytes, ministral3::metal_needed_bytes(load, max_ctx_));
+        refuse_if_pool_short("Ministral 3", needed, (int64_t)dev_.dev().recommendedMaxWorkingSetSize);
+        planned_peak_ = needed;
+        log_device_memory("after the load");
+    }
+
+    // What Metal reports as allocated on the device (MTLDevice.currentAllocatedSize), against the plan's peak
+    void log_device_memory(const char* when) const {
+        std::fprintf(stderr, "Metal: %.2f GB allocated on the device %s, %.2f GB planned at the peak (Ministral 3)\n",
+                     (double)dev_.dev().currentAllocatedSize / 1e9, when, (double)planned_peak_ / 1e9);
     }
 
     backend::Info info() const override { return info_; }
@@ -70,7 +90,12 @@ public:
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal mistral3 prefill");
         run_.set_stop(&prefill_abort());
-        if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
+        if (run_.chunk() > 0) {
+            run_.prefill(tokens, n, nll);
+            // The first chunk as wide as the pass allocates the dequant scratch: the peak the plan counts
+            if (!peak_logged_ && n >= run_.chunk()) peak_logged_ = true, log_device_memory("after a full prompt chunk");
+            return;
+        }
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
         for (int i = 0; i < n; i += m3::BMAX) {
@@ -132,6 +157,8 @@ private:
     m3::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;
+    int64_t planned_peak_ = 0;
+    bool peak_logged_ = false;
     backend::Info info_;
     backend::Stats stats_;
 };
