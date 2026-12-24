@@ -399,6 +399,32 @@ void test_unstash_with_head() {
     EXPECT(w.valid == 30 && w.hlast_pos == -1);
 }
 
+// Rows the head has not computed at the restore point are zero in the snapshot, so that two checkpoints of the same
+// prefix hold the same head bytes whatever the device left there
+void test_unwritten_head_rows_are_zero() {
+    const backend::HeadStashShape f16{4, 4, 0}, int8{6, 0, 0};
+    constexpr size_t kPos = 5, kTrunk = 3;
+    for (const backend::HeadStashShape& head : {f16, int8}) {
+        for (const int64_t valid : {int64_t{0}, int64_t{2}, int64_t{5}, int64_t{9}}) {
+            std::vector<uint8_t> kv(kPos * (kTrunk + head.row()), 0xAB);
+            backend::zero_unwritten_head_rows(kv.data(), kPos, kTrunk, head, valid);
+            const auto done = static_cast<size_t>(std::min<int64_t>(valid, kPos));
+            for (size_t i = 0; i < kv.size(); ++i) {
+                const bool in_k = i >= kPos * kTrunk && i < kPos * (kTrunk + head.k);
+                const bool in_v = head.v > 0 && i >= kPos * (kTrunk + head.k);
+                const size_t row = in_k   ? (i - kPos * kTrunk) / head.k
+                                   : in_v ? (i - kPos * (kTrunk + head.k)) / head.v
+                                          : 0;
+                const bool zero = (in_k || in_v) && row >= done;
+                EXPECT(kv[i] == (zero ? 0 : 0xAB));  // the trunk's bytes and the computed rows stay
+            }
+        }
+    }
+    std::vector<uint8_t> piece(3 * 4, 0xAB);  // a piece of rows [4, 7) of a plane of 4 bytes, computed up to 5
+    backend::zero_unwritten_rows(piece.data(), 4, 3, 4, 5);
+    EXPECT(piece[0] == 0xAB && piece[3] == 0xAB && piece[4] == 0 && piece[11] == 0);
+}
+
 // The sizes of a snapshot with and without the head
 void test_head_snapshot_sizes() {
     const backend::HeadStashShape head{1024, 1024, 8192};  // F16: K and V of 1,024 bytes
@@ -441,5 +467,6 @@ int main() {
         test_unstash_without_mtp_catch_up();
         test_unstash_with_head();
         test_head_snapshot_sizes();
+        test_unwritten_head_rows_are_zero();
     });
 }

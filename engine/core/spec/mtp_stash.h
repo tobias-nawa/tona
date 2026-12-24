@@ -7,6 +7,7 @@
 // h = 0 for all but the last, which lowers the drafts for the rest of the chat).
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -73,6 +74,23 @@ struct HeadSaved {
 inline void put_head_saved(uint8_t* dst, const HeadSaved& s) {
     std::memcpy(dst, &s.valid, sizeof(int64_t));
     std::memcpy(dst + sizeof(int64_t), &s.hlast_pos, sizeof(int64_t));
+}
+
+// Rows [row0, row0 + rows) of a head plane, `width` bytes each, in `dst`: the rows from `valid` on are zeroed. At the
+// restore point the head has not computed them, and the device holds there what a rewound pass left or memory that was
+// never written, which is not a function of the tokens. Zeroing the host copy costs no device pass; with it the
+// bytes of a head plane depend on the prefix and the checkpoints can share them (prefix_store.cpp compares the bytes).
+inline void zero_unwritten_rows(uint8_t* dst, size_t row0, size_t rows, size_t width, int64_t valid) {
+    const size_t first = std::max<int64_t>(valid, static_cast<int64_t>(row0)) - static_cast<int64_t>(row0);
+    if (first < rows) std::memset(dst + first * width, 0, (rows - first) * width);
+}
+
+// The head's planes of a whole snapshot (trunk rows first, plane after plane), as stash() writes them
+inline void zero_unwritten_head_rows(uint8_t* kv, size_t pos, size_t trunk_row, const HeadStashShape& head,
+                                     int64_t valid) {
+    if (!head.present()) return;
+    zero_unwritten_rows(kv + pos * trunk_row, 0, pos, head.k, valid);
+    if (head.v > 0) zero_unwritten_rows(kv + pos * (trunk_row + head.k), 0, pos, head.v, valid);
 }
 
 inline HeadSaved get_head_saved(const uint8_t* src) {

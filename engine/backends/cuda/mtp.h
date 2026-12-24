@@ -105,6 +105,8 @@ public:
         return {layout_.kv_k_one(), layout_.kv_v_one(), h_.d * sizeof(float)};
     }
     std::vector<KvPlane> stash_planes(int slot, int64_t rows, cudaStream_t st);
+    // Entries before this are computed at the restore point; the snapshot zeroes the rows from it on
+    int64_t saved_valid(int slot) const { return slots_[slot].trk.snap_valid; }
     void stash_saved(int slot, uint8_t* dst, cudaStream_t st) const;
     void unstash_saved(int slot, const uint8_t* src, int64_t pos, cudaStream_t st);
 

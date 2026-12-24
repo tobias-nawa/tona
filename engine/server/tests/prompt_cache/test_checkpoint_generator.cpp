@@ -15,6 +15,7 @@
 #include "models/model_registry.h"
 #include "server/cache/checkpoint_policy.h"
 #include "server/generator.h"
+#include "server/tests/prompt_cache/stash_contract.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 
@@ -295,10 +296,23 @@ void test_slow_first_stash_keeps_the_tail_checkpoint() {
     EXPECT(second.computed == long2.size() - first.ckpt);
 }
 
+// What the backend announces is what its stash() makes (also for the file reader: see test_checkpoint_head.cpp)
+void test_announced_sizes_are_the_snapshots() {
+    double clk = 0;
+    SnapLayout layout;
+    layout.kv_plane_bytes = {16, 16};
+    RateBackend be(tona::test::lc::VOCAB, 8192, layout, clk, 1.0, 1.0);
+    const std::vector<int32_t> toks = make_seq(24, 3);
+    be.prefill(toks.data(), static_cast<int>(toks.size()), nullptr);
+    be.save_state();
+    EXPECT(tona::server::synth::stash_contract_problem(be).empty());
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("test_checkpoint_generator", [] {
+        test_announced_sizes_are_the_snapshots();
         test_generator_adapts_slow_vs_fast();
         test_continuation_gets_no_checkpoint();
         test_slow_first_stash_keeps_the_tail_checkpoint();

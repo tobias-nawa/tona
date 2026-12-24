@@ -42,6 +42,9 @@ void Q4Runner::stash(backend::HostSnap& out) const {
     stash_head_part(out);
     out.kv.resize(static_cast<size_t>(s.snap_pos) * (layout_.kv_row() + head_shape().row()));
     kv_planes_read(stash_planes(s.snap_pos), static_cast<size_t>(s.snap_pos), out.kv.data(), stream_.get());
+    if (mtp_)
+        backend::zero_unwritten_head_rows(out.kv.data(), static_cast<size_t>(s.snap_pos), layout_.kv_row(),
+                                          head_shape(), mtp_->saved_valid(cur_slot_));
 }
 
 // The pieces of a file for the backend (q4_backend.cu): the head, the plane widths and the rows of one plane
@@ -68,7 +71,10 @@ backend::SnapLayout Q4Runner::snap_layout() const {
 }
 
 const uint8_t* Q4Runner::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
-    return kv_plane_read(stash_planes(slots_[cur_slot_].snap_pos).at(plane), row0, rows, scratch, stream_.get());
+    kv_plane_read(stash_planes(slots_[cur_slot_].snap_pos).at(plane), row0, rows, scratch, stream_.get());
+    if (mtp_ && plane >= kv_widths(layout_).size())  // a plane of the head
+        backend::zero_unwritten_rows(scratch, row0, rows, stash_plane_bytes().at(plane), mtp_->saved_valid(cur_slot_));
+    return scratch;
 }
 
 size_t Q4Runner::stash_bytes() const {
