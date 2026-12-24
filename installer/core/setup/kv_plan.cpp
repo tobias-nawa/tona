@@ -402,6 +402,7 @@ backend::VramReserveConfig reserve_config_of(const Settings& s) {
 
 double engine_reserve_gb(const Settings& s) {
     const backend::VramReserveConfig cfg = reserve_config_of(s);
+    if (s.backend == "metal") return static_cast<double>(cfg.floor_bytes) / kUnifiedMarginDivisor / GB;
     const auto free_bytes = static_cast<int64_t>(std::max(0.0, s.vram_total_gb - s.vram_used_gb) * GB);
     return static_cast<double>(backend::startup_vram_reserve_bytes(cfg, free_bytes)) / GB;
 }

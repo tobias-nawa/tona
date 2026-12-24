@@ -114,6 +114,16 @@ std::string dropped_by_the_pool(const char* task, const in::HwBudget& b) {
 // Every model the setup offers on a Mac keeps kContextUseful positions in the pool of the Mac: Inkling and Ministral by
 // the engine's planner, the others by what the pool leaves above the weights they keep resident, counted here once more
 // from the Mac's own numbers (the rows of the cache and the anchors), not from the function under test
+// A model the Mac is offered gets kContextUseful positions: from the engine's own plan where it has one, else from the
+// pool less its resident weights
+bool has_room(const std::string& id, const in::HwBudget& b, double pool) {
+    if (id == "inkling-2-mini-iq3_s" || id == "ministral-3-14b")
+        return in::kv_unified_context(id, in::default_drafter(id), b.vram_gb, b.ram_gb, in::metal_resident_gb(id)) >=
+               in::kContextUseful;
+    const double kv = in::kv_bytes_per_pos("metal", id, in::default_drafter(id)) * in::kContextUseful / 1e9;
+    return in::metal_resident_gb(id) + kv <= pool;
+}
+
 void test_every_offered_mac_model_has_room() {
     const bool print = std::getenv("TONA_PRINT_TABLE") != nullptr;
     for (const double ram : {16.0, 18.0, 24.0, 32.0, 64.0}) {
@@ -124,13 +134,7 @@ void test_every_offered_mac_model_has_room() {
             std::string list;
             for (const std::string& id : in::fitting_models(task, b)) {
                 list += (list.empty() ? "" : ", ") + id;
-                if (id == "inkling-2-mini-iq3_s" || id == "ministral-3-14b") {
-                    EXPECT(in::kv_unified_context(id, in::default_drafter(id), b.vram_gb, b.ram_gb,
-                                                  in::metal_resident_gb(id)) >= in::kContextUseful);
-                    continue;
-                }
-                const double kv = in::kv_bytes_per_pos("metal", id, in::default_drafter(id)) * in::kContextUseful / 1e9;
-                EXPECT(in::metal_resident_gb(id) + kv <= pool);
+                EXPECT(has_room(id, b, pool));
             }
             const std::string dropped = dropped_by_the_pool(task, b);
             if (print)

@@ -53,6 +53,10 @@ inline constexpr int kAgentContextMin = static_cast<int>(kAgentContextMinTokens)
 // (startup_vram_reserve_bytes, core/memory/vram_reserve.h) with the card's total memory and the free memory measured
 // now, so the larger of its floor and the programs' use plus the margin, capped. The plans count the card's free
 // memory less this. Without a total (a Mac, unknown card) it is the floor.
+// The Mac keeps a quarter of the policy's floor (balanced 256, work 512, tona 192 MiB): the floor is the desktop margin
+// of a separate card, while the Mac's working set already leaves 22 to 33% of the RAM to everything else; the quarter
+// keeps the order the user's priority sets
+inline constexpr int64_t kUnifiedMarginDivisor = 4;
 double engine_reserve_gb(const Settings& s);
 
 // The settings as they would be on the idle card: the memory the card has in total, no other program on it (a limit

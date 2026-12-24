@@ -19,6 +19,8 @@ namespace tona::metal {
 // Throws the refusal when `needed` bytes (weights, buffers and the cache the load allocated) exceed the pool
 inline void refuse_if_pool_short(const char* model, int64_t needed, int64_t working_set) {
     if (env::integer("TONA_METAL_POOL_CHECK", 1) == 0) return;
+    // test only: the working set of a smaller Mac, to try its plan on this one
+    if (const int64_t mb = env::integer("TONA_TEST_METAL_WORKING_SET_MB", 0); mb > 0) working_set = mb << 20;
     const double ram_gb = backend::total_ram_bytes() / 1e9;
     const int64_t pool =
         inkling::unified_pool_bytes(working_set, (int64_t)backend::total_ram_bytes(),
