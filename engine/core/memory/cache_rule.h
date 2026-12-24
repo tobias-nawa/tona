@@ -95,15 +95,17 @@ inline bool best_placement(const CacheRule& r, const CacheModel& m, double limit
 //   (a) a chat at the base context loses at most loss_share against the base context with the cache whole, and
 //   (b) a chat that fills the context is within loss_share of the better of the two placements (whole, split) at
 //       that context.
-// The base context itself is always allowed. A placement that fails (a) or (b) is never taken, so a split cache is
+// `base_ms` is the price per token of the base the loss is measured against; 0: the cache whole at the base context
+// with this model's own price (a drafter on or off each has one, the better of both is the base of the card). The base
+// context itself is always allowed. A placement that fails (a) or (b) is never taken, so a split cache is
 // only offered where its cold cells cost less than the slots a whole cache would take.
-inline CachePlacement choose_cache(const CacheRule& r, const CacheModel& m, int64_t asked) {
+inline CachePlacement choose_cache(const CacheRule& r, const CacheModel& m, int64_t asked, double base_ms = 0.0) {
     const int64_t base = std::min(r.base_ctx, asked);
     const int base_slots = m.slots(base, base);
     CachePlacement ok = detail::price_of(r, m.price, base, base, base_slots), probe;
     int64_t lo = base / r.grain * r.grain, hi = asked / r.grain * r.grain;  // lo is allowed, hi is tried first
     if (base_slots <= 0 || hi <= lo) return ok;
-    const double limit = m.price.step_ms(base_slots) / (1.0 - r.loss_share);
+    const double limit = (base_ms > 0.0 ? base_ms : m.price.step_ms(base_slots)) / (1.0 - r.loss_share);
     if (detail::best_placement(r, m, limit, hi, probe)) return probe;
     while (hi - lo > r.grain) {
         const int64_t mid = lo + (hi - lo) / 2 / r.grain * r.grain;
@@ -119,11 +121,13 @@ inline CachePlacement choose_cache(const CacheRule& r, const CacheModel& m, int6
 // The placement of the cells of a context that was asked for by number (it is not lowered): the admissible one of
 // choose_cache, else the one whose full chat is cheaper (the cells the user asked for must stay usable); slots 0: the
 // start does not fit either way
-inline CachePlacement place_cache(const CacheRule& r, const CacheModel& m, int64_t ctx) {
+inline CachePlacement place_cache(const CacheRule& r, const CacheModel& m, int64_t ctx, double base_ms = 0.0) {
     const int64_t base = std::min(r.base_ctx, ctx);
     const int base_slots = m.slots(base, base);
     CachePlacement out;
-    if (base_slots > 0 && detail::best_placement(r, m, m.price.step_ms(base_slots) / (1.0 - r.loss_share), ctx, out))
+    if (base_slots > 0 &&
+        detail::best_placement(r, m, (base_ms > 0.0 ? base_ms : m.price.step_ms(base_slots)) / (1.0 - r.loss_share),
+                               ctx, out))
         return out;
     const detail::Pair p = detail::placements(r, m, ctx);
     if (p.split.slots <= 0 || (p.whole.slots > 0 && p.whole.full_ms <= p.split.full_ms)) return p.whole;

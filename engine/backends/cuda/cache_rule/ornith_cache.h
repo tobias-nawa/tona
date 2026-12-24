@@ -17,6 +17,7 @@
 #include "core/memory/cache_rule.h"
 #include "models/context_floors.h"
 #include "models/inkling/vram_plan.h"
+#include "models/qwen35moe/drafter_gain_data.h"
 
 namespace tona::cuda {
 
@@ -48,7 +49,12 @@ inline backend::CachePlacement ornith_choose(const OrnithCacheInput& in) { retur
 inline backend::CachePlacement ornith_place(const OrnithCacheInput& in) { return place_placement(ornith_choice(in)); }
 
 inline bool ornith_apply(const OrnithCacheInput& in, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
-    return apply_cache_choice(ornith_choice(in), ctx_auto, lim, opt);
+    CacheChoiceInput c = ornith_choice(in);
+    if (!in.limits.enable_mtp || in.weights->mtp == 0 || in.hp->n_mtp == 0)
+        return apply_cache_choice(c, ctx_auto, lim, opt);
+    // The head as one more variant of the rule (cache_choice.h apply_head_choice)
+    c.price = backend::drafter_price(c.price, static_cast<int>(in.hp->n_expert), kQwen35MoeDrafterGain);
+    return apply_head_choice(c, ctx_auto, lim, opt);
 }
 
 }  // namespace tona::cuda

@@ -17,6 +17,7 @@
 #include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/kv_plan.h"
 #include "core/memory/cache_rule.h"
+#include "core/memory/drafter_choice.h"
 #include "models/context_floors.h"
 
 namespace tona::cuda {
@@ -120,6 +121,48 @@ inline backend::CachePlacement lowest_placement(const CacheChoiceInput& in, size
     return low;
 }
 
+// The drafter as one more dimension of the rule (core/memory/drafter_choice.h): the same start with the head (its price
+// in ms per token) and without it (the plain price, enable_mtp off in the plan). The base the loss is measured against
+// is the faster of both at the base context; the winner is the largest context, at equal context the faster one, and
+// the head stays unless plain decode is more than the keep margin faster.
+struct HeadChoice {
+    backend::CachePlacement placement;
+    bool head = true;
+    double on_ms = 0.0, off_ms = 0.0;  // ms per token of the placement of each variant at the base context
+};
+
+inline CacheChoiceInput without_head(const CacheChoiceInput& plain) {
+    CacheChoiceInput off = plain;
+    off.limits.enable_mtp = false;
+    return off;
+}
+
+// `on` carries the price with the drafter, `off` the plain one and the plan without the head
+inline HeadChoice choose_with_head(const CacheChoiceInput& on, const CacheChoiceInput& off, bool by_number) {
+    const backend::CacheRule rule = detail::cache_rule();
+    const backend::CacheModel m_on = detail::cache_model(on), m_off = detail::cache_model(off);
+    const int64_t base = std::min(rule.base_ctx, on.limits.max_ctx);
+    const int s_on = m_on.slots(base, base), s_off = m_off.slots(base, base);
+    double base_ms = 0.0;  // the faster start at the base context; 0: neither fits
+    if (s_on > 0) base_ms = m_on.price.step_ms(s_on);
+    if (s_off > 0) base_ms = base_ms > 0.0 ? std::min(base_ms, m_off.price.step_ms(s_off)) : m_off.price.step_ms(s_off);
+    const auto pick = [&](const backend::CacheModel& m) {
+        return by_number ? backend::place_cache(rule, m, on.limits.max_ctx, base_ms)
+                         : backend::choose_cache(rule, m, on.limits.max_ctx, base_ms);
+    };
+    const backend::CachePlacement c_on = s_on > 0 ? pick(m_on) : backend::CachePlacement{};
+    const backend::CachePlacement c_off = s_off > 0 ? pick(m_off) : backend::CachePlacement{};
+    HeadChoice r{c_on, true, c_on.short_ms, c_off.short_ms};
+    if (c_on.slots <= 0) {
+        r.placement = c_off, r.head = false;
+    } else if (c_off.slots > 0) {
+        const bool off_wins =
+            c_off.ctx > c_on.ctx || (c_off.ctx == c_on.ctx && !backend::drafter_keeps(c_on.short_ms, c_off.short_ms));
+        if (off_wins) r.placement = c_off, r.head = false;
+    }
+    return r;
+}
+
 // The placement of a context that was asked for by number
 inline backend::CachePlacement place_placement(const CacheChoiceInput& in) {
     return backend::place_cache(detail::cache_rule(), detail::cache_model(in), in.limits.max_ctx);
@@ -135,6 +178,19 @@ inline bool apply_cache_choice(const CacheChoiceInput& in, bool ctx_auto, Offloa
     if (c.slots <= 0) return false;
     if (ctx_auto) lim.max_ctx = c.ctx;
     opt.hot_cells = c.hot;
+    return true;
+}
+
+// The same with the head as a variant: the winner's placement goes into `lim` and `opt`, and `lim.enable_mtp` is turned
+// off where the plain start won, so the plan and the runner do not load the head.
+inline bool apply_head_choice(const CacheChoiceInput& on, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
+    if (opt.mode != KvSplitMode::kAuto || opt.vram_gb >= 0.0) return false;
+    const HeadChoice c = choose_with_head(on, without_head(on), !ctx_auto);
+    if (c.placement.slots <= 0) return false;
+    if (ctx_auto) lim.max_ctx = c.placement.ctx;
+    opt.hot_cells = c.placement.hot;
+    lim.enable_mtp = c.head;
+    if (c.on_ms > 0.0 && c.off_ms > 0.0) backend::log_drafter_choice(c.head, c.on_ms, c.off_ms);
     return true;
 }
 

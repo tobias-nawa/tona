@@ -13,6 +13,7 @@
 #include "backends/cuda/models/qwen4exp/q4_cache.h"
 #include "core/memory/start_terms.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
+#include "models/qwen4exp/drafter_gain_data.h"
 #include "models/qwen4exp/qwen4exp.h"
 #include "testing/test_support.h"
 
@@ -69,6 +70,27 @@ size_t mtp_weight_bytes(const char* path, const tona::Hparams& hp) {
     return total;
 }
 
+// The head as a variant of the rule: the winner stays within the loss share of the faster start of the card at the
+// base context (head or not), and a head that was requested is kept unless plain decode is more than the margin faster
+void expect_head_choice(const CacheChoiceInput& plain, int n_expert, int card, int seqs) {
+    CacheChoiceInput on = plain;
+    on.price = tona::backend::drafter_price(plain.price, n_expert, tona::kQwen4ExpDrafterGain);
+    const CacheChoiceInput off = without_head(plain);
+    const HeadChoice h = choose_with_head(on, off, false);
+    const int64_t base = tona::kSmallestOfferedCtx;
+    CacheChoiceInput b_on = on, b_off = off;
+    b_on.limits.max_ctx = b_off.limits.max_ctx = base;
+    const auto p_on = place_placement(b_on), p_off = place_placement(b_off);
+    double base_ms = 1e300;
+    if (p_on.slots > 0) base_ms = std::min(base_ms, p_on.short_ms);
+    if (p_off.slots > 0) base_ms = std::min(base_ms, p_off.short_ms);
+    std::printf("head choice card %d MiB, %d agent(s): %s, ctx %lld, %d slots, %.2f ms/token (base %.2f)\n", card, seqs,
+                h.head ? "head on" : "head off", static_cast<long long>(h.placement.ctx), h.placement.slots,
+                h.placement.short_ms, base_ms);
+    if (h.placement.slots <= 0 || h.placement.ctx <= base) return;
+    EXPECT(h.placement.short_ms <= base_ms / (1.0 - tona::kContextLossShare) * (1.0 + 1e-9));
+}
+
 void test_qwen4exp(const char* path) {
     const tona::Qwen4ExpModel m(path);
     const tona::WeightPlan wp = m.plan();
@@ -103,6 +125,8 @@ void test_qwen4exp(const char* path) {
                         return q4_choice(j);
                     },
                     262144, c);
+                if (head && mtp_bytes > 0)
+                    expect_head_choice(q4_choice(i), static_cast<int>(m.hp().n_expert), card, seqs);
             }
         }
     }

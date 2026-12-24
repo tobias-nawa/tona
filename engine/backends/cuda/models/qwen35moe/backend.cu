@@ -114,6 +114,8 @@ public:
         OffloadLimits rule_lim = with_vision_reserved(lim, o);
         apply_cache_rule(m, dev_, sl, rule_lim, kv_opt);
         lim.max_ctx = rule_lim.max_ctx;
+        lim.enable_mtp =
+            rule_lim.enable_mtp;  // off where the start without the head is the faster one (cache_choice.h)
         const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
         const auto vp = plan_with_images(m, sl, kv_opt, lim, o);
         const OffloadPlan& op = vp.op;

@@ -8,6 +8,7 @@
 #include "backends/cuda/cache_rule/cache_choice.h"
 #include "backends/cuda/cache_rule/moe_price.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
+#include "models/qwen4exp/drafter_gain_data.h"
 
 namespace tona::cuda {
 
@@ -37,8 +38,13 @@ inline CacheChoiceInput q4_choice(const Q4CacheInput& in) {
     return c;
 }
 
+// The start with its MTP head as one more variant of the rule (cache_choice.h apply_head_choice); without a head
+// (switched off, no file) the plain rule
 inline bool q4_apply(const Q4CacheInput& in, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
-    return apply_cache_choice(q4_choice(in), ctx_auto, lim, opt);
+    CacheChoiceInput c = q4_choice(in);
+    if (!in.limits.enable_mtp || in.mtp_weight_bytes == 0) return apply_cache_choice(c, ctx_auto, lim, opt);
+    c.price = backend::drafter_price(c.price, static_cast<int>(in.hp->n_expert), kQwen4ExpDrafterGain);
+    return apply_head_choice(c, ctx_auto, lim, opt);
 }
 
 }  // namespace tona::cuda
