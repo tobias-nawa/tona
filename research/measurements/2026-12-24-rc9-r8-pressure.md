@@ -52,5 +52,7 @@ no request was below 55 tok/s (lowest 56.0), now 3 of 10 pressured requests were
 batch: context 262,144 with 77 expert slots then, 140,000 with 81 slots now, another processor, and a build beside the
 series now, so the table shows a slower pressured 130K decode but not its cause (not measured).
 
-Decision: pass by the rule. The slow-request count is at its limit and a build ran beside the series; a repetition on a
-quiet machine would show whether the count falls.
+Decision: open. The series passes its rule, but the 130K decode under pressure is about 12% below the series of
+2026-11-15 and one request ran at 48.5 tok/s (the old rule was none below 50). It is compared against rc.8 (42479e27)
+in the same night: 130K only, with and without pressure, order rc.8, batch, batch, rc.8, same context and settings, at
+most 6 pairs, on a quiet machine with no build beside it. The result goes into this file.
