@@ -81,7 +81,8 @@ def test_the_shipped_offer_validates_against_its_schema():
 def test_schema_rejects_a_coming_task_without_note_and_an_unknown_basis(data):
     pytest.importorskip("jsonschema")
     broken = copy.deepcopy(data)
-    del broken["tasks"][2]["coming_note"]
+    broken["tasks"][2]["status"] = "coming"  # no task is coming any more; the schema asks a coming task for its note
+    broken["tasks"][2].pop("coming_note", None)
     broken["models"]["coder-iq1_m"]["rates"][0]["basis"] = "guess"
     messages = " ".join(offer.check_schema(ROOT, broken))
     assert "coming_note" in messages
