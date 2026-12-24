@@ -4,8 +4,7 @@
 // and the Mac's rows, cards of 8 to 32 GB, RAM of 16 to 64 GB and one to four agents. Properties, not numbers: the plan
 // fits the card, leaves the experts the slots the engine needs, never shrinks when memory grows or agents leave, and
 // starts (the same arithmetic as the engine for the dense weights and the cache: backends/cuda/plan.h
-// plan_offload_vram, models/inkling/vram_plan.h; the engine side of that comparison is
-// engine/backends/cuda/tests/test_setup_plan_matrix.cpp).
+// plan_offload_vram, models/inkling/vram_plan.h; the engine side: backends/cuda/tests/test_setup_plan_matrix.cpp).
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -22,6 +21,7 @@
 #include "core/module.h"
 #include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"
+#include "core/setup/lone_cost.h"
 #include "core/setup/second_chat_plan.h"
 #include "models/inkling/vram_geometry.h"
 #include "testing/test_support.h"
@@ -317,7 +317,7 @@ void test_models_that_do_not_start() {
         }
 }
 
-// One agent first, a second only if both keep 65,536
+// One agent first, a second only if both keep 65,536 and a short chat stays within the loss share
 void test_agents_against_context() {
     for (double card : {12.0, 16.0, 24.0, 32.0}) {
         in::Settings s = settings("cuda", "ornith-1.5-35b-a3b", card, 64, 4);
@@ -327,15 +327,15 @@ void test_agents_against_context() {
         EXPECT(n == 1 || in::kv_expected_ctx("cuda", s) >= in::kAgentContextMin);
         if (n == 1) {
             s.seqs = 2;
-            EXPECT(in::kv_expected_ctx("cuda", s) < in::kAgentContextMin || in::kv_max_agents("cuda", s.model) < 2);
+            const bool no_second = in::kv_max_agents("cuda", s.model) < 2 || in::agents_cost_too_much(s, 2);
+            EXPECT(in::kv_expected_ctx("cuda", s) < in::kAgentContextMin || no_second);
         }
     }
-    // The cache is in RAM on CUDA too: the card does not limit the agents, the RAM does (ram_ctx), so a second agent is
-    // kept exactly when two agents keep a usable context
+    // The cache is in RAM on CUDA too: the RAM limits the agents (ram_ctx), and the price of a short chat (lone_cost.h)
     in::Settings tiny = settings("cuda", "ornith-1.5-35b-a3b", 8, 64, 2);
     const int fitted = in::fit_agents("cuda", tiny, 2);
     tiny.seqs = 2, tiny.ctx = in::plan_kv_context("cuda", tiny);
-    EXPECT((fitted == 2) == (tiny.ctx >= in::kAgentContextMin));
+    EXPECT((fitted == 2) == (tiny.ctx >= in::kAgentContextMin && !in::agents_cost_too_much(tiny, 2)));
     // A model whose cache is in the card names the way to more agents and what it costs
     for (const kv::Model& m : kv::kModels) {
         if (!in_vram("cuda", std::string(m.id)) || in::kv_max_agents("cuda", std::string(m.id)) < 2) continue;
