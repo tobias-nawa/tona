@@ -43,6 +43,7 @@ PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk
     : w_(w), h_(h), chunk_size_(chunk_size), has_watchdog_(has_watchdog) {
     (void)st;
     q35_check_shapes(h_);
+    tap_.open(static_cast<int>(h_.n_layer), static_cast<int>(h_.d));
     kern::upload_quant_tables();
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
     moe_tc_ = (env::integer("TONA_CUDA_MOE_TC", 1) != 0);
@@ -303,6 +304,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
     bind_kv_cold(seq, attn_idx, pa);
     kern::k_attn_prep_q<<<dim3(nh, n_tok), 256, 0, st>>>(pa);
     kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
+    tap_fault_queries(m_.at_q, n_tok * nh * hd, st);
 
     prof_.mark(st, "at_prep");
     float* attn_out = m_.at_qfull;  // at_qfull is dead after k_attn_prep_q
@@ -383,6 +385,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
                                                        m_.xn_f32, d, h_.rms_eps);
             prof_.mark(st, "norm");
             run_moe_layer(l, nt, req.offload, st);
+            tap_layer_rows(tap_, static_cast<int>(l), {pos0, nt, d, m_.H}, st);
         }
         if (req.mtp) run_mtp_kv_batch(req.slot, nt, pos0, *req.mtp, st);
         if (req.nll) compute_chunk_nll(nt, off, req.n, req.tokens, *req.nll, st);
@@ -392,6 +395,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         seq.pos += nt;
     }
     cur_axes_ = nullptr;
+    tap_.done();
     if (req.rows && !req.rows->rope.empty()) seq.rope_delta = backend::rope_delta_after(req.rows->rope, seq.pos);
     cuda_check(cudaStreamSynchronize(st), "pf finish");
     prof_.report(("n=" + std::to_string(req.n)).c_str());

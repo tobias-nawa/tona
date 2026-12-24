@@ -20,6 +20,7 @@
 #include "backends/cuda/offload.h"
 #include "backends/cuda/prefill_early.h"
 #include "backends/cuda/prefill_stages.h"
+#include "backends/cuda/prefill_tap.h"
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"
 #include "core/backend_types.h"
@@ -122,6 +123,7 @@ public:
     void run(const PrefillReq& req, cudaStream_t st);
 
 private:
+    backend::PrefillTapSink tap_;  // TONA_TAP_OUT (test): the residual after each layer of the prefill
     size_t bind_workspace(uint8_t* base);
     void alloc_buffers();
     void gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);

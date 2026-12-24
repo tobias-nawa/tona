@@ -281,3 +281,20 @@ def test_prefill_layer_verdict_is_red_without_a_lift_and_for_a_moved_linear_laye
 def test_prefill_layer_verdict_is_red_for_an_uneven_clean_run():
     uneven = {**PREFILL_CLEAN, 6: 3.0e-2}
     assert not backend_mini_check.prefill_verdict(uneven, PREFILL_SCALED, PREFILL_LINEAR)[0]
+
+
+def test_layer_check_of_the_cuda_backend_runs_the_prefill_part_only(monkeypatch):
+    calls = []
+    args = type("A", (), {"backend": "cuda"})()
+
+    def stub(name):
+        return lambda a, m: (calls.append(name), (0, name))[1]
+
+    monkeypatch.setattr(backend_mini_check, "check_prefill_layers", stub("prefill"))
+    monkeypatch.setattr(backend_mini_check, "check_tap_layers", stub("decode"))
+    assert backend_mini_check.layer_check(args, "ornith", "m")[0] == 0
+    assert calls == ["prefill"]
+    args.backend = "hip"
+    calls.clear()
+    backend_mini_check.layer_check(args, "ornith", "m")
+    assert sorted(calls) == ["decode", "prefill"]

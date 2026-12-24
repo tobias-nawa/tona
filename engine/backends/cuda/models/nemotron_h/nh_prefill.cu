@@ -108,6 +108,7 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
     : w_(w), h_(m.hp()), chunk_size_(chunk_size), max_ctx_(max_ctx) {
     nh_check_shapes(h_, w_.plan(), compute_nh_seq_layout(h_, m.layers()));
     if (chunk_size_ <= 0) return;
+    tap_.open(static_cast<int>(h_.n_layer), static_cast<int>(h_.d));
     mamba_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);
     uint32_t mi = 0, ai = 0;
@@ -248,6 +249,7 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
     gemm_mat(at.q, m_.xn16, m_.at_q, n_tok, st);
     gemm_mat(at.k, m_.xn16, m_.at_k, n_tok, st);
     gemm_mat(at.v, m_.xn16, m_.at_v, n_tok, st);
+    tap_fault_queries(m_.at_q, n_tok * aq, st);
 
     kern::StepParams sp{};
     sp.pos = static_cast<int32_t>(pos0);
@@ -363,12 +365,14 @@ void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
             } else {
                 run_moe_layer(l, nt, req.offload, st);
             }
+            tap_layer_rows(tap_, static_cast<int>(l), {pos0, nt, d, m_.R}, st);
         }
         if (req.nll) compute_chunk_nll(nt, off, req.n, req.tokens, *req.nll, st);
         for (int i = 0; i < nt; ++i) req.seq->tokens.push_back(req.tokens[off + i]);
         req.seq->pos += nt;
     }
     cuda_check(cudaStreamSynchronize(st), "nh pf sync");
+    tap_.done();
 }
 
 }  // namespace tona::cuda

@@ -52,6 +52,7 @@ void Q4PrefillEngine::run(const Q4PrefillReq& req, cudaStream_t st) {
         run_sweep(req, s0, st);
     }
     ring_guard.end();
+    tap_.done();
     cur_axes_ = cur_pool_axes_ = nullptr;
     if (req.rows && !req.rows->rope.empty()) seq.rope_delta = backend::rope_delta_after(req.rows->rope, seq.pos);
 }
@@ -165,6 +166,18 @@ void Q4PrefillEngine::sweep_layer(const Q4PrefillReq& req, uint32_t l, bool pipe
         moe_tail(req, l, st);
     else if (pipe)
         moe_chunk(req, l, sw_.n_chunks - 1, st);
+    tap_sweep_layer(l, st);
+}
+
+// TONA_TAP_OUT (test): after layer l every chunk of the sweep holds its final residual streams in its slice of R0
+void Q4PrefillEngine::tap_sweep_layer(uint32_t l, cudaStream_t st) {
+    if (!tap_.on()) return;
+    const int width = static_cast<int>(h_.n_hc * h_.d);
+    for (int c = 0; c < sw_.n_chunks; ++c) {
+        const int nt = std::min(chunk_size_, sw_.span - c * chunk_size_);
+        tap_layer_rows(tap_, static_cast<int>(l),
+                       {sw_.base_pos + static_cast<int64_t>(c) * chunk_size_, nt, width, m_.R0 + c * sw_.r_stride}, st);
+    }
 }
 
 // Chunk c of a sweep, layer l: the attention half and the routing

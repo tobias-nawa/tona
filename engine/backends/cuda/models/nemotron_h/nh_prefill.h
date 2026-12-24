@@ -15,6 +15,7 @@
 #include "backends/cuda/models/nemotron_h/nh_seq.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/prefill_tap.h"
 #include "core/image_rows.h"
 
 namespace tona::cuda {
@@ -48,6 +49,7 @@ public:
     void run(const NhPrefillRunReq& req, cudaStream_t st);
 
 private:
+    backend::PrefillTapSink tap_;  // TONA_TAP_OUT (test): the residual after each block of the prefill
     struct RawMat {
         uint32_t type = 0;
         const uint8_t* ptr = nullptr;
