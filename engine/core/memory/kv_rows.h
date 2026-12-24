@@ -253,7 +253,7 @@ inline constexpr Model kModels[] = {
      cuda_family(kBoltLayout, false, 1),
      metal_family(kBoltLayout, kNoIndexer, false, kOrnithBoltMetal)},
     {"inkling-2-mini-iq3_s", kInklingLayout,
-     engine_vram(kInklingLayout, kInklingHip, kInklingDrafterRow, kInklingVramShare, true),
+     engine_vram(kInklingLayout, kInklingHip, kInklingDrafterRow, kInklingVramShare, true, 2),
      engine_vram(kInklingLayout, kInklingCuda, kInklingDrafterRow, kInklingVramShare, true),
      with_drafter_agents(unified(kInklingLayout, kInklingMetal, kInklingDrafterRow), 1)},
     {"ministral-3-14b", kMinistralLayout, engine_vram(kMinistralLayout, kMinistralHip, 0, 0.0, true, 2),

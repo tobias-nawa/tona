@@ -174,7 +174,7 @@ private:
     void cleanup_prefills();
     void init_idle_recal();
     void serve_forgets();
-    void serve_card_calls();
+    bool serve_card_calls();
     bool chat_busy_locked() const { return !q_.empty() || !cur_.empty(); }
     bool recal_active() const;
     void run_idle_housekeeping();

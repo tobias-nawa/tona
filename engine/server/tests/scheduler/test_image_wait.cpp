@@ -121,6 +121,27 @@ void test_card_calls(Harness& h) {
     EXPECT(eng.run_on_card([](tona::backend::Backend&) {}));  // idle again
 }
 
+// A chat that arrives while a call of the page reader runs, after the engine has looked for one: it is admitted only
+// when the memory that call borrowed is back
+void test_chat_during_a_card_call(Harness& h) {
+    LendingBackend be(3, VOCAB, 2048, false);
+    be.chunk = 64;
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    int open_at_pass = 0;
+    be.on_forward = [&](int, int64_t) { open_at_pass += be.open; };
+    eng.on_chat_waiting([&] {
+        if (be.open > 0) be.return_scratch();
+    });
+    auto job = make_job(make_prompt(16, 1), 8);
+    EXPECT(eng.run_on_card([&](tona::backend::Backend& b) {
+        b.lend_scratch(8);
+        eng.submit(job);
+    }));
+    collect_job(*job);
+    EXPECT(job->error.empty() && job->out_tokens == 8 && open_at_pass == 0 && be.open == 0);
+}
+
 // A model swap or an idle unload while the page reader holds parts in a lent range: the parts are dropped and the range
 // returned before the engine and the backend are destroyed, and the next call lends from the new engine (never from
 // the old backend's memory)
@@ -157,6 +178,7 @@ int main() {
         Harness h;
         test_image_request_waits_for_a_yielded_prefill(h);
         test_card_calls(h);
+        test_chat_during_a_card_call(h);
         test_swap_drops_the_parts(h);
     });
 }

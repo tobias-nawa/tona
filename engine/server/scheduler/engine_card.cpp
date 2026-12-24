@@ -50,8 +50,9 @@ bool Engine::wait_no_chat(std::chrono::milliseconds max) {
 }
 
 // Engine thread, once per turn of the loop, before any chat is admitted: the calls run when no chat is there; a chat
-// that is there refuses them and makes the borrower give its memory back
-void Engine::serve_card_calls() {
+// that is there refuses them and makes the borrower give its memory back. False: no chat was there, so the memory may
+// still be borrowed and this turn must not admit one that arrived since.
+bool Engine::serve_card_calls() {
     std::vector<std::shared_ptr<CardCall>> todo;
     std::function<void()> hook;
     bool busy = false;
@@ -79,6 +80,7 @@ void Engine::serve_card_calls() {
     }
     if (hook) hook();
     if (hook) card_loaned_ = false;  // the hook gave the loan back
+    return busy;
 }
 
 }  // namespace tona::server

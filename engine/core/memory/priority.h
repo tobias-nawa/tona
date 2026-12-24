@@ -102,9 +102,15 @@ inline double effective_ram_reserve_gb(Priority p, double total_ram_gb) {
 }
 
 // TONA_TEST_STASH_RESERVE_GB lowers the reserve to reproduce the stash-copy hang; not for production
+inline double test_stash_reserve_gb() { return env_gb("TONA_TEST_STASH_RESERVE_GB"); }
+
+// `test_gb`: the value of test_stash_reserve_gb(), for a caller that reads the environment once and asks many times
+inline double stash_reserve_gb_for(Priority p, double total_ram_gb, double test_gb) {
+    return test_gb >= 0 ? test_gb : effective_ram_reserve_gb(p, total_ram_gb);
+}
+
 inline double stash_reserve_gb_for(Priority p, double total_ram_gb) {
-    const double test = env_gb("TONA_TEST_STASH_RESERVE_GB");
-    return test >= 0 ? test : effective_ram_reserve_gb(p, total_ram_gb);
+    return stash_reserve_gb_for(p, total_ram_gb, test_stash_reserve_gb());
 }
 
 inline double stash_reserve_gb_for(Priority p) { return stash_reserve_gb_for(p, total_ram_bytes() / 1e9); }

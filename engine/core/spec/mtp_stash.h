@@ -41,6 +41,7 @@ struct SnapLimits {
 
 // The planes of a snapshot of the model followed by the head's K and V
 inline std::vector<size_t> planes_with_head(std::vector<size_t> trunk, const HeadStashShape& head) {
+    trunk.reserve(trunk.size() + 2);
     if (head.k > 0) trunk.push_back(head.k);
     if (head.v > 0) trunk.push_back(head.v);
     return trunk;

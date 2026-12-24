@@ -120,6 +120,26 @@ void test_reserve_names_the_slot_in_the_way() {
     EXPECT(s.reserve(200) && f.moves.size() == 3);  // moved down to row 0
 }
 
+// fits() answers for any slot, running or cold, as reserve() would, clamps to the buffer, and changes nothing
+void test_fits_matches_reserve_and_changes_nothing() {
+    Fake f;
+    tona::backend::ResidentSlots<Fake> s(f);
+    s.set_rows(256);
+    s.use(0);
+    EXPECT(s.reserve(10));
+    s.use(1);
+    EXPECT(s.reserve(10));
+    s.use(0);
+    const int64_t moves = (int64_t)f.moves.size(), rows = s.region_rows();
+    EXPECT(!s.fits(0, 250) && !s.reserve(250));  // slot 1 sits behind
+    EXPECT(s.fits(0, 20) && s.fits(1, 20));
+    EXPECT(s.fits(1, 100000) == s.fits(1, 256));  // clamped to the buffer like reserve
+    EXPECT(s.cur() == 0 && s.region_rows() == rows && (int64_t)f.moves.size() == moves);
+    EXPECT(s.deactivate(1));
+    EXPECT(s.fits(0, 250) && s.fits(1, 10));  // slot 1 is cold now: it would be placed again
+    EXPECT(s.reserve(250));
+}
+
 }  // namespace
 
 int main() {
@@ -128,5 +148,6 @@ int main() {
         test_a_failed_export_changes_nothing();
         test_a_failed_import_leaves_no_owner_and_a_valid_copy();
         test_reserve_names_the_slot_in_the_way();
+        test_fits_matches_reserve_and_changes_nothing();
     });
 }

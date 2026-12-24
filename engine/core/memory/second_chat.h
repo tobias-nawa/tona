@@ -20,8 +20,9 @@ struct SecondChat {
     bool together() const { return step > 0; }
 };
 
-// slots_of(step): the expert slots per layer of the lone chat when each further conversation reserves `step` cells
-// (0: no reserve; <= 0 result: the start does not fit). step_ms(slots): the cost of a decode step by slots, null when
+// slots_of(step): what the lone chat keeps when each further conversation reserves `step` cells (0: no reserve; <= 0
+// result: the start does not fit): its expert slots per layer, or its context where a backend has no expert slots
+// (Metal, backends/metal/auto_ctx.h). step_ms(slots): the cost of a decode step by slots, null when
 // no curve exists (then the share of slots the reserve takes stands in: a miss costs at most what the slot held).
 inline SecondChat choose_second_chat(const std::function<int(int64_t)>& slots_of,
                                      const std::function<double(int)>& step_ms, double budget,

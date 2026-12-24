@@ -43,6 +43,7 @@ public:
     // Test only: the next import of a conversation's state into the device fails once
     void inject_swap_fault() override { rs_.inject_import_fault(); }
     bool kv_reserve(int64_t positions) override;
+    bool kv_fits(int slot, int64_t positions) const override { return rs_.fits(slot, positions); }
     // The cache block of the global layers (lend.hip): the used rows of every conversation go to host memory for the
     // time of the loan and back to the same addresses
     void* lend_scratch(size_t bytes) override;

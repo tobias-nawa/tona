@@ -65,6 +65,10 @@ public:
     // first use; semantics of backend::Backend
     bool kv_reserve(int64_t positions);
     bool slot_fits(int slot, int64_t positions) const;  // Backend::kv_fits
+    // Cells each further conversation starts with (second_chat.h; 0: the default first step), before its first use
+    void set_seq_step(int64_t cells) { seq_step_ = cells; }
+    int64_t first_cells(int s) const;
+    uint64_t cold_bytes() const;
     int kv_blocker() const { return blocker_; }
     bool slot_active(int s) const { return life_.active(s); }
     bool deactivate_slot(int s);
@@ -84,6 +88,10 @@ public:
     const MtpVocab& mtp_vocab() const { return *mvocab_; }
     int64_t mtp_passes() const { return mtp_passes_; }
     int64_t mtp_stale() const { return mtp_stale_; }
+
+    // The MTP part of a stash at one position: it grows with the position, so this names its layout (the prompt
+    // cache's fingerprint, dring_bytes)
+    size_t mtp_part_bytes() const { return has_mtp() ? mtp_stash_bytes(m_.hp().d, mtp_planes(*slots_[0], 1)) : 0; }
 
 private:
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup);
@@ -112,6 +120,7 @@ private:
     Pass pass_;
     Layout layout_;
     int64_t max_ctx_;
+    int64_t seq_step_ = 0;
     uint32_t vocab_;
     int chunk_;
     Buf logits_, head_;

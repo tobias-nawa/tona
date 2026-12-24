@@ -161,6 +161,7 @@ struct OffloadLimits {
     int sweep_override = 0;                          // chunks per sweep, 0 = by the VRAM budget
     int ring_depth = -1;                             // expert prefetch ring: < 0 = auto, 0 = off, > 0 = forced depth
     int64_t seq_step = backend::kDefaultKvStepInit;  // cells each further conversation reserves (second_chat.h)
+    PlanEnv env;
 
     backend::SeqCount count() const { return {seqs, seq_step}; }
 };
@@ -202,15 +203,15 @@ struct OffloadPlan {
 
 // Estimate VRAM needed for embedded MTP head (layer weights, truncated LM head, MTP KV, scratch).
 inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
-                                backend::SeqCount seqs, int64_t max_ctx) {
+                                backend::SeqCount seqs, int64_t max_ctx, int64_t step_init = kv_step_init_env()) {
     if (h.n_mtp == 0 || wp.mtp == 0) return 0;
     constexpr size_t kTruncRows = 41500 + 8192;  // MtpList::Wide + default TONA_MTP_DYN
     const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
     const size_t trunc_head = std::min(static_cast<size_t>(h.vocab), kTruncRows) * head_rb;
     const size_t mtp_kv = static_cast<size_t>(std::max<int64_t>(1, backend::counted_cells(seqs, max_ctx))) *
                           (sl.kv_k_one() + sl.kv_v_one());
-    const size_t growth = kv_head_growth_peak_bytes(max_ctx, sl.kv_k_one());  // plane by plane (grow_kv_pair)
-    return wp.mtp + trunc_head + mtp_kv + growth + (size_t{16} << 20);        // scratch of the head
+    const size_t growth = kv_head_growth_peak_bytes(max_ctx, sl.kv_k_one(), step_init);  // see grow_kv_pair
+    return wp.mtp + trunc_head + mtp_kv + growth + (size_t{16} << 20);                   // scratch of the head
 }
 
 // Choose chunked Tensor-Core prefill size (0 disables chunked prefill). Under a display watchdog (WDDM 2 s TDR),
@@ -286,18 +287,16 @@ inline backend::PassCosts cuda_pass_costs_qwen35(bool offload, double bw_gbps = 
     return c;
 }
 
-// Host RAM kept unpinned for page cache, prompt stashing, and desktop apps: scales continuously with machine RAM and
-// TONA_PRIORITY (stash_reserve_gb_for) above the 4.5 GB floor (research/measurements/2026-10-27-ram-limit.md).
-inline size_t cuda_host_headroom_bytes(size_t total_ram_bytes, backend::Priority prio) {
-    constexpr auto kMinHeadroom = static_cast<size_t>(backend::kHostFloorGb * 1e9);  // the floor Inkling's start shares
-    if (total_ram_bytes == 0) return kMinHeadroom;
-    const double res_gb = backend::stash_reserve_gb_for(prio, static_cast<double>(total_ram_bytes) / 1e9);
-    return std::max(kMinHeadroom, res_gb > 0.0 ? static_cast<size_t>(res_gb * 1e9) : size_t{0});
+// The host headroom of core/memory/host_leave.h in bytes
+inline size_t cuda_host_headroom_bytes(size_t total_ram_bytes, backend::Priority prio,
+                                       double test_gb = backend::test_stash_reserve_gb()) {
+    return static_cast<size_t>(backend::host_headroom_bytes(static_cast<double>(total_ram_bytes), prio, test_gb));
 }
 
 // Host RAM the pinned experts (or cold KV cells) may take (backend::host_pin_budget); `partial_pin`: the smaller floor
 inline size_t cuda_host_room_bytes(const OffloadLimits& lim, bool partial_pin) {
-    const double headroom = static_cast<double>(cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority));
+    const double headroom =
+        static_cast<double>(cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority, lim.env.test_stash_reserve_gb));
     return static_cast<size_t>(backend::host_pin_budget(static_cast<double>(lim.free_ram_bytes),
                                                         static_cast<double>(lim.ram_cap_bytes), headroom,
                                                         backend::host_own_bytes(partial_pin)));
@@ -473,7 +472,8 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     p.prefill_chunk = choose_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     p.prefill_pool_bytes = estimate_prefill_pool_bytes(h, p.prefill_chunk, wp.expert_bytes);
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
-    const size_t mtp_b = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.count(), lim.max_ctx) : 0;
+    const size_t mtp_b =
+        lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.count(), lim.max_ctx, lim.env.kv_step_init) : 0;
     if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
 
     plan_host_tier(wp, lim, p, true);
@@ -481,7 +481,7 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     // The first conversation decides alone whether the MTP head fits; the others' bytes are reserved after it, as far
     // as they fit (core/memory/seq_kv_terms.h), so a second conversation never takes the head or the start away
     const size_t first_fixed = emb_vram + wp.dense + state_first + kDecodeScratchBytes;
-    const size_t mtp_first = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, 1, lim.max_ctx) : 0;
+    const size_t mtp_first = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, 1, lim.max_ctx, lim.env.kv_step_init) : 0;
     if (mtp_first > 0 && first_fixed + mtp_first <= usable) {
         p.mtp_enabled = true;
         p.mtp_vram_bytes = mtp_first;

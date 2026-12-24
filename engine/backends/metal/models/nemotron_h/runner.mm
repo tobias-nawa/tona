@@ -377,7 +377,7 @@ void Runner::reset() {
     s.pos = s.snap_pos = 0;
     s.snap = false;
     lc_valid_ = false;
-    pass_.shrink_kv(s.st, slot_kv_first(max_ctx_));
+    pass_.shrink_kv(s.st, first_cells(cur_));
 }
 
 // The save point keeps the recurrent part and the DFlash ring: K and V rows before the position are never written again

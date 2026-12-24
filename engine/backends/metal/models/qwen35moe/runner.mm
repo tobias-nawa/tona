@@ -322,7 +322,7 @@ void Runner::reset() {
     s.pos = s.snap_pos = 0;
     s.snap = false;
     s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0, s.hpass_n = 0;
-    pass_.shrink_kv(s.st, slot_kv_first(max_ctx_));
+    pass_.shrink_kv(s.st, first_cells(cur_));
 }
 
 // The save point keeps only the recurrent part: K and V rows before the position are never written again. The MTP
@@ -351,7 +351,8 @@ void Runner::load_state() {
 std::vector<MtpPlane> Runner::mtp_planes(const Slot& s, int64_t pos) const {
     if (!has_mtp()) return {};
     const size_t bytes = (size_t)pos * layout_.kv;
-    return {{(uint8_t*)s.st.kv_k.back().b.contents, bytes}, {(uint8_t*)s.st.kv_v.back().b.contents, bytes}};
+    return {{(uint8_t*)s.st.kv_k.back().b.contents, bytes, layout_.kv},
+            {(uint8_t*)s.st.kv_v.back().b.contents, bytes, layout_.kv}};
 }
 
 void Runner::stash_state(const Slot& s, backend::HostSnap& out) const {

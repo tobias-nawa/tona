@@ -15,7 +15,7 @@ namespace tona::metal::nh {
 // A conversation's recurrent state, the first step of its planes and its DFlash ring
 size_t Runner::alloc_slot(int s) {
     const uint64_t before = dev_.allocated();
-    slots_[s]->st = pass_.make_state(slot_kv_first(max_ctx_));
+    slots_[s]->st = pass_.make_state(first_cells(s));
     if (dflash_) slots_[s]->dflash = dflash_->make_slot();
     return dev_.allocated() - before;
 }
@@ -36,7 +36,18 @@ void Runner::free_slot(int s) {
 
 uint64_t Runner::planned_bytes() const {
     const uint64_t grow = pass_.kv_planes_bytes(max_ctx_) - pass_.kv_planes_bytes(at(0).st.kv_cap);
-    return dev_.allocated() + grow + (uint64_t)(seqs() - life_.active_count()) * life_.held_bytes(0);
+    return dev_.allocated() + grow + (uint64_t)(seqs() - life_.active_count()) * cold_bytes();
+}
+
+int64_t Runner::first_cells(int s) const {
+    return s > 0 && seq_step_ > 0 ? std::min(max_ctx_, seq_step_) : slot_kv_first(max_ctx_);
+}
+
+// What a further conversation takes on its first use: slot 0's storage at its start, with the planes of the further
+// conversations' first step (second_chat.h) instead of slot 0's
+uint64_t Runner::cold_bytes() const {
+    const auto planes = [&](int64_t c) { return (uint64_t)(pass_.kv_planes_bytes(c)); };
+    return life_.held_bytes(0) - planes(first_cells(0)) + planes(first_cells(1));
 }
 
 bool Runner::deactivate_slot(int s) {
@@ -61,8 +72,8 @@ bool Runner::kv_fits(const Slot& s, int64_t cap) const { return grow_fits(s.st.k
 bool Runner::slot_fits(int slot, int64_t positions) const {
     if (slot < 0 || slot >= seqs()) return false;
     const bool cold = !life_.active(slot);
-    const int64_t have = cold ? slot_kv_first(max_ctx_) : kv_cap(slot);
-    const uint64_t extra = cold ? life_.held_bytes(0) : 0;
+    const int64_t have = cold ? first_cells(slot) : kv_cap(slot);
+    const uint64_t extra = cold ? cold_bytes() : 0;
     const int64_t need = std::clamp<int64_t>(positions, 0, max_ctx_);
     if (need <= have) return extra == 0 || slot_kv_fits(dev_, mapped_, extra);
     return grow_fits(have, std::min(max_ctx_, std::max(need, have + have / 4)), extra);

@@ -119,6 +119,9 @@ public:
         blocker_ = -1;
         return reserve_rows(std::min(positions, max_ctx_));
     }
+    bool kv_fits(int slot, int64_t positions) const override {
+        return regions_.fits(slot, std::min(positions, max_ctx_));
+    }
     int kv_blocker() const override { return blocker_; }
 
     // The cache of all layers as scratch for the page reader: the used rows of both conversations go to host memory,

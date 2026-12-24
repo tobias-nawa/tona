@@ -66,29 +66,26 @@ class Qwen35Backend final : public backend::Backend {
 public:
     Qwen35Backend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
-          ctx_(start_ctx(
-              "Ornith", dev_, (int64_t)w_.mapped_bytes(), o.max_ctx,
+          plan_(start_plan(
+              dev_, {"Ornith", (int64_t)w_.mapped_bytes(), o.max_ctx, seqs_from_env()},
               [&](int64_t c) { return std::make_unique<q35::Runner>(dev_, w_, m, c, seqs_from_env(), env_chunk()); },
-              // every further conversation: slot 0 of the trial build at the first step instead of the trial context
-              [&](const q35::Runner& r, int64_t per_pos) {
-                  return (int64_t)(r.seqs() - 1) *
-                         ((int64_t)r.slot_held(0) + (slot_kv_first(o.max_ctx) - kCtxTrialB) * per_pos);
-              })),
-          run_(dev_, w_, m, ctx_, seqs_from_env(), env_chunk()),
-          max_ctx_(ctx_),
+              [](const q35::Runner& r) { return r.slot_held(0); })),
+          run_(dev_, w_, m, plan_.ctx, seqs_from_env(), env_chunk()),
+          max_ctx_(plan_.ctx),
           vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("an MTP head file");
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
         run_.set_mapped((int64_t)w_.mapped_bytes());
+        run_.set_seq_step(plan_.seq_step);
         info_.vram_bytes = w_.mapped_bytes() + run_.planned_bytes();
         info_.unified_heap_bytes = run_.planned_bytes();
         // The MTP layer's K and V are one more attention layer per slot
         const uint64_t kv_row = run_.layout().kv_row() + (run_.has_mtp() ? 2 * run_.layout().kv : 0);
         // One conversation at the full context, every further one its first step (core/memory/seq_kv_terms.h)
         const uint64_t rec = 3 * run_.layout().recurrent;
-        info_.kv_bytes = rec + max_ctx_ * kv_row + (run_.seqs() - 1) * (rec + slot_kv_first(max_ctx_) * kv_row);
+        info_.kv_bytes = rec + max_ctx_ * kv_row + (run_.seqs() - 1) * (rec + run_.first_cells(1) * kv_row);
         info_.kv_format = run_.layout().kv_format;
         refuse_if_pool_short({"Ornith", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
                               dev_.others_in_use(), max_ctx_, (int64_t)kv_row});
@@ -156,7 +153,7 @@ public:
     void unstash(const backend::HostSnap& s) override { run_.unstash(s); }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.layout().recurrent + 4; }
-    size_t dring_bytes() const override { return 0; }
+    size_t dring_bytes() const override { return run_.mtp_part_bytes(); }
     size_t kv_row_bytes() const override { return run_.layout().kv_row(); }
 
     int seqs() const override { return run_.seqs(); }
@@ -198,7 +195,7 @@ private:
 
     Device dev_;
     Weights w_;
-    int64_t ctx_;  // before run_: the context run_ is built for
+    StartPlan plan_;  // before run_: the context run_ is built for and the further conversations' first step
     q35::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;

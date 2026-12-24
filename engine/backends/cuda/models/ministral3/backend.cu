@@ -320,6 +320,9 @@ public:
         blocker_ = -1;
         return reserve_rows(std::min(positions, max_ctx_));
     }
+    bool kv_fits(int slot, int64_t positions) const override {
+        return regions_.fits(slot, std::min(positions, max_ctx_));
+    }
     int kv_blocker() const override { return blocker_; }
     bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes); }
     bool take_park_request() override { return vram_tick_.take_park_request(); }

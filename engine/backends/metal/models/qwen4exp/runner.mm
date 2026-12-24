@@ -341,10 +341,10 @@ std::vector<MtpPlane> Runner::mtp_planes(const Slot& s, int64_t pos) const {
     if (!has_mtp() || s.st.extra_raw.empty()) return {};
     const size_t kvb = (size_t)pos * layout_.kv, rawb = (size_t)pos * m_.hp().idx_dim * sizeof(float);
     const auto at = [](const Buf& b) { return (uint8_t*)b.b.contents; };
-    return {{at(s.st.kv_k.back()), kvb},
-            {at(s.st.kv_v.back()), kvb},
-            {at(s.st.extra_raw.back()), rawb},
-            {at(s.st.idx_pool.back()), (size_t)layout_.pool_rows(pos) * layout_.pool}};
+    return {{at(s.st.kv_k.back()), kvb, layout_.kv},
+            {at(s.st.kv_v.back()), kvb, layout_.kv},
+            {at(s.st.extra_raw.back()), rawb, (size_t)m_.hp().idx_dim * sizeof(float)},
+            {at(s.st.idx_pool.back()), (size_t)layout_.pool_rows(pos) * layout_.pool, layout_.pool, layout_.idx_block}};
 }
 
 const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {

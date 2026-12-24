@@ -80,7 +80,8 @@ layer stops.
   it back when the server parks it (`core/memory/slot_life.h`); its K and V grow in steps from 16,384 positions
   (`slot_kv.h`) and every step is checked against the working set before it is made, because an allocation over
   it does not fail but slows every pass. The setup and the auto context plan one conversation at the full context and
-  every further one at its first step. A stash carries the MTP head's rows, its computed entries and the target's
+  every further one at its first step, chosen by the shared rule (`core/memory/second_chat.h`: 16,384 cells,
+  else 8,192, else none and the chats take turns, while a lone chat keeps 90% of its context; Ornith on 32 GB: 8,192). A stash carries the MTP head's rows, its computed entries and the target's
   saved h in `HostSnap::dring` (`mtp_stash.h`, Ornith and the Coder), so a conversation switched back to drafts on
   without computing the head again; Bolt's DFlash ring and Inkling's DSpark state were in the stash already. Tests:
   `tests/test_slots_metal.cpp`, `tests/test_mtp_stash_metal.cpp`.
