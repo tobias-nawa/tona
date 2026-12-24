@@ -91,6 +91,8 @@ public:
     virtual bool slot_state_swap() const { return false; }
     // Makes the state of the current slot resident now instead of at its next pass, so a swap can be timed
     virtual void load_slot() {}
+    // Test only: the next swap of a conversation's state into the device fails once (backends with slot_state_swap)
+    virtual void inject_swap_fault() {}
     virtual void reset() = 0;            // back to position 0
     virtual void recover() { reset(); }  // after an error in a pass: make the state usable again
     virtual int64_t pos() const = 0;
