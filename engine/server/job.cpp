@@ -10,6 +10,26 @@
 
 namespace tona::server {
 
+// How the conversation was found: ", conversation from RAM in 12 ms, checkpoint at 4096, slot 1"
+std::string describe_slot(const Job& j, int seqs, int slot) {
+    // The time of saving the displaced conversation is its own value; a file copied into the slot is no RAM figure.
+    // A backend that computes a restored conversation again (the CPU reference) names the time as what it is
+    std::string s =
+        j.info.slot > 0 && j.info.replayed  ? std::format(", conversation replayed in {:.0f} ms", j.info.swap_ms)
+        : j.info.slot > 0 && !j.info.mapped ? std::format(", conversation from RAM in {:.0f} ms", j.info.swap_ms)
+        : j.info.slot < 0                   ? std::format(", new conversation (stashing {:.0f} ms)", j.info.swap_ms)
+                                            : std::string();
+    if (j.info.keep_ms >= 1) s += std::format(", displaced conversation saved in {:.0f} ms", j.info.keep_ms);
+    if (j.info.ckpt)
+        s += std::format(", checkpoint at {}{}", j.info.ckpt, j.info.tail ? " (before the fixed end)" : "");
+    if (j.info.disk_ms > 0) {
+        const double copy = j.info.mapped && !j.info.replayed ? j.info.swap_ms : 0.0;  // the rows' copy from the file
+        s += std::format(", from the SSD in {:.0f} ms", j.info.disk_ms + copy);
+    }
+    if (seqs > 1) s += std::format(", slot {}", slot);
+    return s;
+}
+
 namespace {
 
 // System prompt text of a request body, from the system field and mid-history system messages

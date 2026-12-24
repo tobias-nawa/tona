@@ -130,6 +130,7 @@ public:
         s.tokens = in.tokens;
         s.save = capture(s);
     }
+    bool unstash_replays() const override { return true; }
     bool snap_fits(const HostSnap& s) const override {
         return s.commit == 0 && s.parity == 0 && snap_pos_ok(s, max_ctx_) && s.state.empty() && s.kv.empty();
     }

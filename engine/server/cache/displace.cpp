@@ -83,6 +83,11 @@ std::optional<Generator::KeepPlan> Generator::keep_plan() {
 // is not started again. Every outcome is one log line.
 void Generator::keep_current() {
     if (stash_current() || disk_dir_.empty()) return;
+    if (backend_.unstash_replays()) {  // a file would not save time: the restore computes the conversation again
+        fprintf(stderr, "Conversation of %zu tokens not saved: this backend replays a restored conversation\n",
+                backend_.snap_tokens().size());
+        return;
+    }
     const std::optional<KeepPlan> plan = keep_plan();
     if (!plan) return;
     const auto t0 = Clock::now();
