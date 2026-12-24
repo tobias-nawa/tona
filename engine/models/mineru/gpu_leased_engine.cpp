@@ -192,11 +192,19 @@ private:
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
         });
+        // Joined on every way out: the CPU read may throw, and `freed` is read only after the join
+        const auto finish = [&] {
+            done = true;
+            if (watcher.joinable()) watcher.join();
+        };
+        struct Guard {
+            const decltype(finish)& run;
+            ~Guard() { run(); }
+        } const guard{finish};
         double ms = 0;
         auto out = timed(&ms, [&] { return cpu_->encode_images(imgs, &stop); });
-        done = true;
-        watcher.join();
-        if (!freed) encode_ms_ = ms;  // a stopped read is no measure of the call
+        finish();
+        if (!stop.load()) encode_ms_ = ms;  // a stopped read is no measure of the call
         return out;
     }
     // The rows of all images in order, cut per image
