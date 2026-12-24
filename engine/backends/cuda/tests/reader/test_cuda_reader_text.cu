@@ -65,11 +65,6 @@ void run(const Files& f, const char* label, double bound) {
     const VisionHparams vh = read_vision_hparams(gv);
     const TextWeights tw = bind_text(gt, th);
     const VisionWeights vw = bind_vision(gv, vh);
-    // The attention kernel has the head sizes of the real model (64 and 128); the synthetic file has 16
-    if (th.head_dim != 64 && th.head_dim != 128) {
-        std::printf("%s: SKIPPED, no kernel for head size %d\n", label, th.head_dim);
-        return;
-    }
     ReaderBuild build;
     build.text = &th, build.text_weights = &tw, build.vision = &vh, build.vision_weights = &vw;
     build.limits = reader_limits(th, vh);
@@ -129,6 +124,26 @@ void run(const Files& f, const char* label, double bound) {
     EXPECT(worst.top1_misses <= cpu_worst.top1_misses);
 }
 
+// A head size without a kernel is an error of the build (the reader then stays on the CPU), never a silent skip
+void expect_no_kernel_error(const Files& f) {
+    const Gguf gt(f.text), gv(f.vision);
+    const TextHparams th = read_text_hparams(gt);
+    const VisionHparams vh = read_vision_hparams(gv);
+    const TextWeights tw = bind_text(gt, th);
+    const VisionWeights vw = bind_vision(gv, vh);
+    ReaderBuild build;
+    build.text = &th, build.text_weights = &tw, build.vision = &vh, build.vision_weights = &vw;
+    build.limits = reader_limits(th, vh);
+    build.placement = GpuPlacement::Resident;
+    bool threw = false;
+    try {
+        (void)tona::cuda::reader::make_text(build, {});
+    } catch (const GpuFailed&) {
+        threw = true;
+    }
+    EXPECT(threw && th.head_dim == 16);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -136,9 +151,14 @@ int main(int argc, char** argv) {
     fs::create_directories(dir);
     try {
         const Files mini{(dir / "t.gguf").string(), (dir / "v.gguf").string()};
-        test::write_text(mini.text, {});
+        test::MiniOptions wide;
+        wide.head_dim = 64;  // the sizes the attention kernel has (64 and 128); the default fixture has 16
+        test::write_text(mini.text, wide);
         test::write_vision(mini.vision, {});
         run(mini, "synthetic", 0.35);
+        const Files narrow{(dir / "t16.gguf").string(), (dir / "v.gguf").string()};
+        test::write_text(narrow.text, {});
+        expect_no_kernel_error(narrow);
         if (argc > 2) run({argv[1], argv[2]}, "real", 0.35);
     } catch (const std::exception& e) {
         std::printf("FAILED: %s\n", e.what());
