@@ -5,6 +5,7 @@
 // inside a table stays an image block with no content), image analysis, and the cross-page table merge.
 #include "models/mineru/page_reader.h"
 
+#include <algorithm>
 #include <set>
 
 #include "models/mineru/image_ops.h"
@@ -38,6 +39,37 @@ Rgb block_image(const Rgb& page, const Block& b) {
     return resize_by_need(rotate_ccw(crop, b.angle));
 }
 
+// The second pass: every block that is read, in groups of what the reader takes at once. The crops of one group are
+// alive together, so a reader without a batched path (group of 1) holds one crop at a time as before.
+void read_regions(std::vector<Block>& blocks, const Rgb& page, BlockReader& reader, const std::atomic<bool>* cancel) {
+    const size_t group = static_cast<size_t>(std::max(1, reader.batch_size()));
+    std::vector<Block*> todo;
+    std::vector<Rgb> crops;
+    auto flush = [&] {
+        if (todo.empty()) return;
+        check_cancel(cancel);
+        std::vector<BlockReader::Item> items;
+        for (size_t i = 0; i < todo.size(); ++i) items.push_back({&crops[i], prompt_for(todo[i]->type), kMaxNewTokens});
+        const std::vector<std::string> answers = reader.read_many(items);
+        for (size_t i = 0; i < todo.size(); ++i) {
+            todo[i]->content = answers[i];
+            todo[i]->has_content = true;
+        }
+        todo.clear();
+        crops.clear();
+    };
+    for (Block& b : blocks) {
+        if (!is_read_type(b.type)) continue;
+        check_cancel(cancel);
+        Rgb crop = block_image(page, b);
+        if (crop.width < 1 || crop.height < 1) continue;
+        todo.push_back(&b);
+        crops.push_back(std::move(crop));
+        if (todo.size() == group) flush();
+    }
+    flush();
+}
+
 }  // namespace
 
 bool is_read_type(const std::string& type) {
@@ -55,14 +87,7 @@ PageReading read_page(const Rgb& page, BlockReader& reader, const std::atomic<bo
     check_cancel(cancel);
     const Rgb view = resize_bicubic(page, kLayoutViewSize, kLayoutViewSize);
     std::vector<Block> blocks = drop_internal_captions(parse_layout(reader.read(view, kLayoutPrompt, kMaxNewTokens)));
-    for (Block& b : blocks) {
-        if (!is_read_type(b.type)) continue;
-        check_cancel(cancel);
-        const Rgb crop = block_image(page, b);
-        if (crop.width < 1 || crop.height < 1) continue;
-        b.content = reader.read(crop, prompt_for(b.type), kMaxNewTokens);
-        b.has_content = true;
-    }
+    read_regions(blocks, page, reader, cancel);
     PageReading out;
     out.width = page.width;
     out.height = page.height;

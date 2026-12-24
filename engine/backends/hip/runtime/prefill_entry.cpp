@@ -3,6 +3,7 @@
 // Mega::prefill: checks, chunk plan, the embedding of the next chunk on a CPU thread, and the loop over the groups.
 // Also the CPU side embedding (embed_tokens) and the injection of the drafter's features.
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -12,6 +13,7 @@
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/prefill_run.h"
 #include "backends/hip/runtime/mega_extra.h"
+#include "backends/hip/runtime/mega_tap.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 #include "base/omp_guard.h"
@@ -45,8 +47,25 @@ public:
         ahead_at_ = -1;
     }
 
+    // Time the GPU side stood still for the embedding rows (TONA_DIAG): the wait on the look-ahead thread and the
+    // embedding done in line because no look-ahead matched, apart from the first chunk, which nothing can precede
+    struct Wait {
+        double first_ms = 0, later_ms = 0;
+        int chunks = 0;
+    };
+    const Wait& wait() const { return wait_; }
+
     // Embedding of tokens at ... at + m - 1 (host memory); starts the following chunk
     const float* get(int at, int m) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const float* out = take(at, m);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        (wait_.chunks++ == 0 ? wait_.first_ms : wait_.later_ms) += ms;
+        return out;
+    }
+
+private:
+    const float* take(int at, int m) {
         join();
         // an error of the look-ahead (e.g. I/O of the PLE table) is rethrown here: in the thread it would terminate the
         // process and kill the whole server
@@ -61,7 +80,6 @@ public:
         return out;
     }
 
-private:
     size_t half() const { return (size_t)chunk_ * 2 * width_; }
     void start(int at) {
         if (at >= n_) return;
@@ -82,7 +100,20 @@ private:
     std::thread thread_;
     std::exception_ptr err_;
     int ahead_at_ = -1, slot_ = 0;
+    Wait wait_;
 };
+
+// TONA_DIAG: how long the GPU waited for the embedding rows of the chunks (after the first, which nothing can precede)
+// and, with TONA_TAP_OUT, the residual rows of the prompt go to the tap file
+void end_diag(MegaTap* tap, const EmbedAhead::Wait& w, int n, std::chrono::steady_clock::time_point t_begin) {
+    if (tap) tap->prefill_done();
+    if (w.chunks == 0 || !tona::env::flag("TONA_DIAG")) return;
+    const double total = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_begin).count();
+    std::fprintf(stderr,
+                 "PLE wait: %d tokens, %d chunks, first chunk %.1f ms, later chunks %.1f ms (%.2f%% of the %.0f ms "
+                 "prefill)\n",
+                 n, w.chunks, w.first_ms, w.later_ms, 100.0 * w.later_ms / std::max(total, 1.0), total);
+}
 
 PrefillYieldState make_yield_state(const backend::PrefillYield& y) {
     PrefillYieldState s;
@@ -241,6 +272,7 @@ void PrefillRun::run_groups(Mega& m, const PfJob& all, const std::function<void(
 }
 
 void Mega::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
+    const auto t_begin = std::chrono::steady_clock::now();
     vram_tick();
     if (!PrefillRun::begin(*this, tokens, n)) return;
     ensure_kv_capacity(cur_slot_, pos_ + n);
@@ -281,6 +313,7 @@ void Mega::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
         throw;
     }
     ahead.join();
+    end_diag(tap_, ahead.wait(), n, t_begin);
     PrefillRun::extras_back(*this);
     if (ystate.yields > 0 && tona::env::flag("TONA_PF_DEBUG"))
         std::fprintf(stderr, "Prefill %d tokens: %d mid-prefill yield(s), total overhead %.0f ms\n", n, ystate.yields,

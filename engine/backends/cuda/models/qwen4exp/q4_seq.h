@@ -42,12 +42,23 @@ struct Q4SeqState {
     int kv_row8 = 0;  // bytes of an int8 row of one layer (models/kv_int8.h), 0: F16 tensors; fixed by the layout
     int kv_row8_of(uint32_t) const { return kv_row8; }
     int64_t kv_hot = INT64_MAX;
+    int64_t kv_cap = 0;  // positions the VRAM tensors hold; grows in steps up to max_ctx (core/memory/kv_dynamic.h)
     std::vector<DevBuf> idx_pool;  // per QSA layer: [max_blocks, idx_dim] F32
     int64_t pos = 0;
     std::vector<int32_t> tokens;
     bool has_saved = false;
     int64_t snap_pos = 0;
     std::vector<int32_t> snap_tokens;
+    // M-RoPE (core/image_rows.h): RoPE position minus cache index of the next token, and the same at the snapshot. A
+    // context with an image is not drafted by the MTP head (its virtual ids have no embedding row)
+    int64_t rope_delta = 0, snap_rope_delta = 0;
+    bool has_image = false, snap_has_image = false;
+    void take_snapshot() {
+        snap_pos = pos, snap_tokens = tokens, snap_rope_delta = rope_delta, snap_has_image = has_image;
+    }
+    void restore_snapshot() {
+        pos = snap_pos, tokens = snap_tokens, rope_delta = snap_rope_delta, has_image = snap_has_image;
+    }
     int pending_nb = 0;
     int32_t pending_tokens[backend::BMAX] = {};
 };
@@ -80,6 +91,10 @@ Q4Scratch alloc_q4_scratch(const Hparams& h, const Q4ScratchCfg& cfg, cudaStream
 
 Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, cudaStream_t st);
 void clear_q4_seq(Q4SeqState& s, cudaStream_t st);
+// The KV tensors hold `needed_pos` positions: true when they were reallocated (graphs that hold their pointers are
+// stale). On an allocation failure the capacity stays and the layers stay consistent.
+bool ensure_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st);
+bool shrink_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t max_ctx);  // back to the first step
 void copy_q4_recurrent(const Q4Recurrent& from, Q4Recurrent& to, cudaStream_t st);
 std::vector<KvPlane> q4_kv_planes(const Q4SeqState& s, const Q4SeqLayout& l);
 void stash_q4_seq_head(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, backend::HostSnap& out,
@@ -151,8 +166,8 @@ private:
     RouteWait route_wait_;  // TONA_ROUTE_WAIT=1 (route_wait.h)
     PriceTracker price_;    // the measured load of the CPU as a scale on its calibrated prices (price_track.h)
     PrefetchGate pf_gate_;  // the prefetch pauses while a copy costs more than a third of a layer (prefetch_gate.h)
-    int pf_max_ = 0;        // TONA_CUDA_PREFETCH: experts copied ahead per layer (0: off)
-    int pf_rank_ = 8;       // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at
+    int pf_max_ = 0;        // TONA_PREFETCH: experts copied ahead per layer (0: off)
+    int pf_rank_ = 8;       // TONA_PREFETCH_RANK: candidates per token that are looked at
     std::vector<uint8_t> pf_mask_, pf_seen_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;

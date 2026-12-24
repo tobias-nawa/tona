@@ -40,6 +40,22 @@ public:
     // `prompt` is the text after the image ("\nLayout Detection:", "\nText Recognition:", ...). Returns the answer
     // text. Throws std::runtime_error when the model cannot answer.
     virtual std::string read(const Rgb& image, const std::string& prompt, int max_new_tokens) = 0;
+    // One image and its prompt, for read_many
+    struct Item {
+        const Rgb* image;
+        const char* prompt;
+        int max_new_tokens;
+    };
+    // Reads independent items; the answers come back in the order of the items. A reader that runs several sequences
+    // at once overrides this and batch_size(); the default reads one after the other, as read() does.
+    virtual std::vector<std::string> read_many(const std::vector<Item>& items) {
+        std::vector<std::string> out;
+        out.reserve(items.size());
+        for (const Item& it : items) out.push_back(read(*it.image, it.prompt, it.max_new_tokens));
+        return out;
+    }
+    // How many items one read_many call takes at most (1: the reader has no batched path)
+    virtual int batch_size() const { return 1; }
     // The flag that ends a running read early (read() then throws Cancelled); null clears it. Replays ignore it.
     virtual void set_cancel(const std::atomic<bool>* /*cancel*/) {}
     // Bytes of the attention cache the reader can grow to while it reads (0 when it keeps none); for the load log

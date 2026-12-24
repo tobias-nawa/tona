@@ -358,7 +358,7 @@ int Generator::pick_resume_slot(const std::vector<int>& busy) {
     int best = -1;
     std::tuple<int, uint64_t> key{};
     for (int s = 0; s < backend_.seqs(); s++) {
-        if (std::find(busy.begin(), busy.end(), s) != busy.end()) continue;
+        if (std::find(busy.begin(), busy.end(), s) != busy.end() || avail_.failed(s)) continue;
         bool empty = !backend_.slot_active(s);
         if (!empty) {
             backend_.use_slot(s);
@@ -460,7 +460,9 @@ bool Generator::park_idle_if_requested(const std::vector<int>& busy) {
 
 bool Generator::resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy) {
     if (in.empty()) return false;
-    const int slot = pick_resume_slot(busy);
+    if (busy.empty()) avail_.retry_all();
+    int slot = pick_resume_slot(busy);
+    while (slot >= 0 && !avail_.activate(backend_, slot)) slot = pick_resume_slot(busy);
     if (slot < 0) return false;
     backend::HostSnap disk_snap;
     const backend::HostSnap* src = &in.snap;

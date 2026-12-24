@@ -133,8 +133,9 @@ NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoe
                             static_cast<int>(w_.plan().max_expert_ff), static_cast<int>(max_nkv),
                             sizeof(kern::StepParams), sizeof(kern::Q8Meta)},
                            stream_.get());
-    slots_.reserve(seqs);
-    for (int s = 0; s < seqs; ++s) slots_.push_back(make_nh_seq(h_, layout_, max_ctx_, stream_.get()));
+    life_.init(seqs);
+    slots_.resize(seqs);
+    slots_[0] = make_nh_seq(h_, layout_, max_ctx_, stream_.get());
 
     if (w_.resident()) {
         graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX * kGraphParts);
@@ -153,10 +154,9 @@ NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoe
     h_nan_.alloc(sizeof(int));
     *h_nan_.as<int>() = 0;
 
-    alloc_bytes_ = sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) + pend_xbc_.bytes() +
-                   pend_dt_.bytes() +
-                   static_cast<size_t>(seqs) *
-                       (3 * layout_.recurrent + static_cast<size_t>(std::min(max_ctx_, kv.hot)) * layout_.kv_row_bytes);
+    alloc_bytes_ =
+        sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) + pend_xbc_.bytes() + pend_dt_.bytes();
+    life_.set_base_bytes(slot_bytes(0));
     stream_.sync();
 }
 
@@ -219,6 +219,12 @@ void NhRunner::commit(int m) {
 
 void NhRunner::reset() {
     clear_nh_seq(slots_[cur_slot_], stream_.get());
+    try {
+        if (shrink_nh_seq_kv(slots_[cur_slot_], layout_, max_ctx_)) invalidate_slot_graphs(cur_slot_);
+    } catch (...) {
+        invalidate_slot_graphs(cur_slot_);
+        throw;
+    }
     stream_.sync();
 }
 
@@ -276,6 +282,7 @@ size_t NhRunner::stash_bytes() const {
 }
 
 void NhRunner::unstash(const backend::HostSnap& in) {
+    if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
     unstash_nh_seq(slots_[cur_slot_], h_, layout_, in, max_ctx_, stream_.get());
 }
 
@@ -283,7 +290,70 @@ bool NhRunner::snap_fits(const backend::HostSnap& in) const { return snap_fits_n
 
 void NhRunner::use_slot(int s) {
     if (s < 0 || s >= seqs()) throw std::logic_error("CUDA nemotron_h_moe: slot out of range");
+    life_.ensure(s, [&](int k) { return alloc_slot_storage(k); });
     cur_slot_ = s;
+}
+
+// Three recurrent states and the KV of the hot cells of one conversation at its current step
+size_t NhRunner::slot_bytes(int s) const {
+    return 3 * layout_.recurrent +
+           static_cast<size_t>(std::min(slots_[s].kv_cap, slots_[s].kv_hot)) * layout_.kv_row_bytes;
+}
+
+void NhRunner::invalidate_slot_graphs(int s) {
+    for (size_t i = 0; i < static_cast<size_t>(backend::BMAX) * kGraphParts && !graphs_.empty(); ++i)
+        graphs_[static_cast<size_t>(s) * backend::BMAX * kGraphParts + i].reset();
+    for (size_t i = 0; i < static_cast<size_t>(backend::BMAX) * h_.n_layer && !graphs_blk_.empty(); ++i)
+        graphs_blk_[static_cast<size_t>(s) * backend::BMAX * h_.n_layer + i].reset();
+}
+
+bool NhRunner::ensure_kv_capacity(int s, int64_t needed_pos) {
+    try {
+        if (!ensure_nh_seq_kv(slots_[s], layout_, needed_pos, max_ctx_, stream_.get())) return false;
+    } catch (...) {
+        invalidate_slot_graphs(s);
+        throw;
+    }
+    invalidate_slot_graphs(s);
+    return true;
+}
+
+bool NhRunner::kv_reserve(int64_t positions) {
+    const int s = cur_slot_;
+    const bool ok = backend::kv_try_reserve([&] { return positions <= slots_[s].kv_cap; },
+                                            [&] { ensure_kv_capacity(s, positions); });
+    if (!ok) (void)cudaGetLastError();  // the failed cudaMalloc must not surface in the next pass
+    return ok;
+}
+
+size_t NhRunner::alloc_slot_storage(int s) {
+    try {
+        slots_[s] = make_nh_seq(h_, layout_, max_ctx_, stream_.get());
+        stream_.sync();
+        return slot_bytes(s);
+    } catch (...) {  // out of memory: nothing stays held by the half-made slot
+        free_slot_storage(s);
+        (void)cudaGetLastError();
+        throw;
+    }
+}
+
+void NhRunner::free_slot_storage(int s) {
+    stream_.sync();  // kernels and copies that still read the buffers
+    invalidate_slot_graphs(s);
+    slots_[s] = NhSeqState{};
+}
+
+bool NhRunner::any_pending_pass() const {
+    for (const NhSeqState& s : slots_)
+        if (s.pending_nb != 0) return true;
+    return false;
+}
+
+bool NhRunner::deactivate_slot(int s) {
+    if (!life_.release(s, any_pending_pass(), [&](int k) { free_slot_storage(k); })) return false;
+    if (cur_slot_ == s) cur_slot_ = 0;
+    return true;
 }
 
 void NhRunner::check_sync_timeout(cudaError_t err) {
@@ -301,6 +371,7 @@ void NhRunner::check_sync_timeout(cudaError_t err) {
 void NhRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits, bool backup) {
     NhSeqState& s = slots_[slot_idx];
     if (s.pos + nb > max_ctx_) throw std::runtime_error("CUDA nemotron_h_moe: context length exceeded");
+    ensure_kv_capacity(slot_idx, s.pos + nb);
     for (int i = 0; i < nb; ++i) {
         if (tokens[i] < 0 || tokens[i] >= static_cast<int32_t>(h_.vocab)) {
             throw std::runtime_error("CUDA nemotron_h_moe: token outside vocabulary");
@@ -333,6 +404,7 @@ const float* NhRunner::forward(const int* slots, const int* n, int k, const int3
     if (k < 1 || k > seqs()) throw std::logic_error("CUDA nemotron_h_moe: invalid slot count");
     for (int i = 0; i < k; ++i) {
         if (slots[i] < 0 || slots[i] >= seqs()) throw std::logic_error("CUDA nemotron_h_moe: slot out of range");
+        if (!life_.active(slots[i])) throw std::logic_error("CUDA nemotron_h_moe: forward on a slot without storage");
         if (slots_[slots[i]].pending_nb != 0) throw std::logic_error("CUDA nemotron_h_moe: forward without commit");
         if (n[i] < 1 || n[i] > backend::BMAX) throw std::logic_error("CUDA nemotron_h_moe: width outside 1..8");
     }

@@ -200,6 +200,7 @@ void Mega::pin_experts() {
                      g_registered_bytes / 1e9);
         log_registered_memory(g_registered_bytes);
     }
+    pin_tier_.start(*this);
     size_t n_pinned = 0;
     for (const auto& c : chosen) n_pinned += c.size();
     // scripts/bench-decode.sh reads "pinned" from this line
@@ -207,6 +208,8 @@ void Mega::pin_experts() {
         std::fprintf(stderr, "gpu::Mega: %zu experts per layer pinned (%.1f GB, %zu in total) in %.1f s\n",
                      n_pinned / h_.n_layer, pin_bytes_ / 1e9, n_pinned, seconds_since<std::chrono::steady_clock>(t0));
 }
+
+void set_pin_gtt_left(int64_t bytes) { g_gtt_left = bytes; }
 
 void Mega::pin_layer(uint32_t l, const std::vector<int>& chosen) {
     const int n = (int)chosen.size();
@@ -216,7 +219,9 @@ void Mega::pin_layer(uint32_t l, const std::vector<int>& chosen) {
     const size_t sb = C.slot_bytes;
     void* raw;
     const size_t bytes = (size_t)n * sb + sb + kMatvecReadPad;
-    if ((int64_t)bytes <= g_gtt_left) {
+    P.chosen = chosen;
+    P.registered = (int64_t)bytes > g_gtt_left;
+    if (!P.registered) {
         HIPCHECK(trace::host_malloc(&raw, bytes, hipHostMallocMapped | hipHostMallocNonCoherent));
         pin_allocs_.push_back(raw);
         g_gtt_left -= (int64_t)bytes;
@@ -224,6 +229,7 @@ void Mega::pin_layer(uint32_t l, const std::vector<int>& chosen) {
         raw = register_host_memory(bytes);
         g_registered_bytes += bytes;
     }
+    P.raw = raw;
     uint8_t* dev;
     HIPCHECK(hipHostGetDevicePointer(reinterpret_cast<void**>(&dev), raw, 0));
     const int64_t diff = reinterpret_cast<intptr_t>(C.slots) - reinterpret_cast<intptr_t>(dev);

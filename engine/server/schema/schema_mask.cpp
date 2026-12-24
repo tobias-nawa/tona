@@ -160,7 +160,10 @@ void collect_container_first(const CompiledSchema& s, const Branch& br, FirstByt
         const size_t hi = std::min<size_t>(f.b, node.props.size());
         for (size_t i = f.a; i < hi; i++) {
             if (!detail::prop_fits_depth(s, node.props[i].value_node, br.nesting)) continue;
-            if (f.pos < node.props[i].key_lit.size()) fb.set(static_cast<uint8_t>(node.props[i].key_lit[f.pos]));
+            const std::string& key = node.props[i].key_lit;
+            // Declared order: keys between the first and the last of the candidates may not share the bytes read
+            if (f.pos < key.size() && key.compare(0, f.pos, node.props[f.a].key_lit, 0, f.pos) == 0)
+                fb.set(static_cast<uint8_t>(key[f.pos]));
         }
         return;
     }

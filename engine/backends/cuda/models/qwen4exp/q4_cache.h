@@ -1,0 +1,44 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The cache rule (backends/cuda/cache_rule/cache_choice.h) for the Qwen4 family (Coder and Qwen 4 on the qwen4exp
+// backend): its planner with the KV split as the model of the slots, the price of a step from the weights of the file
+// and the miss curve of its router (models/qwen4exp/miss_curve_data.h). Host-only, tested without a card.
+#pragma once
+
+#include "backends/cuda/cache_rule/cache_choice.h"
+#include "backends/cuda/cache_rule/moe_price.h"
+#include "backends/cuda/models/qwen4exp/q4_plan.h"
+
+namespace tona::cuda {
+
+struct Q4CacheInput {
+    const WeightPlan* weights = nullptr;
+    const Hparams* hp = nullptr;
+    const Q4SeqLayout* layout = nullptr;
+    size_t mtp_weight_bytes = 0;
+    KvShape shape;  // as the backend builds it for plan_kv_split
+    OffloadLimits limits;
+    KvPlanOptions options;
+    StepShape step;
+    MissCurve curve;
+};
+
+inline CacheChoiceInput q4_choice(const Q4CacheInput& in) {
+    CacheChoiceInput c;
+    c.limits = in.limits, c.options = in.options, c.price = step_price(in.step, in.curve);
+    c.plan = [&in](const OffloadLimits& lim, const KvPlanOptions& opt) {
+        const OffloadPlan p = plan_kv_split<OffloadPlan>(in.shape, lim, opt, [&](const OffloadLimits& h) {
+            return plan_q4_offload_vram(*in.weights, *in.hp, *in.layout, h, in.mtp_weight_bytes);
+        });
+        const bool dropped = lim.enable_mtp && in.mtp_weight_bytes > 0 && !p.mtp_enabled;
+        return CachePlanView{p.dense_fits, p.max_ctx, p.slots_per_layer, p.kv_hot, dropped};
+    };
+    c.slot_step_bytes = in.weights->expert_bytes * in.hp->n_layer;
+    return c;
+}
+
+inline bool q4_apply(const Q4CacheInput& in, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
+    return apply_cache_choice(q4_choice(in), ctx_auto, lim, opt);
+}
+
+}  // namespace tona::cuda

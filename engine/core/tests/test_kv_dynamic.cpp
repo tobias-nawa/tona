@@ -309,13 +309,13 @@ void test_stepped_and_vmm_slot_accounting() {
     EXPECT(cold_slot_pin_bytes(bufs, table, kState) == 3 * (kState + kKvInit));
     // Full GTT growth headroom covers slot 0's (kKvMax - kKvInit) + 3 cold slots' full ceiling
     EXPECT(deferred_pin_bytes(bufs, table, kState) == (kKvMax - kKvInit) + 3 * (kState + kKvMax));
-    // Deferred VRAM covers slot 0's uncommitted VMM pool + 3 cold slots' full VRAM ceiling
-    EXPECT(deferred_vram_bytes(bufs, table) == kPoolMax + 3 * (kState + kPoolMax));
+    // Deferred VRAM covers slot 0's uncommitted VMM pool + what 3 cold slots commit when they start (their state)
+    EXPECT(deferred_vram_bytes(bufs, table) == kPoolMax + 3 * kState);
 
     // After slot 0 commits 26 MiB of VMM pool and grows RAM KV to 2x init
     bufs[1].cur_bytes[0] = 26ull << 20;
     bufs[2].cur_bytes[0] = 2 * kKvInit;
-    EXPECT(deferred_vram_bytes(bufs, table) == (kPoolMax - (26ull << 20)) + 3 * (kState + kPoolMax));
+    EXPECT(deferred_vram_bytes(bufs, table) == (kPoolMax - (26ull << 20)) + 3 * kState);
     EXPECT(deferred_pin_bytes(bufs, table, kState) == (kKvMax - 2 * kKvInit) + 3 * (kState + kKvMax));
 }
 

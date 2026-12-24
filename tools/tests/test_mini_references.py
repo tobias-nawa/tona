@@ -258,3 +258,26 @@ def test_bienenelfe_switch_of_the_pool_lies_inside_the_selection_run():
     select_from = s.index_topk + 8 + 128  # keys: below this every key is attended
     switch = s.pool_blocks * s.pool_block
     assert select_from < switch < 176
+
+
+# The medians per layer that tona-check --layers prefill printed for the Ornith mini (layers 3 and 7 have attention)
+PREFILL_CLEAN = {1: 1.316e-2, 2: 1.256e-2, 3: 1.220e-2, 4: 1.227e-2, 5: 1.208e-2, 6: 1.236e-2, 7: 1.186e-2}
+PREFILL_SCALED = {1: 1.316e-2, 2: 1.256e-2, 3: 2.012e-2, 4: 1.207e-2, 5: 1.233e-2, 6: 1.248e-2, 7: 1.913e-2}
+PREFILL_LINEAR = [1, 2, 4, 5, 6]
+
+
+def test_prefill_layer_verdict_sees_a_scaled_attention_at_its_layers():
+    ok, text = backend_mini_check.prefill_verdict(PREFILL_CLEAN, PREFILL_SCALED, PREFILL_LINEAR)
+    assert ok and "[3, 7]" in text
+
+
+def test_prefill_layer_verdict_is_red_without_a_lift_and_for_a_moved_linear_layer():
+    assert not backend_mini_check.prefill_verdict(PREFILL_CLEAN, PREFILL_CLEAN, PREFILL_LINEAR)[0]
+    moved = {**PREFILL_SCALED, 5: 2.0e-2}
+    ok, text = backend_mini_check.prefill_verdict(PREFILL_CLEAN, moved, PREFILL_LINEAR)
+    assert not ok and "linear layers [5]" in text
+
+
+def test_prefill_layer_verdict_is_red_for_an_uneven_clean_run():
+    uneven = {**PREFILL_CLEAN, 6: 3.0e-2}
+    assert not backend_mini_check.prefill_verdict(uneven, PREFILL_SCALED, PREFILL_LINEAR)[0]

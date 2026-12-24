@@ -6,9 +6,11 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/cache_rule/ornith_cache.h"
 #include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/host_read.h"
 #include "backends/cuda/kv_env.h"
 #include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/kv_plan.h"
@@ -17,6 +19,7 @@
 #include "backends/cuda/prefill.h"
 #include "backends/cuda/refusal.h"
 #include "backends/cuda/start_outside_dev.h"
+#include "backends/cuda/vision_lend.h"
 #include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "backends/cuda/weights.h"
@@ -25,6 +28,7 @@
 #include "core/memory/budget.h"
 #include "core/memory/kv_pool.h"
 #include "models/model_registry.h"
+#include "models/qwen35moe/miss_curve_data.h"
 
 namespace tona::cuda {
 
@@ -51,29 +55,71 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     const double ram_gb = backend::ram_limit_gb();
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
-    lim.enable_mtp = (env::integer("TONA_CUDA_MTP", 1) != 0);
-    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_CUDA_PREFILL_CHUNK", 0));
+    lim.enable_mtp = !env::flag("TONA_NO_MTP") && !env::old_switch_off("TONA_CUDA_MTP", "TONA_NO_MTP");
+    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_PREFILL_CHUNK", 0));
     lim.can_map_host = dev.can_map_host && (env::integer("TONA_CUDA_HOST_EMBD", 1) != 0);
     return lim;
+}
+
+// The plan with the image encoder beside the model: kept free only where the arena of the borrowed layers cannot take
+// it. The second chat is decided inside, on the limits of each try.
+VisionPlan<OffloadPlan> plan_with_images(const Qwen35MoeModel& m, const SeqLayout& sl, const KvPlanOptions& kv_opt,
+                                         const OffloadLimits& lim, const backend::CreateOptions& o) {
+    const auto plan_fn = [&](const OffloadLimits& l) {
+        return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt);
+    };
+    return plan_with_vision<OffloadPlan>(
+        lim, o,
+        [&](OffloadLimits& l) {
+            choose_seq_step(l, plan_fn, nullptr, kContextLossShare);
+            return plan_lowering_ctx(l, plan_fn, [](const OffloadPlan& p) { return p.dense_fits; });
+        },
+        [&](const OffloadPlan& p) { return borrow_arena_min_bytes(p, m.plan().expert_bytes); });
+}
+
+// Where the KV cells lie and, with the context on auto (TONA_CTX_AUTO), how far it goes (ornith_cache.h); the rates are
+// this card's: its memory bandwidth and the rate its kernels read mapped host memory at, measured once
+void apply_cache_rule(const Qwen35MoeModel& m, const DeviceInfo& dev, const SeqLayout& sl, OffloadLimits& lim,
+                      KvPlanOptions& opt) {
+    if (dev.integrated) return;
+    const WeightPlan wp = m.plan();
+    OrnithCacheInput in;
+    in.weights = &wp, in.hp = &m.hp(), in.layout = &sl, in.limits = lim, in.options = opt;
+    in.step =
+        ornith_step_shape(wp, m.hp(), sl.kv_row(), dev.bw_gbps * 1e9, host_read_bytes_per_s(), host_copy_bytes_per_s());
+    in.curve = qwen35moe::kOrnithMissCurve;
+    const bool ctx_auto = env::integer("TONA_CTX_AUTO", 0) != 0;
+    const int64_t asked = lim.max_ctx;
+    if (!ornith_apply(in, ctx_auto, lim, opt)) return;
+    log_cache_choice(asked, lim, opt);
 }
 
 class CudaBackend final : public backend::Backend {
 public:
     CudaBackend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
-        : dev_(init_device_for_kv()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        : dev_(init_device_for_kv()),
+          max_ctx_(o.max_ctx),
+          vocab_(m.hp().vocab),
+          hidden_(m.hp().d),
+          n_layer_(static_cast<int>(m.hp().n_layer)),
+          mrope_ok_(m.hp().rope_sections[0] == 11 && m.hp().rope_sections[1] == 11 && m.hp().rope_sections[2] == 10) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();
-        const KvPlanOptions kv_opt =
-            kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
+        KvPlanOptions kv_opt = kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
         const SeqLayout sl = compute_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
-        const OffloadPlan op = plan_lowering_ctx(
-            lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt); },
-            [](const OffloadPlan& p) { return p.dense_fits; });
-        note_lowered_ctx("CUDA backend", o.max_ctx, lim.max_ctx, seqs);
+        OffloadLimits rule_lim = with_vision_reserved(lim, o);
+        apply_cache_rule(m, dev_, sl, rule_lim, kv_opt);
+        lim.max_ctx = rule_lim.max_ctx;
+        const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
+        const auto vp = plan_with_images(m, sl, kv_opt, lim, o);
+        const OffloadPlan& op = vp.op;
+        lim = vp.lim;
+        loan_.allow(vp.lend);
+        note_lowered_ctx("CUDA backend", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
         if (!op.dense_fits) {
@@ -86,6 +132,7 @@ public:
             cudaMemGetInfo(&f, &t);
             return f;
         };
+        op.profile_path = o.profile_path;
         w_ = std::make_unique<Weights>(m, op);
         vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<Runner>(dev_, *w_, m,
@@ -133,6 +180,7 @@ public:
     }
 
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        loan_.check_pass();
         const float* lg = run_->forward(slots, n, k, tok, true);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
@@ -143,38 +191,46 @@ public:
 
     void commit(int m) override { run_->commit(m); }
 
+    // The arena the prefill borrows from the tail layers' expert slots: free for the image encoder between passes.
+    // The cache of those layers is dropped (as at the start of a prefill) and refills by misses.
+    void* lend_scratch(size_t bytes) override {
+        return loan_.lend(bytes, w_->borrow_arena(), w_->borrow_arena_bytes(), [&] {
+            cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
+            if (OffloadEngine* off = run_->offload_engine())
+                off->evict_layers(n_layer_ - w_->borrow_layers(), w_->borrow_layers());
+        });
+    }
+    void return_scratch() override { loan_.give_back(); }
+
+    // The tower of the server has to match this model: the rows are as wide as the hidden size and the attention
+    // layers rotate with the interleaved sections 11, 11, 10 that the kernels hard-code (kernels/mrope.h)
+    bool set_image_rows(const backend::ImageRows* rows) override {
+        if (rows && (rows->width != static_cast<int>(hidden_) || !mrope_ok_)) return false;
+        image_rows_ = rows;
+        return true;
+    }
+
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
-        const int s = run_->slot();
+        const backend::ScratchLoan::Prefill in_prefill(loan_);
         const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
-        if (pf_ && pf_->available() && n >= min_pf) {
-            if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA backend: context length exceeded");
-            run_->ensure_kv_capacity(s, run_->cur_mut().pos + n);
-            if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
-            run_->invalidate_pass_window(s);
-            pf_->run(
-                {s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine(), &prefill_abort()},
-                run_->stream());
-            sync_kv_pool();
-            sync_stats();
-            return;
-        }
-        if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
-        for (int i = 0; i < n; i += backend::BMAX) {
-            throw_if_prefill_aborted();
-            const int nb = std::min(backend::BMAX, n - i);
-            const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
-            for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
-                (*nll)[i + t] = static_cast<float>(
-                    backend::neg_log_p(lg + static_cast<size_t>(t) * vocab_, vocab_, tokens[i + t + 1]));
-            }
-            run_->commit(nb);
-            if (run_->has_mtp()) run_->mtp_fill(-1);
-        }
+        const bool images = image_rows_ && std::any_of(tokens, tokens + n, backend::is_virtual_token);
+        const bool batched = pf_ && pf_->available();
+        if (images && !batched)
+            throw std::runtime_error("CUDA backend: a prompt with images needs the batched prefill");
+        if (batched && (n >= min_pf || images))
+            prefill_batched(tokens, n, nll);
+        else
+            prefill_by_passes(tokens, n, nll);
         sync_stats();
     }
 
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_->kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
+    }
     void reset() override {
         run_->reset();
         sync_kv_pool();
@@ -212,7 +268,16 @@ public:
 
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
-    void use_slot(int s) override { run_->use_slot(s); }
+    void use_slot(int s) override {
+        run_->use_slot(s);
+        sync_kv_pool();
+    }
+    bool slot_active(int s) const override { return run_->slot_active(s); }
+    bool deactivate_slot(int s) override {
+        if (!run_->deactivate_slot(s)) return false;
+        sync_kv_pool();
+        return true;
+    }
     bool vram_tick() override {
         const bool active = vram_tick_.tick(info_.vram_bytes, run_->stream());
         if (active) {
@@ -252,6 +317,34 @@ public:
     int32_t mtp_token(size_t r) const override { return run_->mtp_token(r); }
 
 private:
+    void prefill_batched(const int32_t* tokens, int n, std::vector<float>* nll) {
+        const int s = run_->slot();
+        if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA backend: context length exceeded");
+        run_->ensure_kv_capacity(s, run_->cur_mut().pos + n);
+        if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
+        run_->invalidate_pass_window(s);
+        pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine(), &prefill_abort(),
+                  image_rows_},
+                 run_->stream());
+        sync_kv_pool();
+    }
+
+    void prefill_by_passes(const int32_t* tokens, int n, std::vector<float>* nll) {
+        const int s = run_->slot();
+        if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
+        for (int i = 0; i < n; i += backend::BMAX) {
+            throw_if_prefill_aborted();
+            const int nb = std::min(backend::BMAX, n - i);
+            const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
+            for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
+                (*nll)[i + t] = static_cast<float>(
+                    backend::neg_log_p(lg + static_cast<size_t>(t) * vocab_, vocab_, tokens[i + t + 1]));
+            }
+            run_->commit(nb);
+            if (run_->has_mtp()) run_->mtp_fill(-1);
+        }
+    }
+
     void sync_stats() {
         stats_.nan_rows = run_->router_nans();
         stats_.nan_reported = run_->nan_reported();
@@ -271,12 +364,18 @@ private:
     }
 
     void sync_kv_pool() {
-        for (int s = 0; s < run_->seqs(); ++s) kv_pool_.set_slot_state(s, true, run_->slot_kv_bytes(s), 0);
+        for (int s = 0; s < run_->seqs(); ++s)
+            kv_pool_.set_slot_state(s, run_->slot_active(s), run_->slot_kv_bytes(s), 0);
     }
 
     DeviceInfo dev_;
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;
+    uint32_t hidden_ = 0;
+    int n_layer_ = 0;
+    bool mrope_ok_ = false;
+    backend::ScratchLoan loan_;                       // the image encoder in the borrowed arena
+    const backend::ImageRows* image_rows_ = nullptr;  // rows of the images of the next prefill (set_image_rows)
     std::unique_ptr<Weights> w_;
     std::unique_ptr<Runner> run_;
     std::unique_ptr<PrefillEngine> pf_;

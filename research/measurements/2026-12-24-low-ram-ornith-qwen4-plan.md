@@ -41,3 +41,11 @@ the SSD and 64K reads at most 10% more; Qwen4 reads more than Ornith at the same
 from the experts.
 
 STOP: an OOM kill, a failed self-check, or an arm over its limit ends that arm and is a finding; the next arm still runs.
+
+## Smaller form for the common test (decided 2026-12-24)
+
+One pull request and one common test on the frozen head: the run only confirms now. Five arms instead of eight, 2 prompts
+per depth (4K and 16K): `ornith-16-64k` (Ornith at 16 GB RAM, the setup's 1x64K), `ornith-32-32k` and `ornith-32-64k`,
+`qwen4-32-32k` and `qwen4-32-64k` (Qwen4 is offered only with 32 GB RAM, so no 16 GB arm). About 8 + 20 + 8 + 8 + 8
+minutes plus loads: 60 minutes. Same usable rule and the same 64K against 32K rule as above; the shown context is compared
+with the given one in every arm. The dropped arms (Ornith 16 GB at 32K, Qwen4 at 16 GB) were never part of an offer.

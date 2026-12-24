@@ -96,7 +96,7 @@ def parse_args(argv):
     ap.add_argument("--sumreq", required=True, type=Path)
     ap.add_argument("--probe", required=True, type=Path)
     ap.add_argument("--server", required=True)
-    ap.add_argument("--set", required=True, choices=("1", "2", "3", "4", "langs"))
+    ap.add_argument("--set", required=True, choices=("1", "2", "3", "4", "5", "langs"))
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--sessions", type=int, default=8)
     ap.add_argument("--gold-only", type=int, default=0, help="only this many sections that hold a planted fact")

@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <cstdio>
 #include <memory>
 #include <stdexcept>
 #include <thread>
@@ -11,6 +12,7 @@
 #include "gguf/tokenizer.h"
 #include "models/mineru/fast_ops.h"
 #include "models/mineru/generate.h"
+#include "models/mineru/gpu_reader.h"
 #include "models/mineru/hparams.h"
 #include "models/mineru/mineru_model.h"
 #include "models/mineru/oracle_engine.h"
@@ -45,13 +47,48 @@ public:
         const int threads = resolve_threads(opts.n_threads);
         engine_ = make_oracle_engine(text_hp_, text_w_, vision_hp_, vision_w_, threads,
                                      opts.oracle ? ref::Kernels{} : fast::kernels());
+        if (!opts.oracle && opts.gpu) offer_gpu(*opts.gpu);
     }
 
+    // A failure of the GPU path drops it and reads the request again on the CPU: a page is never lost to the card
     GenerateResult generate(const GenerateRequest& req) override {
-        return run_generate({*engine_, *tokenizer_, special_, vision_hp_, text_hp_.n_embd}, req);
+        try {
+            return run_generate(context(), req);
+        } catch (const GpuFailed& e) {
+            drop_gpu(e);
+        }
+        return run_generate(context(), req);
     }
+    std::vector<GenerateResult> generate_many(const std::vector<GenerateRequest>& reqs) override {
+        try {
+            return run_generate_many(context(), reqs);
+        } catch (const GpuFailed& e) {
+            drop_gpu(e);
+        }
+        return run_generate_many(context(), reqs);
+    }
+    int batch_size() const override { return engine_->max_seqs(); }
 
 private:
+    void offer_gpu(const GpuOffer& offer) {
+        const ReaderLimits limits = reader_limits(text_hp_, vision_hp_);
+        const ReaderBytes need = reader_bytes(text_hp_, text_w_, vision_hp_, vision_w_, limits);
+        const GpuPlacement placement = choose_placement(need, offer.available);
+        if (placement == GpuPlacement::None || !offer.build) return;
+        try {
+            ReaderBuild build{&text_hp_, &text_w_, &vision_hp_, &vision_w_, limits, placement, offer.arena};
+            GpuParts parts = offer.build(build);
+            engine_ = make_gpu_engine(std::move(engine_), std::move(parts), vision_hp_);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "MinerU: no GPU path (%s), reading on the CPU\n", e.what());
+        }
+    }
+    void drop_gpu(const GpuFailed& e) {
+        std::fprintf(stderr, "MinerU: the GPU path failed (%s), reading on the CPU\n", e.what());
+        engine_->drop_gpu();
+    }
+    GenerateContext context() { return {*engine_, *tokenizer_, special_, vision_hp_, text_hp_.n_embd}; }
+
     Gguf text_;
     Gguf vision_;
     std::unique_ptr<Tokenizer> tokenizer_;

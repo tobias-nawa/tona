@@ -25,8 +25,9 @@ struct MtpStats {
 };
 
 struct MtpSlot {
-    DevBuf kv_k;  // [max_ctx, n_kv, head_dim] F16
+    DevBuf kv_k;  // [kv_cap, n_kv, head_dim] F16, grows in steps up to max_ctx
     DevBuf kv_v;
+    int64_t kv_cap = 0;
     DevBuf hlast;        // [d] f32
     DevBuf hlast_saved;  // [d] f32
     DevBuf hout;         // [d] f32
@@ -82,6 +83,11 @@ public:
     void on_unstash(int slot, cudaStream_t st);
     void on_reset(int slot, cudaStream_t st);
     void on_recover();
+    // Storage of one conversation slot: allocated when the slot is first used, freed when it is parked. Returns bytes.
+    size_t alloc_slot(int slot, cudaStream_t st);
+    void free_slot(int slot);
+    // The KV of the head holds `needed_pos` positions; grows in steps like the KV of the target (kv_dynamic.h)
+    void ensure_kv(int slot, int64_t needed_pos, cudaStream_t st);
 
     void keep_logits(bool on);
     const float* logits(int slot) const;

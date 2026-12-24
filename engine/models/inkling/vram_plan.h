@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <format>
 #include <functional>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <vector>
@@ -25,9 +26,9 @@ namespace tona::inkling {
 // in host RAM still reaches the smallest offered step.
 using ::tona::kSmallestOfferedCtx;
 
-// Policy: the decode time a short chat may lose to get more context than the card holds beside all experts (the
-// accepted loss of 2.9 % for more context). Expert slots that move to host RAM pay for the extra context with it.
-inline constexpr double kContextLossShare = 0.029;
+// The decode time a short chat may lose to get more context than the card holds beside all experts is
+// kContextLossShare (models/context_floors.h). Expert slots that move to host RAM pay for the extra context with it.
+using ::tona::kContextLossShare;
 struct VramBudget {
     int64_t free_vram = 0;           // free VRAM bytes (already capped by TONA_VRAM_GB if set)
     int64_t reserve = 0;             // desktop/safety reserve bytes
@@ -254,7 +255,13 @@ inline int64_t exact_context_at(const VramBudget& b, int64_t avail, const std::v
 // "auto": the rule above at the card's free memory, and never less than it gives a smaller card, whose plan this card
 // can always hold (its context and its experts fit in more memory). The smaller cards are tried in steps of one expert
 // slot of a layer, the unit by which the placement changes.
-inline int64_t plan_exact_context(const VramBudget& b) {
+inline int64_t plan_exact_context(const VramBudget& request) {
+    // The answer does not depend on how much was asked: a placement that gets a little more memory can be worse (a
+    // round that only some layers take goes in the order of the layers), so the boundary found by the bisection depends
+    // on where the search starts. The search runs up to what the card holds; the request only cuts the result, so that
+    // asking for the context that was shown always gives at least that context.
+    VramBudget b = request;
+    b.wanted_ctx = std::numeric_limits<int64_t>::max();
     const int64_t row = b.bytes_per_pos;
     const int L = std::max(1, b.n_layer);
     const std::vector<int64_t> per_exp = resolve_per_expert_bytes(b, L);
@@ -265,7 +272,7 @@ inline int64_t plan_exact_context(const VramBudget& b) {
     const int64_t step = std::max<int64_t>(1, expert_total_bytes(b) / (int64_t)L / std::max(1, b.n_expert));
     for (int64_t a = avail / step * step; a > best * row && a > 0; a -= step)
         best = std::max(best, exact_context_at(b, a, per_exp, placer, best));
-    return best;
+    return std::min(best, request.wanted_ctx);
 }
 
 }  // namespace detail

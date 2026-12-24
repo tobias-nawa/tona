@@ -85,6 +85,7 @@ public:
     uint32_t layers() const { return h_.n_layer; }
     int cap() const { return cap_; }
     bool kv_fp16() const { return kv_fp16_; }
+    bool kv_q8() const { return kv8_; }
     uint32_t router_nans() const { return (uint32_t)nan_.i32()[0]; }
     // MTP layer (pass_mtp.mm); its K and V are the last attention slot of a State, never stashed
     void mtp(id<MTLComputeCommandEncoder> enc, State& st, const MtpIn& in);
@@ -162,7 +163,9 @@ private:
     bool prefill_tiled_ = true;   // TONA_METAL_PREFILL_TILED (backends/metal/switches.h)
     bool moe_group_fast_ = true;  // TONA_METAL_MOE_GROUP_FAST (parallel simdgroup prefix scan)
     bool kv_fp16_ = false;        // TONA_METAL_KV_FP16 (IEEE half4 KV cache)
-    Buf bits_;                    // prefill attention fallback: every block selected (attend_t)
+    // int8 planes (kernels/kv_q8.metal) in State::kv_k and kv_v, on the F16 path; TONA_KV_FORMAT=f16 turns it off
+    bool kv8_ = false;
+    Buf bits_;  // prefill attention fallback: every block selected (attend_t)
     uint32_t parts_cap_ = 0;
     int mtp_kv_ = -1;  // attention slot of the MTP layer; -1: none
     MtpBufs mb_;

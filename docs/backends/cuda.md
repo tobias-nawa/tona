@@ -59,11 +59,11 @@ compute peaks.
 
 | Variable | Default | Effect |
 |---|---|---|
-| `TONA_CUDA_PREFETCH` | per engine (Ornith 2, Bolt 4, Coder 3) | Experts of layer l + 1 that are copied while layer l runs, chosen by the router of l + 1 applied to the input of l; `0` switches it off. Placement only, tokens are bit-identical. Off by itself when a CPU expert call is cheap (all misses run on the CPU) and while the copy of one expert costs more than 0.3 times the time of a layer (measured per pass width) or more than half of the CPU price of the same expert (both from the start-up calibration) |
+| `TONA_PREFETCH` | per engine (Ornith 2, Bolt 4, Coder 3) | Experts of layer l + 1 that are copied while layer l runs, chosen by the router of l + 1 applied to the input of l; `0` switches it off. Placement only, tokens are bit-identical. Off by itself when a CPU expert call is cheap (all misses run on the CPU) and while the copy of one expert costs more than 0.3 times the time of a layer (measured per pass width) or more than half of the CPU price of the same expert (both from the start-up calibration) |
 | `TONA_CUDA_PREFETCH_GATE` | 1 | `0` lets the prefetch run where the rule above pauses it (for A/B runs) |
 | `TONA_CUDA_PREFETCH_RANK` | 8 | Only candidates of rank below this value (per token) are copied |
 | `TONA_LA_STATS` | off | `1` prints how many misses the candidates cover (diagnostic) |
-| `TONA_ROUTE_TRACE` | off | File that gets one line per layer pass: routed experts with hit or miss, then the candidates (diagnostic, set `TONA_CUDA_PREFETCH=0` and `TONA_CUDA_LOOKAHEAD=1` to see the unhidden misses) |
+| `TONA_ROUTE_TRACE` | off | File that gets one line per layer pass: routed experts with hit or miss, then the candidates (diagnostic, set `TONA_PREFETCH=0` and `TONA_CUDA_LOOKAHEAD=1` to see the unhidden misses) |
 | `TONA_ROUTE_WAIT` | off | `1` prints the host wait on the route event of a layer (microseconds per layer plan, every 4000 plans; diagnostic) |
 | `TONA_CUDA_LOOKAHEAD` | off | `1` computes the candidates without copying (for the two diagnostics above) |
 | `TONA_CUDA_FP8` | `1` on `sm_89+` | Ada/Blackwell FP8 E4M3 tensor-core dense prefill (`m16n8k32`, FP32 accum) on Ministral 3, Nemotron Bolt 74B, and Inkling 2 Mini; `0` forces FP16-F32 for Rule 3 NLL checks |
@@ -109,7 +109,7 @@ yet compiled or measured on NVIDIA. `inkling2_loop` uses zero-copy mapped host-R
 (`ik_draft.h`), disabled by default on `<= 12 GB` CUDA cards (and skipped automatically when drafter VRAM would evict
 looped core experts; `TONA_CUDA_FORCE_DRAFTER=1` overrides; then `config.drafter` of `/tona/v1/status` is `none` and `config.drafter_skipped` gives the reason); a token is one replayed CUDA graph. Passes of 2 to 8 tokens
 (verification) run the same kernels with a token axis and are bit-identical to single steps. Wider passes (prefill,
-chunks of 512, 1,024 or 2,048 tokens by the context that fits, one replayed graph per chunk size; `TONA_IK_PREFILL_CHUNK` forces one) take another path: the dense matrices and the experts run as
+chunks of 512, 1,024 or 2,048 tokens by the context that fits, one replayed graph per chunk size; `TONA_PREFILL_CHUNK` forces one) take another path: the dense matrices and the experts run as
 F16 tensor-core GEMMs (`kernels/ik_gemm.h`; weights decoded with the matvec decoders, activations F16, sums F32, experts
 grouped so that each is read once per chunk), the controllers and the convolutions have tiled variants, and the attention runs on tensor cores (`k_ik_attn_tc`, FlashAttention-2 style with the rank-16 bias as a second small GEMM, the 3 query heads of a KV head in one block, K and V tiles copied asynchronously; `TONA_IK_ATTN_SIMT=1` selects the SIMT kernel; `TONA_IK_BM` sets the rows of an expert tile).
 The activations of a wide pass are F16 instead of int8 per 32 values, so its numbers differ from the narrow passes in
@@ -171,6 +171,6 @@ ctest --test-dir work/build/cuda -R cuda --output-on-failure
   (`models/inkling/vram_plan.h`, `ik_vram_plan.h`) and shows the context the engine will give. One agent comes first; a
   second only if both keep 65,536 positions.
 - **Embedded MTP (`mtp.cu`, `kernels/mtp_ops.h`):** Enabled automatically when the model carries an MTP layer
-  (`TONA_CUDA_MTP=0` disables), using `backend::MtpVocabMap` (`MtpList::Wide` 41,500 static rows + `TONA_MTP_DYN=8192`
+  (`TONA_NO_MTP=1` disables), using `backend::MtpVocabMap` (`MtpList::Wide` 41,500 static rows + `TONA_MTP_DYN=8192`
   dynamic ring, or `TONA_MTP_VOCAB=full`) and calibrated `pass_costs()`.
 - Current decode and prefill rates per model and GPU live in [BENCHMARKS.md](../../BENCHMARKS.md).

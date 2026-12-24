@@ -164,6 +164,7 @@ std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int3
     s.wm_base.in_think = smp.start_in_think;
     if (smp.shaped()) s.hist.start(smp, m_.dims().vocab, backend_.tokens());
     s.last = init_stream_first_token(s);
+    if (smp.logprobs >= 0) s.lp.last = token_logprob(last_logits_.data(), m_.dims().vocab, s.last, smp.logprobs);
     // Thinking budget: count tokens in the <think> block; when it runs out, think_force_ follows in passes of at most
     // n_draft + 1 tokens. The check is per accepted token, so a pass overshoots by at most 8 tokens (in SGLang drafts
     // slipped past the logit processor: budget 200, ~1400 tokens, SGLang issue 25536)
@@ -189,7 +190,7 @@ bool Generator::pre(Stream& s) {
         return false;
     }
     count_think(s, s.last);
-    if (!emit_token(s, s.last)) {
+    if (!emit_token(s, s.last, s.smp.logprobs >= 0 ? &s.lp.last : nullptr)) {
         s.why = s.loop_stopped ? Stop::loop : Stop::callback;
         return false;
     }
@@ -381,7 +382,7 @@ int Generator::choose_slot(const std::vector<int32_t>& prompt, const std::vector
         return !p.empty() && p.size() <= prompt.size() && std::equal(p.begin(), p.end(), prompt.begin()) ? p.size() : 0;
     };
     for (int s = 0; s < backend_.seqs(); s++) {
-        if (std::find(busy.begin(), busy.end(), s) != busy.end()) continue;
+        if (std::find(busy.begin(), busy.end(), s) != busy.end() || avail_.failed(s)) continue;
         size_t len = 0;
         bool empty = true;
         if (backend_.slot_active(s)) {
@@ -397,9 +398,11 @@ int Generator::choose_slot(const std::vector<int32_t>& prompt, const std::vector
 }
 
 void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
-    const int best = choose_slot(prompt, busy);
+    if (busy.empty()) avail_.retry_all();
+    int best = choose_slot(prompt, busy);
+    while (best >= 0 && !avail_.activate(backend_, best)) best = choose_slot(prompt, busy);
+    if (best < 0 && avail_.any_failed(backend_.seqs())) throw SlotUnavailable();
     if (best < 0) throw std::runtime_error("no free slot");
-    backend_.use_slot(best);
     slot_used_[best] = ++clock_;
     chat.adopt(best);
     // Before the request starts: the prompt and the first block must fit into the KV the backend can still allocate

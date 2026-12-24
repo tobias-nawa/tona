@@ -6735,6 +6735,30 @@
         <source>The answer was ended because it kept repeating itself.</source>
       </segment>
     </unit>
+    <unit id="chat.usage_context">
+      <notes>
+        <note category="context">Small line beneath an assistant answer: how much of the context window the conversation fills. Preserve {used} and {total}.</note>
+      </notes>
+      <segment>
+        <source>{used} of {total} tokens of context</source>
+      </segment>
+    </unit>
+    <unit id="chat.usage_context_open">
+      <notes>
+        <note category="context">Small line beneath an assistant answer when the size of the context window is unknown. Preserve {used}.</note>
+      </notes>
+      <segment>
+        <source>{used} tokens of context</source>
+      </segment>
+    </unit>
+    <unit id="chat.usage_speed">
+      <notes>
+        <note category="context">Small line beneath an assistant answer: how fast the model wrote it. Preserve {rate}.</note>
+      </notes>
+      <segment>
+        <source>{rate} tokens per second</source>
+      </segment>
+    </unit>
     <unit id="scheduled.agent_active">
       <notes>
         <note category="context">Notification status when the local background agent is active without memory readout.</note>

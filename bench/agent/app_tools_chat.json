@@ -847,11 +847,7 @@
           },
           "required": [
             "mode",
-            "table",
-            "filters",
-            "group_by",
-            "metric",
-            "field"
+            "table"
           ],
           "type": "object"
         }

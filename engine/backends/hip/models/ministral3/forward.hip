@@ -142,7 +142,7 @@ void Forward::alloc_kv_and_scratch() {
         }
     }
     attn_splits_ = hip_ministral3_attn_splits(hip_mp_count());
-    const int64_t env_chunk = env::integer("TONA_M3_CHUNK", 0);
+    const int64_t env_chunk = env::integer("TONA_PREFILL_CHUNK", 0);
     if (env_chunk > 0) {
         prefill_chunk_ = (int)std::clamp<int64_t>(env_chunk, 256, 4096);
     } else {

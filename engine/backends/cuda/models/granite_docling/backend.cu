@@ -49,7 +49,7 @@ bool choose_gd_fp8(const DeviceInfo& dev) {
 }
 
 int choose_gd_chunk(size_t usable_vram, const GraniteDoclingModel& m, bool use_fp8, bool has_watchdog) {
-    const int64_t ov = env::integer("TONA_CUDA_PREFILL_CHUNK", 0);
+    const int64_t ov = env::integer("TONA_PREFILL_CHUNK", 0);
     if (ov >= 64) return static_cast<int>(std::min<int64_t>(ov, 4096));
     const size_t fixed =
         gd::gd_decoder_weight_bytes(m) +

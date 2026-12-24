@@ -9,8 +9,6 @@
 
 namespace tona::mineru {
 
-namespace {
-
 bool cancelled(const GenerateRequest& req) { return req.cancel && req.cancel->load(std::memory_order_relaxed); }
 
 bool is_stop(const SpecialTokens& sp, int32_t t) {
@@ -28,8 +26,6 @@ std::vector<float> prompt_embeddings(const GenerateContext& ctx, const Prompt& p
     }
     return emb;
 }
-
-}  // namespace
 
 GenerateResult run_generate(const GenerateContext& ctx, const GenerateRequest& req) {
     GenerateResult res;

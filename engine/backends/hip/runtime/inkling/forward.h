@@ -110,6 +110,7 @@ public:
     // granule (device_arena.h), and the allocations behind them
     struct ArenaTotals {
         size_t weights = 0, main = 0, drafter = 0, allocations = 0;
+        size_t tails = 0;  // the unused rest of each arena's last block, in the card figure above but in no buffer
     };
     ArenaTotals arena_totals() const;
     size_t host_bytes() const { return w_.host_bytes; }

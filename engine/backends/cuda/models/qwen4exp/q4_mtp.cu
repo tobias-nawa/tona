@@ -17,6 +17,7 @@
 #include "backends/cuda/models/qwen4exp/q4_mtp.h"
 #include "backends/cuda/token_check.h"
 #include "base/env.h"
+#include "core/image_rows.h"
 #include "core/memory/kv_rows.h"
 
 namespace tona::cuda {
@@ -83,23 +84,7 @@ Q4MtpEngine::Q4MtpEngine(const Qwen4ExpModel& m, const Q4Weights& w, Q4Scratch& 
     slots_.resize(cfg.seqs);
     step_graphs_.resize(cfg.seqs);
     fill_graphs_.resize(static_cast<size_t>(cfg.seqs) * backend::BMAX);
-    const size_t kv_bytes = static_cast<size_t>(max_ctx_) * layout_.kv_half_one;
-    const size_t raw_bytes = kern::q4_mtp_idx_raw_bytes(static_cast<int>(h_.idx_block), backend::BMAX, h_.idx_dim);
-    const size_t pool_bytes = static_cast<size_t>(
-        tona::kvrows::indexer_pool_total(max_ctx_, static_cast<int>(h_.idx_block), static_cast<int>(h_.idx_dim)));
-    for (int s = 0; s < cfg.seqs; ++s) {
-        slots_[s].kv_k.alloc(kv_bytes);
-        slots_[s].kv_v.alloc(kv_bytes);
-        slots_[s].idx_raw.alloc(raw_bytes);
-        slots_[s].idx_raw_saved.alloc(raw_bytes);
-        slots_[s].idx_pool.alloc(pool_bytes);
-        slots_[s].hlast.alloc(hcd * sizeof(float));
-        slots_[s].hlast_saved.alloc(hcd * sizeof(float));
-        slots_[s].hout.alloc(hcd * sizeof(float));
-        slots_[s].idx_raw.zero(st), slots_[s].idx_raw_saved.zero(st);
-        slots_[s].hlast.zero(st), slots_[s].hlast_saved.zero(st), slots_[s].hout.zero(st);
-        alloc_bytes_ += 2 * kv_bytes + 2 * raw_bytes + pool_bytes + 3 * hcd * sizeof(float);
-    }
+    alloc_bytes_ += alloc_slot(0, st);  // the other slots allocate when a conversation uses them (alloc_slot)
 }
 
 void Q4MtpEngine::encode_gr(const DevGR& gr, float* R_buf, float* inj_out, int nb, cudaStream_t st) {
@@ -372,7 +357,10 @@ void Q4MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
     const int64_t pos0 = req.pos0;
     const bool kv_only = req.kv_only;
     if (nb < 1 || nb > backend::BMAX || pos0 + nb > max_ctx_) throw std::runtime_error("CUDA q4 MTP: out of range");
-    check_token_ids(req.toks, nb, h_.vocab, "CUDA q4 MTP");
+    ensure_kv(slot, pos0 + nb, st);
+    int32_t ids[backend::BMAX];
+    for (int b = 0; b < nb; ++b) ids[b] = backend::table_id(req.toks[b]);
+    check_token_ids(ids, nb, h_.vocab, "CUDA q4 MTP");
     const size_t hcd_bytes = static_cast<size_t>(h_.n_hc) * h_.d * sizeof(float);
     uint8_t hv[backend::BMAX] = {};
     for (int b = 0; b < nb; ++b) {
@@ -395,7 +383,7 @@ void Q4MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
                    "q4 mtp step_last");
     }
     cuda_check(
-        cudaMemcpyAsync(m_toks_.raw(), req.toks, static_cast<size_t>(nb) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
+        cudaMemcpyAsync(m_toks_.raw(), ids, static_cast<size_t>(nb) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
         "q4 mtp toks");
     cuda_check(cudaMemcpyAsync(m_hvalid_.raw(), hv, static_cast<size_t>(nb), cudaMemcpyHostToDevice, st), "q4 mtp hv");
     if (use_graphs_ && !kv_only) {
@@ -463,6 +451,7 @@ backend::MtpPick Q4MtpEngine::step(int slot, int32_t tok, cudaStream_t st) {
     if (sl.trk.nb == 0) throw std::logic_error("CUDA q4 MTP: step without fill");
     const int64_t pos0 = sl.trk.next_pos();
     if (pos0 >= max_ctx_) throw std::runtime_error("CUDA q4 MTP: context full");
+    ensure_kv(slot, pos0 + 1, st);
     check_token_id(tok, h_.vocab, "CUDA q4 MTP");
     kern::StepParams sp{};
     sp.pos = static_cast<int32_t>(pos0);

@@ -448,10 +448,8 @@ void Runner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_l
     }
     cudaStream_t st = stream_.get();
     if (backup && nb > 1) copy_recurrent(s.live, s.backup, st);
-    kern::StepParams sp{};
+    kern::StepParams sp{{}, static_cast<int32_t>(s.pos), nb, static_cast<int32_t>(s.rope_delta)};
     for (int i = 0; i < nb; ++i) sp.tokens[i] = tokens[i];
-    sp.pos = static_cast<int32_t>(s.pos);
-    sp.nb = nb;
     cuda_check(cudaMemcpyAsync(sc_.step.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "upload step");
     if (w_.resident()) {
         exec_resident(slot_idx, nb);
@@ -481,7 +479,7 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
     if (k < 1 || k > seqs()) throw std::logic_error("CUDA backend: invalid slot count in forward_multi");
     for (int i = 0; i < k; ++i) {
         if (slots[i] < 0 || slots[i] >= seqs()) throw std::logic_error("CUDA backend: slot index out of range");
-        if (slots_[slots[i]].pending_nb != 0) throw std::logic_error("CUDA backend: forward without commit");
+        require_ready_slot(slots[i]);
         if (n[i] < 1 || n[i] > backend::BMAX) throw std::logic_error("CUDA backend: pass width outside 1..8");
     }
     size_t row = 0;

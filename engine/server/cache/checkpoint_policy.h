@@ -35,6 +35,15 @@ struct CheckpointThresholds {
 // With only one rate measured the other keeps its prior (kPriorStashS, kPriorPrefillTokS): a server whose RAM stash is
 // always refused never measures a stash, so its tail_min follows 6 * prefill_tok_s * 0.12 s, not the floor.
 // These thresholds gate checkpoints inside a prefill (fork, last message, hint, tail), not one at the end of a turn.
+// The floor for the checkpoint at the start of the last message, which ends the fixed head of a prompt. `reused` tokens
+// of the prompt were found in the cache; `after_fork` says they came from a fork checkpoint (a head), not from a live
+// conversation or a moving checkpoint. A prompt that reuses nothing, or only the head of another client, starts a
+// conversation as far as the cache knows: what its own head adds is worth the break-even of a fork. In the middle of a
+// conversation the checkpoint is speculative and needs more.
+inline size_t head_floor(const CheckpointThresholds& th, size_t reused, bool after_fork) {
+    return th.last_msg_floor(reused == 0 || after_fork);
+}
+
 class CheckpointPolicy {
 public:
     // Dimensionless break-even multiplier: 6x one stash (~3x stash+restore round trip).

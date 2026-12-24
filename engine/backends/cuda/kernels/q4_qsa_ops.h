@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "backends/cuda/kernels/attn.h"
+#include "backends/cuda/kernels/mrope.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/q4_idx_ring.h"
 
@@ -35,10 +36,12 @@ __device__ __forceinline__ float q4_blk_rms_inv(const float* x, int d, float eps
     return inv;
 }
 
-__device__ __forceinline__ void q4_rope_vec(float* s_x, const double* inv_freq, int rope_dims, int pos, float mscale) {
+// axes: the (t, h, w) of the position (M-RoPE, kernels/mrope.h), or null for pos on every pair
+__device__ __forceinline__ void q4_rope_vec(float* s_x, const double* inv_freq, int rope_dims, int pos, float mscale,
+                                            const int32_t* axes = nullptr) {
     const int half = rope_dims / 2;
     for (int i = threadIdx.x; i < half; i += blockDim.x) {
-        const double ang = static_cast<double>(pos) * inv_freq[i];
+        const double ang = static_cast<double>(mrope_pair_pos(i, axes, pos)) * inv_freq[i];
         const double c = cos(ang) * static_cast<double>(mscale);
         const double s = sin(ang) * static_cast<double>(mscale);
         const double x0 = static_cast<double>(s_x[i]);
@@ -62,6 +65,9 @@ struct QsaIdxUpdateArgs {
     float mscale;
     float eps;
     int ring_cap = 0;
+    // [nb][3]: the (t, h, w) of the first member of the block that token b completes (an image prompt), else null:
+    // the block rotates at its first cache index plus the delta of the step
+    const int32_t* pool_axes = nullptr;
 };
 
 // Sequential raw indexer key ring update + block pooling + RMSNorm + RoPE (1 warp-aligned block <= 256 threads).
@@ -89,7 +95,8 @@ static __global__ void k_qsa_idx_update(QsaIdxUpdateArgs a) {
             const float inv = q4_blk_rms_inv(s_x, a.idim, a.eps);
             if (active) s_x[tid] = s_x[tid] * inv * (a.k_norm ? a.k_norm[tid] : 1.0f);
             __syncthreads();
-            q4_rope_vec(s_x, a.inv_freq, a.rope_dims, b0, a.mscale);
+            q4_rope_vec(s_x, a.inv_freq, a.rope_dims, b0 + a.step->rope_delta, a.mscale,
+                        a.pool_axes ? a.pool_axes + 3 * b : nullptr);
             if (active) a.pool[static_cast<int64_t>(b0 / a.blk) * a.idim + tid] = s_x[tid];
             __syncthreads();
         }
@@ -106,6 +113,7 @@ struct QsaIdxQArgs {
     int rope_dims;
     float mscale;
     float eps;
+    const int32_t* axes = nullptr;  // [nb][3] (t, h, w) of every token of an image prompt; null: pos + delta
 };
 
 // RMSNorm + RoPE on indexer Q heads in-place. Grid: (idx_heads, nb), block = q4_qsa_idx_threads(idim).
@@ -121,7 +129,8 @@ static __global__ void k_qsa_idx_q_prep(QsaIdxQArgs a) {
     const float inv = q4_blk_rms_inv(s_x, a.idim, a.eps);
     if (active) s_x[tid] = s_x[tid] * inv * (a.q_norm ? a.q_norm[tid] : 1.0f);
     __syncthreads();
-    q4_rope_vec(s_x, a.inv_freq, a.rope_dims, a.step->pos + b, a.mscale);
+    q4_rope_vec(s_x, a.inv_freq, a.rope_dims, a.step->pos + b + a.step->rope_delta, a.mscale,
+                a.axes ? a.axes + 3 * b : nullptr);
     if (active) qh[tid] = s_x[tid];
 }
 

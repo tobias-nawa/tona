@@ -119,7 +119,7 @@ bool ik_enable_drafter(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_
 // faster prefill of the wide pass against the decode lost on the experts its buffers push to host RAM). Never above
 // 1,024: 2,048 gave 12 % less prefill at 17K and 2 % more at 58K, and costs 816 MiB (ABBA 2026-12-23).
 int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, bool has_drafter = false) {
-    const int forced = (int)env::integer("TONA_IK_PREFILL_CHUNK", 0);
+    const int forced = (int)env::integer("TONA_PREFILL_CHUNK", 0);
     if (forced) return std::clamp(forced, 128, kIkWidestPass);
     if (dev.has_watchdog && dev.total_vram <= (9ULL << 30)) return kIkMaxPass;
     // the placement each pass leaves, and what it costs in decode speed

@@ -8,7 +8,7 @@ come and go. **Estimate** and **unchecked** mark what is not measured.
 | Usage profile per model, global ranking, partial pinning from 70% of the expert bytes (`engine/core/experts/expert_tiers.h`, `budget.h`; `TONA_TIERS`, on by default) | built, measured (section 8) |
 | Pieces of 32 MB and the table `place[layer][expert]` (section 4) | not built |
 | Explicit cold reads with prediction lookahead (section 4) | not built; io_uring serves the PLE rows only (`engine/base/io/uring_pread.cpp`) |
-| RAM governor on the PC (section 5) | not built for the pinned tier; the state machine `engine/core/memory/ram_governor.h` exists with unit tests |
+| RAM governor on the PC (section 5) | built on HIP in whole layers (`mega_pin_tier.cpp`, `TONA_RAM_GOVERNOR`, on); pieces of 32 MB and the balloon test are not |
 | VRAM give-back (section 5a) | built behind `TONA_VRAM_GOVERNOR` (off); chunked slots behind `TONA_SLOTS_CHUNKED` (off) |
 | Soft tier, no idle memory (section 5b) | design only |
 
@@ -86,7 +86,7 @@ hit rate: 75 to 88%. **Bound:** at the 32 GB class (about 18 GB pinned) at most 
   plan depends on the pinned set and is not bit-exact in production mode (`docs/backends/README.md`): check tokens with `TONA_PLAN` fixed
   and with the default plan.
 
-## 5. Dynamic rebalancing under memory pressure (design, not built for the pinned tier)
+## 5. Dynamic rebalancing under memory pressure (built on HIP in whole layers, pieces are design)
 
 Free RAM changes by many GB within minutes. Shrink the warm tier when other programs need RAM, grow it back when free, without
 aborts, fault storms or oscillation. Existing: `backend::free_ram_bytes()` (smallest room of `MemAvailable` and every cgroup up to

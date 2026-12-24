@@ -4,8 +4,11 @@
 // placement, two image sizes. Row cosine and relative error stay far below the thresholds of the real tower because
 // both sides compute in F32; the gap is the order of summation. Needs the GPU, no model.
 #include <cmath>
+#include <cstdio>
 
 #include "backends/hip/vision/encoder_hip.h"
+#include "media/image/gpu/tower_memory.h"
+#include "media/image/sha256.h"
 #include "media/image/tests/vision_fixture.h"
 #include "testing/test_support.h"
 
@@ -54,11 +57,21 @@ int main() {
         for (const TowerPlacement where : {TowerPlacement::Resident, TowerPlacement::Streamed}) {
             HipEncoder enc(m, where);
             if (where == TowerPlacement::Resident) resident = enc.resident_bytes();
+            // Streamed: the buffers of the layer in flight come with the first image, so only the merger is held now
+            const int64_t planned = tower_vram(m, 1, where == TowerPlacement::Resident).weights;
+            if (where == TowerPlacement::Resident)
+                EXPECT(int64_t(enc.resident_bytes()) == planned);
+            else
+                EXPECT(int64_t(enc.resident_bytes()) < planned);
             EXPECT(enc.resident_bytes() > 0 && (where == TowerPlacement::Resident || enc.resident_bytes() < resident));
             for (const int side : {8, 32}) {
                 const Image img = gradient(side, side);
                 const Plan p = plan_of(side, side);
-                compare(enc.encode(img, p), encode_ref(m, img, p), m.dims().proj_dim);
+                const std::vector<float> rows = enc.encode(img, p);
+                // Bit-exactness record for refactors of the encoder: the same digest before and after
+                printf("rows sha256 %s side %d %s\n", sha256_hex(rows.data(), rows.size() * sizeof(float)).c_str(),
+                       side, where == TowerPlacement::Resident ? "resident" : "streamed");
+                compare(rows, encode_ref(m, img, p), m.dims().proj_dim);
             }
         }
     });
