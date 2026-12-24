@@ -15,6 +15,9 @@ namespace tona::qwen35moe {
 // The state of the DeltaNet kernels is head_dim x head_dim per value head; the kernels read it as 128 x 128
 inline constexpr uint64_t kDeltaNetStateDim = 128;
 
+// The KV planes hold this many cells more than the context: the prefill tiles read K and V in windows of 8 cells
+inline constexpr int64_t kPlaneSlackCells = 8;
+
 struct SlotFloats {
     uint64_t state = 0, win = 0;  // one copy of one layer; three copies are held
     uint64_t keep_qkv = 0, keep_alpha = 0, keep_beta = 0;

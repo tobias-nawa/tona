@@ -52,3 +52,22 @@ stays as asked, with the warning.
 - CPU use by other programs over 0.5 s: 10.0 % of all threads
 - Commit: `88f06451a` with the change
 - Quiet check after the starts: warning, other programs 6.2% of the CPU threads
+
+## Start terms (TONA_DIAG=1, 32 GB M1 Max, --ctx 262144)
+
+The log line of `auto_ctx.h` (`log_ctx_terms`), in bytes. The setup counts with these terms
+(`installer/core/setup/unified_second_chat.cpp`), at the usable bytes the start logged.
+
+| Start | Fixed | Per position | Held (slot 0) | Taken | Others in use | Usable | Context | Lone | Step |
+|---|---|---|---|---|---|---|---|---|---|
+| Ornith alone | 971,487,836 | 12,672 | - | 21,702,508,544 | 557,563,904 | 25,962,167,680 | 258,048 | - | - |
+| Ornith, two chats | 971,487,836 | 12,672 | 309,427,200 | 21,702,508,544 | 602,046,464 | 25,930,121,216 | 231,424 | 254,976 | 8,192 |
+| Bolt alone | 1,405,626,324 | 4,608 | - | 22,010,429,440 | 557,563,904 | - | 262,144 | - | - |
+| Bolt, two chats | 1,405,626,324 | 4,608 | 579,567,616 | 22,010,429,440 | - | - | 262,144 | - | 16,384 |
+
+- Working set 26,800,603,136 bytes; the memory other programs hold moved by 44 MB (3,500 positions of Ornith) between
+  the two Ornith starts, so the same plan gives different contexts on different days.
+- State of a further chat: Ornith `held - 8,192 * per_pos` = 205,618,176 bytes, which is the layout's 205,516,800 plus
+  8 slack cells of the planes (101,376); Bolt 541,818,880, equal to the layout without the drafter ring.
+- The setup at the same usable bytes gives 258,048, 231,424 (lone 254,976, step 8,192) and 262,144 (step 16,384),
+  the start's values.

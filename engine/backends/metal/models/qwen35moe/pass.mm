@@ -77,7 +77,7 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
 
 // Slack for the prefill tiles: attend_t reads K and V in windows of 8 cells (seq.mm)
 uint64_t Pass::kv_plane_bytes(int64_t cells) const {
-    const uint64_t nkv = (uint64_t)h_.n_head_kv * h_.head_dim, n = (uint64_t)cells + 8;
+    const uint64_t nkv = (uint64_t)h_.n_head_kv * h_.head_dim, n = (uint64_t)cells + tona::qwen35moe::kPlaneSlackCells;
     const uint64_t floats = kv8_ ? kv_q8_plane_floats(n, nkv) : kv_fp16_ ? (n * nkv + 1) / 2 : n * nkv;
     return floats * 4;
 }
