@@ -30,6 +30,7 @@ tona_unit_test(chunk_backup SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_chunk_b
 tona_unit_test(kv_place_core SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_place.cpp)
 tona_unit_test(slot_patch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_patch.cpp)
 tona_unit_test(cpu_cost SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_cost.cpp)
+tona_unit_test(prefill_tap SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_tap.cpp)
 tona_unit_test(load_meter SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_load_meter.cpp)
 tona_unit_test(outside_cap SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_outside_cap.cpp LIBS tona_model)
 tona_unit_test(kv_format_notice SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_format_notice.cpp LIBS tona_backend)

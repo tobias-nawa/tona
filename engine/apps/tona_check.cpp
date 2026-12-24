@@ -62,7 +62,7 @@ struct Options {
     int64_t prefill_seed = -1;  // < 0: no prefill run
     int64_t ref_steps = -1;     // < 0: every step against the CPU reference
     double flip_margin = -1;    // >= 0: a top-1 flip counts only where the reference's margin exceeds 2 * this (logits)
-    bool layers = false;        // --layers: each layer of the card against the oracle on the card's own input
+    bool layers = false, layers_prefill = false;  // --layers [prefill]: each layer of the card against the oracle
     bool noise = false, fault = false,
          forced = false;  // the oracle with int8 activation rounding against the exact one, no backend run
     std::string mtp = {}, dump = {}, golden = {};
@@ -108,7 +108,7 @@ Options parse(int argc, char** argv) {
         else if (a == "--flip-margin")
             o.flip_margin = std::stod(v);
         else if (a == "--layers")
-            o.layers = v != "0", o.fault = v == "fault";
+            o.layers = v != "0", o.fault = v == "fault", o.layers_prefill = v == "prefill";
         else if (a == "--noise")
             o.noise = v != "0", o.fault = v == "fault", o.forced = v == "forced";
         else if (!parse_mtp_option(o, a, v))
@@ -459,8 +459,8 @@ int run(int argc, char** argv) {
     tona::check::TraceFile trace_out;
     const size_t vocab = model.dims().vocab;  // the rows the server reads (not the padded rows of the tensors)
     int32_t next = -1;
-    if (o.layers)
-        return tona::check::run_layers(*be, ref, ids, {(size_t)o.n_gen, vocab, model.dims().n_layer, o.fault}) ? 0 : 1;
+    const tona::check::LayersRun lr{(size_t)o.n_gen, vocab, model.dims().n_layer, o.fault, o.layers_prefill};
+    if (o.layers) return tona::check::run_layers(*be, ref, ids, lr) ? 0 : 1;
     for (size_t i = 0; i < ids.size() + (size_t)o.n_gen; i++) {
         const int32_t token = i < ids.size() ? ids[i] : next;
         const float* lg = be->forward(&token, 1);

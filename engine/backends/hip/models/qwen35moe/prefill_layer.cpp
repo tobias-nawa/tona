@@ -16,6 +16,7 @@
 #include "backends/hip/kernels/prefill_res.h"
 #include "backends/hip/models/qwen35moe/prefill_step.h"
 #include "backends/hip/runtime/mega_extra.h"
+#include "backends/hip/runtime/mega_tap.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "models/qwen35moe/qwen35moe.h"
 
@@ -113,8 +114,9 @@ bool PrefillRun::Step<Qwen35MoePrefillTag>::attn_layer(const PfLayer& F, bool ta
          nullptr, nullptr, n,   pos0,     nh,   nkv,      hd,   0,  0,         INT_MAX, D.eps,   D.base},
         cut, st, {M.rope_.delta, axes});
     if (tail) return false;
-    const FattnPrefillArgs a{b.qn,     kv,     M.kv_row_, b.g, b.o16, pos0, n, nh, nkv, hd, 1.0f / std::sqrt((float)hd),
-                             cut.cold, cut.hot};
+    const FattnPrefillArgs a{
+        b.qn,     kv,     M.kv_row_, b.g, b.o16, pos0, n, nh, nkv, hd, 1.0f / std::sqrt((float)hd) * tap_attn_fault(),
+        cut.cold, cut.hot};
     if (!launch_fattn_prefill(a, st)) throw std::runtime_error("gpu::Mega: no prefill attention kernel for this shape");
     r_.gemmq_out(A.o, b.o16, nh * hd, B.y, d, n);
     return true;
@@ -136,6 +138,7 @@ void PrefillRun::Step<Qwen35MoePrefillTag>::body(uint32_t l, int j) {
     const bool last = l + 1 == M.h_.n_layer;
     // The last layer only adds: the output norm is the head's (head_input)
     r_.moe_res_norm(l, j, last ? nullptr : res.norm_attn[l + 1], last ? nullptr : B.mixed16);
+    if (M.tap_) M.tap_->prefill_layer((int)l, (int)M.h_.n_layer, pos0, n, B.R, st);
 }
 
 void PrefillRun::Step<Qwen35MoePrefillTag>::resume(uint32_t l) {
