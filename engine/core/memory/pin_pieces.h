@@ -45,18 +45,20 @@ public:
     };
 
     PinPieces() = default;
-    // `held`: which pieces are pinned now; `reserve`: R of the governor (pin_governor_reserve)
+    // `held`: which pieces are pinned now, and the bytes they hold are the budget the tier may grow back to, never
+    // beyond (the user's RAM limit decided it at the start); `reserve`: R of the governor (pin_governor_reserve)
     PinPieces(std::vector<PinPiece> pieces, std::vector<bool> held, int64_t reserve, bool have_profile)
         : pieces_(std::move(pieces)),
           held_(std::move(held)),
           cfg_(RamGovernorConfig::from_reserve(reserve)),
           gov_(cfg_),
-          have_profile_(have_profile) {}
+          have_profile_(have_profile),
+          budget_(held_bytes()) {}
 
     // One sample of the free RAM. The piece list the caller applies; it confirms each with gave() or took().
     Step step(RamSample s) {
         s.held = held_bytes();
-        s.budget = total_bytes();
+        s.budget = budget_;
         const int64_t delta = gov_.step(s);
         Step out;
         if (delta < 0) {
@@ -74,6 +76,7 @@ public:
             int64_t best = -1;
             for (size_t l = 0; l < pieces_.size(); l++) {
                 if (held_[l] || s.free - pieces_[l].bytes < cfg_.grow_floor) continue;
+                if (held_bytes() + pieces_[l].bytes > budget_) continue;
                 if (best < 0 || pieces_[l].use > pieces_[static_cast<size_t>(best)].use) best = static_cast<int64_t>(l);
             }
             out.take = best;
@@ -105,6 +108,7 @@ private:
     RamGovernorConfig cfg_;
     RamGovernor gov_;
     bool have_profile_ = false;
+    int64_t budget_ = 0;
 };
 
 }  // namespace tona::backend

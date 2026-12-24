@@ -65,6 +65,18 @@ void give_and_take() {
     EXPECT(tier.held(4) && !tier.held(5));
 }
 
+// The tier never grows past the bytes it held at the start: the user's RAM limit decided that budget
+void no_growth_past_the_start() {
+    std::vector<bool> half(8, false);
+    for (int i = 0; i < 4; i++) half[static_cast<size_t>(i)] = true;
+    PinPieces tier(layers(8, 500 * MB), half, 4 * GB, true);
+    for (int t = 0; t < 600; t++) {
+        const PinPieces::Step s = tier.step(at(t, 40 * GB));  // plenty of free RAM, all calm
+        EXPECT(s.take < 0 && s.give.empty());
+    }
+    EXPECT(tier.held_bytes() == 2 * GB);
+}
+
 // A balloon of 20 s every 90 s: the held bytes fall while it is up, come back after it, and the pieces are never
 // held twice
 void balloon() {
@@ -94,6 +106,7 @@ int main() {
     return tona::test::run("pin_pieces", [] {
         start_set();
         give_and_take();
+        no_growth_past_the_start();
         balloon();
     });
 }

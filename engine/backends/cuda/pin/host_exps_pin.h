@@ -14,6 +14,7 @@
 #include "backends/cuda/expert_seed.h"
 #include "backends/cuda/pin/host_exps_tier.h"
 #include "backends/cuda/weights.h"
+#include "core/experts/expert_tiers.h"
 #include "models/blocks.h"
 
 namespace tona::cuda {
@@ -58,7 +59,14 @@ PinSet choose_pins(uint32_t n_layer, MoeOf&& moe_of, const ExpertSeed& seed, siz
     set.pieces.resize(n_layer);
     for (uint32_t l = 0; l < n_layer; ++l)
         set.pieces[l] = {static_cast<int64_t>(layer_exps_bytes(moe_of(l))), seed.layer_use(l)};
+    // As on HIP (core/experts/expert_tiers.h): a part is pinned only with a profile to rank by, and when at least 70 %
+    // of the experts fit; otherwise all or none
+    int64_t all = 0;
+    for (const backend::PinPiece& p : set.pieces) all += p.bytes;
+    const bool part_ok =
+        seed.active() && backend::partial_pin_worthwhile(static_cast<int64_t>(budget), static_cast<size_t>(all));
     set.held = backend::pin_start_set(set.pieces, static_cast<int64_t>(budget));
+    if (static_cast<int64_t>(budget) < all && !part_ok) set.held.assign(n_layer, false);
     return set;
 }
 
