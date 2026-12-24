@@ -181,3 +181,22 @@ first block includes 0), and the blocks after 8K stay between +0.0025 and +0.005
 about +0.003 to +0.005 nats per token (0.7% to 1% of the mean NLL of 0.44 for code and 0.3% of 1.53 for prose) at every
 position up to 147K. Not covered: lengths above 147K (int8 does not reach them on this card), reasoning output, and a
 test that needs one exact detail from far back (needle test), which a mean over all tokens can hide.
+
+## Needle test with int4 at about 150K and at the longest length int4 gives (plan, 2026-12-24, before the runs)
+
+Question: does int4 lose a detail from far back that the mean NLL over all tokens hides? Expected: no more misses than the
+model has without a cache loss; the hard mode of `bench/needle` has decoys (old revisions, lookalike shelves), so misses are
+expected even at full precision. Tolerance: none claimed for a single text; a miss is only a finding if int8 answers the same
+question right.
+Order (the coordinator's): int4 alone first. All questions found: stop, no int8 run. Misses: int8 runs exactly those
+questions (same document, same server settings) and the pairs are listed (int4 miss and int8 hit = a loss of int4; both miss =
+the model's own error).
+Stage A, length 150,000 tokens (the fit of the first request, within 0.3%), text 0 of seed 0, `--hard`: 40 single needles, one
+block of 20, then `combine.py` (24 multi-fact questions on the same document: highest of 4, lowest of 4, three numbers at
+once, which of two is larger). Size: prefill of 150K tokens about 7 min (the NLL run took 7 min per format for 155K), 40
+singles about 10 s each (400 s), block of 20 up to 2 min, 24 combine questions about 10 s each (240 s), server start 1 min:
+about 22 min, stage limit 40 min. Stage B, the longest length int4 gives with the drafter (`--ctx 200000`; the server log says
+how many positions it holds, the length is then 0.97 times that): `combine.py` only (24 questions), about 11 min of prefill
+plus 4 min; no int8 equivalent exists above 155K on this card, so a miss there is read against Stage A.
+Stop: after each stage the card is released. Server: Inkling 2 Mini IQ3_S with the draft model, Lookback off, one sequence,
+`TONA_KV_FORMAT=int4`, binary a1f6fbd0 (clean build), port 8694.
