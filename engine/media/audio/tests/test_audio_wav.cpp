@@ -3,6 +3,7 @@
 // Unit tests for native in-process audio decoding (WAV, MP3, FLAC, OGG Vorbis, OGG Opus, platform M4A) and resampling.
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -280,10 +281,12 @@ void check_m4a(const std::filesystem::path& fixture_dir) {
     // The helper is tona.exe, started without PATH: where Windows has the AAC decoder and the build's tona.exe imports
     // no DLL beyond Windows (static release, or shared OpenSSL loaded late), the M4A decodes. Otherwise (N editions
     // without Media Foundation, a dev build with shared OpenSSL) the answer is UnsupportedFormat with its message.
+    // TONA_REQUIRE_M4A=1 makes it mandatory whatever the build: the proof run against the tona.exe of a release
+    const bool required = std::getenv("TONA_REQUIRE_M4A") != nullptr;
 #if defined(TONA_HELPER_NEEDS_NO_PATH)
-    const bool must_decode = !tona::audio::test::lacks_aac_decoder();
+    const bool must_decode = required || !tona::audio::test::lacks_aac_decoder();
 #else
-    const bool must_decode = false;
+    const bool must_decode = required;
 #endif
     if (must_decode) EXPECT(r_m4a.ok());
     if (r_m4a.ok()) {
