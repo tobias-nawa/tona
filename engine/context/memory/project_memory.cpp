@@ -8,6 +8,7 @@
 #include "context/client_compact.h"
 #include "context/memory/memory_gate.h"
 #include "context/memory/memory_marker.h"
+#include "context/memory/memory_thresholds.h"
 
 namespace tona::context {
 
@@ -24,14 +25,18 @@ std::string after_first_char(const std::string& s) {
 
 namespace {
 
-// Conversations kept in RAM, and projects announced since the start
+// Conversations kept in RAM, and projects announced since the start. Protective: at 256 each and a few hundred bytes
+// per record the tables stay under 1 MB; the oldest one is dropped past this.
 constexpr size_t kMaxConversations = 256;
 constexpr size_t kMaxSeenProjects = 256;
-// User messages of one request that are looked at for sentences to keep, newest first
+// User messages of one request that are looked at for sentences to keep, newest first: a long agent run holds tens of
+// user turns, and what is older was seen by an earlier request. The hashes of the scanned messages are cleared at 4096
+// (64 per request over 64 requests), so a conversation that long looks again at most once.
 constexpr size_t kScanMessages = 64;
-constexpr size_t kMaxScanned = 4096;
-// Bytes of the first and the newest user message that make up the query for matching notes
-constexpr size_t kQueryBytes = 2000;
+constexpr size_t kMaxScanned = kScanMessages * 64;
+// Bytes of the first and the newest user message that make up the query for matching notes: the size of a message that
+// still counts as typed (kMaxOwnChars) plus a third for scripts with two bytes per character
+constexpr size_t kQueryBytes = kMaxOwnChars + kMaxOwnChars / 3;
 
 std::string hex(uint64_t v) {
     static constexpr char kDigits[] = "0123456789abcdef";

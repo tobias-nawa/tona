@@ -21,4 +21,19 @@ inline constexpr size_t kEntryMinWords = 2;
 // Below this share of the probability on the six judge letters the model did not answer the question
 inline constexpr double kJudgeMinMass = 0.5;
 
+// Limits that tell a pasted text from something the user typed. Protective limits, not tuned: the repository holds no
+// pasted text of real users, the labeled sets (engine/context/tests/data) hold sentences of at most 109 characters
+// (test_memory_thresholds checks that all of them stay far below), and a wrong cut only loses a candidate, never stores
+// a wrong one. A message over kMaxOwnChars characters or kMaxOwnLines lines is a paste (a log, a diff, an article).
+inline constexpr size_t kMaxOwnChars = 1500;
+inline constexpr size_t kMaxOwnLines = 30;
+// A single line this long is minified code or a long log line; 2/5 of the message cap, so that a message of two such
+// lines is already over the cap
+inline constexpr size_t kMaxOwnLine = kMaxOwnChars * 2 / 5;
+// A paragraph of this many lines without a blank line is a list, a log or a table: a standing rule is one to three
+// lines, so eight is more than twice the longest
+inline constexpr size_t kMaxParagraphLines = 8;
+// A quoted span this long (with a space) is somebody's sentence, not a quoted name. Protective.
+inline constexpr size_t kQuoteSpan = 25;
+
 }  // namespace tona::context

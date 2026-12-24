@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include "context/memory/memory_filters.h"
+#include "context/memory/memory_gate.h"
 #include "context/memory/memory_overlap.h"
 #include "context/memory/memory_select.h"
 #include "context/memory/memory_thresholds.h"
@@ -218,11 +220,26 @@ SelectAtValue print_select(const Pairs& p) {
 
 }  // namespace
 
+// The limits that are not thresholds keep their values and leave room above the longest labeled message
+void check_limits(const std::string& dir) {
+    static_assert(kMemoryMaxTextBytes == 1600 && kMaxOwnLine == 600);
+    std::ifstream in(dir + "/memory_judge_sets.tsv");
+    CHECK(in.good());
+    size_t longest = 0;
+    for (std::string line; std::getline(in, line);) {
+        if (line.empty() || line[0] == '#') continue;
+        longest = std::max(longest, utf8_length(line.substr(line.rfind('\t') + 1)));
+    }
+    CHECK(longest > 0 && longest * 3 < kMemoryMaxTextChars && longest < kJudgeContextChars && longest < kMaxOwnLine);
+    CHECK(kMemoryMaxNoted == 100 && kMemoryMaxErased == 1000);
+}
+
 int main(int argc, char** argv) {
     CHECK(argc == 2);
     const Pairs pairs = read_pairs(argv[1]);
     CHECK(languages(pairs).size() >= 5 && pairs.size() >= 12);
     const Overlaps o = same_statement_overlaps(pairs);
+    check_limits(argv[1]);
     print_same_statement(o);
     print_forget(pairs, 'P', 'R');
     const ForgetAtValue forget = print_forget(pairs, 'K', 'L');
