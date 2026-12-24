@@ -44,6 +44,7 @@ import gguf_info
 import make_mini_model
 import mini_token_check
 
+KV_STEP_INIT = "8"
 RULES = {"hip": {"nll": 0.01}, "cuda": {"nll": 0.01}, "metal": {"nll": 0.01}}
 # Models whose prefill runs 8-bit float matrices (FP8) are checked with them off: the rounding of the FP8 rows is 3% of
 # the nll per token on the real Ministral and 3% on its mini, with a bias that the mini inflates (random weights); the
@@ -168,7 +169,15 @@ def run_one(spec: RunSpec):
         cmd += ["--prefill", str(PREFILL_SEED)]
     if spec.ref_steps is not None:
         cmd += ["--ref", str(spec.ref_steps)]
-    env = dict(os.environ, TONA_DETERMINISTIC="1", TONA_SEQS="2", **PREFILL_ENV.get(spec.model_id, {}))
+    # The KV grows in steps of a first size far above a mini prompt, so the growth would never run: a first step of 8
+    # cells makes the trunk and the MTP head grow several times in every pass of the check
+    env = dict(
+        os.environ,
+        TONA_DETERMINISTIC="1",
+        TONA_SEQS="2",
+        TONA_KV_STEP_INIT=KV_STEP_INIT,
+        **PREFILL_ENV.get(spec.model_id, {}),
+    )
     r = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
     text = r.stdout + r.stderr
     if r.returncode == 2:
