@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "core/memory/second_chat.h"
+#include "core/memory/second_chat_admit.h"
 #include "core/memory/unified_second_chat.h"
 #include "testing/test_support.h"
 
@@ -66,6 +67,43 @@ void test_unified_agents() {
            kUnifiedCtxGrain);
 }
 
+// A chat that starts now: free memory first, then slots given back inside the loss share, else turns
+void test_admit_now() {
+    constexpr int64_t kMb = 1000000;
+    SecondChatNow n;
+    n.free_bytes = 500 * kMb, n.slots = 100, n.min_slots = 8, n.slot_bytes = 68 * kMb;
+    n.state_bytes = 205 * kMb, n.cell_bytes = 12672;  // Ornith's state and cell
+    // enough free memory for the state and the first step of 16,384 cells (208 MB): together, nothing given back
+    SecondChatAdmit a = admit_second_chat(n, nullptr, 0.10, 16384);
+    EXPECT(a.chat.step == 16384 && a.slots_given == 0);
+    // 300 MB free: 413 MB needed, 113 MB short is 2 slots of 100 (2 %): together inside 10 %
+    n.free_bytes = 300 * kMb;
+    a = admit_second_chat(n, nullptr, 0.10, 16384);
+    EXPECT(a.chat.step == 16384 && a.slots_given == 2);
+    // nothing free: 413 MB is 7 slots (7 %), inside 10 %
+    n.free_bytes = 0;
+    a = admit_second_chat(n, nullptr, 0.10, 16384);
+    EXPECT(a.chat.step == 16384 && a.slots_given == 7);
+    // few slots: the same bytes are a larger share, the half step (8,192 cells, 309 MB, 5 slots of 40 = 12.5 %) still
+    // fails the 10 %, and the chats take turns
+    n.slots = 40;
+    a = admit_second_chat(n, nullptr, 0.10, 16384);
+    EXPECT(a.chat.step == 0 && a.slots_given == 0);
+    // the price replaces the share: misses cost little here, so the chat runs together
+    n.slots = 40;
+    a = admit_second_chat(n, [](int slots) { return 10.0 + (40 - slots) * 0.05; }, 0.10, 16384);
+    EXPECT(a.chat.together());
+    // the slots cannot go under the minimum: 410 MB short of 12 slots with min 8 and 10 slots is no fit
+    n.slots = 10, n.min_slots = 8;
+    EXPECT(admit_second_chat(n, nullptr, 0.50, 16384).chat.step == 0);
+    // a model without slots (Metal): free memory decides alone
+    SecondChatNow m;
+    m.free_bytes = 600 * kMb, m.state_bytes = 205 * kMb, m.cell_bytes = 12672;
+    EXPECT(admit_second_chat(m, nullptr, 0.10, 16384).chat.step == 16384);
+    m.free_bytes = 100 * kMb;
+    EXPECT(admit_second_chat(m, nullptr, 0.10, 16384).chat.step == 0);
+}
+
 int main() {
     return tona::test::run("second_chat", [] {
         test_ladder();
@@ -73,5 +111,6 @@ int main() {
         test_text_and_no_fit();
         test_unified_ladder();
         test_unified_agents();
+        test_admit_now();
     });
 }
