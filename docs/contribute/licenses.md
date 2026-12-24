@@ -91,6 +91,7 @@ Shipped in releases (with full license texts in `*-tona-LICENSES.txt` and `rocm-
 | clang-tidy | `tools/gates/requirements-tidy-macos.txt` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |
 | clang-format | hook `clang-format` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |
 | jsonschema, jsonschema-specifications, referencing, attrs, rpds-py | hook `offer` (jsonschema), `tools/tests/requirements.txt` (all five; the schema test of `tools/tests/test_gates_offer.py`) | MIT |
+| typing-extensions | `tools/tests/requirements.txt` (needed by referencing before Python 3.13) | PSF-2.0 |
 | astral-sh/ruff-pre-commit | `.pre-commit-config.yaml` | Apache-2.0 (the hook repository; ruff itself is MIT) |
 | shellcheck-py/shellcheck-py | `.pre-commit-config.yaml` | MIT (the wrapper; ShellCheck itself is GPL-3.0, run as a separate program) |
 | rhysd/actionlint | `.pre-commit-config.yaml` | MIT |
