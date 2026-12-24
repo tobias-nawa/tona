@@ -109,7 +109,8 @@ void Engine::admit_pending() {
 void Engine::loop() {
     while (true) {
         pump_pieces();
-        if (act_.empty() && parked_.empty() && prefills_.empty()) {
+        const bool idle = act_.empty() && parked_.empty() && prefills_.empty();
+        if (idle) {
             try {
                 if (!wait_for_work()) break;
             } catch (const std::exception& e) {
@@ -118,13 +119,17 @@ void Engine::loop() {
                 continue;
             }
         }
+        bool chat = true;
         try {
             mark_recal_busy();
             poll_pressure(false);
-            gen_.park_idle_if_requested(busy_slots()), serve_forgets(), serve_card_calls();
+            gen_.park_idle_if_requested(busy_slots()), serve_forgets();
+            chat = serve_card_calls();
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Idle housekeeping failed: %s\n", hms().c_str(), e.what());
         }
+        // A chat that arrived during the calls or after them waits for the next turn: the borrower gives back first
+        if (idle && !chat) continue;
         admit_pending();
         if (quitting()) break;
         if (!prefills_.empty()) {
