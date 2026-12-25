@@ -10,7 +10,7 @@ exclude: ^engine/third_party/
 
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10 # v0.17.6
+    rev: 580f4ecf88124e8226fb96231fe92f115d14b339 # v0.17.8
     hooks:
       - id: ruff-check
       - id: ruff-format
@@ -22,7 +22,7 @@ repos:
         stages: [manual]
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: 745eface02aef23e168a8afb6b5737818efbea95 # v0.11.0.1
+    rev: 8dc88d495a00d8777322d609d3bbeb32fe16bfda # v0.12.0.1
     hooks:
       - id: shellcheck
 
