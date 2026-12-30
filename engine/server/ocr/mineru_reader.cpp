@@ -35,6 +35,7 @@ public:
         return std::move(out.text);
     }
     void begin_page() override { model_->begin_page(); }
+    void begin_page(const std::atomic<bool>* cancel) override { model_->begin_page(cancel); }
     void begin_region(int calls_left) override { model_->begin_region(calls_left); }
     std::vector<std::string> read_many(const std::vector<Item>& items) override {
         std::vector<mineru::GenerateRequest> reqs;
