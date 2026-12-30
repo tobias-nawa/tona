@@ -221,11 +221,11 @@ void test_inkling_default_format_per_platform() {
     };
     // "auto" (the setup's default): the engine takes the context at which every expert fits (or the smallest offered
     // one) plus what kContextLossShare of decode speed pays for on top of the loss there, priced per layer and visit on
-    // the memory and link (vram_plan.h plan_exact_context), and never less than a smaller card gets Windows plans with
-    // 124 MiB of runtime memory (13 + 111), Linux with 169 MiB (kHipRuntimeBytes) and the fit's 104
+    // the memory and link (vram_plan.h plan_exact_context). Windows: 124 MiB runtime and 0 shortfall; Linux: 169 MiB
+    // (kHipRuntimeBytes) and three arena blocks (hip_plan_shortfall_bytes).
     constexpr bool win = tona::backend::kHipLateRuntimeBytes > 0;
-    const Want want[] = {{8, win ? 148851 : 148137, win ? 114452 : 114333, 262144},
-                         {12, win ? 205854 : 204105, win ? 142443 : 141708, 262144},
+    const Want want[] = {{8, win ? 149487 : 148137, win ? 114722 : 114333, 262144},
+                         {12, win ? 208496 : 204105, win ? 144207 : 141708, 262144},
                          {16, 262144, 262144, 262144},
                          {24, 262144, 262144, 262144},
                          {32, 262144, 262144, 262144}};

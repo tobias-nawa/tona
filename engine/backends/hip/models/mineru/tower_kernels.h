@@ -58,21 +58,25 @@ __device__ __forceinline__ void attn_stage(const StageArgs& a, _Float16* Ks, _Fl
     }
 }
 
+struct SoftmaxScores {
+    float8 s0, s1;
+    int valid;
+};
+
 // Online softmax of one tile for the 8 rows a lane holds: new row maximum over the 16 lanes of a half wave, the scores
 // of the tile as F16 probabilities in the wave's rows of the LDS, the running output scaled to the new maximum
 template <int HD>
-__device__ __forceinline__ void softmax_tile(const float8& s0, const float8& s1, int valid,
-                                             float8 (&o)[AttnGeo<HD>::STEPS], float (&m)[8], float (&lp)[8],
-                                             _Float16* Ps) {
+__device__ __forceinline__ void softmax_tile(const SoftmaxScores& sc, float8 (&o)[AttnGeo<HD>::STEPS], float (&m)[8],
+                                             float (&lp)[8], _Float16* Ps) {
     using G = AttnGeo<HD>;
     const int lane = threadIdx.x & 31, r16 = lane & 15, kh = (lane >> 4) * 8;
 #pragma unroll
     for (int e = 0; e < 8; e++) {
-        const float v0 = r16 < valid ? s0[e] : -INFINITY, v1 = 16 + r16 < valid ? s1[e] : -INFINITY;
+        const float v0 = r16 < sc.valid ? sc.s0[e] : -INFINITY, v1 = 16 + r16 < sc.valid ? sc.s1[e] : -INFINITY;
         float mt = fmaxf(v0, v1);
         for (int d = 8; d > 0; d >>= 1) mt = fmaxf(mt, __shfl_xor(mt, d));
         const float mn = fmaxf(m[e], mt), alpha = m[e] > -INFINITY ? __expf(m[e] - mn) : 0.0f;
-        const float p0 = r16 < valid ? __expf(v0 - mn) : 0.0f, p1 = 16 + r16 < valid ? __expf(v1 - mn) : 0.0f;
+        const float p0 = r16 < sc.valid ? __expf(v0 - mn) : 0.0f, p1 = 16 + r16 < sc.valid ? __expf(v1 - mn) : 0.0f;
         lp[e] = lp[e] * alpha + p0 + p1;
         m[e] = mn;
 #pragma unroll
@@ -152,7 +156,7 @@ __global__ __launch_bounds__(kAttnThreads) void k_vit_attention(const _Float16* 
             s0 = wmma_f16_w32(qa[k2], b0, s0);
             s1 = wmma_f16_w32(qa[k2], b1, s1);
         }
-        softmax_tile<HD>(s0, s1, valid, o, m, lp, Ps[w]);
+        softmax_tile<HD>({s0, s1, valid}, o, m, lp, Ps[w]);
         lds_sync();
 #pragma unroll
         for (int k2 = 0; k2 < kAttnKeys / 16; k2++) {

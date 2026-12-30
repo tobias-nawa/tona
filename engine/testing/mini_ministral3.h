@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include "gguf/quant.h"
+
 namespace tona::testing {
 
 struct BufOut {
@@ -58,7 +60,7 @@ inline std::vector<uint8_t> make_f32(size_t n, std::mt19937& rng, float mean, fl
 inline std::vector<uint8_t> make_kquant(size_t blocks, size_t block_bytes, float scale, std::mt19937& rng) {
     std::vector<uint8_t> out(blocks * block_bytes);
     for (auto& v : out) v = (uint8_t)rng();
-    const _Float16 h = (_Float16)scale;
+    const uint16_t h = tona::fp32_to_fp16(scale);
     for (size_t b = 0; b < blocks; b++) {
         uint8_t* blk = out.data() + b * block_bytes;
         if (block_bytes == 144)
@@ -77,10 +79,11 @@ inline std::vector<uint8_t> make_q8_0(size_t n, std::mt19937& rng, float sd) {
         float x[32], amax = 0.0f;
         for (int i = 0; i < 32; i++) x[i] = nd(rng), amax = std::max(amax, std::fabs(x[i]));
         const float d = amax / 127.0f;
-        const _Float16 dh = (_Float16)d;
+        const uint16_t dh = tona::fp32_to_fp16(d);
         uint8_t* dst = out.data() + b * 34;
         std::memcpy(dst, &dh, 2);
-        const float inv = (float)dh > 0.0f ? 1.0f / (float)dh : 0.0f;
+        const float df = tona::fp16_to_fp32(dh);
+        const float inv = df > 0.0f ? 1.0f / df : 0.0f;
         for (int i = 0; i < 32; i++) dst[2 + i] = (uint8_t)(int8_t)std::clamp((int)std::lround(x[i] * inv), -127, 127);
     }
     return out;

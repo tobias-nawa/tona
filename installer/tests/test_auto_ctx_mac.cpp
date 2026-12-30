@@ -140,7 +140,7 @@ void test_plan_counts_one_cache_and_names_the_step() {
     EXPECT(in::unified_second_chat_note(tiny).empty());
     tiny.ctx = 32768;
     const std::string mem_text = in::metal_memory_text(tiny);
-    EXPECT(!mem_text.contains("-"));
+    EXPECT(!mem_text.contains('-'));
 }
 
 }  // namespace
