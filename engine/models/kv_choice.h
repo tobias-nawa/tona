@@ -36,7 +36,11 @@ constexpr const char* platform_word(KvPlatform p) {
 
 // The word of a format in the setting (state_name is the capitalized one of the status text)
 constexpr const char* format_word(StateFormat f) {
-    return f == StateFormat::F16 ? "f16" : f == StateFormat::Int8 ? "int8" : f == StateFormat::Int4 ? "int4" : "k8v4";
+    return f == StateFormat::None   ? "none"
+           : f == StateFormat::F16  ? "f16"
+           : f == StateFormat::Int8 ? "int8"
+           : f == StateFormat::Int4 ? "int4"
+                                    : "k8v4";
 }
 
 constexpr uint32_t format_bit(StateFormat f) { return uint32_t{1} << static_cast<uint32_t>(f); }

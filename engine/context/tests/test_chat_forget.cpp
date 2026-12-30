@@ -84,6 +84,58 @@ void run_two_chats(bool keyed) {
     CHECK(json_files(tmp.dir) == 0);
 }
 
+// Regression test (P1-1): store_summary_parts() must preserve chat_tag on disk so delete-chat removes the file.
+void test_summary_preserves_chat_tag() {
+    Scratch tmp("summary-tag");
+    PersistConfig cfg;
+    cfg.dir = tmp.dir;
+    auto persist = std::make_shared<PersistStore>(cfg);
+    const std::string a = "tona-chat-sum-a", b = "tona-chat-sum-b";
+    {
+        SessionStore store(4, 20, 4 << 20, persist);
+        (void)store.observe(chat_with("sum_alpha.csv"), rough_tokens, scope_of(a, false));
+        (void)store.observe(chat_with("sum_beta.csv"), rough_tokens, scope_of(b, false));
+        const auto w = store.next_work();
+        CHECK(w.has_value());
+        SectionSummary sm;
+        sm.text = "Alpha summary text.";
+        sm.tokens = 5;
+        sm.model = true;
+        CHECK(store.store_summary_parts(w->session, w->key, std::move(sm), {}));
+        CHECK(json_files(tmp.dir) == 2);
+        CHECK(store.forget_chat(kTenant, chat_tag_of(a)) == 1);
+        CHECK(store.forget_chat(kTenant, chat_tag_of(b)) == 1);
+        CHECK(json_files(tmp.dir) == 0);
+    }
+}
+
+// Regression test (P1-2): locate_by_kept_run() must not attach one unscoped chat to another chat's session.
+void test_kept_run_rejects_other_chat_tag() {
+    SessionStore store(4, 20, 4 << 20);
+    const std::string shared_tail_1(120, 'x');
+    const std::string shared_tail_2(120, 'y');
+    const std::vector<Message> chat_a = {
+        {"system", "System.", "", {}},
+        {"user", "Start alpha task with secret_alpha_token.key.", "", {}},
+        {"assistant", "Decision: store alpha secret in secret_alpha_token.key.", "", {}},
+        {"user", "Step two " + shared_tail_1, "", {}},
+        {"assistant", "Output " + shared_tail_2, "", {}},
+        {"user", "Final confirmation.", "", {}},
+    };
+    const std::string long_summary(1100, 's');
+    const std::vector<Message> chat_b_resumed = {
+        {"system", "System.", "", {}},
+        {"user", long_summary, "", {}},
+        {"user", "Step two " + shared_tail_1, "", {}},
+        {"assistant", "Output " + shared_tail_2, "", {}},
+        {"user", "Final confirmation.", "", {}},
+    };
+    const Snapshot a = store.observe(chat_a, rough_tokens, scope_of("tona-chat-a", false));
+    const Snapshot b = store.observe(chat_b_resumed, rough_tokens, scope_of("tona-chat-b", false));
+    CHECK(b.id != a.id);
+    CHECK(!b.ledger.render().contains("secret_alpha_token.key"));
+}
+
 NewEntry note(MemoryKind k, const std::string& text, const std::string& chat, bool kept) {
     NewEntry e;
     e.kind = k;
@@ -153,6 +205,8 @@ void test_project_memory() {
 int main() {
     run_two_chats(true);
     run_two_chats(false);
+    test_summary_preserves_chat_tag();
+    test_kept_run_rejects_other_chat_tag();
     test_project_memory();
     std::puts("chat forget tests passed");
     return 0;

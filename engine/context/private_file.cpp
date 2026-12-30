@@ -3,6 +3,8 @@
 #include "context/private_file.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -50,34 +52,46 @@ bool write_and_sync_posix(int fd, const std::string& payload) {
 }
 #endif
 
-bool write_tmp_file(const fs::path& tmp, const std::string& payload) {
 #ifdef _WIN32
-    DeleteFileW(tmp.c_str());
-    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    bool ok = write_all_win32(h, payload);
-    if (!CloseHandle(h)) ok = false;
-    if (!ok) DeleteFileW(tmp.c_str());
-    return ok;
+bool write_unique_tmp(const fs::path& target, const std::string& payload, fs::path& tmp) {
+    static std::atomic<uint64_t> seq{0};
+    const std::string base = target.string() + ".tmp." + std::to_string(GetCurrentProcessId()) + ".";
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        tmp = base + std::to_string(seq.fetch_add(1, std::memory_order_relaxed));
+        HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (h == INVALID_HANDLE_VALUE) {
+            if (GetLastError() == ERROR_FILE_EXISTS) continue;
+            return false;
+        }
+        bool ok = write_all_win32(h, payload);
+        if (!CloseHandle(h)) ok = false;
+        if (!ok) DeleteFileW(tmp.c_str());
+        return ok;
+    }
+    return false;
+}
 #else
-    (void)::unlink(tmp.c_str());
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, static_cast<mode_t>(0600));
+bool write_unique_tmp(const fs::path& target, const std::string& payload, fs::path& tmp) {
+    std::string tmpl = target.string() + ".tmp.XXXXXX";
+    const int fd = ::mkstemp(tmpl.data());
     if (fd < 0) return false;
+    tmp = tmpl;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+    (void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
     (void)::fchmod(fd, static_cast<mode_t>(0600));
     bool ok = write_and_sync_posix(fd, payload);
     if (::close(fd) != 0) ok = false;
     if (!ok) (void)::unlink(tmp.c_str());
     return ok;
-#endif
 }
+#endif
 
 }  // namespace
 
 bool write_private_atomic(const fs::path& target, const std::string& payload) {
-    const fs::path tmp = target.string() + ".tmp";
-    if (!write_tmp_file(tmp, payload)) return false;
+    fs::path tmp;
+    if (!write_unique_tmp(target, payload, tmp)) return false;
     std::error_code ec;
     fs::rename(tmp, target, ec);
 #ifdef _WIN32
@@ -88,7 +102,8 @@ bool write_private_atomic(const fs::path& target, const std::string& payload) {
     }
 #endif
     if (ec) {
-        fs::remove(tmp, ec);
+        std::error_code rm_ec;
+        fs::remove(tmp, rm_ec);
         return false;
     }
     return true;

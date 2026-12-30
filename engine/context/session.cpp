@@ -99,8 +99,9 @@ bool SessionStore::extend(Session& s, const std::vector<Message>& msgs, const st
 // do: PersistStore stores summaries and ledger items only.
 void SessionStore::save_if_changed(Session& s) {
     if (!persist_ || !persist_->active() || s.fingerprint == 0 || s.ledger.items().empty()) return;
-    const uint64_t stamp = hash64(std::to_string(s.ledger.items().size()) + ":" +
-                                  std::to_string(s.ledger.active_count()) + ":" + std::to_string(s.summaries.size()));
+    const uint64_t stamp =
+        hash64(std::to_string(s.ledger.mutations()) + ":" + std::to_string(s.ledger.items().size()) + ":" +
+               std::to_string(s.ledger.active_count()) + ":" + std::to_string(s.summaries.size()));
     if (stamp == s.saved_stamp) return;
     s.updated_epoch_s = session_epoch_now_s();
     if (persist_->save(s.fingerprint, s.summaries, s.ledger, s.updated_epoch_s, s.tenant_hash, s.chat_tag)) {
@@ -347,7 +348,7 @@ bool SessionStore::store_summary_parts(uint64_t id, uint64_t key, SectionSummary
     add_summary_words(s, key);
     s.updated_epoch_s = session_epoch_now_s();
     if (persist_ && persist_->active() && s.fingerprint != 0) {
-        (void)persist_->save(s.fingerprint, s.summaries, s.ledger, s.updated_epoch_s, s.tenant_hash);
+        (void)persist_->save(s.fingerprint, s.summaries, s.ledger, s.updated_epoch_s, s.tenant_hash, s.chat_tag);
     }
     return true;
 }

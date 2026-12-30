@@ -50,6 +50,7 @@ bool Ledger::forget_by_id(const std::string& id, const std::string& reason) {
     item->status = LedgerStatus::Resolved;
     item->pinned = false;
     item->reason = "forgotten by user";
+    ++mutations_;
     return true;
 }
 

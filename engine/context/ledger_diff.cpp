@@ -7,6 +7,7 @@
 #include <unordered_set>
 
 #include "base/json_safe.h"
+#include "context/json_get.h"
 #include "context/ledger.h"
 #include "context/secrets.h"
 
@@ -196,15 +197,15 @@ void Ledger::apply_json_adds(const json& doc, int section_id, const std::string&
         if (taken >= kMaxModelAdds) break;
         if (!entry.is_object()) continue;
         LedgerKind kind = LedgerKind::Fact;
-        if (!parse_ledger_kind(entry.value("kind", ""), kind)) continue;
-        const std::string raw_text = entry.value("text", "");
+        if (!parse_ledger_kind(json_str(entry, "kind"), kind)) continue;
+        const std::string raw_text = json_str(entry, "text");
         if (looks_like_monologue(raw_text) || is_routine_model_worklog(raw_text)) continue;
         AddSpec spec;
         spec.kind = kind;
-        spec.subject = entry.value("subject", "");
+        spec.subject = json_str(entry, "subject");
         spec.text = clip_word_boundary(raw_text, kMaxModelTextChars);
         spec.anchors = read_string_array(entry, "anchors");
-        spec.scope = entry.value("scope", "");
+        spec.scope = json_str(entry, "scope");
         if (spec.scope.empty()) spec.scope = scope;
         spec.section_id = section_id;
         spec.model_added = true;
@@ -219,22 +220,22 @@ void Ledger::apply_json_supersedes(const json& doc, int section_id, const std::s
     if (!doc.contains("supersede") || !doc["supersede"].is_array()) return;
     for (const auto& entry : doc["supersede"]) {
         if (!entry.is_object()) continue;
-        const std::string old_id = trim(entry.value("id", ""));
+        const std::string old_id = trim(json_str(entry, "id"));
         if (old_id.empty()) continue;
-        const std::string reason = entry.value("reason", "");
-        const std::string new_text = trim(entry.value("new_text", ""));
+        const std::string reason = json_str(entry, "reason");
+        const std::string new_text = trim(json_str(entry, "new_text"));
         if (!new_text.empty()) {
             const LedgerItem* old = find(old_id);
             AddSpec spec;
             spec.kind = old ? old->kind : LedgerKind::Decision;
-            spec.subject = entry.value("subject", "");
+            spec.subject = json_str(entry, "subject");
             spec.text = new_text;
             spec.anchors = read_string_array(entry, "anchors");
             spec.scope = scope;
             spec.section_id = section_id;
             if (!supersede_with_new(old_id, spec, reason).empty()) out.superseded++;
         } else {
-            const std::string by_id = trim(entry.value("by", ""));
+            const std::string by_id = trim(json_str(entry, "by"));
             if (supersede_by_id(old_id, by_id, reason, section_id)) out.superseded++;
         }
     }
@@ -245,12 +246,12 @@ void Ledger::apply_json_resolves(const json& doc, int section_id, std::string_vi
     const std::string section_low = to_lower(section_text);
     for (const auto& entry : doc["resolve"]) {
         if (!entry.is_object()) continue;
-        const std::string id = trim(entry.value("id", ""));
+        const std::string id = trim(json_str(entry, "id"));
         if (id.empty()) continue;
         const LedgerItem* target = find(id);
         if (!target || target->status != LedgerStatus::Active || target->pinned) continue;
         if (!has_resolve_evidence(*target, section_low)) continue;
-        if (resolve_by_id(id, entry.value("note", ""), section_id)) out.resolved++;
+        if (resolve_by_id(id, json_str(entry, "note"), section_id)) out.resolved++;
     }
 }
 
@@ -336,24 +337,24 @@ namespace {
 bool parse_ledger_item(const json& e, LedgerItem& item) {
     if (!e.is_object()) return false;
     LedgerKind kind = LedgerKind::Fact;
-    if (!parse_ledger_kind(e.value("kind", ""), kind)) return false;
-    item.id = e.value("id", "");
+    if (!parse_ledger_kind(json_str(e, "kind"), kind)) return false;
+    item.id = json_str(e, "id");
     if (item.id.empty()) return false;
     item.kind = kind;
-    item.subject = e.value("subject", "");
-    item.text = e.value("text", "");
+    item.subject = json_str(e, "subject");
+    item.text = json_str(e, "text");
     item.anchors = read_string_array(e, "anchors");
-    item.scope = e.value("scope", "");
-    const std::string st = e.value("status", "active");
+    item.scope = json_str(e, "scope");
+    const std::string st = json_str(e, "status", "active");
     item.status = st == "superseded" ? LedgerStatus::Superseded
                   : st == "resolved" ? LedgerStatus::Resolved
                                      : LedgerStatus::Active;
-    item.section_id = e.value("section_id", 0);
-    item.t_invalid = e.value("t_invalid", 0);
-    item.superseded_by = e.value("superseded_by", "");
-    item.reason = e.value("reason", "");
-    item.pinned = e.value("pinned", false);
-    item.model_added = e.value("model_added", false);
+    item.section_id = json_int<int>(e, "section_id", 0);
+    item.t_invalid = json_int<int>(e, "t_invalid", 0);
+    item.superseded_by = json_str(e, "superseded_by");
+    item.reason = json_str(e, "reason");
+    item.pinned = json_bool(e, "pinned", false);
+    item.model_added = json_bool(e, "model_added", false);
     return true;
 }
 

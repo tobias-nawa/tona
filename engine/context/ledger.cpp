@@ -208,10 +208,22 @@ std::string Ledger::add_or_update(const AddSpec& spec) {
     if (is_stale_resurrection(items_, text, item_anchors, spec.section_id)) return "";
 
     if (const auto [dup, overlap] = find_duplicate_item(items_, spec.kind, scope, text); dup) {
-        if (overlap == TextOverlap::SecondCoversFirst) dup->text = text;  // the longer text is kept
-        if (spec.pinned) dup->pinned = true;
-        if (!spec.model_added) dup->model_added = false;
+        bool changed = false;
+        if (overlap == TextOverlap::SecondCoversFirst) {
+            dup->text = text;  // the longer text is kept
+            changed = true;
+        }
+        if (spec.pinned && !dup->pinned) {
+            dup->pinned = true;
+            changed = true;
+        }
+        if (!spec.model_added && dup->model_added) {
+            dup->model_added = false;
+            changed = true;
+        }
+        const size_t before = dup->anchors.size();
         append_unique_anchors(dup->anchors, item_anchors);
+        if (changed || dup->anchors.size() != before) ++mutations_;
         return dup->id;
     }
 
@@ -232,6 +244,7 @@ std::string Ledger::add_or_update(const AddSpec& spec) {
     item.pinned = spec.pinned;
     item.model_added = spec.model_added;
     items_.push_back(std::move(item));
+    ++mutations_;
     return id;
 }
 
@@ -243,6 +256,7 @@ bool Ledger::supersede_by_id(const std::string& old_id, const std::string& by_id
     old->t_invalid = section_id;
     old->superseded_by = by_id;
     old->reason = clip(trim(reason), 120);
+    ++mutations_;
     return true;
 }
 
@@ -271,6 +285,7 @@ int Ledger::supersede_by_anchor(const std::string& old_anchor, const std::string
         item.reason = clip(trim(reason), 120);
         count++;
     }
+    if (count > 0) ++mutations_;
     return count;
 }
 
@@ -289,6 +304,7 @@ int Ledger::supersede_by_subject(LedgerKind kind, const std::string& scope, cons
         item.reason = clip(trim(reason), 120);
         count++;
     }
+    if (count > 0) ++mutations_;
     return count;
 }
 
@@ -298,6 +314,7 @@ bool Ledger::resolve_by_id(const std::string& id, const std::string& note, int s
     item->status = LedgerStatus::Resolved;
     item->t_invalid = section_id;
     item->reason = clip(trim(note), 120);
+    ++mutations_;
     return true;
 }
 
@@ -310,6 +327,7 @@ int Ledger::resolve_by_anchor(const std::string& anchor, const std::string& note
         item.reason = clip(trim(note), 120);
         count++;
     }
+    if (count > 0) ++mutations_;
     return count;
 }
 
@@ -327,6 +345,7 @@ bool Ledger::reparent_by_anchor(const std::string& anchor, const std::string& ne
         }
         moved = true;
     }
+    if (moved) ++mutations_;
     return moved;
 }
 
@@ -349,7 +368,10 @@ bool Ledger::set_pinned(const std::string& id, bool pinned) {
     LedgerItem* item = find_mut(id);
     if (!item) return false;
     if (pinned && item->status != LedgerStatus::Active) return false;
-    item->pinned = pinned;
+    if (item->pinned != pinned) {
+        item->pinned = pinned;
+        ++mutations_;
+    }
     return true;
 }
 

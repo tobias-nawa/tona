@@ -43,13 +43,15 @@ public:
 
     // The page starts on the card when it is free: the parts are built here, so the group size is known before the
     // first read (max_seqs() only reports it)
-    void begin_page() override {
+    void begin_page() override { begin_page(nullptr); }
+    void begin_page(const std::atomic<bool>* cancel) override {
         on_cpu_ = false, batch_on_card_ = false, gpu_failed_ = false;
         if (page_cpu_ms_ > 0 && page_card_ms_ == 0) last_cpu_page_ms_ = page_cpu_ms_;  // a page read wholly on the CPU
         page_cpu_ms_ = page_card_ms_ = 0;
         region_card_ms_ = region_cpu_ms_ = card_ms_ = cpu_ms_ = 0;
         first_region_ = first_encode_ = true;
-        wait_for_load();
+        wait_for_load(cancel);
+        if (on_cpu_) return;
         on_card(nullptr, [](GpuParts&, CardCtx&) { return true; });
     }
 
@@ -238,15 +240,22 @@ private:
     void drop_parts() { parts_ = {}, built_seqs_ = 0; }
     // A chat model is loading and takes the memory: the page waits for the end of the load, as a chat request does,
     // unless the CPU is certain to be sooner (the load needs longer than the last page read wholly on the CPU took;
-    // both measured). Nothing known: wait. The page then starts on the card.
-    void wait_for_load() {
+    // both measured). Nothing known: wait up to a bounded limit. The page then starts on the card.
+    static constexpr int64_t kMaxLoadWaitMs = 30000;
+    void wait_for_load(const std::atomic<bool>* cancel) {
         const HostLoad load = host_->load_state();
         if (!load.loading) return;
         if (load.remaining_ms >= 0 && last_cpu_page_ms_ > 0 && load.remaining_ms > last_cpu_page_ms_) {
             on_cpu_ = true;  // begin_region asks for the card again before each group
             return;
         }
-        while (!host_->wait_loaded(std::chrono::milliseconds(250))) {
+        const auto deadline = Clock::now() + std::chrono::milliseconds(kMaxLoadWaitMs);
+        while (host_->load_state().loading) {
+            if ((cancel && cancel->load(std::memory_order_acquire)) || Clock::now() >= deadline) {
+                on_cpu_ = true;
+                return;
+            }
+            if (host_->wait_loaded(std::chrono::milliseconds(250))) return;
         }
     }
 

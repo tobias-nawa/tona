@@ -195,6 +195,7 @@ void Ledger::enforce_budget(size_t max_chars) {
         if (--left[g] == 0) total -= render_title(kRenderGroups[g].second).size();
         items_[v].status = LedgerStatus::Resolved;
         items_[v].reason = "evicted for ledger budget";
+        ++mutations_;
     }
 }
 

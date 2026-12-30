@@ -151,6 +151,7 @@ public:
     std::unordered_set<int> superseded_sections() const;
 
     const std::vector<LedgerItem>& items() const { return items_; }
+    uint64_t mutations() const { return mutations_; }
     size_t active_count() const;
     bool empty() const { return active_count() == 0; }
     const LedgerItem* find(const std::string& id) const;
@@ -172,6 +173,7 @@ private:
 
     std::vector<LedgerItem> items_;
     std::unordered_map<int, int> counters_;
+    uint64_t mutations_ = 0;                     // bumped on every change for save_if_changed()
     uint64_t salt_ = 0;                          // per ledger, set at the first forget
     std::unordered_set<std::string> forgotten_;  // salted hashes of forgotten texts
 };

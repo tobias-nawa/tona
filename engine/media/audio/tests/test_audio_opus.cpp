@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include "media/audio/alac_decode.h"
+#include "media/audio/container_decode.h"
 #include "media/audio/native_decode.h"
 #include "media/audio/opus_decode.h"
 #include "media/audio/wav.h"
@@ -359,6 +361,45 @@ void test_malformed_and_dos_inputs() {
     EXPECT(!r_giant.ok() && r_giant.error.kind == AudioErrorKind::InvalidInput);
 }
 
+void test_aiff_and_alac_and_webm_bounds() {
+    // AIFF SSND chunk declaring 0xFFFFFFFF bytes must stop after the tail instead of wrapping on 32-bit targets.
+    std::string aiff_big(
+        "FORM\x00\x00\x00\x10"
+        "AIFF"
+        "SSND\xff\xff\xff\xff"
+        "\x00\x00\x00\x00\x00\x00\x00\x00",
+        28);
+    EXPECT(!decode_aiff_caf_pcm16k(aiff_big, kMaxDecodedSamples).ok());
+
+    // WebM known-size Cluster whose child block spills past the Cluster end into a trailing element must not overrun.
+    std::string webm;
+    webm.append("\x1a\x45\xdf\xa3\x84\x42\x82\x84webm", 12);              // EBML header with DocType=webm
+    webm.append("\x18\x53\x80\x67\x01\xff\xff\xff\xff\xff\xff\xff", 12);  // unknown-size Segment
+    webm.append("\x16\x54\xae\x6b\x80", 5);                               // empty Tracks
+    webm.append("\x1f\x43\xb6\x75\x84\xa3\x90", 7);  // Cluster (size 4) + SimpleBlock (size 16 > 4)
+    webm.append(20, '\x00');
+    EXPECT(!decode_webm_pcm16k(webm, kMaxDecodedSamples).ok());
+
+    // 32-bit ALAC cookie + crafted compressed packet must not trigger signed overflow UB in lpc_predict.
+    std::string cookie(24, '\x00');
+    cookie[3] = 8;   // frame_length = 8
+    cookie[5] = 32;  // bit_depth = 32
+    cookie[6] = 40;  // pb
+    cookie[7] = 10;  // mb
+    cookie[8] = 14;  // kb
+    cookie[9] = 1;   // mono
+    cookie[22] = 0xac;
+    cookie[23] = 0x44;  // 44100 Hz
+    std::string pkt(32, '\xff');
+    pkt[0] = 0x00;  // SCE tag + zero header
+    std::vector<int32_t> pcm;
+    size_t frames = 0;
+    AlacConfig cfg;
+    EXPECT(parse_alac_cookie(cookie, cfg));
+    AlacDecoder dec(cfg);
+    (void)dec.decode_packet(pkt, pcm, frames);
+}
+
 }  // namespace
 
 int main() {
@@ -368,5 +409,6 @@ int main() {
         test_output_gain_and_granule_trimming();
         test_multipage_continuation_and_interleaved_serials();
         test_malformed_and_dos_inputs();
+        test_aiff_and_alac_and_webm_bounds();
     });
 }

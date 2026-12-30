@@ -14,6 +14,7 @@
 
 #include "base/project_key.h"
 #include "base/sha256.h"
+#include "context/json_get.h"
 #include "context/memory/memory_filters.h"
 #include "context/memory/memory_overlap.h"
 #include "context/memory/memory_store_io.h"
@@ -454,7 +455,7 @@ bool MemoryStore::default_enabled(uint64_t tenant) const {
     if (in) {
         const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         const json doc = json::parse(raw, nullptr, false);
-        on = doc.is_object() && doc.value("tenant_hash", "") == hex16(tenant) && doc.value("enabled", false);
+        on = doc.is_object() && json_str(doc, "tenant_hash") == hex16(tenant) && json_bool(doc, "enabled", false);
     }
     return defaults_[tenant] = on;
 }
