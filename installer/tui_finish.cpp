@@ -58,8 +58,8 @@ void Wizard::build_finish() {
                            std::string(where) + "; tona uninstall removes it", s().desktop_launcher,
                            FinishKind::Launcher});
         if (phone_login_offered(target_))
-            finish_.push_back({"Start the phone app helper at every login",
-                               "tona-agent, for the phone app; tona uninstall removes it", s().phone_login,
+            finish_.push_back({"Start the background helper at every login",
+                               "schedules, reminders, and phone app; tona uninstall removes it", s().phone_login,
                                FinishKind::Phone});
         finish_.push_back({"Check for updates once a day",
                            "only checks and tells you; nothing installs without your ok", s().update_checks,

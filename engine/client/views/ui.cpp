@@ -163,13 +163,17 @@ bool nothing_installed(const UiState& s) {
                         [](const install::ModelInfo& m) { return m.kind == "model" && m.present; });
 }
 
-std::vector<SettingsRow> settings_rows(const SettingsForm& f) {
+bool is_hip_backend(const std::string& backend) { return backend == "hip" || backend == "hip-gfx1200"; }
+
+std::vector<SettingsRow> settings_rows(const SettingsForm& f, bool show_clock_hold) {
     std::vector<SettingsRow> rows = {SettingsRow::RoomWork, SettingsRow::RoomBalanced, SettingsRow::RoomTona,
                                      SettingsRow::Close,    SettingsRow::OnlyKey,      SettingsRow::Advanced};
-    if (f.advanced)
+    if (f.advanced) {
         for (SettingsRow r : {SettingsRow::Memory, SettingsRow::Graphics, SettingsRow::Context, SettingsRow::Thinking,
-                              SettingsRow::SavedChats, SettingsRow::Port, SettingsRow::KeepAwake})
+                              SettingsRow::SavedChats, SettingsRow::Port})
             rows.push_back(r);
+        if (show_clock_hold) rows.push_back(SettingsRow::KeepAwake);
+    }
     return rows;
 }
 
@@ -199,7 +203,7 @@ std::string settings_key(SettingsRow row) {
 }
 
 SettingsRow settings_focus(const UiState& s) {
-    const std::vector<SettingsRow> rows = settings_rows(s.settings);
+    const std::vector<SettingsRow> rows = settings_rows(s.settings, is_hip_backend(s.config.s.backend));
     return rows[std::min(s.settings.row, rows.size() - 1)];
 }
 

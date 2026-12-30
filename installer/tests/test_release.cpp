@@ -410,7 +410,7 @@ void test_plan_order_and_paths(const fs::path& dir) {
             if (step.title.contains("service")) return step;
         return in::Step{};
     };
-    EXPECT(!s.service && unit_step(s).title == "Install the background service");
+    EXPECT(!s.service && unit_step(s).title == "Install the background service (does not start at login)");
     EXPECT(!unit_step(s).cmd.contains("enable"));
     in::Settings on = s;
     on.service = true;

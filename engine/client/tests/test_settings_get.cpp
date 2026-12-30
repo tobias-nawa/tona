@@ -212,6 +212,16 @@ void test_save_settings_creates_missing_api_key() {
     EXPECT(save_settings(rel, on).empty());
     EXPECT(load_local_api_key(rel) == key);
 
+    // Refuses `tona config set api_key off` while network access (TONA_NETWORK=1) is enabled
+    tona::install::Settings lan = on;
+    lan.network = true;
+    EXPECT(save_settings(rel, lan).empty());
+    out.str(""), err.str("");
+    EXPECT(run_command({"config", "set", "api_key", "off"}, rel, svc, io) != kExitOk);
+    EXPECT(err.str().contains("network") && !out.str().contains("api_key=off"));
+    EXPECT(load_settings(rel).api_key);
+    EXPECT(save_settings(rel, on).empty());
+
     // Key creation error is propagated without writing TONA_API_KEY_FILE to tona.conf
     EXPECT(save_settings(rel, off).empty());
     fs::remove(key_path);

@@ -8,8 +8,8 @@ Last four things
 ▸ [ ] Add the desktop launcher for the Tona app
       ~/.local/share/applications/tona.desktop; tona uninstall removes it
 
-  [x] Start the phone app helper at every login
-      tona-agent, for the phone app; tona uninstall removes it
+  [x] Start the background helper at every login
+      schedules, reminders, and phone app; tona uninstall removes it
 
   [x] Check for updates once a day
       only checks and tells you; nothing installs without your ok

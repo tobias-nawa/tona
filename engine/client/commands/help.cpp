@@ -95,7 +95,7 @@ Example: tona use coder-iq1_m
 Reads and writes the settings (tona config list shows the keys). Agents and context restart the server.
   --yes          cut running conversations on a restart without asking
   --no-restart   only save the value
-Example: tona config set agents 2
+Example: tona config set agents automatic
 )"},
     {"doctor", R"(usage: tona doctor [--answers] [--json]
 Checks the machine, the install and the last start; one line each with the fix. Exit code 5 when one is not ok.
