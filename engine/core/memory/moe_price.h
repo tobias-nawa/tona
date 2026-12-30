@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <vector>
 
 #include "core/memory/cache_rule.h"
 #include "models/inkling/host_read_price.h"
@@ -25,11 +24,12 @@ using ::tona::MissPoint;
 // segment goes on (never above 1)
 inline double miss_rate(const MissCurve& curve, int slots, int n_expert) {
     if (slots >= n_expert || curve.empty()) return 0.0;
-    std::vector<MissPoint> knots = curve;
-    knots.push_back({n_expert, 0.0});
+    const auto point = [&](size_t idx) -> MissPoint {
+        return idx < curve.size() ? curve[idx] : MissPoint{n_expert, 0.0};
+    };
     size_t i = 0;
-    while (i + 2 < knots.size() && slots > knots[i + 1].slots) i++;
-    const MissPoint &lo = knots[i], &hi = knots[i + 1];
+    while (i + 1 < curve.size() && slots > point(i + 1).slots) i++;
+    const MissPoint lo = point(i), hi = point(i + 1);
     const double at = lo.rate + (hi.rate - lo.rate) * (slots - lo.slots) / std::max(1, hi.slots - lo.slots);
     return std::clamp(at, 0.0, 1.0);
 }
@@ -47,12 +47,12 @@ struct StepShape {
 
 // The price of a step: all picks served by the card, plus the missing ones over the link; and a cell past the head. A
 // link that was not measured makes every miss and every cold cell cost a lot, so nothing is moved out for context.
-inline StepPrice step_price(const StepShape& s, MissCurve curve) {
+inline StepPrice step_price(const StepShape& s, const MissCurve& curve) {
     const double device = s.device_bytes_s > 0 ? s.device_bytes_s : 1e6;
     const double host = s.host_bytes_s > 0 ? s.host_bytes_s : 1e6;
     const double resident_ms = (s.pick_bytes + s.dense_bytes) / device * 1e3;
     const double pick_ms = s.pick_bytes / host * 1e3;
-    return {[=, c = std::move(curve)](int slots) { return resident_ms + pick_ms * miss_rate(c, slots, s.n_expert); },
+    return {[=, c = curve](int slots) { return resident_ms + pick_ms * miss_rate(c, slots, s.n_expert); },
             static_cast<double>(s.kv_row) / (s.cell_bytes_s > 0 ? s.cell_bytes_s : host) * 1e3, s.cold_cell_cap};
 }
 

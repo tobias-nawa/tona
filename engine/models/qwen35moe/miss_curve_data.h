@@ -12,6 +12,6 @@
 
 namespace tona::qwen35moe {
 
-inline const MissCurve kOrnithMissCurve{{12, 0.485}, {40, 0.275}, {70, 0.157}, {99, 0.114}, {139, 0.080}};
+inline constexpr MissCurve kOrnithMissCurve{{12, 0.485}, {40, 0.275}, {70, 0.157}, {99, 0.114}, {139, 0.080}};
 
 }  // namespace tona::qwen35moe

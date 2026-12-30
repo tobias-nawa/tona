@@ -62,6 +62,7 @@ struct Rig {
 
     Rig() {
         std::vector<PinPiece> pieces;
+        pieces.reserve(kLayers);
         for (int l = 0; l < kLayers; l++) pieces.push_back({500 * MB, l});  // layer 0 is the least used
         // R as the tier computes it, so that the free RAM below is in units of it on any machine
         reserve = tona::backend::pin_governor_reserve(100 * GB, tona::backend::priority(),
@@ -80,7 +81,7 @@ void waits_for_the_streams() {
     Rig r;
     r.free_ram = r.reserve / 4;  // short of memory
     for (int i = 0; i < 5; i++) r.tick(false, false);
-    EXPECT(r.m.released == 0 && r.tier.held_bytes() == 6 * 500 * MB);
+    EXPECT(r.m.released == 0 && r.tier.held_bytes() == int64_t{6} * 500 * MB);
     r.tick(false, true);
     EXPECT(r.m.released == 1 && !r.tier.held(0));  // the least used layer, one step
 }

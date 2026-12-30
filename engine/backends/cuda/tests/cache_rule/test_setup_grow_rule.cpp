@@ -119,6 +119,33 @@ void test_ornith_grow_setup_not_above_engine() {
     }
 }
 
+void check_q4_grow_case(const in::Q4File& f, const tona::backend::PageShape& pages, double card, int agents,
+                        const char* drafter) {
+    const tona::Hparams h = in::q4_hparams(f);
+    const tona::WeightPlan wp = in::q4_weights(f, h);
+    const KvPlanOptions opt;
+    const Q4SeqLayout sl = compute_q4_seq_layout(h, opt.int8);
+    const in::Settings s = settings_of(f.id, card, agents, drafter);
+    const int64_t setup = in::grow_rule_ctx(s, agents, kAsked, true, false, kGranule);
+    const in::CardTerms t = in::card_terms(s, agents, kAsked);
+    check_points(s, setup, card, [&](size_t free_vram) {
+        Q4CacheInput at;
+        at.weights = &wp, at.hp = &h, at.layout = &sl, at.options = opt;
+        at.mtp_weight_bytes = std::string(drafter) == "mtp" ? f.mtp_bytes : 0;
+        at.shape = {1, 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(h.n_expert_used)};
+        at.limits = t.limits;
+        at.limits.free_vram = free_vram, at.limits.reserve_vram = t.reserve_at(free_vram);
+        at.step = tona::backend::moe_step_shape(wp, static_cast<int>(h.n_expert), sl.kv_row(), t.device_bytes_per_s,
+                                                t.read_bytes_per_s, t.copy_bytes_per_s);
+        const tona::Q4ModelData* data = tona::q4_model_data(h);
+        at.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
+        at.gain = data ? data->gain : nullptr;
+        OffloadLimits lim = at.limits;
+        KvPlanOptions out_opt = opt;
+        return q4_apply_grow(at, true, pages, lim, out_opt) ? lim.max_ctx : int64_t{0};
+    });
+}
+
 void test_q4_grow_setup_not_above_engine() {
     for (const in::Q4File& f : in::kQ4Files) {
         const tona::Hparams h = in::q4_hparams(f);
@@ -136,26 +163,7 @@ void test_q4_grow_setup_not_above_engine() {
         for (const double card : {8.0, 12.0, 16.0, 24.0, 32.0}) {
             for (const int agents : {1, 2}) {
                 for (const char* drafter : {"mtp", "none"}) {
-                    const in::Settings s = settings_of(f.id, card, agents, drafter);
-                    const int64_t setup = in::grow_rule_ctx(s, agents, kAsked, true, false, kGranule);
-                    const in::CardTerms t = in::card_terms(s, agents, kAsked);
-                    check_points(s, setup, card, [&](size_t free_vram) {
-                        Q4CacheInput at;
-                        at.weights = &wp, at.hp = &h, at.layout = &sl, at.options = opt;
-                        at.mtp_weight_bytes = std::string(drafter) == "mtp" ? f.mtp_bytes : 0;
-                        at.shape = {1, 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(h.n_expert_used)};
-                        at.limits = t.limits;
-                        at.limits.free_vram = free_vram, at.limits.reserve_vram = t.reserve_at(free_vram);
-                        at.step =
-                            tona::backend::moe_step_shape(wp, static_cast<int>(h.n_expert), sl.kv_row(),
-                                                          t.device_bytes_per_s, t.read_bytes_per_s, t.copy_bytes_per_s);
-                        const tona::Q4ModelData* data = tona::q4_model_data(h);
-                        at.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
-                        at.gain = data ? data->gain : nullptr;
-                        OffloadLimits lim = at.limits;
-                        KvPlanOptions out_opt = opt;
-                        return q4_apply_grow(at, true, pages, lim, out_opt) ? lim.max_ctx : int64_t{0};
-                    });
+                    check_q4_grow_case(f, pages, card, agents, drafter);
                 }
             }
         }
@@ -190,6 +198,8 @@ void test_bolt_grow_setup_not_above_engine() {
     const NhSeqLayout sl = compute_nh_seq_layout(hp, layers, opt.int8);
     const int ranges = sl.kv_v_cell[0] > 0 ? 2 : 1;
     const int n_buf = static_cast<int>(sl.n_attn) * ranges;
+    EXPECT(sl.n_moe > 0 && n_buf > 0);
+    if (sl.n_moe == 0 || n_buf == 0) return;
     const tona::backend::PageShape pages{kGranule, static_cast<int>(sl.n_moe),
                                          1,        sum_exp / sl.n_moe,
                                          n_buf,    sl.kv_row_bytes / static_cast<size_t>(n_buf),

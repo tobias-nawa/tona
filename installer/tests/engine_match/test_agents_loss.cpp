@@ -33,21 +33,23 @@ in::Settings setup_of(const std::string& model, double card_gb, double ram_gb) {
     return s;
 }
 
+void check_default_agents(const char* model, double card, double ram, bool print) {
+    in::Settings s = setup_of(model, card, ram);
+    s.seqs = in::fit_agents("cuda", s, s.ram_gb >= in::kTwoAgentRamGb ? 2 : 1);
+    const auto c = in::lone_cost(s, s.seqs, 262144);
+    if (print)
+        std::printf("%-20s %4.0f GB card %3.0f GB RAM: %d agents, loss %s%.1f%%\n", model, card, ram, s.seqs,
+                    c ? "" : "n/a ", c ? 100.0 * c->loss() : 0.0);
+    if (s.seqs > 1 && c) EXPECT(c->loss() <= tona::kContextLossShare + 1e-9);
+    // the note speaks only where the share is broken, which the default never does for two agents or more
+    if (s.seqs > 1) EXPECT(in::agents_cost_note(s).empty());
+}
+
 void test_default_agents_stay_inside_the_loss_share() {
     const bool print = std::getenv("TONA_PRINT_TABLE") != nullptr;
     for (const char* model : {"ornith-1.5-35b-a3b", "coder-iq1_m"})
         for (const double card : {8.0, 12.0, 16.0, 24.0})
-            for (const double ram : {16.0, 32.0, 64.0}) {
-                in::Settings s = setup_of(model, card, ram);
-                s.seqs = in::fit_agents("cuda", s, s.ram_gb >= in::kTwoAgentRamGb ? 2 : 1);
-                const auto c = in::lone_cost(s, s.seqs, 262144);
-                if (print)
-                    std::printf("%-20s %4.0f GB card %3.0f GB RAM: %d agents, loss %s%.1f%%\n", model, card, ram,
-                                s.seqs, c ? "" : "n/a ", c ? 100.0 * c->loss() : 0.0);
-                if (s.seqs > 1 && c) EXPECT(c->loss() <= tona::kContextLossShare + 1e-9);
-                // the note speaks only where the share is broken, which the default never does for two agents or more
-                if (s.seqs > 1) EXPECT(in::agents_cost_note(s).empty());
-            }
+            for (const double ram : {16.0, 32.0, 64.0}) check_default_agents(model, card, ram, print);
 }
 
 // A user who asks for more agents than the default is told what it costs
@@ -56,8 +58,7 @@ void test_the_note_names_the_cost_of_more_agents() {
     s.seqs = 2;
     const auto c = in::lone_cost(s, 2, 262144);
     EXPECT(c.has_value());
-    if (c && c->loss() > tona::kContextLossShare)
-        EXPECT(in::agents_cost_note(s).find("slower than with one") != std::string::npos);
+    if (c && c->loss() > tona::kContextLossShare) EXPECT(in::agents_cost_note(s).contains("slower than with one"));
 }
 
 // What a further Ornith conversation commits on HIP when it starts, from the engine's own list of buffers: the

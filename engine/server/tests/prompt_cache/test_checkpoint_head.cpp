@@ -97,9 +97,10 @@ void trunk_only(const fs::path& dir) {
 }  // namespace
 
 int main() {
-    const tona::test::TempDir dir("ckpt-head");
-    one_head(dir.path(), false);
-    one_head(dir.path(), true);
-    trunk_only(dir.path());
-    return tona::test::finish("checkpoint_head");
+    return tona::test::run("checkpoint_head", [] {
+        const tona::test::TempDir dir("ckpt-head");
+        one_head(dir.path(), false);
+        one_head(dir.path(), true);
+        trunk_only(dir.path());
+    });
 }

@@ -11,7 +11,7 @@
 
 namespace tona {
 
-inline const MissCurve kNemotronHMissCurve{{12, 0.6608},  {40, 0.4150},  {70, 0.3000}, {99, 0.2254},
-                                           {144, 0.1375}, {222, 0.0375}, {299, 0.0053}};
+inline constexpr MissCurve kNemotronHMissCurve{{12, 0.6608},  {40, 0.4150},  {70, 0.3000}, {99, 0.2254},
+                                               {144, 0.1375}, {222, 0.0375}, {299, 0.0053}};
 
 }  // namespace tona

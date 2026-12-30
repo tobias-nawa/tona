@@ -62,7 +62,7 @@ void test_image_request_waits_for_a_yielded_prefill(Harness& h) {
     eng.set_image_encoder(std::make_shared<ZeroEncoder>(), 4, 8);
 
     auto img = std::make_shared<tona::vision::Image>();
-    img->w = 8, img->h = 8, img->rgb.assign(8 * 8 * 3, 9), img->hash[0] = 3;
+    img->w = 8, img->h = 8, img->rgb.assign(size_t{8} * 8 * 3, 9), img->hash[0] = 3;
     tona::vision::ImageSpan sp;
     sp.plan.px_w = 32, sp.plan.px_h = 32, sp.plan.grid_w = 2, sp.plan.grid_h = 2, sp.hash = img->hash;
     sp.rows = sp.plan.tokens();

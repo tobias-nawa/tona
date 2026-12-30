@@ -104,7 +104,7 @@ void test_exits() {
     EXPECT(threw);
     st.barrier(dev);
     st.require_clean("a decode");
-    EXPECT(dev.host[0] == 100 * 100 && dev.host[199] == 299 * 100);
+    EXPECT(dev.host[0] == int64_t{100} * 100 && dev.host[199] == int64_t{299} * 100);
     // an abort in the middle of a layer leaves the stager dirty: the engine does not advance the position then, so the
     // cells of the unfinished sweep are never read, and the next prefill starts from the position of the last sweep
     st.begin_layer(dev, 300, 100);

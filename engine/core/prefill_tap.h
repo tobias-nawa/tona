@@ -37,6 +37,7 @@ public:
 
     // One record per token in position order; the slots are the layers the token went through
     void write(std::FILE* fp) {
+        if (!fp) return;
         for (const auto& [pos, t] : tokens_) {
             const int32_t hd[4] = {t.have, d_, 1, (int32_t)pos};
             std::fwrite(hd, sizeof hd, 1, fp);

@@ -17,7 +17,7 @@ constexpr double kShare = 0.029;
 // A card whose cache costs 8 slots of 167 per 65,536 cells whole (the 16 GB card, one agent), the slots priced by a
 // linear curve; only the logic of the rule is under test, the numbers of the curve come from the card
 SlotsFn slots_of(int agents) {
-    return [agents](int64_t, int64_t hot) { return 167 - static_cast<int>(8 * agents * hot / kBase); };
+    return [agents](int64_t, int64_t hot) { return 167 - static_cast<int>(int64_t{8} * agents * hot / kBase); };
 }
 StepPrice price_of(double slot_ms, double cold_ms) {
     return {[slot_ms](int slots) { return 10.0 + slot_ms * (167 - slots); }, cold_ms};

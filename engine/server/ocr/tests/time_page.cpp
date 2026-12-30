@@ -40,10 +40,10 @@ public:
         auto r = inner_->encode_image(img, c);
         t_.vision += since(t0);
         ++t_.calls;
-        t_.image_rows += img.grid_h * img.grid_w;
+        t_.image_rows += static_cast<long>(img.grid_h) * img.grid_w;
         return r;
     }
-    void reset() override { inner_->reset(); }
+    void reset() override { (*inner_).reset(); }
     void embed(int32_t tok, float* out) const override { inner_->embed(tok, out); }
     const std::vector<float>& forward(const float* e, int n, const tona::mineru::Pos3* p) override {
         const auto t0 = Clock::now();

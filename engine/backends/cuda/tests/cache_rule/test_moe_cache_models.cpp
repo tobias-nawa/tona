@@ -279,29 +279,31 @@ void expect_same_as_unpruned(const char* model, int card, int seqs, const CacheC
     EXPECT(same(full, cut));
     EXPECT(same(plain_full, plain_cut));
 }
+bool check_head_promise_at(const char* model, int card, int seqs, const CacheChoiceInput& on) {
+    const HeadChoice h = choose_head_placement(on);
+    // 12 and 24 GB with one and three agents: the full walk takes about a second a point
+    if (card % 12000 == 0 && seqs != 2) expect_same_as_unpruned(model, card, seqs, on);
+    if (h.placement.slots <= 0 || h.placement.ctx <= tona::kSmallestOfferedCtx) return false;
+    CacheChoiceInput at = on;
+    at.limits.max_ctx = tona::kSmallestOfferedCtx;
+    at.limits.free_vram = h.free_vram, at.limits.seqs = h.seqs;
+    const double ms_on = base_ms_of(at), ms_off = base_ms_of(without_head(at));
+    double base = std::max(ms_on, ms_off);
+    if (ms_on > 0.0 && ms_off > 0.0) base = std::min(ms_on, ms_off);
+    const bool ok = h.placement.short_ms <= base / (1.0 - tona::kContextLossShare) * (1.0 + 1e-9);
+    if (!ok)
+        std::printf("  PROMISE BROKEN %s card %d, %d agent(s): head %d, %lld cells, %.3f ms, base %.3f ms\n", model,
+                    card, seqs, h.head ? 1 : 0, static_cast<long long>(h.placement.ctx), h.placement.short_ms, base);
+    EXPECT(ok);
+    return true;
+}
+
 void expect_head_promise(const char* model, const std::function<void(int, int, const Visit&)>& make_on) {
     int checked = 0;
     for (int card = 6000; card <= 32000; card += 1000) {
         for (int seqs = 1; seqs <= 3; ++seqs) {
             make_on(card, seqs, [&](const CacheChoiceInput& on) {
-                const HeadChoice h = choose_head_placement(on);
-                // 12 and 24 GB with one and three agents: the full walk takes about a second a point
-                if (card % 12000 == 0 && seqs != 2) expect_same_as_unpruned(model, card, seqs, on);
-                if (h.placement.slots <= 0 || h.placement.ctx <= tona::kSmallestOfferedCtx) return;
-                CacheChoiceInput at = on;
-                at.limits.max_ctx = tona::kSmallestOfferedCtx;
-                at.limits.free_vram = h.free_vram, at.limits.seqs = h.seqs;
-                const double ms_on = base_ms_of(at), ms_off = base_ms_of(without_head(at));
-                double base = std::max(ms_on, ms_off);
-                if (ms_on > 0.0 && ms_off > 0.0) base = std::min(ms_on, ms_off);
-                ++checked;
-                const bool ok = h.placement.short_ms <= base / (1.0 - tona::kContextLossShare) * (1.0 + 1e-9);
-                if (!ok)
-                    std::printf(
-                        "  PROMISE BROKEN %s card %d, %d agent(s): head %d, %lld cells, %.3f ms, base %.3f ms\n", model,
-                        card, seqs, h.head ? 1 : 0, static_cast<long long>(h.placement.ctx), h.placement.short_ms,
-                        base);
-                EXPECT(ok);
+                if (check_head_promise_at(model, card, seqs, on)) ++checked;
             });
         }
     }
@@ -410,19 +412,20 @@ void test_nemotron_h(const char* path) {
 }  // namespace
 
 int main() {
-    const char* q4 = std::getenv("TONA_TEST_QWEN4_GGUF");
-    const char* nh = std::getenv("TONA_TEST_BOLT_GGUF");
-    if (q4 != nullptr)
-        test_qwen4exp(q4);
-    else
-        std::puts("qwen4exp: TONA_TEST_QWEN4_GGUF not set, case not run");
-    if (q4 != nullptr) test_never_less_qwen4exp(q4, std::getenv("TONA_TEST_QWEN4_MTP_GGUF"));
-    if (const char* a3b = std::getenv("TONA_TEST_QWEN4A3B_GGUF"))
-        test_never_less_qwen4exp(a3b, std::getenv("TONA_TEST_QWEN4A3B_MTP_GGUF"));
-    test_never_less_ornith();
-    if (nh != nullptr)
-        test_nemotron_h(nh);
-    else
-        std::puts("nemotron_h: TONA_TEST_BOLT_GGUF not set, case not run");
-    return tona::test::finish("moe_cache_models");
+    return tona::test::run("moe_cache_models", [] {
+        const char* q4 = std::getenv("TONA_TEST_QWEN4_GGUF");
+        const char* nh = std::getenv("TONA_TEST_BOLT_GGUF");
+        if (q4 != nullptr)
+            test_qwen4exp(q4);
+        else
+            std::puts("qwen4exp: TONA_TEST_QWEN4_GGUF not set, case not run");
+        if (q4 != nullptr) test_never_less_qwen4exp(q4, std::getenv("TONA_TEST_QWEN4_MTP_GGUF"));
+        if (const char* a3b = std::getenv("TONA_TEST_QWEN4A3B_GGUF"))
+            test_never_less_qwen4exp(a3b, std::getenv("TONA_TEST_QWEN4A3B_MTP_GGUF"));
+        test_never_less_ornith();
+        if (nh != nullptr)
+            test_nemotron_h(nh);
+        else
+            std::puts("nemotron_h: TONA_TEST_BOLT_GGUF not set, case not run");
+    });
 }

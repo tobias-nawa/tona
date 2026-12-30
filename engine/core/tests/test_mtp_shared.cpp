@@ -420,7 +420,7 @@ void test_unwritten_head_rows_are_zero() {
             }
         }
     }
-    std::vector<uint8_t> piece(3 * 4, 0xAB);  // a piece of rows [4, 7) of a plane of 4 bytes, computed up to 5
+    std::vector<uint8_t> piece(size_t{3} * 4, 0xAB);  // a piece of rows [4, 7) of a plane of 4 bytes, computed up to 5
     backend::zero_unwritten_rows(piece.data(), 4, 3, 4, 5);
     EXPECT(piece[0] == 0xAB && piece[3] == 0xAB && piece[4] == 0 && piece[11] == 0);
 }

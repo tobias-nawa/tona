@@ -229,6 +229,7 @@ void test_grouped_reading() {
         std::vector<std::string> read_many(const std::vector<Item>& items) override {
             sizes.push_back(items.size());
             std::vector<std::string> out;
+            out.reserve(items.size());
             for (const Item& it : items)
                 out.push_back(std::string(it.prompt).substr(1, 5) + std::to_string(sizes.size()));
             return out;
@@ -238,8 +239,8 @@ void test_grouped_reading() {
     const PageReading r = read_page(page, reader);
     EXPECT(reader.sizes == (std::vector<size_t>{2, 1}));
     EXPECT(r.blocks.size() == 3);
-    EXPECT(r.blocks[0].content == "Text 1" || r.blocks[0].content.find("Text") != std::string::npos);
-    EXPECT(r.blocks[2].content.find("Text") != std::string::npos && r.blocks[2].content.find('2') != std::string::npos);
+    EXPECT(r.blocks[0].content == "Text 1" || r.blocks[0].content.contains("Text"));
+    EXPECT(r.blocks[2].content.contains("Text") && r.blocks[2].content.contains('2'));
 }
 
 }  // namespace

@@ -58,7 +58,7 @@ void test_same_sharing_as_a_backend_that_describes_its_layout() {
     EXPECT(a.shared_segments >= 1 && a.held_bytes < a.logical_bytes * 60 / 100);
     EXPECT(a.entries == b.entries && a.shared_segments == b.shared_segments && a.held_bytes == b.held_bytes &&
            a.logical_bytes == b.logical_bytes);
-    EXPECT(reused_own == reused_derived && reused_derived >= 3 * 1500);
+    EXPECT(reused_own == reused_derived && reused_derived >= size_t{3} * 1500);
     EXPECT(own.unstash_count() == derived.unstash_count() && derived.unstash_count() >= 3);
 }
 

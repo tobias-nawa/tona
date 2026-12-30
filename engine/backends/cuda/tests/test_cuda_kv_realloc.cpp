@@ -346,7 +346,8 @@ void test_reserve_between_passes_survives_out_of_memory() {
     tr.reset_stats();  // memory is back: the same call now grows
     EXPECT(tona::backend::kv_try_reserve(fits, grow) && kv_cap == 32);
     int calls = 0;
-    EXPECT(tona::backend::kv_try_reserve(fits, [&] { ++calls; }) && calls == 0);  // already fits: no growth attempt
+    const bool already_fit = tona::backend::kv_try_reserve(fits, [&] { ++calls; });
+    EXPECT(already_fit && calls == 0);  // already fits: no growth attempt
 }
 
 // The MTP heads keep one K and one V plane per slot: a pair that cannot grow keeps its contents and the next call

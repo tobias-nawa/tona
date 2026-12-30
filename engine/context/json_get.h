@@ -25,34 +25,39 @@ inline bool json_bool(const nlohmann::json& obj, const char* key, bool fallback 
 }
 
 template <class Int>
+inline Int json_unsigned(const nlohmann::json& val, Int fallback) {
+    if (val.is_number_unsigned()) {
+        const uint64_t v = val.get<uint64_t>();
+        return v <= std::numeric_limits<Int>::max() ? static_cast<Int>(v) : fallback;
+    }
+    if (val.is_number_integer()) {
+        const int64_t v = val.get<int64_t>();
+        return (v >= 0 && static_cast<uint64_t>(v) <= std::numeric_limits<Int>::max()) ? static_cast<Int>(v) : fallback;
+    }
+    return fallback;
+}
+
+template <class Int>
+inline Int json_signed(const nlohmann::json& val, Int fallback) {
+    if (val.is_number_unsigned()) {
+        const uint64_t v = val.get<uint64_t>();
+        return v <= static_cast<uint64_t>(std::numeric_limits<Int>::max()) ? static_cast<Int>(v) : fallback;
+    }
+    if (val.is_number_integer()) {
+        const int64_t v = val.get<int64_t>();
+        if (v >= std::numeric_limits<Int>::min() && v <= std::numeric_limits<Int>::max()) return static_cast<Int>(v);
+    }
+    return fallback;
+}
+
+template <class Int>
 inline Int json_int(const nlohmann::json& obj, const char* key, Int fallback = 0) {
     static_assert(std::is_integral_v<Int> && !std::is_same_v<Int, bool>);
     if (!obj.is_object()) return fallback;
     const auto it = obj.find(key);
     if (it == obj.end()) return fallback;
-    if constexpr (std::is_unsigned_v<Int>) {
-        if (it->is_number_unsigned()) {
-            const uint64_t v = it->get<uint64_t>();
-            return v <= std::numeric_limits<Int>::max() ? static_cast<Int>(v) : fallback;
-        }
-        if (it->is_number_integer()) {
-            const int64_t v = it->get<int64_t>();
-            return (v >= 0 && static_cast<uint64_t>(v) <= std::numeric_limits<Int>::max()) ? static_cast<Int>(v)
-                                                                                           : fallback;
-        }
-        return fallback;
-    } else {
-        if (it->is_number_unsigned()) {
-            const uint64_t v = it->get<uint64_t>();
-            return v <= static_cast<uint64_t>(std::numeric_limits<Int>::max()) ? static_cast<Int>(v) : fallback;
-        }
-        if (it->is_number_integer()) {
-            const int64_t v = it->get<int64_t>();
-            if (v >= std::numeric_limits<Int>::min() && v <= std::numeric_limits<Int>::max())
-                return static_cast<Int>(v);
-        }
-        return fallback;
-    }
+    if constexpr (std::is_unsigned_v<Int>) return json_unsigned(*it, fallback);
+    return json_signed(*it, fallback);
 }
 
 }  // namespace tona::context

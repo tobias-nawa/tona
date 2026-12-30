@@ -37,7 +37,8 @@ void test_shown_context_never_above_the_engine() {
     const std::string kInkling = "inkling-2-mini-iq3_s";
     const int step = static_cast<int>(tona::kContextDisplayStep);
     for (const char* backend : {"hip", "cuda"})
-        for (double card = 6.0; card <= 24.0; card += 0.5)
+        for (int half_gb = 12; half_gb <= 48; ++half_gb) {
+            const double card = half_gb * 0.5;
             for (const int64_t row : {18432, 10240}) {
                 in::Settings s;
                 s.backend = backend, s.model = kInkling, s.seqs = 1, s.ram_gb = 58, s.ctx_auto = true;
@@ -52,6 +53,7 @@ void test_shown_context_never_above_the_engine() {
                 s.ctx_auto = false;
                 EXPECT(in::kv_shown_ctx(s, engine) == engine);
             }
+        }
 }
 
 // Inkling int8 with the drafter on the 16 GB card, work buffers at a pass of 512, 1,024 and 2,048 tokens: 231, 450 and
@@ -326,39 +328,41 @@ void test_shown_context_against_the_engines_starts() {
 
 // A larger card never gets less in total (conversations x positions) at the same RAM, for every model on both vendors,
 // among the cards the setup offers the model on
+void check_monotonic_cards(const char* backend, const char* model, double ram, int asked) {
+    double before = 0;
+    int agents_before = 0;
+    for (const double card : {8.0, 12.0, 16.0, 24.0}) {
+        in::Settings s;
+        s.backend = backend, s.model = model, s.ram_gb = in::engine_ram_limit_gb(ram * 1.073741824);
+        s.vram_total_gb = card * 1.073741824;
+        s.vram_gb = std::floor(s.vram_total_gb * 10) / 10, s.vram_used_gb = 0;
+        s.vram_headless = std::string(backend) == "cuda";
+        s.drafter = in::default_drafter(s.model, s);
+        s.seqs = in::fit_agents(backend, in::idle_card(s), asked);
+        s.ctx = in::plan_kv_context(backend, s);
+        const int engine = in::kv_expected_ctx(backend, s);
+        const bool offered = engine >= in::kContextUseful &&
+                             s.vram_gb - in::engine_reserve_gb(s) >= in::model_memory_of(s).vram_min_gb(1);
+        if (!offered) continue;
+        // A card that makes the second chat cost a short chat more than the loss share gives up the
+        // agent (lone_cost.h), so the total starts again there
+        if (s.seqs < agents_before) before = 0;
+        agents_before = s.seqs;
+        const double total = static_cast<double>(s.seqs) * engine;
+        // One conversation more or less moves the total by up to one grain per conversation: the
+        // fourth conversation drops out when it would fall below kAgentContextMin
+        EXPECT(total + s.seqs * in::kContextGrain >= before);
+        before = std::max(before, total);
+    }
+}
+
 void test_larger_card_never_gets_less_context() {
     const char* models[] = {"inkling-2-mini-iq3_s",       "ornith-1.5-35b-a3b", "qwen4-35b-a3b",        "coder-iq1_m",
                             "nemotron-bolt-74b-a9b-24gb", "ministral-3-14b",    "bienenelfe-1.1-iq2_xs"};
     for (const char* backend : {"hip", "cuda"})
         for (const char* model : models)
             for (const double ram : {16.0, 32.0, 64.0})
-                for (const int asked : {1, 2, 4}) {
-                    double before = 0;
-                    int agents_before = 0;
-                    for (const double card : {8.0, 12.0, 16.0, 24.0}) {
-                        in::Settings s;
-                        s.backend = backend, s.model = model, s.ram_gb = in::engine_ram_limit_gb(ram * 1.073741824);
-                        s.vram_total_gb = card * 1.073741824;
-                        s.vram_gb = std::floor(s.vram_total_gb * 10) / 10, s.vram_used_gb = 0;
-                        s.vram_headless = std::string(backend) == "cuda";
-                        s.drafter = in::default_drafter(s.model, s);
-                        s.seqs = in::fit_agents(backend, in::idle_card(s), asked);
-                        s.ctx = in::plan_kv_context(backend, s);
-                        const int engine = in::kv_expected_ctx(backend, s);
-                        const bool offered = engine >= in::kContextUseful && s.vram_gb - in::engine_reserve_gb(s) >=
-                                                                                 in::model_memory_of(s).vram_min_gb(1);
-                        if (!offered) continue;
-                        // A card that makes the second chat cost a short chat more than the loss share gives up the
-                        // agent (lone_cost.h), so the total starts again there
-                        if (s.seqs < agents_before) before = 0;
-                        agents_before = s.seqs;
-                        const double total = static_cast<double>(s.seqs) * engine;
-                        // One conversation more or less moves the total by up to one grain per conversation: the
-                        // fourth conversation drops out when it would fall below kAgentContextMin
-                        EXPECT(total + s.seqs * in::kContextGrain >= before);
-                        before = std::max(before, total);
-                    }
-                }
+                for (const int asked : {1, 2, 4}) check_monotonic_cards(backend, model, ram, asked);
 }
 
 // A settings file without a graphics memory size (vram_gb 0, as after `tona config set` on a file that has none) is an

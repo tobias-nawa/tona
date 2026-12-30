@@ -150,7 +150,8 @@ std::unique_ptr<Model> leased_model(const Fixture& f, const std::shared_ptr<Fake
     };
     // a range of 1000 bytes per sequence, the resident tower another 1000
     offer->bytes = [](const ReaderBuild& b) {
-        return static_cast<size_t>(1000 * b.limits.max_seqs + (b.placement == GpuPlacement::Resident ? 1000 : 0));
+        return size_t{1000} * static_cast<size_t>(b.limits.max_seqs) +
+               (b.placement == GpuPlacement::Resident ? size_t{1000} : size_t{0});
     };
     LoadOptions opts;
     opts.n_threads = 2;
