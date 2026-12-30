@@ -147,6 +147,7 @@ bool read_checkpoint(const std::string& path, const CheckpointExpect& want, std:
 struct MappedLoad {
     backend::HostSnap snap;
     std::vector<float> logits;
+    std::vector<uint64_t> tags;        // owning chat tags from tags.idx (cache/chat_tags.h)
     std::function<void()> drop_cache;  // gives the page cache of the KV rows back, after the restore
 };
 std::shared_ptr<MappedLoad> read_checkpoint_mapped(const std::string& path, const CheckpointExpect& want,

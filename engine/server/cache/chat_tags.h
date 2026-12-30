@@ -128,6 +128,7 @@ private:
     // With mu_ held. Written whole to a new name and renamed, so a crash leaves the old index
     void save() const {
         const std::string tmp = path() + ".tmp";
+        bool ok = false;
         {
             NewFile out(tmp);
             for (const auto& [name, tags] : files_) {
@@ -137,8 +138,13 @@ private:
                 ls << '\n';
                 out.put(ls.str().data(), ls.str().size());
             }
+            ok = out.ok();
         }
         std::error_code ec;
+        if (!ok) {
+            std::filesystem::remove(tmp, ec);
+            return;
+        }
         std::filesystem::rename(tmp, path(), ec);
     }
 

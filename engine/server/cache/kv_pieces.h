@@ -75,8 +75,8 @@ public:
         if (pieces_ > 1) cost_.add(bytes, took);  // the first piece carries the start of the read
         last_bytes_ = bytes;
         skip_empty();
-        if (kv_.budget_s > 0 && (busy_ > kv_.budget_s || projected_s() > kv_.budget_s)) return false;
         if (kv_.adaptive.pause_s > 0) piece_ = next_piece_bytes(cost_, last_bytes_, kv_.adaptive);
+        if (kv_.budget_s > 0 && (busy_ > kv_.budget_s || projected_s() > kv_.budget_s)) return false;
         return true;
     }
 

@@ -21,9 +21,7 @@ namespace tona::server {
 
 namespace {
 
-// Fingerprint of all tensors (name, type, shape, offset), what else the model says changes its tokens or states
-// (ModelBase::fingerprint) and the state sizes. Another model, another quantization or another context size gives
-// another value (KV in RAM or VRAM does not change the content).
+// Fingerprint of all tensors, model extras, and state sizes; KV placement does not alter content.
 uint64_t model_fingerprint(const ModelBase& m, const backend::Backend& be) {
     Hasher h;
     for (const TensorInfo& t : m.gguf().tensors()) {
@@ -182,10 +180,13 @@ StashStats Generator::stash_stats() const {
 }
 
 bool Generator::touch_stashed(const std::vector<int32_t>& t, const std::vector<backend::ImageTag>& images, bool ckpt) {
+    const ChatMark cur = chat.write_mark(backend_.slot());
     for (Stashed& s : stash_)
         if (s.tokens() == t && s.images() == images) {
             if (s.used != keep_) s.used = ++clock_;
             s.ckpt |= ckpt;
+            merge_tags(s.mark.tags, cur.tags);
+            s.mark.nostore |= cur.nostore;
             return true;
         }
     return false;
@@ -212,9 +213,14 @@ bool Generator::stash_current(bool ckpt, bool tail, bool hint) {
     const double raw_need = backend_.stash_bytes() + snap_logits().size() * sizeof(float);
     if (!stash_admits(tail, hint, true)) return false;
     int hits = 0;
+    ChatMark inherited;
     std::erase_if(stash_, [&](const Stashed& s) {
         const bool old = is_old(s);
-        if (old) hits = std::max(hits, s.hits);
+        if (old) {
+            hits = std::max(hits, s.hits);
+            merge_tags(inherited.tags, s.mark.tags);
+            inherited.nostore |= s.mark.nostore;
+        }
         return old;
     });
     make_room_for(t, raw_need);
@@ -238,15 +244,14 @@ bool Generator::stash_current(bool ckpt, bool tail, bool hint) {
     dst.ckpt = ckpt, dst.tail = tail, dst.hint = hint, dst.hits = hits;
     dst.logits = snap_logits();
     dst.mark = chat.write_mark(backend_.slot());
+    merge_tags(dst.mark.tags, inherited.tags);
+    dst.mark.nostore |= inherited.nostore;
     dst.used = ++clock_;
     sync_stash_stats();
     const auto& h = dst.snap.local;
-    const size_t saved_b = dst.snap.logical_bytes() - dst.snap.private_bytes();
-    fprintf(stderr,
-            "Conversation of %zu tokens stashed: %.0f MB (private %.0f, shared %.0f, state %.0f, drafter %.0f) in "
-            "%.2f s\n",
-            h.tokens.size(), dst.snap.logical_bytes() / 1e6, dst.snap.private_bytes() / 1e6, saved_b / 1e6,
-            h.state.size() / 1e6, h.dring.size() / 1e6, stash_s);
+    fprintf(stderr, "Conversation of %zu tokens stashed: %.0f MB (private %.0f, shared %.0f) in %.2f s\n",
+            h.tokens.size(), dst.snap.logical_bytes() / 1e6, dst.snap.private_bytes() / 1e6,
+            (dst.snap.logical_bytes() - dst.snap.private_bytes()) / 1e6, stash_s);
     return true;
 }
 
@@ -300,8 +305,7 @@ std::pair<size_t, size_t> Generator::evict_stash() {
     return {dropped, freed};
 }
 
-// Decides before the copy is made whether a stash fits both the steady-state budget (`budget_bytes` after dedup) and
-// the transient OS RAM reserve (`peak_bytes` during GPU-to-host copy). The reason is logged once per server run.
+// Decides whether a stash fits steady-state budget and transient OS reserve; logs once per run.
 bool Generator::can_stash(double budget_bytes, double peak_bytes, bool log) {
     // The entry being fetched cannot make room: counting it would let a stash through that leaves less than the reserve
     const double held = stash_held_bytes(true), free = backend::free_ram_bytes();
