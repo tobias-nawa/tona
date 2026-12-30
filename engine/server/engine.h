@@ -120,6 +120,7 @@ private:
     std::shared_ptr<Job> pop_slice_admit(const Job& prefilling, int best_act_prio);
     void admit_at_slice_boundary(const Job& prefilling);
     bool prefill_job(Job& j, const std::vector<int>& busy);
+    void hold_job(Job& j, const BackgroundHeld& e);  // a background job that would cost a conversation its state
     void admit_failed(Job& j, const std::exception& e, const std::vector<int>& busy);
     void requeue_job(Job& j);  // back to the head of the queue: no slot has memory for it now
     bool prefill_failed(Job& j, const std::exception& e, bool had_slot);
@@ -158,7 +159,8 @@ private:
     void make_room();
     // dropped: the (asker slot, victim slot) pairs already dropped in this make_room, so no pair is dropped twice
     bool resolve_room(size_t asker, int victim_slot, std::vector<std::pair<int, int>>& dropped);
-    bool room_blocked_ = false;  // the last admission found its rows held by a conversation that is answering
+    std::pair<size_t, int> held_key_;  // the conversation the last held background job waited for (tokens, slot)
+    bool room_blocked_ = false;        // the last admission found its rows held by a conversation that is answering
     void cleanup_parked();
     bool wait_for_work();
     std::chrono::milliseconds idle_wait_locked() const;

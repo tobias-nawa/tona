@@ -204,6 +204,7 @@ private:
     std::atomic<int64_t> words_calls_{0};
     std::atomic<int64_t> words_ms_{0};
     std::atomic<int64_t> idle_cancelled_{0};
+    std::atomic<int64_t> idle_held_{0};  // jobs the engine did not run because they would have lost a conversation
     std::atomic<int64_t> recalls_{0};
     std::atomic<int64_t> stray_changes_{0};  // prompts changed behind the head with no batch; must stay 0
     std::atomic<int64_t> masked_tools_{0};

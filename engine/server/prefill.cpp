@@ -20,6 +20,7 @@
 #include "server/cache/disk_load.h"
 #include "server/cache/image_tags.h"
 #include "server/generator.h"
+#include "server/generator_env.h"
 #include "server/run_split.h"
 
 namespace tona::server {
@@ -320,9 +321,8 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
     src = find_source(prompt);
 }
 
-// Brings the megakernel to the chosen source; returns how many prompt tokens it already holds. A restore whose copy
-// stalled (backend/stall.h) leaves the slot invalid: the prompt is computed from the start instead of failing.
-size_t Generator::restore_source(const Source& src, PrefillInfo& info) {
+// Restores the chosen source; returns held prompt tokens. CopyStalled resets the slot and recomputes from 0.
+size_t Generator::restore_source(const Source& src, PrefillInfo& info, size_t prompt_len) {
     size_t from = 0;
     try {
         from = restore_chosen(src, info);
@@ -335,7 +335,8 @@ size_t Generator::restore_source(const Source& src, PrefillInfo& info) {
         backend_.reset();  // the stalled copy has ended (CopyStalled is thrown only then), so this cannot hang on it
         chat.commit(backend_.slot(), false);
     }
-    // Whatever was restored is a verified prefix of the prompt: from here the slot holds the prompt's images
+    if (const int64_t need = (int64_t)prompt_len + n_draft_max() + 1; from == 0 && !backend_.kv_reserve(need))
+        throw std::runtime_error(std::format("no KV room for {} positions", need));
     slot_images() = want_images_;
     return from;
 }
@@ -466,7 +467,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt, size_t hint) 
     // it
     const bool after_ckpt = src.pick == 3 || (src.pick == 2 && stash_[src.stash].ckpt);
     const bool after_fork = after_head(src);
-    size_t from = restore_source(src, info);
+    size_t from = restore_source(src, info, prompt.size());
     info.reused = from;
     if (from == prompt.size()) {  // same prompt again: nothing to compute
         last_logits_ = snap_logits();

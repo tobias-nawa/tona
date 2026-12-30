@@ -303,7 +303,7 @@ PrefillInfo Generator::prefill_warm(const std::vector<int32_t>& prompt, std::fun
     Source src = find_source(prompt);
     PrefillInfo info;
     load_disk_checkpoint(prompt, src, info);
-    const size_t from = restore_source(src, info);
+    const size_t from = restore_source(src, info, prompt.size());
     info.reused = from;
     size_t pos = from;
     const size_t cut = warm_cut(prompt);

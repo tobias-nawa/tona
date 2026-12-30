@@ -284,8 +284,14 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
                 if (slot >= 0) std::erase(slots, slot);
             }
         } guard{prefilling_slots_};
+        struct Background {
+            Generator& g;
+            ~Background() { g.set_background(false); }
+        } background{gen_};
         try {
+            gen_.set_background(j.idle || j.warm);  // such a job never costs a conversation its state
             gen_.chat.next = j.mark, gen_.select_slot(j.prompt, busy);
+            held_key_ = {};
             prefilling_slots_.push_back(guard.slot = gen_.backend().slot());
             j.live_t0 = tona::progress::now(), tona::progress::prefill(0, 0), j.live_state = 1;
             const backend::ScopedPrefillAbort stop(gen_.backend(), [&j] { return j.cancel.load(); });
@@ -295,11 +301,29 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
             throw;
         } catch (const SlotUnavailable&) {
             return requeue_job(j), false;
+        } catch (const BackgroundHeld& e) {
+            return hold_job(j, e), false;
         } catch (const std::exception& e) {
             if (prefill_failed(j, e, guard.slot >= 0)) continue;
             return false;
         }
     }
+}
+
+// A background job that would cost a conversation its state does not run now (KeepRule::keeps). One line per
+// conversation it waits for, not per attempt; it runs when the conversation can be kept or has been replaced.
+void Engine::hold_job(Job& j, const BackgroundHeld& e) {
+    const std::pair<size_t, int> key{e.tokens, e.slot};
+    if (key != held_key_) fprintf(stderr, "%s Background job waits: %s\n", hms().c_str(), e.what());
+    held_key_ = key;
+    j.live_state = 0;
+    if (j.warm) {
+        j.info = {};
+        j.info.aborted = true;
+        return finish_warm(j);
+    }
+    j.held = true, j.error = "held back";
+    close(j);
 }
 
 void Engine::admit(std::shared_ptr<Job> jp) {

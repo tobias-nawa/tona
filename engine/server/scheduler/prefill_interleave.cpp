@@ -92,7 +92,7 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
     load_disk_checkpoint(prompt, src, s.info);
     const bool after_ckpt = src.pick == 3 || (src.pick == 2 && stash_[src.stash].ckpt);
     const bool after_fork = after_head(src);
-    const size_t from = restore_source(src, s.info);
+    const size_t from = restore_source(src, s.info, prompt.size());
     s.info.reused = from;
     if (from == prompt.size()) {
         s.last_logits = snap_logits();
