@@ -98,7 +98,7 @@ std::optional<tona::backend::UnifiedPlan> unified_second_chat_plan(const Setting
 std::string unified_second_chat_note(const Settings& s) {
     if (s.seqs < 2) return "";
     const auto plan = unified_second_chat_plan(s, s.ctx > 0 ? s.ctx : 262144);
-    if (!plan) return "";
+    if (!plan || plan->lone_ctx <= 0) return "";
     return "with " + std::to_string(s.seqs) + " agents: " + tona::backend::second_chat_text(plan->chat) +
            "; the number depends on what else is open";
 }

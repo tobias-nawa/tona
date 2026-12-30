@@ -173,8 +173,10 @@ bool kv_is_stepped(const std::string& backend, const std::string& model) {
 
 int kv_full_copies(const std::string& backend, const std::string& model, int agents) {
     // regions of one cache (core/memory/kv_regions.h): a second chat takes rows of the same cache, not a copy of it
-    const bool regions =
-        kvrows::one_cache_for_all(model, backend == "cuda" ? kvrows::Backend::Cuda : kvrows::Backend::Hip);
+    const kvrows::Backend b = backend == "cuda"    ? kvrows::Backend::Cuda
+                              : backend == "metal" ? kvrows::Backend::Metal
+                                                   : kvrows::Backend::Hip;
+    const bool regions = kvrows::one_cache_for_all(model, b);
     return kv_is_stepped(backend, model) || regions ? 1 : std::max(1, agents);
 }
 

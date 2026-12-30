@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "core/memory/agents_limit.h"
+#include "core/memory/kv_rows.h"
 #include "core/memory/second_chat.h"
 #include "core/memory/second_chat_admit.h"
 #include "core/memory/unified_second_chat.h"
@@ -66,6 +67,13 @@ void test_unified_agents() {
     // nothing fits: the lone chat has one grain
     EXPECT(plan_unified_second_chat({1 << 20, 0, 10 * kMb, {1000 * kMb, kMb}, 0, 2}, 0.10, 16384).lone_ctx ==
            kUnifiedCtxGrain);
+    // seqs <= 0 clamps extra agents to 0 instead of inflating ctx above lone_ctx
+    const UnifiedStart zero_seqs{1 << 20, 0, 20000 * kMb, {1000 * kMb, kMb}, 200 * kMb, 0};
+    EXPECT(unified_ctx_with(zero_seqs, 16384) == unified_ctx_with(zero_seqs, 0));
+    // Metal does not use KvRegions: Inkling and Ministral do not share one cache on Metal
+    EXPECT(!tona::kvrows::one_cache_for_all("ministral-3-14b", tona::kvrows::Backend::Metal));
+    EXPECT(!tona::kvrows::one_cache_for_all("inkling-2-mini-iq3_s", tona::kvrows::Backend::Metal));
+    EXPECT(tona::kvrows::one_cache_for_all("ministral-3-14b", tona::kvrows::Backend::Hip));
 }
 
 // A chat that starts now: free memory first, then slots given back inside the loss share, else turns

@@ -303,15 +303,16 @@ std::string metal_memory_text(const Settings& s) {
     // the RAM in (a 32 GiB Mac reads "32 GB").
     const double gib = 1073741824.0 / 1e9;
     const double takes = full_context_gb(s) / gib, total = s.ram_total_gb / gib;
+    const double left = std::max(0.0, total - takes);
     if (s.model.starts_with("inkling-"))
         return std::format(
             "Memory           Tona takes up to about {:.0f} of {:.0f} GB, more as a conversation gets "
             "longer; about {:.0f} GB stay for other programs\n",
-            takes, total, total - takes);
+            takes, total, left);
     return std::format(
         "Memory           Tona takes about {:.0f} of {:.0f} GB while the model is loaded, about {:.0f} GB "
         "stay for other programs\n",
-        takes, total, total - takes);
+        takes, total, left);
 }
 
 std::string metal_apple_model(const std::function<bool(const std::string&)>& installable) {

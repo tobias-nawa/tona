@@ -12,12 +12,13 @@
 #include <string>
 #include <tuple>
 
+#include "core/setup/engine_memory.h"
 #include "core/setup/q4_rule.h"
 
 namespace tona::install {
 
-using RuleKey = std::tuple<std::string, const void*, int, int64_t, bool, bool, size_t, size_t, size_t, size_t, double,
-                           double, double, size_t>;
+using RuleKey = std::tuple<std::string, const void*, int, int64_t, bool, bool, bool, int, size_t, size_t, size_t,
+                           size_t, double, double, double, size_t, std::string>;
 
 inline RuleKey rule_key(const std::string& model, const void* curve, bool head, const CardTerms& t) {
     return {model,
@@ -26,6 +27,8 @@ inline RuleKey rule_key(const std::string& model, const void* curve, bool head, 
             t.limits.max_ctx,
             head,
             t.limits.enable_mtp,
+            t.limits.has_watchdog,
+            static_cast<int>(t.limits.priority),
             t.limits.free_vram,
             t.limits.reserve_vram,
             t.limits.free_ram_bytes,
@@ -33,7 +36,8 @@ inline RuleKey rule_key(const std::string& model, const void* curve, bool head, 
             t.device_bytes_per_s,
             t.read_bytes_per_s,
             t.copy_bytes_per_s,
-            t.whole_card};
+            t.whole_card,
+            engine_env_values()};
 }
 
 // The answer for `key`, from `compute` the first time

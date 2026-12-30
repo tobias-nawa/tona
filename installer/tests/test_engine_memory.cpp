@@ -7,8 +7,13 @@
 #include <string>
 #include <vector>
 
+#include "core/memory/kv_rows.h"
 #include "core/setup/engine_memory.h"
 #include "core/setup/kv_plan.h"
+#include "core/setup/lone_cost.h"
+#include "core/setup/q4_rule.h"
+#include "core/setup/rule_memory.h"
+#include "core/setup/second_chat_plan.h"
 #include "testing/test_support.h"
 
 namespace in = tona::install;
@@ -96,6 +101,53 @@ void test_the_priority_of_the_settings_reaches_the_reserves() {
     unset_env("TONA_PRIORITY");
 }
 
+void test_rule_key_and_watchdog_reserve() {
+    unset_env("TONA_VRAM_RESERVE_MB");
+    in::Settings s = card("cuda", 16.0);
+    s.vram_total_gb = 16.0, s.vram_headless = false;
+    const in::CardTerms disp = in::card_terms(s, 1, 65536);
+    s.vram_headless = true;
+    const in::CardTerms head = in::card_terms(s, 1, 65536);
+    EXPECT(disp.limits.has_watchdog && !head.limits.has_watchdog);
+    EXPECT(disp.reserve_at && head.reserve_at);
+    // Display GPU enforces 1024 MiB floor vs 768 MiB headless floor (256 MiB difference).
+    EXPECT(disp.reserve_at(disp.limits.free_vram) == head.reserve_at(head.limits.free_vram) + (256ull << 20));
+    const in::RuleKey k_disp = in::rule_key("ornith-1.5-35b-a3b", nullptr, false, disp);
+    const in::RuleKey k_head = in::rule_key("ornith-1.5-35b-a3b", nullptr, false, head);
+    EXPECT(k_disp != k_head);
+    in::CardTerms prio = head;
+    prio.limits.priority = tona::backend::Priority::Work;
+    EXPECT(in::rule_key("ornith-1.5-35b-a3b", nullptr, false, head) !=
+           in::rule_key("ornith-1.5-35b-a3b", nullptr, false, prio));
+    set_env("TONA_VRAM_RESERVE_MB", "2048");
+    EXPECT(in::rule_key("ornith-1.5-35b-a3b", nullptr, false, head) != k_head);
+    unset_env("TONA_VRAM_RESERVE_MB");
+}
+
+void test_metal_copies_split_notes_and_lone_cost_guard() {
+    EXPECT(in::kv_full_copies("metal", "ministral-3-14b", 2) == 2);
+    EXPECT(in::kv_full_copies("metal", "inkling-2-mini-iq3_s", 2) == 2);
+    EXPECT(in::kv_full_copies("hip", "ministral-3-14b", 2) == 1);
+    // Placement::Split (CUDA Ornith with 2 agents) must emit context notes instead of returning empty.
+    in::Settings s = card("cuda", 16.0);
+    s.model = "ornith-1.5-35b-a3b", s.drafter = "none", s.seqs = 2, s.ram_gb = 58.0;
+    s.ctx = in::plan_kv_context("cuda", s);
+    EXPECT(in::kv_expected_ctx("cuda", s) <= s.ctx);
+    EXPECT(!in::kv_context_notes("cuda", s).empty());
+    // Infeasible lone start returns nullopt instead of pricing slots == 0.
+    tona::backend::CacheChoiceInput c;
+    c.limits.max_ctx = 65536, c.limits.free_vram = 16ull << 30, c.limits.seqs = 2;
+    c.price = {[](int) { return 10.0; }, 1e-4};
+    c.plan = [](const tona::backend::RuleLimits& lim, int64_t hot, bool) {
+        return tona::backend::CachePlanView{true, lim.max_ctx, lim.seqs > 1 ? 0 : 10, hot, false};
+    };
+    tona::cuda::OffloadLimits lim;
+    lim.max_ctx = 65536, lim.seqs = 2;
+    EXPECT(!in::lone_cost_of({c, false, &lim}, {c, false, &lim}, 2, 65536).has_value());
+    // kv_card_context accepts explicit backend ("cuda" vs "hip").
+    EXPECT(in::kv_card_context("inkling-2-mini-iq3_s", "none", 16, 32, "cuda") >= in::kContextUseful);
+}
+
 }  // namespace
 
 int main() {
@@ -103,5 +155,7 @@ int main() {
         test_a_changed_setting_gives_the_fresh_answer();
         test_a_changed_variable_gives_the_fresh_answer();
         test_the_priority_of_the_settings_reaches_the_reserves();
+        test_rule_key_and_watchdog_reserve();
+        test_metal_copies_split_notes_and_lone_cost_guard();
     });
 }

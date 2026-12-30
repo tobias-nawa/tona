@@ -35,11 +35,11 @@ bool is_mac(const Hardware& h) {
            std::any_of(h.gpus.begin(), h.gpus.end(), [](const Gpu& g) { return g.vendor == "Apple"; });
 }
 
-double discrete_vram_gib(const Hardware& h) {
-    double vram = 0;
+const Gpu* best_discrete_gpu(const Hardware& h) {
+    const Gpu* best = nullptr;
     for (const Gpu& g : h.gpus)
-        if (!g.integrated && g.vendor != "Apple") vram = std::max(vram, g.vram_total / GIB);
-    return vram;
+        if (!g.integrated && g.vendor != "Apple" && (!best || g.vram_total > best->vram_total)) best = &g;
+    return best;
 }
 
 double apple_vram_gib(const Hardware& h) {
@@ -151,10 +151,12 @@ bool contains(const std::vector<std::string>& v, const std::string& id) {
 HwBudget budget_of(const Hardware& h) {
     if (is_mac(h)) {
         const double ram = h.ram_total / GIB;
-        return {apple_vram_gib(h), ram, true, ram > 0};
+        return {apple_vram_gib(h), ram, true, ram > 0, "metal"};
     }
-    const double vram = discrete_vram_gib(h);
-    return {vram, h.ram_total / GIB, false, vram > 0};
+    const Gpu* g = best_discrete_gpu(h);
+    const double vram = g ? g->vram_total / GIB : 0.0;
+    const std::string backend = !g ? "" : g->vendor == "NVIDIA" ? "cuda" : g->vendor == "AMD" ? "hip" : "";
+    return {vram, h.ram_total / GIB, false, vram > 0, backend};
 }
 
 HwBudget budget_for_class(const std::string& cls) {
@@ -182,6 +184,7 @@ bool coding_fits(const HwBudget& x) { return !fitting_models("coding", x).empty(
 // The smallest size of the machine, in the sizes machines come in (Mac memory steps; one GB steps of graphics memory),
 // above this one at which `ok` holds; 0 when none does
 int next_size_where(const HwBudget& b, bool (*ok)(const HwBudget&)) {
+    if (b.one_memory && b.ram_gb <= 0.0) return 0;
     std::vector<int> sizes;
     if (b.one_memory)
         sizes = {16, 18, 24, 32, 36, 48, 64, 96, 128, 192};

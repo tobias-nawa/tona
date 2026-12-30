@@ -26,10 +26,11 @@ const std::vector<KnowledgeLanguage>& knowledge_languages();
 
 // Continuous memory budget of a machine, used to compute per-model fit and task recommendations without fixed buckets.
 struct HwBudget {
-    double vram_gb = 0;       // largest discrete GPU VRAM (PC) or unified working set (Mac), in GiB
-    double ram_gb = 0;        // total system RAM, in GiB
-    bool one_memory = false;  // Apple Silicon unified memory
-    bool has_gpu = false;     // false on a PC with no discrete GPU of known VRAM
+    double vram_gb = 0;        // largest discrete GPU VRAM (PC) or unified working set (Mac), in GiB
+    double ram_gb = 0;         // total system RAM, in GiB
+    bool one_memory = false;   // Apple Silicon unified memory
+    bool has_gpu = false;      // false on a PC with no discrete GPU of known VRAM
+    std::string backend = {};  // optional discrete backend ("hip", "cuda"); empty defaults to "hip"
 };
 
 HwBudget budget_of(const Hardware& h);

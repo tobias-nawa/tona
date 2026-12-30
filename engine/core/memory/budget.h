@@ -149,7 +149,9 @@ inline double cgroup_limit_bytes(const std::string& root, const std::string& sel
             const double v = static_cast<double>(std::strtoll(max.c_str(), nullptr, 10));
             if (v > 0 && (limit < 0 || v < limit)) limit = v;
         }
-        path.resize(path.rfind('/'));
+        const size_t slash = path.rfind('/');
+        if (slash == std::string::npos) break;
+        path.resize(slash);
     }
     return limit;
 }
@@ -189,7 +191,9 @@ inline double free_ram_bytes() {
     while (!path.empty()) {
         const double h = cgroup_headroom_bytes("/sys/fs/cgroup" + path);
         if (h >= 0) room = std::min(room, h);
-        path.resize(path.rfind('/'));
+        const size_t slash = path.rfind('/');
+        if (slash == std::string::npos) break;
+        path.resize(slash);
     }
 #endif
     return room;

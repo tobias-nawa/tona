@@ -96,8 +96,8 @@ void ProgramBuilder::size_slots() {
         const auto slots_for = [&](int64_t vision) {
             int64_t avail = vm.free - reserve - pad - (int64_t)g_.pf_arena_bytes_ - cold_vram - vision;
             if (backend::vram_limit_gb() >= 0)  // limit TONA_VRAM_GB minus what is already in use
-                avail =
-                    std::min(avail, (int64_t)(backend::vram_limit_gb() * 1e9) - (int64_t)g_.vram_ - pad - cold_vram);
+                avail = std::min(
+                    avail, (int64_t)(backend::vram_limit_gb() * 1e9) - (int64_t)g_.vram_ - pad - cold_vram - vision);
             return (int)std::clamp<int64_t>(avail / (int64_t)per_layer_bytes_, 0, g_.experts_.max_experts());
         };
         const int64_t lend = g_.vision_lend_bytes_, total = g_.vision_vram_bytes_;

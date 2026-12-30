@@ -49,7 +49,8 @@ struct UnifiedPlan {
 
 // The context with each further conversation holding its state and `step` cells (0: nothing reserved)
 inline int64_t unified_ctx_with(const UnifiedStart& q, int64_t step) {
-    const int64_t reserve = step > 0 ? (q.seqs - 1) * std::max<int64_t>(0, q.agent_state + step * q.cost.per_pos) : 0;
+    const int64_t reserve =
+        step > 0 ? std::max(0, q.seqs - 1) * std::max<int64_t>(0, q.agent_state + step * q.cost.per_pos) : 0;
     return unified_fit_ctx(q.asked, {q.cost.fixed + reserve, q.cost.per_pos}, q.held, q.usable);
 }
 
