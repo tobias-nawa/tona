@@ -60,9 +60,24 @@ bool Q4Runner::kv_fits(int s, int64_t positions) const {
     return backend::kv_bytes_fit(need, [] { return device_free_vram(); });
 }
 
+void Q4Runner::init_kv_pages() {
+    SlotPool* pool = w_.slot_pool_mut();
+    if (pool == nullptr) return;
+    kv_pages_ = std::make_unique<KvPages>(
+        *pool, [this] { quiesce_for_pages(); },
+        [this](size_t l, int n) {
+            if (offload_) offload_->resize_cache(static_cast<uint32_t>(l), n);
+        });
+}
+
+void Q4Runner::quiesce_for_pages() {
+    stream_.sync();
+    if (offload_) offload_->sync_copies();
+}
+
 size_t Q4Runner::alloc_slot_storage(int s) {
     try {
-        slots_[s] = make_q4_seq(h_, layout_, max_ctx_, stream_.get());
+        slots_[s] = make_q4_seq(h_, layout_, max_ctx_, stream_.get(), kv_pages_.get(), static_cast<size_t>(s));
         size_t bytes = slot_bytes(s);
         if (mtp_) bytes += mtp_->alloc_slot(s, stream_.get());
         stream_.sync();
@@ -78,6 +93,7 @@ void Q4Runner::free_slot_storage(int s) {
     stream_.sync();  // kernels and copies that still read the buffers
     invalidate_slot_graphs(s);
     if (mtp_) mtp_->free_slot(s);
+    release_q4_seq_kv(slots_[s]);
     slots_[s] = Q4SeqState{};
     fw_nb_[s] = 0;
 }

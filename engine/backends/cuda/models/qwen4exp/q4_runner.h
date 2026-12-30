@@ -122,6 +122,8 @@ private:
     void exec_layer_sh(uint32_t l, int nb);
     void exec_layer_hit(uint32_t l, int nb);
     void check_sync_timeout(cudaError_t err);
+    void init_kv_pages();
+    void quiesce_for_pages();
 
     DeviceInfo dev_;
     const Q4Weights& w_;
@@ -142,7 +144,8 @@ private:
     std::vector<CudaGraphExec> graphs_replay_;
     std::unique_ptr<Q4OffloadEngine> offload_;
     std::unique_ptr<Q4MtpEngine> mtp_;
-    DevBuf trunk_h_;  // [seqs * BMAX, n_hc * d] f32
+    std::unique_ptr<KvPages> kv_pages_;  // the KV of the sequences on pages of the pool; null: allocations
+    DevBuf trunk_h_;                     // [seqs * BMAX, n_hc * d] f32
     // Pending recurrent inputs saved during nb > 1 passes for ~0.8 ms GPU-only partial commit rollback.
     DevBuf pend_ple_, pend_dn_qkv_, pend_dn_ba_, pend_idx_k_;
     std::vector<int64_t> fw_pos_;

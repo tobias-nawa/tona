@@ -92,6 +92,8 @@ void Q4Weights::alloc_weight_arena(const Qwen4ExpModel& m, const MtpHead* mtp, c
         need += q4_layer_dense_bytes(s, h.is_qsa(l));
         if (resident_) {
             need += q4_mat_bytes(s.gate_exps) + q4_mat_bytes(s.up_exps) + q4_mat_bytes(s.down_exps);
+        } else if (slot_pool_ && l < slot_pool_layers_) {
+            // its slots live on pages of the pool
         } else if (block_.units() == 0 || l < borrow_first) {
             need += q4_align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(s.gate_exps));
             need += q4_align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(s.up_exps));
@@ -341,12 +343,13 @@ void Q4Weights::upload_mtp(const MtpHead& src, uint32_t rope_dims) {
     has_mtp_ = true;
 }
 
-Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPlan& plan)
-    : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
+Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPlan& plan, const Q4SeqLayout* kv_layout)
+    : slots_per_layer_(plan.slots_per_layer), n_layers_(m.hp().n_layer), resident_(plan.resident) {
     const Hparams& h = m.hp();
     seed_ = ExpertSeed(!plan.resident, backend::ExpertLayout::uniform(h.n_layer, h.n_expert), plan.profile_path,
                        "CUDA experts");
     alloc_borrow_arena(m, plan);
+    start_slot_pool(m, plan, h.n_layer - static_cast<uint32_t>(block_.units()), kv_layout);
     alloc_weight_arena(m, mtp, plan);
     tok_embd_ = plan.host_embd ? upload_mat_mapped(*m.tok_embd()) : upload_mat(*m.tok_embd());
     output_ = upload_mat(*m.output());
@@ -382,7 +385,9 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
             dl.moe.up_exps = upload_mat(*src.up_exps);
             dl.moe.down_exps = upload_mat(*src.down_exps);
         } else {
-            if (block_.units() > 0 && l >= borrow_first && borrow_arena_.raw()) {
+            if (slot_pool_ && l < slot_pool_layers_) {
+                upload_exps_pool(m.moe_weights(l), dl.moe, l);
+            } else if (block_.units() > 0 && l >= borrow_first && borrow_arena_.raw()) {
                 uint8_t* base = borrow_arena_.as<uint8_t>();
                 size_t borrow_off = block_.offset_of(static_cast<int>(l));
                 auto take = [&](const TensorInfo& ti) {

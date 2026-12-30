@@ -98,7 +98,8 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
                            stream_.get());
     life_.init(seqs);
     slots_.resize(seqs);
-    slots_[0] = make_q4_seq(h_, layout_, max_ctx_, stream_.get());
+    init_kv_pages();
+    slots_[0] = make_q4_seq(h_, layout_, max_ctx_, stream_.get(), kv_pages_.get(), 0);
     if (w_.resident()) {
         graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX);
     } else {
