@@ -10,7 +10,7 @@ namespace tona::cuda {
 
 bool SlotPool::init(int device, const SlotPoolShape& shape) {
     if (active_ || shape.layers <= 0 || shape.record.stride == 0 || !CudaPagePool::supported(device)) return false;
-    if (!pool_.init(device, shape.pages)) return false;
+    if (!pool_.init(device, shape.pages + shape.kv_pages)) return false;
     stride_ = shape.record.stride;
     const tona::backend::PageSplit split =
         tona::backend::split_pages(shape.pages, shape.layers, stride_, pool_.granule(), shape.min_slots);
@@ -24,9 +24,18 @@ bool SlotPool::init(int device, const SlotPoolShape& shape) {
         range_.push_back(r);
     }
     max_slots_ = shape.max_slots;
+    least_pages_ =
+        static_cast<int>((static_cast<size_t>(shape.min_slots) * stride_ + pool_.granule() - 1) / pool_.granule());
+    home_ = split.pages;
     if (!pool_.run(ops)) return false;
     active_ = true;
     return true;
+}
+
+std::vector<int> SlotPool::pages_now() const {
+    std::vector<int> v;
+    for (int r : range_) v.push_back(pool_.books_const().mapped(r));
+    return v;
 }
 
 int SlotPool::slots(size_t layer) const {

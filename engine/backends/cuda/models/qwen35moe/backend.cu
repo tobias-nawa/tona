@@ -64,26 +64,31 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
 }
 
 // The plan with the image encoder beside the model: kept free only where the arena of the borrowed layers cannot take
-// it. The second chat is decided inside, on the limits of each try.
+// it. The second chat is decided inside on the limits of each try (pages move on demand, so absent chats reserve no
+// KV step).
 VisionPlan<OffloadPlan> plan_with_images(const Qwen35MoeModel& m, const SeqLayout& sl, const KvPlanOptions& kv_opt,
-                                         const OffloadLimits& lim, const backend::CreateOptions& o) {
+                                         const OffloadLimits& lim, const backend::CreateOptions& o, bool paged) {
     const auto plan_fn = [&](const OffloadLimits& l) {
         return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt);
     };
     return plan_with_vision<OffloadPlan>(
         lim, o,
         [&](OffloadLimits& l) {
-            choose_seq_step(l, plan_fn, nullptr, kContextLossShare);
+            if (paged)
+                l.seq_step = 0;
+            else
+                choose_seq_step(l, plan_fn, nullptr, kContextLossShare);
             return plan_lowering_ctx(l, plan_fn, [](const OffloadPlan& p) { return p.dense_fits; });
         },
         [&](const OffloadPlan& p) { return lend_arena_max_bytes(p, m.plan().expert_bytes, m.hp().n_layer); });
 }
 
 // Where the KV cells lie and, with the context on auto (TONA_CTX_AUTO), how far it goes (ornith_cache.h); the rates are
-// this card's: its memory bandwidth and the rate its kernels read mapped host memory at, measured once
-void apply_cache_rule(const Qwen35MoeModel& m, const DeviceInfo& dev, const SeqLayout& sl, OffloadLimits& lim,
+// this card's: its memory bandwidth and the rate its kernels read mapped host memory at, measured once. Returns true
+// when the pool of moving pages drove the choice.
+bool apply_cache_rule(const Qwen35MoeModel& m, const DeviceInfo& dev, const SeqLayout& sl, OffloadLimits& lim,
                       KvPlanOptions& opt) {
-    if (dev.integrated) return;
+    if (dev.integrated) return false;
     const WeightPlan wp = m.plan();
     OrnithCacheInput in;
     in.weights = &wp, in.hp = &m.hp(), in.layout = &sl, in.limits = lim, in.options = opt;
@@ -92,8 +97,25 @@ void apply_cache_rule(const Qwen35MoeModel& m, const DeviceInfo& dev, const SeqL
     in.curve = qwen35moe::kOrnithMissCurve;
     const bool ctx_auto = env::integer("TONA_CTX_AUTO", 0) != 0;
     const int64_t asked = lim.max_ctx;
-    if (!ornith_apply(in, ctx_auto, lim, opt)) return;
+    size_t granule = 0;
+    tona::backend::SlotRecord rec;
+    const bool pages = slot_pool_possible(m, m.hp().n_layer, granule, rec);
+    if (pages) {
+        const int ranges = sl.kv_v_one() > 0 ? 2 : 1;  // K and V are ranges of their own
+        const backend::PageShape shape{granule,
+                                       static_cast<int>(m.hp().n_layer),
+                                       1,
+                                       rec.stride,
+                                       static_cast<int>(sl.n_attn) * ranges,
+                                       (sl.kv_k_one() + sl.kv_v_one()) / static_cast<size_t>(ranges),
+                                       true};
+        if (!ornith_apply_grow(in, ctx_auto, shape, lim, opt)) return false;
+        log_cache_choice(asked, lim, opt);
+        return true;
+    }
+    if (!ornith_apply(in, ctx_auto, lim, opt)) return false;
     log_cache_choice(asked, lim, opt);
+    return false;
 }
 
 // The cold KV scratch of the prefill did not fit the loan of the tail layers
@@ -124,12 +146,12 @@ public:
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
         OffloadLimits rule_lim = with_vision_reserved(lim, o);
-        apply_cache_rule(m, dev_, sl, rule_lim, kv_opt);
+        const bool paged = apply_cache_rule(m, dev_, sl, rule_lim, kv_opt);
         lim.max_ctx = rule_lim.max_ctx;
         lim.enable_mtp =
             rule_lim.enable_mtp;  // off where the start without the head is the faster one (cache_choice.h)
         const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
-        const auto vp = plan_with_images(m, sl, kv_opt, lim, o);
+        const auto vp = plan_with_images(m, sl, kv_opt, lim, o, paged);
         OffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
         op.lend_bytes = allow_loan(loan_, vp.lend, o);
@@ -148,7 +170,7 @@ public:
             return f;
         };
         op.profile_path = o.profile_path;
-        w_ = std::make_unique<Weights>(m, op);
+        w_ = std::make_unique<Weights>(m, op, &sl);
         vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<Runner>(dev_, *w_, m,
                                         RunnerLimits{max_ctx_, seqs, op.mtp_enabled, op.kv_hot, sl.kv_row8 > 0});

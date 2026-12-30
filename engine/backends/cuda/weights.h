@@ -18,6 +18,11 @@
 
 namespace tona::cuda {
 
+// Whether the Ornith slots can sit on pages of the pool on this card: the card maps pages, the system allows it
+// (pool_support.h), nothing turned it off, and the layers up to `layers` share one record size. Fills the card's
+// granule and the record.
+bool slot_pool_possible(const Qwen35MoeModel& m, uint32_t layers, size_t& granule, tona::backend::SlotRecord& rec);
+
 struct DevMat {
     DevBuf buf;
     PinnedBuf host_buf;
@@ -82,7 +87,8 @@ struct DevMtp {
 
 class Weights {
 public:
-    Weights(const Qwen35MoeModel& m, const OffloadPlan& plan);
+    // `kv_layout`: cache row layout of the sequence; the pool counts the plan's cache pages with it
+    Weights(const Qwen35MoeModel& m, const OffloadPlan& plan, const SeqLayout* kv_layout = nullptr);
 
     const DevMat& tok_embd() const { return tok_embd_; }
     const DevBuf& output_norm() const { return output_norm_; }
@@ -98,10 +104,17 @@ public:
     bool experts_pinned() const { return experts_pinned_; }
     // Expert slots of layer `l`: the same in every layer until the pool shares pages unevenly
     // (core/memory/page_split.h)
-    int slots_of(size_t l) const { return layer_slots_.empty() ? slots_per_layer_ : layer_slots_[l]; }
+    int slots_of(size_t l) const {
+        if (slot_pool_ && l < slot_pool_layers_) return slot_pool_->slots(l);  // the pool's pages move while it runs
+        return layer_slots_.empty() ? slots_per_layer_ : layer_slots_[l];
+    }
+    // The pool of pages the slots and the caches share (null: the arenas of today); the runner moves pages in it
+    SlotPool* slot_pool_mut() const { return slot_pool_.get(); }
     // The fewest slots of any layer: what a start reports and what a pass can count on everywhere
     int slots_per_layer() const {
-        return layer_slots_.empty() ? slots_per_layer_ : *std::min_element(layer_slots_.begin(), layer_slots_.end());
+        int fewest = slots_per_layer_;
+        for (size_t l = 0; l < layer_slots_.size(); ++l) fewest = l == 0 ? slots_of(0) : std::min(fewest, slots_of(l));
+        return fewest;
     }
     // The profile's most picked experts start in the slots (empty without a profile: index order)
     const ExpertSeed& expert_seed() const { return seed_; }
@@ -124,7 +137,7 @@ private:
     DevMat upload_mat_mapped(const TensorInfo& t);
     // Expert slots on pages of the pool (weights_pool.cu): the layers before `layers` get a range each
     void upload_layer_exps(const Qwen35MoeModel& m, uint32_t l, uint32_t borrow_first, DevLayer& dl, bool pinned);
-    bool start_slot_pool(const Qwen35MoeModel& m, const OffloadPlan& plan, uint32_t layers);
+    bool start_slot_pool(const Qwen35MoeModel& m, const OffloadPlan& plan, uint32_t layers, const SeqLayout* kv_layout);
     void upload_exps_pool(const MoeWeights& src, DevMoe& dst, size_t layer);
     DevMat upload_exps_arena(const TensorInfo& t, int slots, size_t layer);
     DevMat upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst, size_t layer);
@@ -154,8 +167,9 @@ private:
     bool experts_pinned_ = false;
     int slots_per_layer_ = 0;
     std::unique_ptr<SlotPool> slot_pool_;  // the slots of the layers before the borrowed block, when pages move
-    uint32_t slot_pool_layers_ = 0;        // layers 0 .. n-1 have a range in the pool
-    std::vector<int> layer_slots_;         // per layer; empty: slots_per_layer_ in every layer
+    double upload_s_pool_ = 0.0, upload_s_arena_ = 0.0;  // seconds of the slot uploads, for the start log
+    uint32_t slot_pool_layers_ = 0;                      // layers 0 .. n-1 have a range in the pool
+    std::vector<int> layer_slots_;                       // per layer; empty: slots_per_layer_ in every layer
     ExpertSeed seed_;
     HostExpsTier tier_;
     int borrow_layers_ = 0;

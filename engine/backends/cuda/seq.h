@@ -12,6 +12,7 @@
 #include "backends/cuda/kv_cold.h"
 #include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/vmm/kv_pages.h"
 #include "core/backend_types.h"
 #include "core/spec/mtp_stash.h"
 #include "models/qwen35moe/qwen35moe.h"
@@ -25,6 +26,9 @@ struct Recurrent {
 };
 
 struct SeqState {
+    // Pages of the pool for the KV (vmm/kv_pages.h): ranges K0, V0, K1, V1 ... of this slot; null: DevBuf allocations
+    KvPages* kv_pages = nullptr;
+    std::vector<KvRange>* kv_ranges = nullptr;
     Recurrent live;
     Recurrent backup;
     Recurrent saved;
@@ -69,7 +73,16 @@ struct Scratch {
 
 Scratch alloc_scratch(const Qwen35Hparams& h, int attn_splits, size_t step_bytes, size_t meta_bytes, cudaStream_t st);
 
-SeqState make_seq(const Qwen35Hparams& h, const SeqLayout& l, int64_t max_ctx, cudaStream_t st);
+SeqState make_seq(const Qwen35Hparams& h, const SeqLayout& l, int64_t max_ctx, cudaStream_t st,
+                  KvPages* pages = nullptr, size_t slot = 0);
+// The KV of the sequence on pages of the pool (vmm/seq_pages.cu): true when its first step is mapped and bound
+bool kv_pages_make(SeqState& s, const SeqLayout& l, int64_t max_ctx, KvPages* pages, size_t slot);
+// Map the pages for `new_cap` cells (VRAM part) and bind the buffers to them; false: the pool has no pages for it
+bool kv_pages_grow(SeqState& s, const SeqLayout& l, int64_t new_cap);
+// Give the pages beyond `cap` cells back (0: all of them)
+void kv_pages_shrink(SeqState& s, const SeqLayout& l, int64_t cap);
+// The pages of the sequence's KV go back to the pool (the slot is freed); no-op without pages
+void release_seq_kv(SeqState& s);
 // Grows s.kv_k/kv_v geometrically to hold needed_pos tokens, copying [0..live_pos). Returns true if reallocated.
 bool ensure_seq_kv(SeqState& s, const SeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st);
 // Shrinks s.kv_k/kv_v back to the initial step capacity on reset(). Returns true if reallocated.

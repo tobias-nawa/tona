@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -282,6 +283,8 @@ void Weights::upload_mtp(const Qwen35Mtp& src) {
 
 // The experts of one layer: whole when resident, else the slots (pages of the pool, the borrowed block, or the arena)
 void Weights::upload_layer_exps(const Qwen35MoeModel& m, uint32_t l, uint32_t borrow_first, DevLayer& dl, bool pinned) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const bool pool_layer = slot_pool_ && l < slot_pool_layers_;
     const MoeWeights& src = m.layers()[l].moe;
     if (resident_) {
         dl.moe.gate_exps = upload_mat(*src.gate_exps);
@@ -307,17 +310,19 @@ void Weights::upload_layer_exps(const Qwen35MoeModel& m, uint32_t l, uint32_t bo
         dl.moe.up_exps = upload_exps_arena(*src.up_exps, slots_of(l), l);
         dl.moe.down_exps = upload_exps_arena(*src.down_exps, slots_of(l), l);
     }
+    (pool_layer ? upload_s_pool_ : upload_s_arena_) +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     setup_host_exps(src, dl.host_exps, pinned);
     drop_layer_exps(m.gguf(), src, pinned);
 }
 
-Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
+Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan, const SeqLayout* kv_layout)
     : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
     const Qwen35Hparams& h = m.hp();
     seed_ = ExpertSeed(!plan.resident, backend::ExpertLayout::uniform(h.n_layer, h.n_expert), plan.profile_path,
                        "CUDA experts");
     alloc_borrow_arena(m, plan);
-    start_slot_pool(m, plan, h.n_layer - static_cast<uint32_t>(block_.units()));
+    start_slot_pool(m, plan, h.n_layer - static_cast<uint32_t>(block_.units()), kv_layout);
     alloc_weight_arena(m, plan);
     tok_embd_ = plan.host_embd ? upload_mat_mapped(*m.tok_embd()) : upload_mat(*m.tok_embd());
     output_norm_ = upload_f32(*m.output_norm());
@@ -362,6 +367,9 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
     }
     if (plan.mtp_enabled && h.n_mtp > 0) upload_mtp(m.mtp());
     upload_rope_table(h, rope_inv_freq_, rope_mscale_, total_bytes_);
+    if (!resident_)
+        std::fprintf(stderr, "CUDA weights: expert slot upload %.2f s on pages of the pool, %.2f s in arenas\n",
+                     upload_s_pool_, upload_s_arena_);
     if (arena_misses_ > 0 || arena_rem_ > 0)
         std::fprintf(stderr, "CUDA weights: arena of %zu bytes, %zu left over, %d tensors allocated alone\n",
                      weight_arena_.bytes(), arena_rem_, arena_misses_);

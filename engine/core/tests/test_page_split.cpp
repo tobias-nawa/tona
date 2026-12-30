@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/memory/page_split.h"
+#include "core/memory/page_take.h"
 #include "core/memory/slot_record.h"
 #include "testing/test_support.h"
 
@@ -81,11 +82,22 @@ void test_slot_record() {
     EXPECT(a.stride == 4096 && a.offset[2] == 2048);
 }
 
+void test_take_order() {
+    const std::vector<int> pages = {10, 10, 10, 10}, least = {4, 4, 4, 4};
+    TakePlan t = plan_take(3, 5, pages, least);
+    EXPECT(t.ok && t.from_free == 3 && t.give == std::vector<int>({0, 0, 0, 0}));  // free pages first
+    t = plan_take(9, 2, pages, least);
+    EXPECT(t.ok && t.from_free == 2 && t.give == std::vector<int>({0, 0, 1, 6}));  // then the last layer, to its least
+    EXPECT(!plan_take(30, 0, pages, least).ok);                                    // 24 spare only
+    EXPECT(!plan_take(-1, 0, pages, least).ok && plan_take(0, 0, pages, least).ok);
+}
+
 }  // namespace
 
 int main() {
     test_split_against_the_best();
     test_split_of_a_real_layer_count();
     test_slot_record();
+    test_take_order();
     return tona::test::finish("page_split");
 }

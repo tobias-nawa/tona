@@ -63,6 +63,7 @@ public:
     MtpEngine* mtp_engine() { return mtp_.get(); }
     OffloadEngine* offload_engine() { return offload_.get(); }
     cudaStream_t stream() const { return stream_.get(); }
+    void quiesce_for_pages();
     SeqState& cur_mut() { return slots_[cur_slot_]; }
     void invalidate_pass_window(int slot);
     bool ensure_kv_capacity(int slot_idx, int64_t needed_pos);
@@ -146,6 +147,7 @@ private:
     DevBuf pend_dn_qkv_;                        // [seqs * n_dn, BMAX * ch] f32 saved for commit(m < nb) replay
     DevBuf pend_dn_ba_;                         // [seqs * n_dn, 2 * BMAX * v_heads] f32 saved for replay
     std::unique_ptr<OffloadEngine> offload_;
+    std::unique_ptr<KvPages> kv_pages_;  // the KV of the sequences on pages of the pool; null: allocations
     std::unique_ptr<MtpEngine> mtp_;
     DevBuf trunk_h_;  // [seqs * BMAX, d] f32: trunk hidden states for MTP catch-up
     std::vector<int64_t> fw_pos_;
