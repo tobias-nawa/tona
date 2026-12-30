@@ -87,9 +87,10 @@ public:
         run_.set_seq_step(plan_.seq_step);
         info_.vram_bytes = w_.mapped_bytes() + run_.planned_bytes();
         info_.unified_heap_bytes = run_.planned_bytes();
-        // One conversation at the full context, every further one its first step (core/memory/seq_kv_terms.h)
+        // One conversation at the full context, plus further slots when the plan reserves them (second_chat.h)
         const uint64_t rec = 3 * run_.layout().recurrent + 2 * run_.dring_bytes(), row = run_.layout().kv_row();
-        info_.kv_bytes = rec + max_ctx_ * row + (run_.seqs() - 1) * (rec + run_.first_cells(1) * row);
+        const uint64_t extra = plan_.seq_step > 0 ? (run_.seqs() - 1) * (rec + run_.first_cells(1) * row) : 0;
+        info_.kv_bytes = rec + max_ctx_ * row + extra;
         info_.kv_format = run_.layout().kv_format;
         refuse_if_pool_short({"Bolt", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
                               dev_.others_in_use()});

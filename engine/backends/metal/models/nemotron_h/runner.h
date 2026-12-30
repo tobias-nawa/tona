@@ -108,7 +108,10 @@ private:
     void ensure_kv(Slot& s, int64_t need);  // before a pass writes rows up to need; throws when they do not fit
     bool kv_fits(const Slot& s, int64_t cap) const;
     bool grow_fits(int64_t have, int64_t cap, uint64_t extra) const;
-    size_t alloc_slot(int s);
+    uint64_t cold_bytes_for(int64_t cells) const;
+    int64_t admit_cold_step(int s) const;
+    void activate_slot(int s);
+    size_t alloc_slot(int s, int64_t cells);
     void free_slot(int s);
 
     Device& dev_;

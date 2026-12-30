@@ -71,7 +71,7 @@ Runner::Runner(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx
     if (m.hp().n_mtp > 0 && !env::flag("TONA_NO_MTP")) mtp_setup(m);
     for (int i = 0; i < seqs; i++) slots_.push_back(std::make_unique<Slot>());
     life_.init(seqs);
-    life_.set_base_bytes(alloc_slot(0));
+    life_.set_base_bytes(alloc_slot(0, first_cells(0)));
 }
 
 void Runner::check_idle(const char* what) const {
@@ -80,7 +80,7 @@ void Runner::check_idle(const char* what) const {
 
 void Runner::use(int s) {
     if (s < 0 || s >= seqs()) throw std::out_of_range("Metal backend: no slot " + std::to_string(s));
-    life_.ensure(s, [&](int k) { return alloc_slot(k); });
+    activate_slot(s);
     cur_ = s;
 }
 

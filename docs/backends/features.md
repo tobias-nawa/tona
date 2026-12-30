@@ -27,6 +27,7 @@ every `no` for a reason.
 | Plans count a second conversation by its first KV step and state, never out of the first one's context | no | yes | yes |
 | Without TONA_SEQS the engine offers the model's maximum of conversations; the variable is the upper limit | yes | no | no |
 | The conversation cache is one block that a page reader may borrow; the live rows wait in RAM and return to the same addresses | yes | yes | no |
+| A further chat is admitted at its first use from free memory, else takes turns | no | no | yes |
 
 ## Reasons for no
 
@@ -59,3 +60,5 @@ every `no` for a reason.
 - Without TONA_SEQS the engine offers the model's maximum of conversations; the variable is the upper limit, cuda: the further chat's state is committed at its start only after the page work lands, until then one conversation (#1638)
 - Without TONA_SEQS the engine offers the model's maximum of conversations; the variable is the upper limit, metal: the start plan still reserves the second chat, it follows with plan_unified_second_chat (#1638)
 - The conversation cache is one block that a page reader may borrow; the live rows wait in RAM and return to the same addresses, metal: the memory is shared with the CPU, a reader allocates beside the cache (#1638)
+- A further chat is admitted at its first use from free memory, else takes turns, hip: Mega activates slots from elastic pool growth without admit_second_chat yet (#1638)
+- A further chat is admitted at its first use from free memory, else takes turns, cuda: follows with the page growth tick (#1638)
