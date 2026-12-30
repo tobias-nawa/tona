@@ -13,7 +13,7 @@
 
 #include "backends/hip/kernels/matvec/matvec.h"
 #include "backends/hip/platform/vram_sysfs.h"
-#include "core/memory/start_terms.h"
+#include "backends/hip/start_terms.h"
 
 namespace tona::gpu::inkling {
 

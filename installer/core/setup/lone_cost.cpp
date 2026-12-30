@@ -5,7 +5,6 @@
 #include <cstdio>
 
 #include "core/memory/second_chat.h"
-#include "core/memory/start_terms.h"
 #include "core/setup/ornith_plan.h"
 #include "core/setup/q4_rule.h"
 

@@ -5,8 +5,8 @@
 // 3 % below.
 #include <cstdint>
 
+#include "backends/hip/start_terms.h"
 #include "core/flow.h"
-#include "core/memory/start_terms.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/ministral_hip.h"
 #include "testing/test_support.h"

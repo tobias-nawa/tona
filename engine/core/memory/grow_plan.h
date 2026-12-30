@@ -115,18 +115,17 @@ inline int64_t hot_most(const CacheModel& m, const GrowRule& r, int64_t ctx) {
     return lo;
 }
 
-// The cells in VRAM that make a chat of length `len` cheapest. The chat holds `len` cells and no more, so the planner
-// is asked for a context of `len` (the head's own cache, which stays whole in VRAM, is that long too). The candidates
-// are the rule's (cache_rule.h placements: the policy's head and its halvings, the chat's length, the length less the
-// cells a token reads cold) and the most the slots allow. `slots` of the answer is 0 where none keeps min_slots.
-inline CachePlacement best_hot(const CacheModel& m, const GrowRule& r, int64_t len) {
+// The cells in VRAM that make a chat of length `len` cheapest inside a pool sized for `pool_ctx` (so fixed max_ctx
+// allocations such as qwen4exp's idx_pool are priced at the real pool context, while cold-cell pricing and candidates
+// use `len`). `slots` of the answer is 0 where none keeps min_slots.
+inline CachePlacement best_hot(const CacheModel& m, const GrowRule& r, int64_t pool_ctx, int64_t len) {
     CachePlacement best;
-    const int64_t cap = hot_most(m, r, len);
+    const int64_t cap = std::min(len, hot_most(m, r, pool_ctx));
     const auto cold_cap = static_cast<int64_t>(m.price.cold_cell_cap);
     const auto try_hot = [&](int64_t hot) {
         hot = std::min(hot, cap) / r.grain * r.grain;
         if (hot < r.grain) return;
-        const int slots = m.slots(len, hot);
+        const int slots = m.slots(pool_ctx, hot);
         if (slots < r.min_slots) return;
         const double cells = static_cast<double>(std::max<int64_t>(0, len - hot));
         const double cold = m.price.cold_cell_cap > 0.0 ? std::min(cells, m.price.cold_cell_cap) : cells;
@@ -142,10 +141,13 @@ inline CachePlacement best_hot(const CacheModel& m, const GrowRule& r, int64_t l
     return best;
 }
 
-// A chat can start at `ctx`: it can run at its first step, and the full cache keeps min_slots
+inline CachePlacement best_hot(const CacheModel& m, const GrowRule& r, int64_t len) { return best_hot(m, r, len, len); }
+
+// A chat can start at `ctx`: it can run at its first step inside the full `ctx` pool, and the full cache keeps
+// min_slots.
 inline bool grow_fits(const CacheModel& m, const GrowRule& r, int64_t ctx) {
     const int64_t first = std::min(ctx, kv_step_init(ctx, r.first_step));
-    return m.slots(first, first) >= r.min_slots && hot_most(m, r, ctx) >= first;
+    return m.slots(ctx, first) >= r.min_slots && hot_most(m, r, ctx) >= first;
 }
 
 }  // namespace detail
@@ -164,10 +166,8 @@ inline GrowPlan grow_plan(const CacheModel& m, const GrowRule& r, int64_t asked)
         }
     }
     g.ctx = lo;
-    // Note: passing len = first asks the planner for max_ctx = first, which underestimates fixed max_ctx allocations
-    // such as qwen4exp's idx_pool (allocated for g.ctx in q4_seq.cu / q4_mtp_slots.cu).
-    const CachePlacement a = detail::best_hot(m, r, std::min(g.ctx, kv_step_init(g.ctx, r.first_step)));
-    const CachePlacement z = detail::best_hot(m, r, g.ctx);
+    const CachePlacement a = detail::best_hot(m, r, g.ctx, std::min(g.ctx, kv_step_init(g.ctx, r.first_step)));
+    const CachePlacement z = detail::best_hot(m, r, g.ctx, g.ctx);
     g.hot_first = a.hot, g.slots_first = a.slots, g.first_ms = a.short_ms;
     g.hot_full = z.hot, g.slots_full = z.slots, g.full_ms = z.short_ms;
     return g;

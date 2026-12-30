@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-#include "core/memory/start_terms.h"
+#include "backends/hip/start_terms.h"
 #include "core/setup/ministral_geometry.h"
 #include "models/ministral3/vram_geometry.h"
 

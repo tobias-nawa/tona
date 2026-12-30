@@ -228,23 +228,25 @@ public:
         log_vram_audit(op.base, lim, dr_res, okey);
     }
 
-    // The load line of the plan against the allocation (vram_audit.h)
     // Bytes the drafter and the prefill engine allocated after the runner
-    size_t late_bytes() const {
-        size_t b = 0;
-        if (pf_) b += pf_->allocated_bytes();
-        if (drafter_) b += drafter_->bytes();
-        return b;
-    }
+    size_t late_bytes() const { return (pf_ ? pf_->allocated_bytes() : 0) + (drafter_ ? drafter_->bytes() : 0); }
 
+    // The load line of the plan against the allocation (vram_audit.h)
     void log_vram_audit(const OffloadPlan& plan, const OffloadLimits& lim, size_t drafter_reserve,
                         const OutsideKey& okey) const {
         size_t free_after = 0, total_after = 0;
         cudaMemGetInfo(&free_after, &total_after);
         const size_t run = run_->allocated_bytes() + (drafter_ ? drafter_->bytes() : 0);
         const size_t pf = pf_ ? pf_->allocated_bytes() : 0;
-        const VramAudit au{"nemotron_h", dev_.free_vram, free_after,     w_->total_bytes(), run,
-                           pf,           info_.kv_bytes, info_.kv_bytes, drafter_reserve};
+        size_t cache_now = w_->slot_pool() ? info_.kv_bytes : 0;  // VMM pool pages sit in w_->total_bytes()
+        for (int s = 0; !w_->slot_pool() && s < run_->seqs(); ++s) {
+            if (!run_->slot_active(s)) continue;
+            const auto& st = run_->at(s);
+            cache_now += 3 * run_->layout().recurrent +
+                         static_cast<size_t>(std::min(st.kv_cap, st.kv_hot)) * run_->layout().kv_row_bytes;
+        }
+        const VramAudit au{"nemotron_h", dev_.free_vram, free_after, w_->total_bytes(), run,
+                           pf,           info_.kv_bytes, cache_now,  drafter_reserve};
         std::fprintf(stderr, "%s\n", vram_audit_text(plan, lim.reserve_vram, au).c_str());
         record_outside(okey, lim, au);
     }

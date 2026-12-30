@@ -11,8 +11,8 @@
 
 #include "backends/cuda/cache_rule/cache_choice.h"
 #include "backends/cuda/cache_rule/ornith_cache.h"
+#include "backends/cuda/cache_rule/start_terms.h"
 #include "backends/cuda/models/qwen4exp/q4_cache.h"
-#include "core/memory/start_terms.h"
 #include "core/model_memory.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/ornith_geometry.h"

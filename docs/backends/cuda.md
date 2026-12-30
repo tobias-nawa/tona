@@ -142,7 +142,7 @@ Expert slots and KV cache can share one pool of physical CUDA device pages (`eng
   - Bolt (`nemotron_h`): `models/nemotron_h/nh_weights_pool.cu`, `nh_seq_pages.cu`, `nh_backend.cu` (`nh_apply_grow`),
     2-part records (`up`, `down`) with uneven per-layer specs (`SlotPool::init_uneven`).
 - **Controls and fallback:** `TONA_NO_PAGE_POOL=1` disables the pool and falls back to fixed-split arenas and
-  `ornith_apply` / `q4_apply` / `nh_apply`. Windows (`kPagesMoveOnWindows = false` in `core/memory/pool_support.h`) and
+  `ornith_apply` / `q4_apply` / `nh_apply`. Windows (`kPagesMoveOnWindows = false` in `backends/cuda/vmm/pool_support.h`) and
   drivers without `VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED` use the fallback automatically.
 - **Status:** Compile-verified only on Linux CUDA until the 12 GB card run (`V1`-`V6`) records measured numbers.
 

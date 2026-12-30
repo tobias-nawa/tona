@@ -4,8 +4,8 @@
 
 #include <algorithm>
 
+#include "backends/cuda/cache_rule/start_terms.h"
 #include "backends/cuda/models/ministral3/work_shapes.h"
-#include "core/memory/start_terms.h"
 #include "core/setup/ministral_geometry.h"
 
 namespace tona::install {

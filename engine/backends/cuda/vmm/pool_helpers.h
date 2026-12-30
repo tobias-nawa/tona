@@ -15,10 +15,10 @@
 #include "backends/cuda/device.h"
 #include "backends/cuda/vmm/kv_pages.h"
 #include "backends/cuda/vmm/page_pool.h"
+#include "backends/cuda/vmm/pool_support.h"
 #include "backends/cuda/weights.h"
 #include "base/env.h"
 #include "core/memory/kv_dynamic.h"
-#include "core/memory/pool_support.h"
 #include "core/memory/slot_record.h"
 #include "gguf/gguf.h"
 

@@ -9,10 +9,10 @@
 #include <string>
 #include <vector>
 
+#include "backends/hip/start_terms.h"
 #include "core/experts/inkling_mini_profile.h"
 #include "core/experts/pick_order.h"
 #include "core/flow.h"
-#include "core/memory/start_terms.h"
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/setup/inkling_geometry.h"

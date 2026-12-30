@@ -14,8 +14,8 @@
 
 #include "backends/hip/platform/hip_device.h"
 #include "backends/hip/platform/vram_sysfs.h"
+#include "backends/hip/start_terms.h"
 #include "core/memory/start_outside.h"
-#include "core/memory/start_terms.h"
 #include "gguf/gguf.h"
 #include "models/inkling/vram_constants.h"
 

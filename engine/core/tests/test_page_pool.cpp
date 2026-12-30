@@ -8,7 +8,6 @@
 
 #include "core/memory/page_lend.h"
 #include "core/memory/page_pool.h"
-#include "core/memory/pool_support.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -158,10 +157,6 @@ void test_loan_limits(PagePool& p, int loan_range, const std::vector<int>& donor
     EXPECT(loan.donors[0].first == layer[5] && loan.donors[0].second == 2 && books_ok(p, 8));
 }
 
-void test_pages_move_support() {
-    EXPECT(pages_move(true, false) && !pages_move(false, false) && !pages_move(true, true));
-}
-
 }  // namespace
 
 int main() {
@@ -170,6 +165,5 @@ int main() {
     test_rollback_after_a_stopped_batch();
     test_many_moves_keep_the_books();
     test_loan_in_a_long_chat();
-    test_pages_move_support();
     return tona::test::finish("page_pool");
 }

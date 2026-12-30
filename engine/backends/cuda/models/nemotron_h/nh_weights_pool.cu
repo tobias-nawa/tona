@@ -3,6 +3,7 @@
 // The Bolt (nemotron_h_moe) expert slots on pages of the pool: uneven MoE layers, one record per slot, one range per
 // MoE layer (vmm/slot_pool.h).
 #include <algorithm>
+#include <limits>
 #include <vector>
 
 #include "backends/cuda/kv_realloc.h"
@@ -49,7 +50,7 @@ std::vector<LayerSlotSpec> nh_distribute_pages(const std::vector<LayerSlotSpec>&
     }
     while (sum < total_pages) {
         size_t best = out.size();
-        int best_deficit = -1;
+        int best_deficit = std::numeric_limits<int>::min();
         for (size_t i = 0; i < out.size(); ++i) {
             if (out[i].pages >= cap[i]) continue;
             const int cur = static_cast<int>((static_cast<size_t>(out[i].pages) * granule) / out[i].stride);

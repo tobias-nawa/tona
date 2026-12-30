@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "backends/cuda/kv_plane_widths.h"
@@ -280,7 +281,7 @@ inline void nh_resolve_borrow_chunk(const NemotronHparams& h, uint32_t max_nkv, 
         trial.borrow_layers = 0;
         nh_try_borrow(out.moe, trial);
         if (trial.borrow_prefill_scratch) {
-            p = trial;
+            p = std::move(trial);
             return;
         }
     }
@@ -305,7 +306,60 @@ inline void nh_take_cold_stage(const NhSeqLayout& sl, const OffloadLimits& lim, 
     nh_try_borrow(out.moe, trial);
     if (!trial.borrow_prefill_scratch) return;
     trial.stage_wanted_bytes = 0;
-    p = trial;
+    p = std::move(trial);
+}
+
+inline constexpr size_t kNhStepParamsBytes = size_t{11} * sizeof(int32_t);  // kernels/ops.h StepParams
+inline constexpr size_t kNhQ8MetaBytes = 8;                                 // kernels/dequant_q8.h Q8Meta
+inline constexpr size_t kNhAttnSplitsDefault = 128;                         // kernels/attn.h kAttnSplitsDefault
+inline constexpr size_t kNhLookaheadK = 24;                                 // lookahead.h Lookahead::kK
+// Sub-allocation slack for small runner cudaMallocs; CUDA graph memory is driver-opaque (kVramReserveBytes).
+inline constexpr size_t kNhRunnerAlignCushion = size_t{8} << 20;
+
+inline size_t nh_pend_bytes(const NemotronHparams& h, const NhSeqLayout& sl, size_t n_seq) {
+    if (sl.n_mamba == 0) return 0;
+    const Mamba2Dims m = h.mamba2();
+    const size_t per_tok = static_cast<size_t>(m.conv_dim()) + static_cast<size_t>(m.heads);
+    return n_seq * static_cast<size_t>(sl.n_mamba) * static_cast<size_t>(backend::BMAX) * per_tok * sizeof(float);
+}
+
+inline size_t nh_runner_q8_bytes(size_t xq_cap, size_t lat, size_t shexp_ff) {
+    constexpr size_t B = static_cast<size_t>(backend::BMAX);
+    const size_t q = std::max<size_t>(32, xq_cap);
+    const size_t l = B * lat;
+    const size_t s = B * shexp_ff;
+    return (q + size_t{2} * l + s) + ((q / 32) + size_t{2} * (B * (lat / 32)) + B * (shexp_ff / 32)) * kNhQ8MetaBytes;
+}
+
+inline size_t estimate_nh_runner_scratch_bytes(const NemotronHparams& h, const NhSeqLayout& sl,
+                                               const NhOffloadPlan& out, uint32_t max_nkv, size_t n_seq) {
+    constexpr size_t B = static_cast<size_t>(backend::BMAX);
+    const size_t d = static_cast<size_t>(h.d);
+    const size_t lat = h.latent ? static_cast<size_t>(h.latent) : d;
+    const Mamba2Dims m = h.mamba2();
+    const size_t inner = static_cast<size_t>(m.inner);
+    const size_t aq = static_cast<size_t>(h.n_head) * static_cast<size_t>(h.head_dim);
+    const size_t akv = static_cast<size_t>(std::max<uint32_t>(1, max_nkv)) * static_cast<size_t>(h.head_dim);
+    const size_t nu = static_cast<size_t>(out.max_n_used);
+    const size_t eff = static_cast<size_t>(out.max_expert_ff);
+    const size_t sff = static_cast<size_t>(h.shexp_ff);
+    const size_t xq_cap = std::max({B * d, B * inner, B * aq, B * nu * eff, B * sff});
+    const size_t q8 = nh_runner_q8_bytes(xq_cap, lat, sff);
+    const size_t nh = static_cast<size_t>(h.n_head);
+    const size_t hd = static_cast<size_t>(h.head_dim);
+    const size_t n_exp = static_cast<size_t>(h.n_expert_max);
+    const size_t f32 =
+        B *
+        (size_t{5} * d + static_cast<size_t>(m.in_proj_dim()) + static_cast<size_t>(m.conv_dim()) + inner +
+         size_t{2} * aq + size_t{2} * akv + nh * kNhAttnSplitsDefault * (hd + size_t{2}) + n_exp +
+         (size_t{2} + nu) * lat + size_t{2} * nu * eff + size_t{2} * sff + nu + static_cast<size_t>(h.vocab)) *
+        sizeof(float);
+    const size_t int_bufs =
+        B * nu * sizeof(int) + sizeof(int) + std::max<size_t>(128, static_cast<size_t>(h.n_layer)) * sizeof(unsigned);
+    const size_t work_cap = B * std::max<size_t>(1, nu);
+    const size_t offload = size_t{3} * work_cap * sizeof(int) + B * lat * sizeof(int64_t) +
+                           B * (kNhLookaheadK * (sizeof(int) + sizeof(float)) + n_exp * sizeof(float));
+    return kNhStepParamsBytes + f32 + q8 + int_bufs + offload + nh_pend_bytes(h, sl, n_seq) + kNhRunnerAlignCushion;
 }
 
 inline OffloadPlan& base_of(NhOffloadPlan& p) { return p.base; }
@@ -339,7 +393,8 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
 
     plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
-    const size_t base_fixed = emb_vram + wp.dense + state_kv + (160ull * 1024 * 1024);
+    const size_t base_fixed =
+        emb_vram + wp.dense + state_kv + estimate_nh_runner_scratch_bytes(h, sl, out, max_nkv, n_seq);
     p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed;
     p.dense_fits = p.fixed_vram_bytes <= usable;

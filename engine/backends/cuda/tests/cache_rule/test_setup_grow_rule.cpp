@@ -13,10 +13,11 @@
 #include <vector>
 
 #include "backends/cuda/cache_rule/ornith_cache.h"
+#include "backends/cuda/cache_rule/start_terms.h"
 #include "backends/cuda/models/nemotron_h/nh_cache.h"
 #include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_cache.h"
-#include "core/memory/start_terms.h"
+#include "backends/cuda/vmm/pool_support.h"
 #include "core/setup/bolt_files.h"
 #include "core/setup/grow_rule.h"
 #include "core/setup/kv_plan.h"
@@ -65,6 +66,8 @@ void check_points(const in::Settings& s, int64_t setup_ctx, double card_gb, auto
 }
 
 void test_platform_gate_and_fallback() {
+    EXPECT(tona::backend::pages_move(true, false) && !tona::backend::pages_move(false, false) &&
+           !tona::backend::pages_move(true, true));
     EXPECT(!in::setup_pages_move(false, false));
     EXPECT(!in::setup_pages_move(true, true));
     EXPECT(!in::setup_pages_move(false, true));

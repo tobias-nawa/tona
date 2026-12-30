@@ -16,6 +16,7 @@
 
 #include "backends/cuda/cache_rule/ornith_cache.h"
 #include "backends/cuda/cache_rule/ornith_price.h"
+#include "backends/cuda/cache_rule/start_terms.h"
 #include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/inkling2/ik_geometry.h"
@@ -25,7 +26,6 @@
 #include "backends/cuda/plan.h"
 #include "core/context_plan.h"
 #include "core/memory/kv_rows.h"
-#include "core/memory/start_terms.h"
 #include "core/model_memory.h"
 #include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"

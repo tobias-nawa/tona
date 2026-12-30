@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "backends/cuda/cache_rule/start_terms.h"
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
@@ -14,7 +15,6 @@
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/second_chat.h"
-#include "core/memory/start_terms.h"
 #include "core/setup/bolt_files.h"
 #include "core/setup/host_note.h"
 #include "core/setup/kolibri_files.h"

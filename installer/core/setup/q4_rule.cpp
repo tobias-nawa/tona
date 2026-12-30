@@ -5,8 +5,8 @@
 #include <algorithm>
 
 #include "backends/cuda/cache_rule/cache_choice.h"
+#include "backends/cuda/cache_rule/start_terms.h"
 #include "backends/cuda/models/qwen4exp/q4_cache.h"
-#include "core/memory/start_terms.h"
 #include "core/pcie_rate.h"
 #include "core/setup/host_note.h"
 #include "core/setup/kv_plan.h"
@@ -105,7 +105,8 @@ struct Q4Shape {
     tona::Hparams h;
     tona::WeightPlan wp;
     tona::cuda::Q4SeqLayout sl;
-    Q4Shape(const Q4File& f) : h(q4_hparams(f)), wp(q4_weights(f, h)), sl(tona::cuda::compute_q4_seq_layout(h, true)) {}
+    explicit Q4Shape(const Q4File& f)
+        : h(q4_hparams(f)), wp(q4_weights(f, h)), sl(tona::cuda::compute_q4_seq_layout(h, true)) {}
 };
 
 tona::cuda::Q4CacheInput q4_input(const Q4File& f, const Q4Shape& sh, const CardTerms& t, const Settings& s) {

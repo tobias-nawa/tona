@@ -10,12 +10,12 @@
 #include <string>
 #include <vector>
 
+#include "backends/hip/start_terms.h"
 #include "backends/metal/host_math.h"
 #include "core/catalog.h"
 #include "core/context_plan.h"
 #include "core/flow.h"
 #include "core/memory/kv_rows.h"
-#include "core/memory/start_terms.h"
 #include "core/memory/unified_pool.h"
 #include "core/model_memory.h"
 #include "core/module.h"

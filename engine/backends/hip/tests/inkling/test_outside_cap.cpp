@@ -5,8 +5,8 @@
 // large). The numbers are calculated with the Inkling planner both sides use.
 #include <cstdint>
 
+#include "backends/hip/start_terms.h"
 #include "core/memory/start_outside.h"
-#include "core/memory/start_terms.h"
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_plan.h"
 #include "testing/test_support.h"

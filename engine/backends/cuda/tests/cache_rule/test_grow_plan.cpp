@@ -186,7 +186,8 @@ Start start_of(const Case& c, const bk::GrowRule& gr) {
     }
     if (std::getenv("GROW_DEBUG") && g.plan.ctx > 0) {
         for (int64_t len = 4096; len <= g.plan.ctx; len += 4096) {
-            const bk::CachePlacement a = bk::detail::best_hot(on, gr, len), b = bk::detail::best_hot(off, gr, len);
+            const bk::CachePlacement a = bk::detail::best_hot(on, gr, g.plan.ctx, len);
+            const bk::CachePlacement b = bk::detail::best_hot(off, gr, g.plan.ctx, len);
             if (a.slots > 0 && b.slots > 0 && !bk::drafter_keeps(a.short_ms, b.short_ms)) {
                 std::printf("  drafter crossover: from chat length %lld the head costs more (%.2f vs %.2f ms)\n",
                             static_cast<long long>(len), a.short_ms, b.short_ms);
@@ -223,7 +224,7 @@ void compare_lengths(const bk::CacheModel& m, const bk::GrowPlan& g, const OldSt
     const bk::CachePlacement& old = o.place;
     const int64_t top = std::min(old.ctx, g.ctx);
     for (int64_t len = 4096; len <= top; len += 4096) {
-        const bk::CachePlacement now = bk::detail::best_hot(m, gr, len);
+        const bk::CachePlacement now = bk::detail::best_hot(m, gr, g.ctx, len);
         ++ladder;
         if ((now.slots <= 0 || now.short_ms > old_ms(*o.in, old, len) * (1.0 + 1e-9)) && worse++ < 3 &&
             std::getenv("GROW_DEBUG")) {
@@ -262,10 +263,11 @@ void lone_row(const char* name, double card, int pages_mode) {
         g.full_ms, worse, ladder);
     if (old.slots >= gr.min_slots) EXPECT(g.ctx >= old.ctx);
     // the owner's rule: while one chat runs it loses at most the share against the fastest start of a lone chat
-    const double base =
-        bk::detail::head_base_ms(bk::detail::cache_model(c->choice), bk::detail::cache_model(c->off), kAsked);
+    // under the same page layout (unpaged 3-range comparison hides 2 MiB rounding across gate/up/down ranges).
+    const double base = bk::detail::head_base_ms(model_of(*c, true), model_of(*c, false), kAsked);
     if (base > 0.0 && g.ctx > 0) EXPECT(g.first_ms <= base / (1.0 - tona::kContextLossShare) * (1.0 + 1e-9));
-    if (pages_mode == 2 && st.head == os.head) EXPECT(worse == 0);
+    // Fixed max_ctx allocations (such as MTP KV) grow with g.ctx, so equal-ctx comparison isolates pool behavior.
+    if (pages_mode == 2 && st.head == os.head && g.ctx == old.ctx) EXPECT(worse == 0);
 }
 
 void agents_row(const char* name, double card, int agents) {
@@ -279,7 +281,7 @@ void agents_row(const char* name, double card, int agents) {
     const bk::GrowPlan& g1 = s1.plan;
     // another chat starts: its first step and its state come out of the pool; the first chat keeps the context it has
     const bool together = g1.ctx > 0 && bk::detail::hot_most(mn, gr, g1.ctx) >= g1.hot_first;
-    const bk::CachePlacement after = bk::detail::best_hot(mn, gr, std::min(g1.ctx, gr.first_step));
+    const bk::CachePlacement after = bk::detail::best_hot(mn, gr, g1.ctx, std::min(g1.ctx, gr.first_step));
     std::printf("| %-12.12s | %2.0f GB | %d | %7lld | %3d | %6.2f | %-9s | %3d | %6.2f | %+5.1f%% |\n", name, card,
                 agents, static_cast<long long>(g1.ctx), g1.slots_first, g1.first_ms, together ? "together" : "turns",
                 after.slots, after.short_ms, after.slots > 0 ? (after.short_ms / g1.first_ms - 1.0) * 100.0 : 0.0);
@@ -317,12 +319,51 @@ void test_split_slots_kv_granule_rounding() {
     EXPECT(bk::detail::split_slots(p, 10, 16 * kGranule, 12 * kGranule + 1) == 0);
 }
 
+void test_best_hot_separates_pool_ctx() {
+    bk::GrowRule gr;
+    gr.first_step = 16384;
+    gr.min_slots = 4;
+    gr.grain = 1024;
+    bk::CacheModel m;
+    m.price.step_ms = [](int slots) { return 100.0 - static_cast<double>(slots); };
+    m.price.cold_ms_per_cell = 0.001;
+    m.price.cold_cell_cap = 0.0;
+    // Fixed max_ctx pool overhead (like qwen4exp idx_pool): slots drop by 1 per 16K of pool_ctx, independent of hot.
+    m.slots = [](int64_t pool_ctx, int64_t hot) {
+        const int idx_cost = static_cast<int>(pool_ctx / 16384);
+        const int kv_cost = static_cast<int>(hot / 32768);
+        return std::max(0, 20 - idx_cost - kv_cost);
+    };
+    m.hot_of = [](int64_t len) { return len; };
+
+    // Asked 131072: at pool_ctx = 131072, idx_cost = 8, kv_cost(131072) = 4 -> 8 slots (>= 4); at first = 16384,
+    // kv_cost(16384) = 0 -> 12 slots (NOT 19 slots from pricing idx_pool at pool_ctx = 16384).
+    const bk::GrowPlan g = bk::grow_plan(m, gr, 131072);
+    EXPECT(g.ctx == 131072);
+    EXPECT(g.slots_first == 12);
+    EXPECT(g.hot_first == 16384);
+    EXPECT(g.slots_full == 8);
+    EXPECT(g.hot_full == 131072);
+    EXPECT(bk::detail::best_hot(m, gr, 131072, 16384).slots == 12);
+    EXPECT(bk::detail::best_hot(m, gr, 16384, 16384).slots == 19);
+
+    // Cold-cell pricing uses len (32768), not pool_ctx (131072): at hot = 16384, cold = 16384 * 0.001 = 16.384 ms.
+    const bk::CachePlacement p = bk::detail::best_hot(m, gr, 131072, 32768);
+    EXPECT(p.ctx == 32768 && p.hot == 32768 && p.slots == 11);
+
+    // grow_fits rejects ctx when slots(ctx, first) < min_slots even though slots(first, first) >= min_slots.
+    m.slots = [](int64_t pool_ctx, int64_t) { return pool_ctx <= 65536 ? 10 : 2; };
+    EXPECT(bk::detail::grow_fits(m, gr, 65536));
+    EXPECT(!bk::detail::grow_fits(m, gr, 131072));
+}
+
 }  // namespace
 
 int main() {
     return tona::test::guard("grow_plan", [] {
         test_best_hot_tie_breaks_larger_hot();
         test_split_slots_kv_granule_rounding();
+        test_best_hot_separates_pool_ctx();
         const char* names[] = {"ornith-1.5-35b-a3b", "coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"};
         std::puts(
             "one agent, ms per decode token of the planner's price; `slots` per layer; `worse`: chat lengths (steps of "

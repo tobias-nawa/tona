@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The context the engine's moving-page VMM pool planner (core/memory/grow_plan.h) gives on CUDA for Ornith, Coder,
-// Qwen4, and Bolt when pages move on this platform (core/memory/pool_support.h). On Windows and non-VMM/fallback
+// Qwen4, and Bolt when pages move on this platform (backends/cuda/vmm/pool_support.h). On Windows and non-VMM/fallback
 // paths, grow_rule_ctx stays on the existing fixed-split cache rule (cache_rule_ctx) so the setup never shows more
 // than the engine starts with.
 #pragma once
@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "core/memory/pool_support.h"
+#include "backends/cuda/vmm/pool_support.h"
 #include "core/plan.h"
 #include "core/setup/bolt_files.h"
 #include "core/setup/q4_files.h"

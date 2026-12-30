@@ -8,17 +8,18 @@
 #include <numeric>
 #include <vector>
 
+#include "backends/cuda/cache_rule/start_terms.h"
 #include "backends/cuda/host_rows_switch.h"
 #include "backends/cuda/models/inkling2/ik_host_path.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
+#include "backends/hip/start_terms.h"
 #include "backends/metal/host_math.h"
 #include "core/context_plan.h"
 #include "core/experts/inkling_mini_profile.h"
 #include "core/experts/pick_order.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/priority.h"
-#include "core/memory/start_terms.h"
 #include "core/memory/unified_pool.h"
 #include "core/memory/vram_reserve.h"
 #include "core/model_memory.h"

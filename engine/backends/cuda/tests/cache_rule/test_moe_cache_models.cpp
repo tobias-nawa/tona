@@ -12,9 +12,9 @@
 #include <tuple>
 
 #include "backends/cuda/cache_rule/ornith_cache.h"
+#include "backends/cuda/cache_rule/start_terms.h"
 #include "backends/cuda/models/nemotron_h/nh_cache.h"
 #include "backends/cuda/models/qwen4exp/q4_cache.h"
-#include "core/memory/start_terms.h"
 #include "core/setup/ornith_geometry.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 #include "models/qwen35moe/drafter_gain_data.h"

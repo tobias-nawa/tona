@@ -295,10 +295,11 @@ void NhRunner::use_slot(int s) {
     cur_slot_ = s;
 }
 
-// Three recurrent states and the KV of the hot cells of one conversation at its current step
+// Three recurrent states and, when KV does not live on SlotPool pages, the hot-cell KV of one conversation
 size_t NhRunner::slot_bytes(int s) const {
-    return 3 * layout_.recurrent +
-           static_cast<size_t>(std::min(slots_[s].kv_cap, slots_[s].kv_hot)) * layout_.kv_row_bytes;
+    const size_t kv =
+        kv_pages_ ? 0 : static_cast<size_t>(std::min(slots_[s].kv_cap, slots_[s].kv_hot)) * layout_.kv_row_bytes;
+    return 3 * layout_.recurrent + kv;
 }
 
 void NhRunner::invalidate_slot_graphs(int s) {
