@@ -189,7 +189,8 @@ def main(argv: list[str]) -> int:
     if not names:
         print(f"release_imports: no DLL found in the dumpbin output for {program}", file=sys.stderr)
         return 1
-    bad = refused(text, frozenset(extra), program in SYSTEM_ONLY_PROGRAMS)
+    system_only = Path(program.replace("\\", "/")).name.lower() in SYSTEM_ONLY_PROGRAMS
+    bad = refused(text, frozenset(extra), system_only)
     if bad:
         print(f"release_imports: {program} imports files the release does not ship: {', '.join(bad)}", file=sys.stderr)
         return 1

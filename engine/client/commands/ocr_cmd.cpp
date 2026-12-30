@@ -211,7 +211,7 @@ int post_ocr_page(const OcrClientCtx& ctx, const PageInput& page, int page_num, 
             return kExitFailed;
         }
         err = no_answer_text(res, ctx.base_url, 600);
-        return exit_for_no_answer(res);
+        return exit_for_no_answer(res, port_of_url(ctx.base_url));
     }
     if (res->body.size() > kMaxOcrResponseBytes) {
         err = "server response exceeded 16 MiB limit";

@@ -132,11 +132,15 @@ def function_bodies(code: str) -> list[Fun]:
     return found
 
 
+EXIT_RE = re.compile(r"\s*(?:return|throw|continue|break)\b")
+
+
 def is_guard_at(code: str, pos: int) -> bool:
     """A guard token counts unless its statement only reads a generation into a variable."""
-    begin = code.rfind("\n", 0, pos) + 1
-    end = code.find("\n", pos)
-    return not CAPTURE_RE.match(code[begin : len(code) if end < 0 else end])
+    begin = max(code.rfind("\n", 0, pos), code.rfind(";", 0, pos)) + 1
+    stops = [i for i in (code.find("\n", pos), code.find(";", pos)) if i >= 0]
+    end = min(stops) if stops else len(code)
+    return not CAPTURE_RE.match(code[begin:end])
 
 
 def discover_helpers(sources: dict[str, str]) -> set[str]:
@@ -159,6 +163,25 @@ def client_re(code: str) -> re.Pattern[str]:
     return re.compile(rf"\b(?:{alt})\s*(?:\?|!!)?\s*\.\s*\w+\s*\(")
 
 
+def _guard_scope(body: str, pos: int, depth: int) -> int:
+    """Block depth up to which a guard at `pos` protects writes (`depth` for exits, `depth + 1` for `if { ... }`)."""
+    head = body.rfind("if", 0, pos)
+    if head < 0 or body.rfind("\n", 0, pos) > head or body.rfind(";", 0, pos) > head:
+        return depth
+    op = body.find("(", head, pos + 1)
+    if op < 0 or not re.fullmatch(r"\s*", body[head + 2 : op]):
+        return depth
+    cp = _paren_end(body, op)
+    if cp <= pos:
+        return depth
+    rest = body[cp:].lstrip()
+    if rest.startswith("{"):
+        open_idx = body.find("{", cp)
+        close_idx = _brace_end(body, open_idx)
+        return depth if EXIT_RE.match(body[open_idx + 1 : max(open_idx + 1, close_idx - 1)]) else depth + 1
+    return depth
+
+
 def _events(code: str, body: str, start: int, helpers: set[str]) -> list[tuple[int, str]]:
     events = [(m.start(), "call") for m in client_re(code).finditer(body)]
     events += [(m.start(), "call") for m in SUSPEND_RE.finditer(body)]
@@ -167,7 +190,31 @@ def _events(code: str, body: str, start: int, helpers: set[str]) -> list[tuple[i
     guards += [m.start() for m in pattern.finditer(body)] if pattern else []
     events += [(g, "guard") for g in guards if is_guard_at(code, start + g)]
     events += [(m.start(), "write") for m in WRITE_RE.finditer(body)]
-    return sorted(events)
+    events += [(i, ch) for i, ch in enumerate(body) if ch in "{}"]
+    return sorted(events, key=lambda e: (e[0], 0 if e[1] == "}" else 1))
+
+
+def _close_scope(pending: list[tuple[int, int]], depth: int) -> list[tuple[int, int]]:
+    return [(cd, -1 if cov >= 0 and depth < cov else cov) for cd, cov in pending if not (cov >= 0 and depth < cd)]
+
+
+def _has_unguarded_write(code: str, body: str, start: int, helpers: set[str]) -> bool:
+    pending: list[tuple[int, int]] = []  # (call_depth, covered_depth or -1)
+    depth = 0
+    for pos, kind in _events(code, body, start, helpers):
+        if kind == "{":
+            depth += 1
+        elif kind == "}":
+            depth = max(0, depth - 1)
+            pending = _close_scope(pending, depth)
+        elif kind == "call":
+            pending.append((depth, -1))
+        elif kind == "guard" and pending:
+            level = _guard_scope(body, pos, depth)
+            pending = [(cd, level if cov < 0 else min(cov, level)) for cd, cov in pending]
+        elif kind == "write" and any(cov < 0 for _, cov in pending):
+            return True
+    return False
 
 
 def check_file(rel: str, text: str, helpers: set[str] | None = None) -> list[str]:
@@ -175,18 +222,14 @@ def check_file(rel: str, text: str, helpers: set[str] | None = None) -> list[str
     helpers = discover_helpers({rel: text}) if helpers is None else helpers
     problems = []
     for f in function_bodies(code):
-        pending = False
-        for _, kind in _events(code, code[f.start : f.end], f.start, helpers):
-            pending = kind == "call" or (pending and kind != "guard")
-            if kind == "write" and pending:
-                line = code.count("\n", 0, f.start) + 1
-                problems.append(
-                    f"{rel}:{line}: {f.name}() writes UI state after a server call without checking the session, "
-                    "transport, or sync generation between the call and the write (compare `host.sessionGeneration` "
-                    "with `host.isCurrentSession(...)`, `currentTransportGeneration()`, or "
-                    "`currentSyncMutationGeneration()`, or call a Boolean helper that does)"
-                )
-                break
+        if _has_unguarded_write(code, code[f.start : f.end], f.start, helpers):
+            line = code.count("\n", 0, f.start) + 1
+            problems.append(
+                f"{rel}:{line}: {f.name}() writes UI state after a server call without checking the session, "
+                "transport, or sync generation between the call and the write (compare `host.sessionGeneration` "
+                "with `host.isCurrentSession(...)`, `currentTransportGeneration()`, or "
+                "`currentSyncMutationGeneration()`, or call a Boolean helper that does)"
+            )
     return problems
 
 

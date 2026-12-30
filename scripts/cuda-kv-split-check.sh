@@ -161,7 +161,7 @@ declare -A cat=([ministral]=ministral-3-14b [inkling]=inkling-2-mini-iq3_s [orni
 declare -A gbs=([ministral]=9 [inkling]=12 [ornith]=22 [bolt]=23 [coder]=59)
 declare -A kvvar=([ministral]=TONA_KV_FORMAT [inkling]=TONA_KV_FORMAT [ornith]=TONA_KV_FORMAT [bolt]=TONA_KV_FORMAT
     [coder]=TONA_KV_FORMAT)
-declare -A path finished
+declare -A path finished dl_need
 
 model_file() { find "$models_dir/${cat[$1]}" -name '*.gguf' 2>/dev/null | sort | head -1; }
 
@@ -196,12 +196,14 @@ if [[ -n $smoke_model ]]; then
     m=${smoke_model%%=*}
     if [[ $smoke_model == *=* ]]; then
         path[$m]=${smoke_model#*=}
+        dl_need[$m]="build_tools"
     elif make_room "${gbs[$m]}" && NEEDS="build_tools" step "dl_$m" 20 "${gbs[$m]}" "download and verify $m (${gbs[$m]} GB)" \
         download "$m"; then
         path[$m]=$(model_file "$m")
+        dl_need[$m]="build_tools dl_$m"
     fi
     if [[ -n ${path[$m]:-} ]]; then
-        NEEDS="build_tools dl_$m" step width_smoke 5 0 "$m: tona-width-nll on 1,024 tokens, F16 against int8 (first check of the tool)" \
+        NEEDS="${dl_need[$m]}" step width_smoke 5 0 "$m: tona-width-nll on 1,024 tokens, F16 against int8 (first check of the tool)" \
             width_smoke "$m"
     fi
 fi
@@ -241,7 +243,7 @@ mini_gpu() {
     local rc=0
     # Main check: every model with F16 KV against the F16 CPU reference (faults of the kernels). Models that the
     # backend does not support are reported as "not supported". The exit code is the one of the check, not of tee.
-    env TONA_KV_FORMAT=f16 TONA_KV_FORMAT=f16 TONA_KV_FORMAT=f16 \
+    env TONA_KV_FORMAT=f16 \
         python3 -u tools/backend_mini_check.py --backend cuda --build "$build" >"$out/quality/mini-gpu.txt" 2>&1 || rc=1
     cat "$out/quality/mini-gpu.txt"
     grep -i "not supported" "$out/quality/mini-gpu.txt" || true
@@ -347,6 +349,7 @@ for entry in ${KVRENT_MODELS:-ministral inkling ornith bolt coder}; do
     [[ -n ${cat[$m]:-} ]] || { echo "unknown model $m"; fail=1; continue; }
     if [[ $entry == *=* ]]; then
         path[$m]=${entry#*=}
+        dl_need[$m]="build_tools"
     else
         # a model whose steps all ran and whose files were deleted for room is not downloaded again
         if [[ -e $out/done/dl_$m && -z $(model_file "$m") ]]; then
@@ -360,14 +363,15 @@ for entry in ${KVRENT_MODELS:-ministral inkling ornith bolt coder}; do
         fi
         NEEDS="" step "dl_$m" 20 "${gbs[$m]}" "download and verify $m (${gbs[$m]} GB)" download "$m" || continue
         path[$m]=$(model_file "$m")
+        dl_need[$m]="build_tools dl_$m"
     fi
-    NEEDS="build_tools dl_$m" step "check_$m" 10 0 "$m: tona-check against the CPU reference, int8" cpu_reference "$m"
+    NEEDS="${dl_need[$m]}" step "check_$m" 10 0 "$m: tona-check against the CPU reference, int8" cpu_reference "$m"
     NEEDS="build_tools" step "plan_$m-int8" 5 0 "$m: planned context, int8 rows" plan_probe "$m" int8
     NEEDS="build_tools" step "plan_$m-f16" 5 0 "$m: planned context, F16 rows" plan_probe "$m" f16
     NEEDS="setup_dry_run plan_$m-int8 plan_$m-f16" step "setup_compare_$m" 1 0 "$m: setup plan against the engine log" \
         setup_compare "$m"
     if [[ " ${KVRENT_ABORT_MODELS:-inkling ornith coder} " == *" $m "* ]]; then
-        NEEDS="build_tools dl_$m" step "abort_$m" 8 0 "$m: client leaves 5 s into a 60K prompt, seconds to the next answer" \
+        NEEDS="${dl_need[$m]}" step "abort_$m" 8 0 "$m: client leaves 5 s into a 60K prompt, seconds to the next answer" \
             abort_probe "$m"
     fi
     NEEDS="build_tools texts" step "nll_$m" 25 1 "$m: int8 quality gate (code, English, German)" \
@@ -385,7 +389,7 @@ golden_files() { # the Coder and its drafter where golden-server.sh and ab.py lo
 }
 if [[ -n ${path[coder]:-} ]]; then
     export GOLDEN_CASES=base,reuse
-    NEEDS="build_tools dl_coder" step golden_files 3 1 "the Coder drafter for the golden and speed steps" golden_files
+    NEEDS="${dl_need[coder]:-build_tools}" step golden_files 3 1 "the Coder drafter for the golden and speed steps" golden_files
     NEEDS="golden_files" step golden_whole 15 1 "golden record, whole cache" env TONA_KV_SPLIT=0 \
         scripts/golden-server.sh record "$build"
     NEEDS="golden_whole" step golden_2k 15 0 "golden compare, split at 2K cells" env TONA_KV_SPLIT=1 TONA_KV_VRAM_GB=0.1 \

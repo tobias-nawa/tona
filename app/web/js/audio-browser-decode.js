@@ -10,6 +10,7 @@ const MAX_OUTPUT_SECONDS = 2 * 3600; // same cap as the engine
 const MAX_WHOLE_FILE_FLOAT_BYTES = 384 << 20; // decodeAudioData holds float32 for every channel
 const MAX_MOOV_BYTES = 64 << 20;
 const MAX_UNITS = 4_000_000;
+const MAX_SLICE_BYTES = 16 << 20;
 const MAX_QUEUE = 32;
 const ADTS_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
@@ -33,10 +34,14 @@ async function topBoxes(file) {
   let pos = 0;
   while (pos + 8 <= file.size && boxes.length < 64) {
     const head = await readBytes(file, pos, pos + 16);
+    if (head.byteLength < 8) break;
     let size = u32(head, 0);
-    if (size === 1 && head.byteLength >= 16) size = Number(head.getBigUint64(8));
+    if (size === 1) {
+      if (head.byteLength < 16) break;
+      size = Number(head.getBigUint64(8));
+    }
     if (size === 0) size = file.size - pos;
-    if (size < 8 || pos + size > file.size) break;
+    if (!Number.isSafeInteger(size) || size < 8 || pos + size > file.size) break;
     boxes.push({ type: tag(head, 4), start: pos, size });
     pos += size;
   }
@@ -44,6 +49,7 @@ async function topBoxes(file) {
 }
 
 function childBox(view, start, end, type) {
+  if (start < 0 || end > view.byteLength) return null;
   let pos = start;
   while (pos + 8 <= end) {
     const size = u32(view, pos);
@@ -62,65 +68,92 @@ function path(view, box, ...types) {
   return cur;
 }
 
-// Length-prefixed descriptor of an esds payload: returns the AudioSpecificConfig bytes or null.
-function ascFromEsds(view, start, end) {
-  let pos = start + 4;
-  const sizeAt = () => {
+function enterDescriptor(view, state, end, want) {
+  while (state.pos < end) {
+    const id = view.getUint8(state.pos++);
+    let len = -1;
     let n = 0;
-    for (let i = 0; i < 4 && pos < end; i++) {
-      const b = view.getUint8(pos++);
+    for (let i = 0; i < 4 && state.pos < end; i++) {
+      const b = view.getUint8(state.pos++);
       n = (n << 7) | (b & 0x7f);
-      if ((b & 0x80) === 0) return n;
+      if ((b & 0x80) === 0) {
+        len = n;
+        break;
+      }
     }
-    return -1;
-  };
-  const enter = (want) => {
-    while (pos < end) {
-      const id = view.getUint8(pos++);
-      const len = sizeAt();
-      if (len < 0 || pos + len > end) return null;
-      if (id === want) return len;
-      pos += len;
-    }
-    return null;
-  };
-  if (enter(0x03) === null) return null;
-  const flags = view.getUint8(pos + 2);
-  pos += 3 + (flags & 0x80 ? 2 : 0) + (flags & 0x20 ? 2 : 0);
-  if (flags & 0x40) pos += 1 + view.getUint8(pos);
-  if (enter(0x04) === null) return null;
-  pos += 13;
-  const len = enter(0x05);
-  if (len === null || len < 2 || len > 64) return null;
-  return new Uint8Array(view.buffer, view.byteOffset + pos, len).slice();
+    if (len < 0 || state.pos + len > end) return null;
+    if (id === want) return len;
+    state.pos += len;
+  }
+  return null;
 }
 
-function sampleTable(view, stbl) {
+function skipEsHeader(view, state, end) {
+  if (enterDescriptor(view, state, end, 0x03) === null || state.pos + 3 > end) return false;
+  const flags = view.getUint8(state.pos + 2);
+  state.pos += 3 + (flags & 0x80 ? 2 : 0) + (flags & 0x20 ? 2 : 0);
+  if (state.pos > end) return false;
+  if (flags & 0x40) {
+    if (state.pos + 1 > end) return false;
+    state.pos += 1 + view.getUint8(state.pos);
+  }
+  return state.pos <= end;
+}
+
+// Length-prefixed descriptor of an esds payload: returns the AudioSpecificConfig bytes or null.
+function ascFromEsds(view, start, end) {
+  if (start < 0 || start + 4 > end || end > view.byteLength) return null;
+  const state = { pos: start + 4 };
+  if (!skipEsHeader(view, state, end)) return null;
+  if (enterDescriptor(view, state, end, 0x04) === null || state.pos + 13 > end) return null;
+  state.pos += 13;
+  const len = enterDescriptor(view, state, end, 0x05);
+  if (len === null || len < 2 || len > 64 || state.pos + len > end) return null;
+  return new Uint8Array(view.buffer, view.byteOffset + state.pos, len).slice();
+}
+
+function readSampleTables(view, stbl) {
   const stsz = path(view, stbl, "stsz");
   const stsc = path(view, stbl, "stsc");
   const co = path(view, stbl, "stco") || path(view, stbl, "co64");
   if (!stsz || !stsc || !co) return null;
+  if (stsz.start + 12 > stsz.end || stsc.start + 8 > stsc.end || co.start < 4 || co.start + 8 > co.end) return null;
   const fixed = u32(view, stsz.start + 4);
   const n = u32(view, stsz.start + 8);
-  if (n > MAX_UNITS) return null;
-  const sizes = (i) => (fixed ? fixed : u32(view, stsz.start + 12 + i * 4));
   const wide = tag(view, co.start - 4) === "co64";
   const chunks = u32(view, co.start + 4);
-  const offset = (c) => (wide ? Number(view.getBigUint64(co.start + 8 + c * 8)) : u32(view, co.start + 8 + c * 4));
   const runs = u32(view, stsc.start + 4);
+  if (n > MAX_UNITS || (!fixed && stsz.start + 12 + n * 4 > stsz.end)) return null;
+  if (co.start + 8 + chunks * (wide ? 8 : 4) > co.end || stsc.start + 8 + runs * 12 > stsc.end) return null;
+  const sizeOf = (i) => (fixed ? fixed : u32(view, stsz.start + 12 + i * 4));
+  const offsetOf = (c) => (wide ? Number(view.getBigUint64(co.start + 8 + c * 8)) : u32(view, co.start + 8 + c * 4));
+  return { stsc, n, chunks, runs, sizeOf, offsetOf };
+}
+
+function appendChunkSamples(tbl, c, per, fileSize, out) {
+  let off = tbl.offsetOf(c);
+  for (let k = 0; k < per && out.length < tbl.n; k++) {
+    const size = tbl.sizeOf(out.length);
+    if (!Number.isSafeInteger(off) || off < 0 || size < 0 || off + size > fileSize) return false;
+    out.push({ offset: off, size });
+    off += size;
+  }
+  return true;
+}
+
+function sampleTable(view, stbl, fileSize) {
+  const tbl = readSampleTables(view, stbl);
+  if (!tbl) return null;
   const out = [];
-  let sample = 0;
-  for (let r = 0; r < runs && sample < n; r++) {
-    const first = u32(view, stsc.start + 8 + r * 12) - 1;
-    const per = u32(view, stsc.start + 12 + r * 12);
-    const next = r + 1 < runs ? u32(view, stsc.start + 8 + (r + 1) * 12) - 1 : chunks;
-    for (let c = first; c < next && c < chunks && sample < n; c++) {
-      let off = offset(c);
-      for (let k = 0; k < per && sample < n; k++, sample++) {
-        const size = sizes(sample);
-        out.push({ offset: off, size });
-        off += size;
-      }
+  for (let r = 0; r < tbl.runs && out.length < tbl.n; r++) {
+    const base = tbl.stsc.start + 8 + r * 12;
+    const firstRaw = u32(view, base);
+    const per = u32(view, base + 4);
+    const nextRaw = r + 1 < tbl.runs ? u32(view, base + 12) : tbl.chunks + 1;
+    if (firstRaw < 1 || per < 1 || nextRaw < 1) return null;
+    const next = Math.min(nextRaw - 1, tbl.chunks);
+    for (let c = firstRaw - 1; c < next && out.length < tbl.n; c++) {
+      if (!appendChunkSamples(tbl, c, per, fileSize, out)) return null;
     }
   }
   return out.length ? out : null;
@@ -139,23 +172,27 @@ async function mp4Track(file) {
       const trak = { start: pos + 8, end: pos + size };
       const mdia = path(view, trak, "mdia");
       const hdlr = mdia && childBox(view, mdia.start, mdia.end, "hdlr");
-      if (hdlr && tag(view, hdlr.start + 8) === "soun") return audioTrack(view, mdia);
+      if (hdlr && hdlr.start + 12 <= hdlr.end && tag(view, hdlr.start + 8) === "soun") {
+        return audioTrack(view, mdia, file.size);
+      }
     }
     pos += size;
   }
   return null;
 }
 
-function audioTrack(view, mdia) {
+function audioTrack(view, mdia, fileSize) {
   const stbl = path(view, mdia, "minf", "stbl");
   const stsd = stbl && childBox(view, stbl.start, stbl.end, "stsd");
-  if (!stsd || tag(view, stsd.start + 12) !== "mp4a") return null;
+  if (!stsd || stsd.start + 16 > stsd.end || tag(view, stsd.start + 12) !== "mp4a") return null;
   const entry = stsd.start + 16; // sample entry: 28 bytes of audio fields, then child boxes
+  if (entry + 28 > stsd.end) return null;
   const channels = view.getUint16(entry + 16);
   const rate = view.getUint16(entry + 24);
+  if (channels < 1 || rate < 1) return null;
   const esds = childBox(view, entry + 28, stsd.end, "esds");
   const asc = esds && ascFromEsds(view, esds.start, esds.end);
-  const units = stbl && sampleTable(view, stbl);
+  const units = stbl && sampleTable(view, stbl, fileSize);
   if (!asc || !units) return null;
   return { asc, units, channels, rate, codec: `mp4a.40.${asc[0] >> 3}` };
 }
@@ -167,13 +204,14 @@ async function adtsTrack(file) {
   let first = null;
   while (pos + 7 <= file.size && units.length < MAX_UNITS) {
     const h = await readBytes(file, pos, pos + 9);
+    if (h.byteLength < 7) break;
     if (h.getUint8(0) !== 0xff || (h.getUint8(1) & 0xf6) !== 0xf0) {
       if (!first) return null;
       break;
     }
     const len = ((h.getUint8(3) & 3) << 11) | (h.getUint8(4) << 3) | (h.getUint8(5) >> 5);
     const head = h.getUint8(1) & 1 ? 7 : 9;
-    if (len < head || pos + len > file.size) break;
+    if (h.byteLength < head || len < head || pos + len > file.size) break;
     if (!first) first = h;
     units.push({ offset: pos + head, size: len - head });
     pos += len;
@@ -247,6 +285,22 @@ function downmix(data) {
   return mono;
 }
 
+function nextUnitBatch(units, start, fileSize) {
+  const base = units[start].offset;
+  let end = base;
+  let count = 0;
+  while (start + count < units.length && count < 256) {
+    const u = units[start + count];
+    if (u.offset < 0 || u.size < 0 || u.offset + u.size > fileSize) throw new BrowserDecodeError("audio.browser_unreadable");
+    const nextEnd = u.offset + u.size;
+    if (count > 0 && (u.offset < end || nextEnd - base > MAX_SLICE_BYTES)) break;
+    if (nextEnd - base > MAX_SLICE_BYTES) throw new BrowserDecodeError("audio.browser_unreadable");
+    end = Math.max(end, nextEnd);
+    count++;
+  }
+  return { base, end, slice: units.slice(start, start + count) };
+}
+
 // Decodes unit by unit with WebCodecs: memory stays at a few chunks however long the recording is.
 async function decodeWithWebCodecs(file, track, { signal, onProgress }) {
   const config = { codec: track.codec, sampleRate: track.rate, numberOfChannels: track.channels, description: track.asc };
@@ -268,27 +322,29 @@ async function decodeWithWebCodecs(file, track, { signal, onProgress }) {
       failure = failure || err;
     },
   });
-  decoder.configure(config);
-  const { units } = track;
-  const frames = 1024;
-  for (let i = 0; i < units.length; i += 256) {
-    const slice = units.slice(i, i + 256);
-    const base = slice[0].offset;
-    const end = slice[slice.length - 1].offset + slice[slice.length - 1].size;
-    const view = await file.slice(base, end).arrayBuffer();
-    for (let k = 0; k < slice.length; k++) {
-      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      if (failure) throw failure;
-      const u = slice[k];
-      decoder.decode(new EncodedAudioChunk({ type: "key", timestamp: Math.round(((i + k) * frames * 1e6) / track.rate), data: new Uint8Array(view, u.offset - base, u.size) }));
-      while (decoder.decodeQueueSize > MAX_QUEUE) await new Promise((r) => setTimeout(r, 2));
+  try {
+    decoder.configure(config);
+    const { units } = track;
+    const frames = 1024;
+    for (let i = 0; i < units.length; ) {
+      const { base, end, slice } = nextUnitBatch(units, i, file.size);
+      const view = await file.slice(base, end).arrayBuffer();
+      for (let k = 0; k < slice.length; k++) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        if (failure) throw failure;
+        const u = slice[k];
+        decoder.decode(new EncodedAudioChunk({ type: "key", timestamp: Math.round(((i + k) * frames * 1e6) / track.rate), data: new Uint8Array(view, u.offset - base, u.size) }));
+        while (decoder.decodeQueueSize > MAX_QUEUE) await new Promise((r) => setTimeout(r, 2));
+      }
+      i += slice.length;
+      onProgress?.(i / units.length);
     }
-    onProgress?.((i + slice.length) / units.length);
+    await decoder.flush();
+    if (failure) throw failure;
+    return resampler.wav();
+  } finally {
+    if (decoder.state !== "closed") decoder.close();
   }
-  await decoder.flush();
-  decoder.close();
-  if (failure) throw failure;
-  return resampler.wav();
 }
 
 // Whole-file route: only when the decoded float data will fit.
@@ -319,11 +375,11 @@ async function decodeWhole(file, track, signal) {
 
 // decodeToWav16k returns a WAV File for `file`, or throws BrowserDecodeError with one plain sentence.
 export async function decodeToWav16k(file, { signal, onProgress } = {}) {
-  const head = await readBytes(file, 0, 12);
-  const isMp4 = head.byteLength >= 12 && tag(head, 4) === "ftyp";
-  const track = isMp4 ? await mp4Track(file) : await adtsTrack(file);
   let wav = null;
   try {
+    const head = await readBytes(file, 0, 12);
+    const isMp4 = head.byteLength >= 12 && tag(head, 4) === "ftyp";
+    const track = isMp4 ? await mp4Track(file) : await adtsTrack(file);
     if (track && typeof AudioDecoder !== "undefined" && typeof EncodedAudioChunk !== "undefined") {
       wav = await decodeWithWebCodecs(file, track, { signal, onProgress });
     }

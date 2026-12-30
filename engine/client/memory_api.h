@@ -14,6 +14,7 @@ struct MemoryAnswer {
     bool reached = false;  // false: no server answered
     int status = 0;
     nlohmann::json body;
+    bool silent = false;  // true: listener accepted or full queue did not answer in time
 };
 
 MemoryAnswer memory_call(int port, const std::string& api_key, const std::string& method, const std::string& path,

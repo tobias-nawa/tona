@@ -36,13 +36,34 @@ NOT_ON_WINDOWS_PREFIXES = ("engine/backends/metal/",)  # the Metal backend is bu
 _INCLUDE = re.compile(r"^[ \t]*#[ \t]*include[ \t]*<([^>]+)>")
 _DIRECTIVE = re.compile(r"^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b(.*)")
 _NOT_WIN = re.compile(r"!\s*defined\s*\(?\s*_WIN32|!\s*_WIN32")
-_POSIX_COND = re.compile(r"__linux__|__unix__|__APPLE__|__ANDROID__|__FreeBSD__|__has_include|__gnu_linux__")
+_POSIX_MACROS = r"__linux__|__unix__|__APPLE__|__ANDROID__|__FreeBSD__|__gnu_linux__"
+_POSIX_COND = re.compile(rf"\b(?:{_POSIX_MACROS})\b")
+_NEG_POSIX_COND = re.compile(rf"!\s*(?:defined\s*\(\s*(?:{_POSIX_MACROS})\s*\)|(?:{_POSIX_MACROS})\b)")
+_HAS_INCLUDE = re.compile(r"(!\s*)?__has_include\s*\(\s*<([^>]+)>\s*\)")
 _SETENV = re.compile(r"(?<![\w:.>])(?:::)?(?:un)?setenv\s*\(")
 _PATH_DECL = re.compile(r"\b(?:std\s*::\s*)?(?:filesystem\s*::\s*|fs\s*::\s*)path\s*&{0,2}\s*(?P<name>[A-Za-z_]\w*)")
 _NARROW_CALLEES = r"(?:(?:EnvVar|EnvGuard)(?:\s+\w+)?|set_env|unset_env|getenv|setenv|putenv|fopen)"
 ISA_HEADER = "engine/cpu/x86_isa.h"
 _BARE_ISA = re.compile(r"\b__(?:FMA|F16C|BMI2)__\b")
 _COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+
+
+def _posix_clause_excludes_windows(clause: str) -> bool:
+    if _NOT_WIN.search(clause):
+        return True
+    cleaned = _NEG_POSIX_COND.sub("", clause)
+    if _POSIX_COND.search(cleaned):
+        return True
+    return any(not neg and hdr in POSIX_ONLY_HEADERS for neg, hdr in _HAS_INCLUDE.findall(cleaned))
+
+
+def _posix_only_cond(kind: str, cond: str) -> bool:
+    if kind == "ifndef":
+        return False
+    if kind == "ifdef":
+        return bool(_POSIX_COND.search(cond))
+    parts = [p for p in cond.split("||") if p.strip()]
+    return bool(parts) and all(_posix_clause_excludes_windows(p) for p in parts)
 
 
 def _guarded(stack: list[list]) -> bool:  # entries: [kind, condition, in #else, Windows took an earlier branch]
@@ -54,7 +75,7 @@ def _guarded(stack: list[list]) -> bool:  # entries: [kind, condition, in #else,
             negative = kind == "ifndef" or bool(_NOT_WIN.search(cond))
             if (negative and not in_else) or (not negative and in_else):
                 return True
-        elif _POSIX_COND.search(cond) and not in_else:
+        elif not in_else and _posix_only_cond(kind, cond):
             return True
     return False
 
@@ -85,16 +106,24 @@ def _posix_lines(source: str) -> set[int]:
 
 
 _POSIX_CMAKE = re.compile(r"\bNOT\s+(?:WIN32|MSVC)\b|\bUNIX\b|\bAPPLE\b|\bLINUX\b|STREQUAL\s+\"(?:Linux|Darwin)\"")
+_NEG_POSIX_CMAKE = re.compile(r"\bNOT\s+(?:UNIX|APPLE|LINUX)\b")
 _WINDOWS_CMAKE = re.compile(r"^\s*(?:WIN32|MSVC)\b")
 _CMAKE_SOURCE = re.compile(r"[\w./${}-]*?([\w-]+\.(?:cpp|cc|cxx|cu|hip))\b")
 _CMAKE_DIRECTIVE = re.compile(r"(if|elseif|else|endif)\s*\((.*)\)\s*$")
+
+
+def _cmake_clause_posix_only(clause: str) -> bool:
+    return bool(_POSIX_CMAKE.search(_NEG_POSIX_CMAKE.sub("", clause)))
 
 
 def _cmake_branch_posix_only(kind: str, cond: str, after_windows: bool) -> bool:
     """Whether a CMake branch is one that a Windows build does not take."""
     if kind != "if" and after_windows:
         return True  # every branch after `if(WIN32)` is for another platform
-    return kind != "else" and bool(_POSIX_CMAKE.search(cond))
+    if kind == "else":
+        return False
+    parts = [p for p in re.split(r"\bOR\b", cond) if p.strip()]
+    return bool(parts) and all(_cmake_clause_posix_only(p) for p in parts)
 
 
 def _cmake_mentions(text: str, mentions: dict[str, list[bool]]) -> None:

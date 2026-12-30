@@ -70,6 +70,46 @@ REPO = Path(__file__).resolve().parents[2]
 MINI = "data/mini-models"
 
 
+_GGUF_SCALAR_SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+
+
+def _gguf_arch(head: bytes) -> str | None:
+    """Read general.architecture from a GGUF header prefix with key-name and bounds checks."""
+    if len(head) < 24 or head[:4] != b"GGUF":
+        return None
+    kv_count = struct.unpack_from("<Q", head, 16)[0]
+    pos = 24
+    for _ in range(min(kv_count, 64)):
+        if pos + 8 > len(head):
+            return None
+        klen = struct.unpack_from("<Q", head, pos)[0]
+        pos += 8
+        if klen > len(head) - pos or pos + klen + 4 > len(head):
+            return None
+        key = head[pos : pos + klen]
+        pos += klen
+        vtype = struct.unpack_from("<I", head, pos)[0]
+        pos += 4
+        if vtype == 8:
+            if pos + 8 > len(head):
+                return None
+            vlen = struct.unpack_from("<Q", head, pos)[0]
+            pos += 8
+            if vlen > len(head) - pos:
+                return None
+            if key == b"general.architecture":
+                return head[pos : pos + vlen].decode("utf-8", errors="replace")
+            pos += vlen
+        elif vtype in _GGUF_SCALAR_SIZES:
+            step = _GGUF_SCALAR_SIZES[vtype]
+            if pos + step > len(head):
+                return None
+            pos += step
+        else:
+            return None
+    return None
+
+
 def mini_archs(fixture: str, root: Path = REPO) -> set[str]:
     """GGUF architectures that have a mini model with values recorded in data/mini-models/expected/<fixture>."""
     path = root / MINI / "expected" / fixture
@@ -80,15 +120,14 @@ def mini_archs(fixture: str, root: Path = REPO) -> set[str]:
         header = root / MINI / f"{mini_id}.header.gguf.xz"
         if header.is_file():
             with lzma.open(header, "rb") as f:
-                head = f.read(256)
-            # the first key-value of a header is general.architecture: key length, key, type, value length, value
-            klen = struct.unpack_from("<Q", head, 24)[0]
-            vlen = struct.unpack_from("<Q", head, 24 + 8 + klen + 4)[0]
-            archs.add(head[24 + 8 + klen + 12 : 24 + 8 + klen + 12 + vlen].decode())
+                head = f.read(4096)
+            arch = _gguf_arch(head)
+            if arch:
+                archs.add(arch)
     return archs
 
 
-def derive(auto: str, model_id: str, offer: dict, catalog: dict, records: dict[str, dict]) -> bool:
+def derive(auto: str, model_id: str, offer: dict, catalog: dict, records: dict[str, dict], root: Path = REPO) -> bool:
     """State of a derived standard: true is done."""
     card = offer.get("models", {}).get(model_id, {})
     record = records.get(card.get("modeldb", ""))
@@ -96,9 +135,9 @@ def derive(auto: str, model_id: str, offer: dict, catalog: dict, records: dict[s
         return record is not None
     arch = (record or {}).get("architecture", {}).get("gguf_arch")
     if auto == "mini-reference":
-        return arch in mini_archs("cpu.json")
+        return arch in mini_archs("cpu.json", root)
     if auto == "outside-reference":
-        return arch in mini_archs("llama.json")
+        return arch in mini_archs("llama.json", root)
     if auto == "licence":
         return bool(record and (record.get("license") or {}).get("verified") is True)
     entry = catalog.get(model_id)
@@ -208,8 +247,10 @@ def platform_problems(model_id: str, shared: dict, offer: dict) -> list[str]:
     return sorted(set(problems))
 
 
-def derived_states(model_id: str, offer: dict, catalog: dict, records: dict[str, dict]) -> dict[str, bool]:
-    return {a: derive(a, model_id, offer, catalog, records) for a in AUTO}
+def derived_states(
+    model_id: str, offer: dict, catalog: dict, records: dict[str, dict], root: Path = REPO
+) -> dict[str, bool]:
+    return {a: derive(a, model_id, offer, catalog, records, root) for a in AUTO}
 
 
 def check(root: Path, offer: dict, catalog: dict, records: dict[str, dict]) -> list[str]:
@@ -226,7 +267,7 @@ def check(root: Path, offer: dict, catalog: dict, records: dict[str, dict]) -> l
             problems.append(f"{STATUS_DIR}/{model_id}: an offered model needs shared.json and a file per platform")
         else:
             parts = status[model_id]
-            derived = derived_states(model_id, offer, catalog, records)
+            derived = derived_states(model_id, offer, catalog, records, root)
             problems += model_problems(root, model_id, parts, std_data, derived)
             problems += platform_problems(model_id, parts.get("shared", {}), offer)
     return problems
@@ -239,7 +280,7 @@ def gap_lines(root: Path, model_id: str, offer: dict, catalog: dict, records: di
     if std_data is None or parts is None:
         return []
     shared = parts.get("shared", {})
-    derived = derived_states(model_id, offer, catalog, records)
+    derived = derived_states(model_id, offer, catalog, records, root)
     lines = []
     for std in std_data["standards"]:
         if not applies(std, shared):

@@ -102,3 +102,66 @@ func TestQueueKeepsWishesUntilTheEngineAnswers(t *testing.T) {
 		t.Fatalf("all replaces single wishes: %d", q.Pending())
 	}
 }
+
+func TestQueueFlushDoesNotDropConcurrentAddAll(t *testing.T) {
+	q := NewForgetQueue(filepath.Join(t.TempDir(), "pending.json"))
+	if err := q.AddAll(); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-entered:
+		default:
+			close(entered)
+			<-release
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, ferr := q.Flush(context.Background(), c)
+		done <- ferr
+	}()
+	<-entered
+	if err := q.AddAll(); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if q.Pending() != 1 {
+		t.Fatalf("concurrent AddAll must remain pending, got %d", q.Pending())
+	}
+}
+
+func TestQueuePreservesCorruptFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pending.json")
+	for _, raw := range []string{`{broken`, `{"version":2,"all":true}`} {
+		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		q := NewForgetQueue(path)
+		if err := q.Add("tona-chat-x"); err == nil {
+			t.Fatalf("expected error for %q", raw)
+		}
+		if got := q.Pending(); got != 0 {
+			t.Fatalf("expected pending 0 for %q, got %d", raw, got)
+		}
+		if _, err := q.Flush(context.Background(), nil); err == nil {
+			t.Fatalf("expected flush error for %q", raw)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil || string(after) != raw {
+			t.Fatalf("corrupt file changed: %q err=%v", string(after), err)
+		}
+	}
+}

@@ -62,7 +62,7 @@ def model_table(root: Path, model_id: str, offer: dict, catalog: dict, records: 
     if std_data is None or parts is None:
         return f"No status data for {model_id}.\n"
     shared = parts.get("shared", {})
-    derived = derived_states(model_id, offer, catalog, records)
+    derived = derived_states(model_id, offer, catalog, records, root)
     columns = ["shared", *shared.get("platforms", [])]
     lines = [f"| Standard | {' | '.join(columns)} |", f"|---|{'---|' * len(columns)}"]
     for std in std_data["standards"]:
@@ -99,7 +99,7 @@ def overview(root: Path, offer: dict, catalog: dict, records: dict[str, dict]) -
         parts = status.get(model_id)
         if parts is None:
             continue
-        derived = derived_states(model_id, offer, catalog, records)
+        derived = derived_states(model_id, offer, catalog, records, root)
         cells = []
         for col in ["shared", *plat]:
             listed = col == "shared" or col in parts.get("shared", {}).get("platforms", [])

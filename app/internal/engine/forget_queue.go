@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -32,17 +34,32 @@ type forgetFile struct {
 type ForgetQueue struct {
 	path string
 	mu   sync.Mutex
+	gen  uint64
 }
 
 // NewForgetQueue opens the queue file at path; a missing file is an empty queue.
 func NewForgetQueue(path string) *ForgetQueue { return &ForgetQueue{path: path} }
 
-func (q *ForgetQueue) read() forgetFile {
+func (q *ForgetQueue) read() (forgetFile, error) {
 	f := forgetFile{Version: 1}
-	if raw, err := os.ReadFile(q.path); err == nil {
-		_ = json.Unmarshal(raw, &f)
+	raw, err := os.ReadFile(q.path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return f, nil
+		}
+		log.Printf("forget queue: read %s: %v", q.path, err)
+		return forgetFile{}, err
 	}
-	return f
+	if err := json.Unmarshal(raw, &f); err != nil {
+		log.Printf("forget queue: corrupt %s (%v); preserving file", q.path, err)
+		return forgetFile{}, err
+	}
+	if f.Version != 1 {
+		err := fmt.Errorf("unsupported version %d", f.Version)
+		log.Printf("forget queue: corrupt %s (%v); preserving file", q.path, err)
+		return forgetFile{}, err
+	}
+	return f, nil
 }
 
 func (q *ForgetQueue) write(f forgetFile) error {
@@ -71,7 +88,10 @@ func (q *ForgetQueue) write(f forgetFile) error {
 func (q *ForgetQueue) Add(session string) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	f := q.read()
+	f, err := q.read()
+	if err != nil {
+		return err
+	}
 	for _, s := range f.Sessions {
 		if s == session {
 			return nil
@@ -85,6 +105,7 @@ func (q *ForgetQueue) Add(session string) error {
 func (q *ForgetQueue) AddAll() error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.gen++
 	return q.write(forgetFile{All: true})
 }
 
@@ -92,7 +113,10 @@ func (q *ForgetQueue) AddAll() error {
 func (q *ForgetQueue) Pending() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	f := q.read()
+	f, err := q.read()
+	if err != nil {
+		return 0
+	}
 	if f.All {
 		return 1
 	}
@@ -105,8 +129,12 @@ func (q *ForgetQueue) Pending() int {
 func (q *ForgetQueue) Flush(ctx context.Context, c *Client) (ForgetResult, error) {
 	var sum ForgetResult
 	q.mu.Lock()
-	f := q.read()
+	f, err := q.read()
+	gen := q.gen
 	q.mu.Unlock()
+	if err != nil {
+		return sum, err
+	}
 	if f.All {
 		r, err := q.send(ctx, c, "", true)
 		if err != nil && !refusedForGood(err) {
@@ -115,8 +143,13 @@ func (q *ForgetQueue) Flush(ctx context.Context, c *Client) (ForgetResult, error
 		sum = addForgot(sum, r)
 		q.mu.Lock()
 		defer q.mu.Unlock()
-		cur := q.read()
-		cur.All = false
+		cur, rerr := q.read()
+		if rerr != nil {
+			return sum, rerr
+		}
+		if q.gen == gen {
+			cur.All = false
+		}
 		return sum, q.write(cur)
 	}
 	for _, s := range f.Sessions {
@@ -126,7 +159,11 @@ func (q *ForgetQueue) Flush(ctx context.Context, c *Client) (ForgetResult, error
 		}
 		sum = addForgot(sum, r)
 		q.mu.Lock()
-		cur := q.read()
+		cur, rerr := q.read()
+		if rerr != nil {
+			q.mu.Unlock()
+			return sum, rerr
+		}
 		cur.Sessions = without(cur.Sessions, s)
 		werr := q.write(cur)
 		q.mu.Unlock()

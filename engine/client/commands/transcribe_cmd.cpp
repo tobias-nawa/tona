@@ -290,7 +290,7 @@ int run_transcribe(const std::vector<std::string>& args, const Env& env, Io& io)
     const auto res = cli.Post("/v1/audio/transcriptions", headers, items);
     if (!res) {
         *io.err << "tona transcribe: " << no_answer_text(res, base_url, 600) << "\n";
-        return exit_for_no_answer(res);
+        return exit_for_no_answer(res, port_of_url(base_url));
     }
     if (res->status != 200) {
         *io.err << "tona transcribe: " << extract_error_message(res->body, res->status) << "\n";
