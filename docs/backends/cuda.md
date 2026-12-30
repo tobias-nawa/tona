@@ -111,6 +111,41 @@ sets the limit for the plain candidate, 13.29 ms), reaches 131,072 cells at a 14
 reached 137,216 cells before the head's cache moved to int8 rows (1,152 instead of 2,048 bytes per cell) and the head did
 not fit. The loss is 4.5% of the context against about 20% more speed.
 
+## Moving-page VMM pool (Ornith, Coder, Bolt)
+
+Expert slots and KV cache can share one pool of physical CUDA device pages (`engine/backends/cuda/vmm/`,
+`engine/core/memory/page_pool.h`) instead of sitting in fixed separate allocations:
+
+- **Shared physical pages:** `CudaPagePool` (`vmm/page_pool.h`) queries
+  `CU_DEVICE_ATTRIBUTE_VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED` and the card's minimum allocation granule
+  (`cuMemGetAllocationGranularity` with `CU_MEM_ALLOC_GRANULARITY_MINIMUM`), loading the driver entry points through the
+  CUDA runtime so nothing links `libcuda`. It allocates one `cuMemCreate` handle per granule at load time and reserves
+  virtual address ranges once with `cuMemAddressReserve`, so base pointers never change.
+- **No free or create during decode:** Between two passes (after synchronizing compute and copy streams), `KvPages`
+  (`vmm/kv_pages.h`) grows a conversation's KV ranges by moving existing page handles from the free list first and then
+  from the expert slots of the last layers first (`core/memory/page_take.h`, down to each layer's minimum slot count),
+  unmapping from one range and mapping the same handle into another (`cuMemUnmap`, `cuMemMap`, `cuMemSetAccess`) with
+  rollback on failure. Shrinking a chat returns tail pages to the free list and regrows expert slots from the first
+  layer first (`regrow()`).
+- **Packed slot records:** `SlotPool` (`vmm/slot_pool.h`) reserves one range per MoE layer for 16-byte-aligned expert
+  slot records (`core/memory/slot_record.h`). Uniform models distribute pages across layers with
+  `core/memory/page_split.h`; uneven MoE models use `SlotPool::init_uneven`.
+- **Sizing:** `grow_plan` and `grow_choose` (`core/memory/grow_plan.h`, `apply_grow_choice` in
+  `cache_rule/cache_choice.h`) pick the largest context whose full cache (with page rounding via `paged_model`) still
+  leaves the minimum expert slots per layer, while starting expert slots take what the first KV step (`kv_step_init`)
+  leaves free.
+- **Models covered:**
+  - Ornith (`qwen35moe`): `vmm/weights_pool.cu`, `models/qwen35moe/backend.cu` (`ornith_apply_grow`), 3-part records
+    (`gate`, `up`, `down`). Falls back if layer record strides differ.
+  - Coder / Qwen4 (`qwen4exp`): `models/qwen4exp/q4_weights_pool.cu`, `q4_seq_pages.cu`, `q4_backend.cu`
+    (`q4_apply_grow`), 3-part records (`gate`, `up`, `down`). Falls back if layer record strides differ.
+  - Bolt (`nemotron_h`): `models/nemotron_h/nh_weights_pool.cu`, `nh_seq_pages.cu`, `nh_backend.cu` (`nh_apply_grow`),
+    2-part records (`up`, `down`) with uneven per-layer specs (`SlotPool::init_uneven`).
+- **Controls and fallback:** `TONA_NO_PAGE_POOL=1` disables the pool and falls back to fixed-split arenas and
+  `ornith_apply` / `q4_apply` / `nh_apply`. Windows (`kPagesMoveOnWindows = false` in `core/memory/pool_support.h`) and
+  drivers without `VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED` use the fallback automatically.
+- **Status:** Compile-verified only on Linux CUDA until the 12 GB card run (`V1`-`V6`) records measured numbers.
+
 ## Inkling-2-Mini
 
 `inkling2_loop` keeps the K and V of its global visits as int8 rows with one f32 scale per 32 values (18,432 bytes per
