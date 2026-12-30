@@ -28,7 +28,7 @@ struct UnitSpec {
     std::string host;             // address to listen on; empty: the server default (this PC only)
     int port = 8662;
     int ctx = 262144;
-    int seqs = 2;
+    int seqs = 2;               // 0: not written, the engine offers the model's maximum
     int64_t idle_unload_s = 0;  // TONA_IDLE_UNLOAD_S / --idle-unload; 0: keep weights loaded
     double ram_gb = 0;          // TONA_RAM_GB and, as bytes, MemoryMax
     double vram_gb = 0;

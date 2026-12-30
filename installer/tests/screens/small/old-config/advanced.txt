@@ -1,7 +1,7 @@
 Set up tona                                                    tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────
 Advanced
-▸ Parallel agents             (•) 1  ( ) 2
+▸ Parallel agents             ( ) automatic  (•) 1  ( ) 2
   Context per agent           (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
   RAM limit of the engine     60 GB (balanced would give 40 GB)
   VRAM limit of the engine    none (free memory, decided at the start)
@@ -15,8 +15,8 @@ Advanced
   Checkpoints on the SSD      16 GB
   Command tona                [x] on
 
-Every agent has its own context; idle agents park in RAM/SSD automatically.
-
+Automatic: one chat gets the full context and a second chat starts when asked,
+if memory allows. A number is your upper limit. Idle agents park in RAM/SSD.
 
 
 

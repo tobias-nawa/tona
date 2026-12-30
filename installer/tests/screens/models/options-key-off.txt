@@ -2,7 +2,7 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Options (defaults pre-selected, Esc to return)
 
-  Parallel agents     ( ) 1  (•) 2
+  Parallel agents     (•) automatic  ( ) 1  ( ) 2
   Context per agent   (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
   Room                ( ) work first  (•) balanced  ( ) tona first
   Directory           ~/root/models  500.0 GB free

@@ -143,7 +143,7 @@ return when needed, so the defaults rarely need tuning.
 
 | Field | Values | Default |
 |---|---|---|
-| Parallel agents | 1 to 4 | 2 (Mac: 1) |
+| Parallel agents | automatic, 1 to 4 | automatic (a number is your upper limit) |
 | Context per agent | auto, 64K, 128K, 256K | auto (Mac: 32K, the measured start) |
 
 Auto keeps the RAM the experts need to stay pinned (about 30 GB for the Coder) and gives each agent the largest context that

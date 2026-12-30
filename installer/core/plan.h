@@ -4,6 +4,7 @@
 // hardware and estimates the speed; the front ends (TUI, --yes) only show them and let the user change them.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -44,7 +45,8 @@ struct Settings {
     std::string use = "desktop";        // "desktop": the user works on this PC, "server": only for Tona (room.h)
     std::string priority = "balanced";  // "work", "balanced", "tona": who has priority in a shortage (room.h)
     int ctx = 262144;                   // context per agent; with ctx_auto the module's plan (TONA_CTX)
-    int seqs = 2;                       // parallel agents, 1 to 4 (TONA_SEQS)
+    int seqs = 2;                       // parallel agents, 1 to 4 (TONA_SEQS); with agents_auto what the plan counts
+    bool agents_auto = true;  // "automatic": the engine offers the model's maximum, a number is the user's limit
     int port = 8662;
     // Flags first in one run: the members sit by size so that the struct has no padding between them
     bool gpu_fp8 =
@@ -108,6 +110,28 @@ struct Estimate {
     bool pinned = true;                // all experts stay pinned in RAM under these settings
     std::string setup;                 // why there is no estimate, in words (empty with one)
 };
+
+// Whether the engine sets the number of conversations itself (no TONA_SEQS is written): the automatic choice where the
+// engine offers the model's maximum without it. The CUDA and Metal engines still take one conversation without the
+// variable, so there "automatic" writes the planned number.
+inline bool engine_picks_agents(const Settings& s) { return s.agents_auto && s.backend == "hip"; }
+
+// The "Parallel agents" choice: automatic first, then a number that is the user's own upper limit.
+inline std::vector<std::string> agent_labels(int max) {
+    std::vector<std::string> out = {"automatic"};
+    for (int i = 1; i <= max; i++) out.push_back(std::to_string(i));
+    return out;
+}
+
+inline int agent_index(const Settings& s) { return s.agents_auto ? 0 : s.seqs; }
+
+// Moves the choice by `dir` with wrap-around; automatic takes the number the setup recommends for planning.
+inline void step_agents(Settings& s, int dir, int max, int recommended) {
+    const int n = max + 1;
+    const int i = (agent_index(s) + dir % n + n) % n;
+    s.agents_auto = i == 0;
+    s.seqs = i == 0 ? std::clamp(recommended, 1, max) : i;
+}
 
 // note on a choice: warn = it runs badly or not at all like this
 struct Note {

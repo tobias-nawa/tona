@@ -127,7 +127,7 @@ void test_unit_agents_and_context() {
     EXPECT(launches_with(s, "1", "131072"));
     s.seqs = 4, s.ctx = 65536, s.ctx_auto = true;
     EXPECT(launches_with(s, "4", "65536"));
-    EXPECT(in::render_release_conf(s).contains("TONA_CTX_AUTO=1\nTONA_SEQS=4"));
+    EXPECT(in::render_release_conf(s).contains("TONA_CTX_AUTO=1\nTONA_SEQS=4\nTONA_SEQS_AUTO=1"));
     s.ctx_auto = false;
     EXPECT(in::render_release_conf(s).contains("TONA_CTX_AUTO=0"));
 }
