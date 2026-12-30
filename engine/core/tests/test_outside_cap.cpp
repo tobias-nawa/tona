@@ -38,17 +38,17 @@ void test_shown_is_not_above_given() {
         const int64_t card = card_gib * kGiB;
         const int64_t shown =
             tona::inkling::plan_vram(budget(card, kHipRuntimeBytes + hip_plan_shortfall_bytes(card))).max_ctx;
-        // the engine reads the card after its runtime is loaded
-        const int64_t first = tona::inkling::plan_vram(budget(card - kHipRuntimeBytes, kHipLateRuntimeBytes)).max_ctx;
+        // the engine reads the card after its initial probe (kHipRuntimeBytes already includes kHipLateRuntimeBytes)
+        const int64_t probe = kHipRuntimeBytes - kHipLateRuntimeBytes;
+        const int64_t first = tona::inkling::plan_vram(budget(card - probe, kHipLateRuntimeBytes)).max_ctx;
         EXPECT(shown <= first);
         for (const int64_t stored_mib : {0, 40, 104, 160, 400}) {
             const int64_t counted = static_cast<int64_t>(tona::backend::outside_counted(
                 static_cast<uint64_t>(stored_mib * kMiB),
                 static_cast<uint64_t>(kHipLateRuntimeBytes + hip_plan_shortfall_bytes(card))));
-            const int64_t given = tona::inkling::plan_vram(budget(card - kHipRuntimeBytes - counted, 0)).max_ctx;
+            const int64_t given = tona::inkling::plan_vram(budget(card - probe - counted, 0)).max_ctx;
             EXPECT(shown <= given);
-            const int64_t raw =
-                tona::inkling::plan_vram(budget(card - kHipRuntimeBytes - stored_mib * kMiB, 0)).max_ctx;
+            const int64_t raw = tona::inkling::plan_vram(budget(card - probe - stored_mib * kMiB, 0)).max_ctx;
             some_unclamped_would_fail |= raw < shown;
         }
     }
