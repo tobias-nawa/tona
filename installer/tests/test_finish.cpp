@@ -283,15 +283,15 @@ void test_phone_login_row_and_step() {
     const fs::path& home = dir.path();
     const std::string path_env = "/usr/bin:" + (home / ".local/bin").string();  // PATH row hidden
     auto without = finished(home, true, path_env);
-    EXPECT(!without->screen_text().contains("phone app helper"));
+    EXPECT(!without->screen_text().contains("background helper"));
     fs::create_directories(home / "root/current/bin");
     std::ofstream(home / "root/current/bin/tona-agent") << "#!/bin/sh\n";
     auto with = finished(home, true, path_env);
-    EXPECT(with->screen_text().contains("[x] Start the phone app helper at every login"));
+    EXPECT(with->screen_text().contains("[x] Start the background helper at every login"));
     EXPECT(with->screen_text().contains("Last three things"));
     with->press(Event::ArrowDown);
     with->press(Event::Character(' '));
-    EXPECT(with->screen_text().contains("[ ] Start the phone app helper at every login"));
+    EXPECT(with->screen_text().contains("[ ] Start the background helper at every login"));
 
     const in::Target t = in::release_target((home / "root").string());
     in::Settings s;
@@ -299,12 +299,12 @@ void test_phone_login_row_and_step() {
     env.home = home.string(), env.path = path_env;
     const auto title_of = [&](const in::Settings& st) {
         for (const in::Step& step : in::finish_steps(st, t, env))
-            if (step.title.contains("phone app helper")) return step.title;
+            if (step.title.contains("background helper")) return step.title;
         return std::string();
     };
-    EXPECT(title_of(s).starts_with("Start the phone app helper at every login"));
+    EXPECT(title_of(s).starts_with("Start the background helper at every login"));
     s.phone_login = false;
-    EXPECT(title_of(s) == "No phone app helper at login");
+    EXPECT(title_of(s) == "No background helper at login");
     in::Options o;
     std::string error;
     const char* argv[] = {"tona setup", "--no-phone-app", "--yes"};

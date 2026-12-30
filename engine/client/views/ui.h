@@ -269,7 +269,9 @@ const ModelCard* recommended_card(const UiState& s);
 inline bool restarting(const UiState& s) { return s.restarting || s.update.switching; }
 // The rows of the Settings page the cursor visits, and the setting key a row edits ("" for the room rows and the
 // Advanced header)
-std::vector<SettingsRow> settings_rows(const SettingsForm& f);
+// True when the backend supports HIP-only runtime knobs (shared experts, GPU clock hold).
+bool is_hip_backend(const std::string& backend);
+std::vector<SettingsRow> settings_rows(const SettingsForm& f, bool show_clock_hold = true);
 std::string settings_key(SettingsRow row);
 // The row under the cursor
 SettingsRow settings_focus(const UiState& s);

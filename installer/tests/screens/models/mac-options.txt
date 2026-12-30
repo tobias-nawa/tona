@@ -16,7 +16,7 @@ One chat answers at a time; more chats take turns and wait in RAM.
 auto picks the largest context that keeps experts pinned in RAM. This is the
 context with the programs that are open now; the engine fits it again at every
 start.
-Press e for more engine tuning (RAM, VRAM, drafter, effort).
+Press e for more engine tuning (parallel agents, RAM, VRAM, drafter, effort).
 
 
 

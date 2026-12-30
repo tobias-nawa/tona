@@ -11,7 +11,7 @@ import (
 )
 
 // LocalWorkspaceNotice is the single quiet notice shown under Settings -> About & Licenses (#606).
-const LocalWorkspaceNotice = "Tona runs locally on your PC and connects your chats, notes, and documents so your assistant gets smarter with everything you add. Nothing leaves your machine."
+const LocalWorkspaceNotice = "Tona runs locally on your computer and connects your chats, notes, and documents so your assistant gets smarter with everything you add. Nothing leaves your machine."
 
 const maxLicenseBytes = 2 << 20
 

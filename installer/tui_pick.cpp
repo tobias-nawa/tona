@@ -33,11 +33,14 @@ std::string right(const std::string& s, int width) {
     return w >= width ? ui::fit(s, width) : std::string(static_cast<size_t>(width - w), ' ') + s;
 }
 
-// Why a model is ticked as the recommendation: the chosen languages it wins, or the speed when nothing is tested yet
+// Why a model is ticked as the recommendation: the chosen languages it wins, or the default when no language applies
 std::string recommendation_reason(const std::string& task, const RankedModel& m) {
     // One reader, no language to choose: nothing was compared, so the line says what the model is
     if (task == "documents") return "Recommended: the only document reader that fits your memory";
-    if (m.recommended_for.empty()) return "Recommended: fastest of the models that fit; no test applies to your choice";
+    if (m.recommended_for.empty()) {
+        if (task == "coding") return "Recommended: default coding pick for your memory";
+        return "Recommended: best speed and memory fit; no test applies to your choice";
+    }
     std::string names;
     for (size_t i = 0; i < m.recommended_for.size(); ++i)
         names += (i == 0 ? "" : i + 1 == m.recommended_for.size() ? " and " : ", ") + m.recommended_for[i];

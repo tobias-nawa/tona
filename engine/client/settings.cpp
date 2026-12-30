@@ -317,6 +317,12 @@ bool set_auto_keyword(Config& c, const std::string& key, const std::string& valu
     return false;
 }
 
+std::string choice_refusal(const Config& c, const std::string& key, const std::string& value) {
+    if (key == "api_key" && value == "off" && c.s.network)
+        return "api_key: required while network access (TONA_NETWORK=1) is enabled";
+    return {};
+}
+
 }  // namespace
 
 std::string set_value(Config& c, const std::string& key, const std::string& value) {
@@ -337,6 +343,7 @@ std::string set_value(Config& c, const std::string& key, const std::string& valu
         for (const std::string& ch : spec->choices) all += (all.empty() ? "" : "|") + ch;
         return std::format("{}: {} is not one of {}", key, value, all);
     }
+    if (const std::string err = choice_refusal(c, key, value); !err.empty()) return err;
     const install::Settings prev = c.s;
     store_text(c, *spec, value);
     resolve_after(c, key);

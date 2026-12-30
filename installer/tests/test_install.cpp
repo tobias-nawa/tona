@@ -237,7 +237,7 @@ void test_release_plan_lists_only_real_steps(const Module& m) {
     }
     expect(!all.contains("Expert profile"), "no profile line for models without a profile");
     expect(!all.contains("No autostart"), "no step that only says what does not happen");
-    expect(all.contains("Reminders in the background, from every login (tona-agent)"),
+    expect(all.contains("Start the background helper at every login (schedules, reminders, and phone app)"),
            "the step that starts tona-agent at login names it");
     s.models = {"ornith-1.5-35b-a3b", "cohere-transcribe-2.0"};
     all.clear();
