@@ -42,15 +42,16 @@ CtxCost trial_ctx_cost(Device& dev, Build&& build, Reserve&& reserve = {}) {
     @autoreleasepool {
         (void)build(kCtxTrialA);
     }
-    const int64_t kept = std::max<int64_t>(0, (int64_t)d.currentAllocatedSize - live0);
-    const int64_t a = (int64_t)dev.allocated() - counted0 - kept, counted1 = (int64_t)dev.allocated();
+    const int64_t delta_counted = std::max<int64_t>(0, (int64_t)dev.allocated() - counted0);
+    const int64_t kept = std::clamp<int64_t>((int64_t)d.currentAllocatedSize - live0, 0, delta_counted);
+    const int64_t a = delta_counted - kept, counted1 = (int64_t)dev.allocated();
     CtxCost c;
     @autoreleasepool {
         const auto r = build(kCtxTrialB);
-        const int64_t b = (int64_t)dev.allocated() - counted1;
+        const int64_t b = std::max<int64_t>(0, (int64_t)dev.allocated() - counted1);
         c.per_pos = std::max<int64_t>(0, (b - a) / (kCtxTrialB - kCtxTrialA));
         c.fixed = std::max<int64_t>(0, b - kCtxTrialB * c.per_pos) + reserve(*r, c.per_pos);
-        dev.uncount((uint64_t)(a + b));
+        dev.uncount((uint64_t)std::max<int64_t>(0, a + b));
     }
     return c;
 }

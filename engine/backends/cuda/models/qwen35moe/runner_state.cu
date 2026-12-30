@@ -158,8 +158,12 @@ bool Runner::ensure_kv_capacity(int slot_idx, int64_t needed_pos) {
 
 bool Runner::kv_reserve(int64_t positions) {
     const int s = cur_slot_;
-    const bool ok = backend::kv_try_reserve([&] { return positions <= slots_[s].kv_cap; },
-                                            [&] { ensure_kv_capacity(s, positions); });
+    const bool ok = backend::kv_try_reserve(
+        [&] { return positions <= slots_[s].kv_cap && (!mtp_ || positions <= mtp_->slot_kv_cap(s)); },
+        [&] {
+            ensure_kv_capacity(s, positions);
+            if (mtp_) mtp_->ensure_kv(s, positions, stream_.get());
+        });
     if (!ok) (void)cudaGetLastError();  // the failed cudaMalloc must not surface in the next pass
     return ok;
 }
@@ -204,6 +208,7 @@ void Runner::recover() {
 void Runner::save_state() {
     SeqState& s = slots_[cur_slot_];
     if (s.pending_nb != 0) throw std::logic_error("CUDA backend: save_state with uncommitted pass");
+    if (mtp_) mtp_->ensure_kv(cur_slot_, s.pos, stream_.get());
     copy_recurrent(s.live, s.saved, stream_.get());
     if (mtp_) mtp_->on_save(cur_slot_, stream_.get());
     stream_.sync();
@@ -232,7 +237,7 @@ void Runner::load_state() {
 std::vector<KvPlane> Runner::stash_planes(int64_t rows) const {
     std::vector<KvPlane> planes = seq_kv_planes(slots_[cur_slot_], layout_);
     if (mtp_) {
-        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, rows, stream_.get());
+        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, rows);
         planes.insert(planes.end(), head.begin(), head.end());
     }
     return planes;
@@ -283,7 +288,10 @@ size_t Runner::stash_bytes() const {
 
 void Runner::unstash(const backend::HostSnap& in) {
     const bool fits = snap_fits(in);
-    if (fits) ensure_kv_capacity(cur_slot_, in.pos);
+    if (fits) {
+        ensure_kv_capacity(cur_slot_, in.pos);
+        if (mtp_) mtp_->ensure_kv(cur_slot_, in.pos, stream_.get());
+    }
     unstash_seq(slots_[cur_slot_], layout_, in, {max_ctx_, head_shape()}, stream_.get());
     fw_nb_[cur_slot_] = 0;
     if (!mtp_) return;
@@ -291,7 +299,7 @@ void Runner::unstash(const backend::HostSnap& in) {
         backend::classify_snapshot(in.state.size(), in.kv_size(), static_cast<size_t>(in.pos), layout_.recurrent,
                                    layout_.kv_row(), head_shape()) == backend::HeadIn::kHead;
     if (with_head) {
-        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, in.pos, stream_.get());
+        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, in.pos);
         kv_planes_write(head, static_cast<size_t>(in.pos),
                         in.kv_data() + static_cast<size_t>(in.pos) * layout_.kv_row(), stream_.get(),
                         in.kv_view != nullptr);

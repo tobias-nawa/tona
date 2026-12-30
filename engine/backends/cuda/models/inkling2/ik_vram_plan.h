@@ -146,6 +146,7 @@ inline IkVramPlan plan_ik_vram_at(const IkVramBudget& b) {
     const bool fp8 = ik_keep_fp8(b, s, p);
     if (p.max_ctx < kMinCtx) p.max_ctx = std::min(kMinCtx, native);
     check_ik_host_offload(b, (int64_t)p.host_expert_bytes);
+    shared = shared_of(p, ring);
     const int ring_parts = b.ring_parts ? b.ring_parts(p.vram_experts, shared) : 1;
     return {p.max_ctx,
             p.vram_experts_per_layer,

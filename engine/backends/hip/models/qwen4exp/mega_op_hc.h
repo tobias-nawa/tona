@@ -251,7 +251,9 @@ __device__ __noinline__ void op_gr_up_mix(const MegaOp& op, const Ctx& c) {
     int8_t* lx = reinterpret_cast<int8_t*>(c.sm);
     Q8Meta* lm = reinterpret_cast<Q8Meta*>(lx + (int64_t)c.nb * r_in);
     const bool two = op.i[3] != 0;  // two int8 planes of lo
-    int8_t* lx2 = two ? reinterpret_cast<int8_t*>(lm + (int64_t)c.nb * subs) : nullptr;
+    // Keep lx2 16-byte aligned for uint4 loads when c.nb * subs is odd (sizeof(Q8Meta) == 8).
+    const int64_t p1_bytes = ((int64_t)c.nb * (r_in + subs * (int64_t)sizeof(Q8Meta)) + 15) & ~int64_t{15};
+    int8_t* lx2 = two ? lx + p1_bytes : nullptr;
     Q8Meta* lm2 = two ? reinterpret_cast<Q8Meta*>(lx2 + (int64_t)c.nb * r_in) : nullptr;
     float* m_lds = two ? reinterpret_cast<float*>(lm2 + (int64_t)c.nb * subs)
                        : reinterpret_cast<float*>(lm + (int64_t)c.nb * subs);

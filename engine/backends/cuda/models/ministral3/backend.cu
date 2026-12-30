@@ -343,13 +343,18 @@ private:
     Slot& sl() { return slots_[static_cast<size_t>(cur_)]; }
     const Slot& sl() const { return slots_[static_cast<size_t>(cur_)]; }
 
-    // The kernels work in the rows of the current conversation: its region if it has one, else the whole buffer (it has
-    // no rows then; the first pass places it)
+    // The kernels work in the rows of the current conversation: its region if it has one, empty while another slot
+    // owns rows, else the whole buffer (the first pass places it).
+    bool other_owns() const {
+        for (int s = 0; s < kSlots; s++)
+            if (s != cur_ && regions_.find(s)) return true;
+        return false;
+    }
     void bind() {
         if (const backend::KvSeg* r = regions_.find(cur_))
             fw_->set_region(r->row0, r->rows);
         else
-            fw_->set_region(0, max_ctx_);
+            fw_->set_region(0, other_owns() ? 0 : max_ctx_);
         fw_->set_pos(pos() + static_cast<int64_t>(sl().pending.size()));  // a pass that is not committed has run
     }
 

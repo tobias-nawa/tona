@@ -242,22 +242,27 @@ void MetalText::run_pass(const std::vector<MrTextRow>& rows, const float* emb, c
 
 // Pages first: a chunk that does not fit the cache is refused before anything is written
 void MetalText::reserve_pages(const std::vector<SeqChunk>& chunks) {
-    int need = 0;
+    std::vector<int> next_len = seq_len_;
     for (const SeqChunk& c : chunks) {
         if (c.seq < 0 || c.seq >= static_cast<int>(seq_len_.size()) || c.n <= 0) throw GpuFailed("bad chunk");
-        const int total = seq_len_[static_cast<size_t>(c.seq)] + c.n;
-        if (total > hp_.n_ctx) throw GpuFailed("the prompt and the answer do not fit the context");
-        need += (total + kPageRows - 1) / kPageRows - static_cast<int>(seq_pages_[static_cast<size_t>(c.seq)].size());
+        const auto s = static_cast<size_t>(c.seq);
+        if (c.n > hp_.n_ctx - next_len[s]) throw GpuFailed("the prompt and the answer do not fit the context");
+        next_len[s] += c.n;
+    }
+    int need = 0;
+    for (size_t s = 0; s < seq_len_.size(); ++s) {
+        if (next_len[s] == seq_len_[s]) continue;
+        need += (next_len[s] + kPageRows - 1) / kPageRows - static_cast<int>(seq_pages_[s].size());
     }
     if (need > static_cast<int>(free_pages_.size())) throw KvFull();
-    for (const SeqChunk& c : chunks) {
-        auto& pages = seq_pages_[static_cast<size_t>(c.seq)];
-        const int total = seq_len_[static_cast<size_t>(c.seq)] + c.n;
-        while (static_cast<int>(pages.size()) * kPageRows < total) {
+    for (size_t s = 0; s < seq_len_.size(); ++s) {
+        if (next_len[s] == seq_len_[s]) continue;
+        auto& pages = seq_pages_[s];
+        while (static_cast<int>(pages.size()) * kPageRows < next_len[s]) {
             pages.push_back(free_pages_.back());
             free_pages_.pop_back();
         }
-        std::memcpy(static_cast<int*>(host(table_)) + int64_t{c.seq} * pages_per_seq_, pages.data(), pages.size() * 4);
+        std::memcpy(static_cast<int*>(host(table_)) + int64_t(s) * pages_per_seq_, pages.data(), pages.size() * 4);
     }
 }
 

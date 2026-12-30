@@ -37,8 +37,12 @@ bool Q4Runner::ensure_kv_capacity(int s, int64_t needed_pos) {
 
 bool Q4Runner::kv_reserve(int64_t positions) {
     const int s = cur_slot_;
-    const bool ok = backend::kv_try_reserve([&] { return positions <= slots_[s].kv_cap; },
-                                            [&] { ensure_kv_capacity(s, positions); });
+    const bool ok = backend::kv_try_reserve(
+        [&] { return positions <= slots_[s].kv_cap && (!mtp_ || positions <= mtp_->slot_kv_cap(s)); },
+        [&] {
+            ensure_kv_capacity(s, positions);
+            if (mtp_) mtp_->ensure_kv(s, positions, stream_.get());
+        });
     if (!ok) (void)cudaGetLastError();  // the failed cudaMalloc must not surface in the next pass
     return ok;
 }

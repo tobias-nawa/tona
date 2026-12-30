@@ -166,6 +166,7 @@ static inline void mt_softmax_rows(MtAttnTg<HD> m, int valid, uint lane, thread 
     simdgroup_barrier(mem_flags::mem_threadgroup);
     for (uint c = 0; c < COLS; ++c) m.pr[row * MT_ATTN_K + c0 + c] = half(v[c]);
     if (lane % 4 == 0) m.rows[row] = alpha;
+    simdgroup_barrier(mem_flags::mem_threadgroup);
 }
 
 // o[d] = diag(rows) * o[d]: the row factors of m.rows applied on the matrix units

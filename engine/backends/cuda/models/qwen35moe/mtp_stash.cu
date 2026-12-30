@@ -1,13 +1,15 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The MTP head in a stashed conversation: the planes of its KV rows, the saved h and the tracker's integers.
+#include <stdexcept>
+
 #include "backends/cuda/mtp.h"
 
 namespace tona::cuda {
 
-std::vector<KvPlane> MtpEngine::stash_planes(int slot, int64_t rows, cudaStream_t st) {
-    ensure_kv(slot, rows, st);
-    MtpSlot& sl = slots_[slot];
+std::vector<KvPlane> MtpEngine::stash_planes(int slot, int64_t rows) const {
+    const MtpSlot& sl = slots_[slot];
+    if (rows > sl.kv_cap) throw std::logic_error("CUDA mtp: KV cache smaller than snapshot");
     std::vector<KvPlane> planes{{sl.kv_k.as<uint8_t>(), nullptr, layout_.kv_k_one(), SIZE_MAX}};
     if (layout_.kv_v_one() > 0) planes.push_back({sl.kv_v.as<uint8_t>(), nullptr, layout_.kv_v_one(), SIZE_MAX});
     return planes;

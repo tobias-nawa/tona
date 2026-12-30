@@ -100,11 +100,11 @@ public:
     void ensure_kv(int slot, int64_t needed_pos, cudaStream_t st);
 
     // The head in a stashed conversation (core/spec/mtp_stash.h): its K and V as two planes of rows of the slot, the
-    // saved h and the tracker's integers as bytes. stash_planes makes the KV hold `rows` positions first.
+    // saved h and the tracker's integers as bytes. Callers ensure KV holds `rows` positions before calling.
     backend::HeadStashShape stash_shape() const {
         return {layout_.kv_k_one(), layout_.kv_v_one(), h_.d * sizeof(float)};
     }
-    std::vector<KvPlane> stash_planes(int slot, int64_t rows, cudaStream_t st);
+    std::vector<KvPlane> stash_planes(int slot, int64_t rows) const;
     // Entries before this are computed at the restore point; the snapshot zeroes the rows from it on
     int64_t saved_valid(int slot) const { return slots_[slot].trk.snap_valid; }
     void stash_saved(int slot, uint8_t* dst, cudaStream_t st) const;

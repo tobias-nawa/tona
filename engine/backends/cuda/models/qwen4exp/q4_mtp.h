@@ -73,13 +73,13 @@ public:
     void ensure_kv(int slot, int64_t needed_pos, cudaStream_t st);  // grows the KV of the head in steps
 
     // The head in a stashed conversation (core/spec/mtp_stash.h): K and V as two planes, the saved h and raw rows of
-    // the open block behind the recurrent state, the pool as one more pool plane. stash_planes makes the KV hold
-    // `rows` positions first.
+    // the open block behind the recurrent state, the pool as one more pool plane. Callers ensure KV holds `rows`
+    // positions before calling.
     backend::HeadStashShape stash_shape() const {
         const size_t raw = kern::q4_mtp_idx_raw_bytes(static_cast<int>(h_.idx_block), backend::BMAX, h_.idx_dim);
         return {layout_.kv_k_one(), layout_.kv_v_one(), static_cast<size_t>(h_.n_hc) * h_.d * sizeof(float) + raw};
     }
-    std::vector<KvPlane> stash_planes(int slot, int64_t rows, cudaStream_t st);
+    std::vector<KvPlane> stash_planes(int slot, int64_t rows) const;
     // Entries before this are computed at the restore point; the snapshot zeroes the rows from it on
     int64_t saved_valid(int slot) const { return slots_[slot].trk.snap_valid; }
     void stash_saved(int slot, uint8_t* dst, cudaStream_t st) const;
