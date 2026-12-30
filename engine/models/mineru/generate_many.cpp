@@ -36,7 +36,11 @@ public:
 
     // Results in request order
     std::vector<GenerateResult> run() {
-        if (!encode()) return finish_cancelled();
+        if (!encode()) {
+            std::vector<GenerateResult> out;
+            for (Seq& s : seqs_) out.push_back(std::move(s.res));
+            return out;
+        }
         build_prompts();
         prefill();
         while (step()) {
@@ -47,36 +51,58 @@ public:
     }
 
 private:
-    bool any_cancelled() const {
-        return std::any_of(seqs_.begin(), seqs_.end(), [](const Seq& s) { return cancelled(*s.req); });
+    const std::atomic<bool>* shared_cancel_flag() const {
+        const std::atomic<bool>* shared = nullptr;
+        bool first = true;
+        for (const Seq& s : seqs_) {
+            if (s.res.finish == FinishReason::Cancelled) continue;
+            if (first) {
+                shared = s.req->cancel;
+                first = false;
+            } else if (s.req->cancel != shared) {
+                return nullptr;
+            }
+        }
+        return shared;
     }
 
-    // False when a cancel flag stopped the images; the group then returns Cancelled results like run_generate
+    // False when every request is cancelled; individual cancelled requests stay marked Cancelled and are skipped.
     bool encode() {
         std::vector<PreparedImage> prepared;
         std::vector<size_t> owner;
+        bool any_live = false;
         for (size_t i = 0; i < seqs_.size(); ++i) {
             const GenerateRequest& r = *seqs_[i].req;
             if (r.max_tokens <= 0) throw std::runtime_error("MinerU: max_tokens must be positive");
+            if (cancelled(r)) {
+                seqs_[i].res.finish = FinishReason::Cancelled;
+                continue;
+            }
+            any_live = true;
             if (!r.image.data) continue;
             prepared.push_back(prepare_image(r.image, ctx_.vision));
             owner.push_back(i);
         }
+        if (!any_live) return false;
         if (prepared.empty()) return true;
         std::vector<const PreparedImage*> ptrs;
         for (const PreparedImage& p : prepared) ptrs.push_back(&p);
-        std::vector<std::vector<float>> rows = ctx_.engine.encode_images(ptrs, seqs_[0].req->cancel);
-        if (any_cancelled()) return false;
-        for (size_t k = 0; k < owner.size(); ++k) seqs_[owner[k]].image = std::move(rows[k]);
+        std::vector<std::vector<float>> rows = ctx_.engine.encode_images(ptrs, shared_cancel_flag());
+        any_live = false;
+        for (size_t i = 0; i < seqs_.size(); ++i) {
+            if (seqs_[i].res.finish == FinishReason::Cancelled || cancelled(*seqs_[i].req)) {
+                seqs_[i].res.finish = FinishReason::Cancelled;
+            } else {
+                any_live = true;
+            }
+        }
+        if (!any_live) return false;
+        for (size_t k = 0; k < owner.size(); ++k) {
+            if (seqs_[owner[k]].res.finish != FinishReason::Cancelled) seqs_[owner[k]].image = std::move(rows[k]);
+        }
         grids_ = std::move(prepared);
         grid_owner_ = std::move(owner);
         return true;
-    }
-
-    std::vector<GenerateResult> finish_cancelled() {
-        std::vector<GenerateResult> out(seqs_.size());
-        for (GenerateResult& r : out) r.finish = FinishReason::Cancelled;
-        return out;
     }
 
     void build_prompts() {
@@ -87,6 +113,11 @@ private:
         }
         for (size_t i = 0; i < seqs_.size(); ++i) {
             Seq& s = seqs_[i];
+            if (s.res.finish == FinishReason::Cancelled || cancelled(*s.req)) {
+                s.res.finish = FinishReason::Cancelled;
+                s.live = false;
+                continue;
+            }
             s.prompt = build_prompt(ctx_.tokenizer, ctx_.special, s.req->system_prompt, s.req->prompt, mh[i], mw[i]);
             s.res.prompt_tokens = static_cast<int>(s.prompt.ids.size());
             s.res.image_tokens = s.prompt.image_tokens;
@@ -105,12 +136,14 @@ private:
     }
 
     void prefill() {
-        ctx_.engine.reset_seqs(static_cast<int>(seqs_.size()));
         std::vector<SeqChunk> chunks;
         for (size_t i = 0; i < seqs_.size(); ++i) {
+            if (!seqs_[i].live) continue;
             chunks.push_back(
                 {static_cast<int>(i), seqs_[i].res.prompt_tokens, seqs_[i].emb.data(), seqs_[i].prompt.pos.data()});
         }
+        if (chunks.empty()) return;
+        ctx_.engine.reset_seqs(static_cast<int>(seqs_.size()));
         take_logits(chunks, ctx_.engine.forward_seqs(chunks));
     }
 
@@ -181,12 +214,24 @@ std::vector<GenerateResult> run_generate_many(const GenerateContext& ctx, const 
     }
     for (size_t first = 0; first < reqs.size(); first += cap) {
         const size_t count = std::min(cap, reqs.size() - first);
+        std::vector<std::shared_ptr<StreamGate>> gates;
+        std::vector<GenerateRequest> batch;
+        gates.reserve(count);
+        batch.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            const GenerateRequest& r = reqs[first + i];
+            gates.push_back(r.on_text ? std::make_shared<StreamGate>(StreamGate{r.on_text}) : nullptr);
+            batch.push_back(gated_request(r, gates.back()));
+        }
         try {
-            Group g(ctx, reqs, first, count);
+            Group g(ctx, batch, 0, count);
             for (GenerateResult& r : g.run()) out.push_back(std::move(r));
         } catch (const KvFull&) {
             // The group did not fit the shared cache: one request at a time, each with all of it
-            for (size_t i = 0; i < count; ++i) out.push_back(run_generate(ctx, reqs[first + i]));
+            for (size_t i = 0; i < count; ++i) {
+                if (gates[i]) gates[i]->reset_attempt();
+                out.push_back(run_generate(ctx, batch[i]));
+            }
         }
     }
     return out;

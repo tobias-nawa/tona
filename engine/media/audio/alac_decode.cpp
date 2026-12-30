@@ -193,15 +193,15 @@ void lpc_predict(const std::vector<int32_t>& err, std::vector<int32_t>& out, siz
         const int32_t* pred = &out[i - static_cast<size_t>(order)];
         const int32_t d = out[i - static_cast<size_t>(order) - 1];
         int64_t acc = 0;
-        for (int j = 0; j < order; j++) acc += static_cast<int64_t>(pred[j] - d) * coef[static_cast<size_t>(j)];
+        for (int j = 0; j < order; j++) acc += (static_cast<int64_t>(pred[j]) - d) * coef[static_cast<size_t>(j)];
         acc = quant > 0 ? (acc + (1LL << (quant - 1))) >> quant : acc;
-        int32_t error_val = err[i];
+        int64_t error_val = err[i];
         out[i] = wrap(acc + d + error_val);
-        const int esign = sign_only(error_val);
+        const int64_t esign = sign_only(err[i]);
         if (esign == 0) continue;
-        for (int j = 0; j < order && static_cast<int64_t>(error_val) * esign > 0; j++) {
-            int32_t diff = d - pred[j];
-            const int sign = sign_only(diff) * esign;
+        for (int j = 0; j < order && error_val * esign > 0; j++) {
+            int64_t diff = static_cast<int64_t>(d) - pred[j];
+            const int64_t sign = static_cast<int64_t>((diff > 0) - (diff < 0)) * esign;
             coef[static_cast<size_t>(j)] = static_cast<int16_t>(coef[static_cast<size_t>(j)] - sign);
             diff *= sign;
             error_val -= (diff >> quant) * (j + 1);

@@ -93,7 +93,8 @@ const char* prompt_for(const std::string& type) {
 }
 
 PageReading read_page(const Rgb& page, BlockReader& reader, const std::atomic<bool>* cancel) {
-    reader.begin_page();
+    check_cancel(cancel);
+    reader.begin_page(cancel);
     if (page.width < 1 || page.height < 1) throw std::invalid_argument("empty page image");
     check_cancel(cancel);
     const Rgb view = resize_bicubic(page, kLayoutViewSize, kLayoutViewSize);

@@ -156,6 +156,7 @@ AudioResult<std::vector<float>> decode_aiff(std::string_view bytes, size_t max_o
         if (size > bytes.size() - body && id != "SSND") return invalid("an AIFF chunk is truncated");
         const auto avail = static_cast<size_t>(std::min<uint64_t>(size, bytes.size() - body));
         read_aiff_chunk(bytes, id, body, avail, aifc, info);
+        if (size >= bytes.size() - body) break;
         off = body + static_cast<size_t>(size) + (size & 1U);
     }
     if (!info.have_comm || info.ssnd.empty()) return invalid("the AIFF file has no format or sound data chunk");

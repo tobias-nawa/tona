@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/lookback_paths.h"
+#include "context/json_get.h"
 #include "context/private_file.h"
 
 namespace tona::context {
@@ -109,11 +110,11 @@ std::unordered_map<uint64_t, SectionSummary> parse_persisted_summaries(const jso
         uint64_t key = 0;
         if (!parse_hex64(hex_key, key) || !entry.is_object()) continue;
         SectionSummary sm;
-        sm.text = entry.value("text", "");
-        sm.tokens = entry.value("tokens", size_t{0});
-        sm.model = entry.value("model", false);
-        sm.scope = entry.value("scope", "");
-        sm.model_id = entry.value("model_id", "");
+        sm.text = json_str(entry, "text");
+        sm.tokens = json_int<size_t>(entry, "tokens", 0);
+        sm.model = json_bool(entry, "model", false);
+        sm.scope = json_str(entry, "scope");
+        sm.model_id = json_str(entry, "model_id");
         if (entry.contains("search_words") && entry["search_words"].is_array()) {
             // A file that was edited or damaged cannot grow the index past what one section may hold
             for (const auto& w : entry["search_words"]) {
@@ -155,13 +156,13 @@ bool PersistStore::load(uint64_t session_fp, std::unordered_map<uint64_t, Sectio
     if (!in) return false;
     const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const json doc = json::parse(raw, nullptr, false);
-    if (doc.is_discarded() || !doc.is_object() || doc.value("version", 0) != kSchemaVersion) return false;
+    if (doc.is_discarded() || !doc.is_object() || json_int<int>(doc, "version", 0) != kSchemaVersion) return false;
 
     uint64_t stored_tenant = 0;
     if (!parse_tenant_hash(doc, stored_tenant)) return false;
     if (expected_tenant.has_value() && stored_tenant != *expected_tenant) return false;
 
-    const int64_t updated = doc.value("updated_epoch_s", int64_t{0});
+    const int64_t updated = json_int<int64_t>(doc, "updated_epoch_s", 0);
     if (cfg_.max_age_s > 0 && updated > 0 && unix_now_s() - updated > cfg_.max_age_s) {
         std::error_code ec;
         fs::remove(path, ec);
@@ -184,11 +185,11 @@ bool read_persisted_ledger(const fs::path& path, int64_t now_s, int64_t max_age_
     if (!in) return false;
     const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const json doc = json::parse(raw, nullptr, false);
-    if (doc.is_discarded() || !doc.is_object() || doc.value("version", 0) != kSchemaVersion) return false;
+    if (doc.is_discarded() || !doc.is_object() || json_int<int>(doc, "version", 0) != kSchemaVersion) return false;
     uint64_t stored_tenant = 0;
     if (!parse_tenant_hash(doc, stored_tenant)) return false;
     if (expected_tenant.has_value() && stored_tenant != *expected_tenant) return false;
-    const int64_t updated = doc.value("updated_epoch_s", int64_t{0});
+    const int64_t updated = json_int<int64_t>(doc, "updated_epoch_s", 0);
     if (max_age_s > 0 && updated > 0 && now_s - updated > max_age_s) return false;
     out.fingerprint = fp;
     out.updated_epoch_s = updated > 0 ? updated : file_timestamp_s(path);
@@ -206,7 +207,8 @@ std::vector<PersistedLedgerSession> PersistStore::load_all_ledgers(std::optional
     const int64_t now_s = unix_now_s();
     for (const auto& entry : fs::directory_iterator(dir_, ec)) {
         if (ec) break;
-        if (!entry.is_regular_file(ec) || entry.path().extension() != ".json") continue;
+        std::error_code entry_ec;
+        if (!entry.is_regular_file(entry_ec) || entry_ec || entry.path().extension() != ".json") continue;
         PersistedLedgerSession s;
         if (read_persisted_ledger(entry.path(), now_s, cfg_.max_age_s, expected_tenant, s)) out.push_back(std::move(s));
     }
@@ -239,6 +241,34 @@ bool PersistStore::save(uint64_t session_fp, const std::unordered_map<uint64_t, 
     return true;
 }
 
+namespace {
+
+bool remove_file(const fs::path& path) {
+    std::error_code rm_ec;
+    return fs::remove(path, rm_ec) && !rm_ec;
+}
+
+bool expired_file(int64_t max_age_s, int64_t now_s, int64_t updated_s) {
+    return max_age_s > 0 && updated_s > 0 && now_s - updated_s > max_age_s;
+}
+
+size_t prune_lru(std::vector<CacheFile>& kept, size_t total_bytes, size_t max_bytes) {
+    if (max_bytes == 0 || total_bytes <= max_bytes) return 0;
+    std::sort(kept.begin(), kept.end(),
+              [](const CacheFile& a, const CacheFile& b) { return a.updated_s < b.updated_s; });
+    size_t removed = 0;
+    for (const auto& f : kept) {
+        if (total_bytes <= max_bytes) break;
+        if (remove_file(f.path)) {
+            total_bytes -= std::min(total_bytes, f.bytes);
+            removed++;
+        }
+    }
+    return removed;
+}
+
+}  // namespace
+
 size_t PersistStore::prune(int64_t now_epoch_s) const {
     if (!active()) return 0;
     std::error_code ec;
@@ -250,28 +280,19 @@ size_t PersistStore::prune(int64_t now_epoch_s) const {
     size_t removed = 0;
     for (const auto& entry : fs::directory_iterator(dir_, ec)) {
         if (ec) break;
-        if (!entry.is_regular_file(ec) || entry.path().extension() != ".json") continue;
+        std::error_code entry_ec;
+        if (!entry.is_regular_file(entry_ec) || entry_ec || entry.path().extension() != ".json") continue;
         const int64_t updated = file_timestamp_s(entry.path());
-        const size_t bytes = static_cast<size_t>(entry.file_size(ec));
-        if (cfg_.max_age_s > 0 && updated > 0 && now_s - updated > cfg_.max_age_s) {
-            fs::remove(entry.path(), ec);
-            removed++;
+        const size_t bytes = static_cast<size_t>(entry.file_size(entry_ec));
+        if (entry_ec) continue;
+        if (expired_file(cfg_.max_age_s, now_s, updated)) {
+            removed += remove_file(entry.path()) ? 1 : 0;
             continue;
         }
         kept.push_back({entry.path(), updated, bytes});
         total_bytes += bytes;
     }
-
-    if (cfg_.max_total_bytes == 0 || total_bytes <= cfg_.max_total_bytes) return removed;
-    std::sort(kept.begin(), kept.end(),
-              [](const CacheFile& a, const CacheFile& b) { return a.updated_s < b.updated_s; });
-    for (const auto& f : kept) {
-        if (total_bytes <= cfg_.max_total_bytes) break;
-        fs::remove(f.path, ec);
-        total_bytes -= std::min(total_bytes, f.bytes);
-        removed++;
-    }
-    return removed;
+    return removed + prune_lru(kept, total_bytes, cfg_.max_total_bytes);
 }
 
 namespace {
@@ -299,12 +320,13 @@ std::vector<uint64_t> PersistStore::erase_chat(std::optional<uint64_t> tenant_ha
     if (!fs::exists(dir_, ec)) return gone;
     for (const auto& entry : fs::directory_iterator(dir_, ec)) {
         if (ec) break;
+        std::error_code entry_ec;
         uint64_t fp = 0;
-        if (!entry.is_regular_file(ec) || entry.path().extension() != ".json" ||
+        if (!entry.is_regular_file(entry_ec) || entry_ec || entry.path().extension() != ".json" ||
             !parse_hex64(entry.path().stem().string(), fp))
             continue;
         if (!belongs_to_chat(entry.path(), tenant_hash, chat_tag)) continue;
-        if (fs::remove(entry.path(), ec)) gone.push_back(fp);
+        if (fs::remove(entry.path(), entry_ec) && !entry_ec) gone.push_back(fp);
     }
     return gone;
 }
@@ -316,11 +338,11 @@ size_t PersistStore::clear_all() const {
     size_t removed = 0;
     for (const auto& entry : fs::directory_iterator(dir_, ec)) {
         if (ec) break;
-        if (!entry.is_regular_file(ec)) continue;
+        std::error_code entry_ec;
+        if (!entry.is_regular_file(entry_ec) || entry_ec) continue;
         const auto ext = entry.path().extension();
         if (ext != ".json" && ext != ".tmp") continue;
-        fs::remove(entry.path(), ec);
-        if (!ec) removed++;
+        if (fs::remove(entry.path(), entry_ec) && !entry_ec) removed++;
     }
     return removed;
 }

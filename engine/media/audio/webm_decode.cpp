@@ -258,11 +258,12 @@ bool handle_block_group(std::string_view body, const OpusTrack& t, Decoder& dec,
 
 // Walks the children of a Cluster starting at `pos` until `end` (or the next top-level element when unknown).
 size_t walk_cluster(Walk& w, Decoder& dec, size_t pos, size_t end, bool unknown) {
+    const std::string_view bounded = w.d.substr(0, end);
     Elem e;
-    while (pos < end && read_elem(w.d, pos, e)) {
+    while (pos < end && read_elem(bounded, pos, e)) {
         if (unknown && is_top_level(e.id)) return pos;
-        if (e.size == kUnknownSize || e.size > w.d.size() - pos - e.header) return w.d.size();  // truncated tail
-        const std::string_view body = w.d.substr(pos + e.header, static_cast<size_t>(e.size));
+        if (e.size == kUnknownSize || e.size > end - pos - e.header) return end;  // truncated tail
+        const std::string_view body = bounded.substr(pos + e.header, static_cast<size_t>(e.size));
         bool go = true;
         if (e.id == kIdSimpleBlock) go = handle_block(body, w.track, dec, w.why);
         if (e.id == kIdBlockGroup) go = handle_block_group(body, w.track, dec, w.why);

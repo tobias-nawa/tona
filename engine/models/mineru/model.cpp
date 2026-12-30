@@ -53,26 +53,41 @@ public:
 
     // A failure of the GPU path drops it and reads the request again on the CPU: a page is never lost to the card
     GenerateResult generate(const GenerateRequest& req) override {
+        const auto gate = req.on_text ? std::make_shared<StreamGate>(StreamGate{req.on_text}) : nullptr;
+        const GenerateRequest gated = gated_request(req, gate);
         try {
-            return run_generate(context(), req);
+            return run_generate(context(), gated);
         } catch (const GpuFailed& e) {
             drop_gpu(e);
         } catch (const GpuYielded&) {
             // the card went back to a chat: the page reads on the CPU from here to its end
         }
-        return run_generate(context(), req);
+        if (gate) gate->reset_attempt();
+        return run_generate(context(), gated);
     }
     std::vector<GenerateResult> generate_many(const std::vector<GenerateRequest>& reqs) override {
+        std::vector<std::shared_ptr<StreamGate>> gates;
+        std::vector<GenerateRequest> gated;
+        gates.reserve(reqs.size());
+        gated.reserve(reqs.size());
+        for (const GenerateRequest& r : reqs) {
+            gates.push_back(r.on_text ? std::make_shared<StreamGate>(StreamGate{r.on_text}) : nullptr);
+            gated.push_back(gated_request(r, gates.back()));
+        }
         try {
-            return run_generate_many(context(), reqs);
+            return run_generate_many(context(), gated);
         } catch (const GpuFailed& e) {
             drop_gpu(e);
         } catch (const GpuYielded&) {
         }
-        return run_generate_many(context(), reqs);
+        for (const auto& g : gates) {
+            if (g) g->reset_attempt();
+        }
+        return run_generate_many(context(), gated);
     }
     int batch_size() const override { return engine_->max_seqs(); }
     void begin_page() override { engine_->begin_page(); }
+    void begin_page(const std::atomic<bool>* cancel) override { engine_->begin_page(cancel); }
     void begin_region(int calls_left) override { engine_->begin_region(calls_left); }
 
 private:

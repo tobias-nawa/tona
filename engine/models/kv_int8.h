@@ -188,11 +188,15 @@ enum class StateFormat : uint32_t {
 constexpr RowFormat row_format_of(StateFormat f) {
     return f == StateFormat::Int4 ? kInt4 : f == StateFormat::K8V4 ? kK8V4 : kInt8;
 }
-constexpr bool is_quantized(StateFormat f) { return f != StateFormat::F16; }
+constexpr bool is_quantized(StateFormat f) { return f != StateFormat::None && f != StateFormat::F16; }
 
 // The name the status text shows (Info::kv_format)
 constexpr const char* state_name(StateFormat f) {
-    return f == StateFormat::F16 ? "F16" : f == StateFormat::Int8 ? "int8" : f == StateFormat::Int4 ? "int4" : "k8v4";
+    return f == StateFormat::None   ? "none"
+           : f == StateFormat::F16  ? "F16"
+           : f == StateFormat::Int8 ? "int8"
+           : f == StateFormat::Int4 ? "int4"
+                                    : "k8v4";
 }
 
 // Fingerprint of the layout, so that a change of group size, level count or row order also invalidates old states

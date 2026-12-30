@@ -59,6 +59,7 @@ void test_words() {
     EXPECT(supported_words(format_bit(StateFormat::F16) | format_bit(StateFormat::K8V4)) == "f16 and k8v4");
     EXPECT(supported_words(format_bit(StateFormat::F16) | format_bit(StateFormat::Int8) |
                            format_bit(StateFormat::K8V4)) == "f16, int8 and k8v4");
+    EXPECT(std::string(format_word(StateFormat::None)) == "none");
 }
 
 void test_single_format_and_native() {

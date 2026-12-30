@@ -61,6 +61,15 @@ bool kept_run_is_substantial(const std::vector<Message>& msgs, size_t from, size
     return produced && chars >= kMinKeptChars;
 }
 
+bool same_unscoped_chat(uint64_t existing_tag, uint64_t scope_tag) {
+    return scope_tag == 0 || existing_tag == 0 || existing_tag == scope_tag;
+}
+
+bool summary_start(const std::vector<Message>& msgs, size_t body, const ClientCompaction& cc) {
+    return cc.kind == CompactionKind::Resume ||
+           (msgs[body].role == "user" && msgs[body].content.size() >= kSummaryMinChars);
+}
+
 }  // namespace
 
 // pi sends no session ID and keeps about 20K tokens of recent messages next to its summary. Those messages are the end
@@ -74,15 +83,14 @@ SessionStore::SessionList::iterator SessionStore::locate_by_kept_run(const std::
     // The history must open with a summary: a marker-detected one, or any long user message. Without one, equal tails
     // are a rewound or edited conversation, not a compaction.
     const ClientCompaction cc = detect_client_compaction(msgs);
-    const bool marked = cc.kind == CompactionKind::Resume;
-    if (!marked && !(msgs[body].role == "user" && msgs[body].content.size() >= kSummaryMinChars))
-        return sessions_.end();
-    const size_t from = marked ? cc.index + cc.span : body + 1;
+    if (!summary_start(msgs, body, cc)) return sessions_.end();
+    const size_t from = cc.kind == CompactionKind::Resume ? cc.index + cc.span : body + 1;
     auto best = sessions_.end();
     size_t best_len = 0;
     bool tie = false;
     for (auto it = sessions_.begin(); it != sessions_.end(); ++it) {
         if (it->tenant_hash != scope.tenant_hash || !it->session_key.empty()) continue;
+        if (!same_unscoped_chat(it->chat_tag, scope.chat_tag)) continue;  // another chat
         const size_t k = kept_run_length(it->hashes, hashes, from);
         if (!kept_run_is_substantial(msgs, from, k)) continue;
         if (k > best_len) {

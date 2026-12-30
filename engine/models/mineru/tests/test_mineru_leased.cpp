@@ -14,6 +14,7 @@
 
 #include "gguf/gguf.h"
 #include "models/mineru/engine.h"
+#include "models/mineru/generate.h"
 #include "models/mineru/gpu_host.h"
 #include "models/mineru/gpu_reader.h"
 #include "models/mineru/hparams.h"
@@ -449,6 +450,30 @@ void test_waits_when_nothing_is_known(const Fixture& f) {
     ends.join();
 }
 
+// Regression test (P1-3): begin_page(cancel) stops waiting for a loading model immediately and falls back to CPU.
+void test_wait_for_load_cancelled(const Fixture& f) {
+    Counts counts;
+    const auto host = std::make_shared<FakeHost>();
+    const auto model = leased_model(f, host, counts);
+    host->loading = true;
+    std::atomic<bool> cancel{true};
+    model->begin_page(&cancel);
+    EXPECT(host->load_waits == 0 && model->batch_size() == 1);
+}
+
+// Regression test (P1-4): StreamGate suppresses already-emitted pieces on retry.
+void test_stream_gate_dedups_retry() {
+    std::vector<std::string> got;
+    auto gate = std::make_shared<StreamGate>(StreamGate{[&](std::string_view p) { got.emplace_back(p); }});
+    gate->emit("A");
+    gate->emit("B");
+    gate->reset_attempt();
+    gate->emit("A");
+    gate->emit("B");
+    gate->emit("C");
+    EXPECT(got.size() == 3 && got[0] == "A" && got[1] == "B" && got[2] == "C");
+}
+
 }  // namespace
 
 int main() {
@@ -463,5 +488,7 @@ int main() {
         test_waits_for_the_load(f);
         test_cpu_sooner_then_back(f);
         test_waits_when_nothing_is_known(f);
+        test_wait_for_load_cancelled(f);
+        test_stream_gate_dedups_retry();
     });
 }

@@ -58,6 +58,7 @@ public:
     virtual int batch_size() const { return 1; }
     // A new page starts (read_page calls it first); a reader that fell back to the CPU may try the card again
     virtual void begin_page() {}
+    virtual void begin_page(const std::atomic<bool>* /*cancel*/) { begin_page(); }
     // A group of `calls_left` (this one included) read_many calls is about to start; ask batch_size() after it
     virtual void begin_region(int /*calls_left*/) {}
     // The flag that ends a running read early (read() then throws Cancelled); null clears it. Replays ignore it.

@@ -96,6 +96,7 @@ public:
     virtual int batch_size() const { return 1; }
     // A new page starts (see Engine::begin_page)
     virtual void begin_page() {}
+    virtual void begin_page(const std::atomic<bool>* /*cancel*/) { begin_page(); }
     // See Engine::begin_region
     virtual void begin_region(int /*calls_left*/) {}
 };

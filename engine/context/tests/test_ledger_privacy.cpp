@@ -337,6 +337,48 @@ void test_secrets_never_enter_the_ledger() {
     CHECK(!m.add_or_update({LedgerKind::Fact, "", "The cache directory is work/cache.", {}, "", 1}).empty());
 }
 
+// Regression test (P2-5): wrong JSON field types in model diffs and persisted ledgers must never throw.
+void test_ledger_diff_bad_types() {
+    Ledger l;
+    const std::string bad_diff =
+        R"({"section_summary":42,"add":[{"kind":"rule","text":123},{"kind":null,"text":"skip"},{"kind":"fact","text":"keep me","subject":99,"scope":false}],"supersede":[{"id":null,"reason":123}],"resolve":[{"id":"F1","note":null}]})";
+    const DiffResult r = l.apply_json_diff(bad_diff, 1, "ctx", "");
+    CHECK(r.parsed_json);
+    CHECK(r.added == 1);
+    CHECK(ledger_text(l).contains("keep me"));
+
+    const json bad_doc = {{"items", json::array({{{"id", "F9"},
+                                                  {"kind", "fact"},
+                                                  {"text", "loaded ok"},
+                                                  {"status", 123},
+                                                  {"section_id", "bad"},
+                                                  {"t_invalid", nullptr},
+                                                  {"pinned", "yes"},
+                                                  {"model_added", 1}}})}};
+    const Ledger restored = Ledger::from_json(bad_doc);
+    CHECK(restored.items().size() == 1);
+    CHECK(restored.items()[0].section_id == 0);
+    CHECK(!restored.items()[0].pinned);
+    CHECK(restored.items()[0].status == LedgerStatus::Active);
+}
+
+// Regression test (P2-10): Ledger::mutations() advances on in-place and paired changes so save_if_changed persists.
+void test_ledger_mutation_stamp() {
+    Ledger l;
+    const uint64_t m0 = l.mutations();
+    const std::string id = l.add_or_update({LedgerKind::Fact, "", "Initial fact alpha.", {}, "", 1});
+    CHECK(l.mutations() > m0);
+    const uint64_t m1 = l.mutations();
+    CHECK(l.set_pinned(id, true));
+    CHECK(l.mutations() > m1);
+    const uint64_t m2 = l.mutations();
+    CHECK(l.resolve_by_id(id, "done", 2));
+    CHECK(l.mutations() > m2);
+    const uint64_t m3 = l.mutations();
+    CHECK(l.forget_by_id(id));
+    CHECK(l.mutations() > m3);
+}
+
 }  // namespace
 
 int main() {
@@ -347,6 +389,8 @@ int main() {
         test_store_without_words_loads();
         test_chunked_summary_keeps_finished_chunks();
         test_secrets_never_enter_the_ledger();
+        test_ledger_diff_bad_types();
+        test_ledger_mutation_stamp();
         std::printf("ledger_privacy ok\n");
         return 0;
     } catch (const std::exception& e) {

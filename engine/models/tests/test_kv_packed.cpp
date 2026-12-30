@@ -210,6 +210,8 @@ void test_state_formats() {
     EXPECT(row_format_of(StateFormat::Int4) == kInt4 && row_format_of(StateFormat::K8V4) == kK8V4);
     EXPECT(row_format_of(StateFormat::Int8) == kInt8);
     EXPECT(is_quantized(StateFormat::Int4) && !is_quantized(StateFormat::F16));
+    EXPECT(!is_quantized(StateFormat::None));
+    EXPECT(std::string(state_name(StateFormat::None)) == "none");
 }
 
 }  // namespace

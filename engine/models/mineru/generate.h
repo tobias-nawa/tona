@@ -32,4 +32,27 @@ bool cancelled(const GenerateRequest& req);
 bool is_stop(const SpecialTokens& sp, int32_t t);
 std::vector<float> prompt_embeddings(const GenerateContext& ctx, const Prompt& p, const std::vector<float>& image);
 
+// Tracks emitted streaming pieces across retries (GPU yield/failure or KvFull fallback) so on_text never duplicates.
+struct StreamGate {
+    std::function<void(std::string_view)> sink;
+    size_t emitted = 0;
+    size_t seen = 0;
+
+    void reset_attempt() { seen = 0; }
+    void emit(std::string_view piece) {
+        if (!sink) return;
+        if (seen++ < emitted) return;
+        ++emitted;
+        sink(piece);
+    }
+};
+
+inline GenerateRequest gated_request(const GenerateRequest& req, const std::shared_ptr<StreamGate>& gate) {
+    GenerateRequest copy = req;
+    if (gate && gate->sink) {
+        copy.on_text = [gate](std::string_view piece) { gate->emit(piece); };
+    }
+    return copy;
+}
+
 }  // namespace tona::mineru
