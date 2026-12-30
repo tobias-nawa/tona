@@ -278,6 +278,45 @@ void test_mac_context_32k_and_auto_rejection() {
     EXPECT(load_settings(env).ctx == 32768 && !load_settings(env).ctx_auto);
 }
 
+void test_agents_automatic_and_number() {
+    Config c;
+    c.s.backend = "hip", c.s.agents_auto = true, c.s.seqs = 2;
+    EXPECT(get_value(c, "agents") == "automatic");
+    EXPECT(set_value(c, "agents", "3").empty());
+    EXPECT(!c.s.agents_auto && c.s.seqs == 3 && get_value(c, "agents") == "3");
+    EXPECT(set_value(c, "agents", "automatic").empty());
+    EXPECT(c.s.agents_auto && get_value(c, "agents") == "automatic");
+    EXPECT(set_value(c, "agents", "auto").contains("not a number"));
+
+    TempDir dir("settings-agents-auto");
+    fs::create_directories(dir.path() / "work");
+    const Env env = Env::for_checkout(dir.path().string());
+    std::ofstream(env.conf) << "TONA_BACKEND='hip'\nTONA_SEQS='2'\nTONA_SEQS_AUTO='0'\n";
+    Config loaded = load_config(env);
+    EXPECT(!loaded.s.agents_auto && loaded.s.seqs == 2 && get_value(loaded, "agents") == "2");
+    EXPECT(set_value(loaded, "agents", "automatic").empty());
+    EXPECT(save_config(env, loaded).empty());
+    EXPECT(loaded.s.agents_auto && get_value(loaded, "agents") == "automatic");
+    const tona::install::Values vals = tona::install::read_values(env.conf);
+    EXPECT(vals.contains("TONA_SEQS_AUTO") && vals.at("TONA_SEQS_AUTO") == "1");
+    EXPECT(!vals.contains("TONA_SEQS"));
+
+    EXPECT(set_value(loaded, "agents", "1").empty());
+    EXPECT(save_config(env, loaded).empty());
+    const tona::install::Values fixed = tona::install::read_values(env.conf);
+    EXPECT(fixed.contains("TONA_SEQS_AUTO") && fixed.at("TONA_SEQS_AUTO") == "0");
+    EXPECT(fixed.contains("TONA_SEQS") && fixed.at("TONA_SEQS") == "1");
+
+    // Non-HIP keeps TONA_SEQS while toggling agents_auto
+    Env rel = Env::for_release((dir.path() / "rel").string());
+    rel.conf = (dir.path() / "rel.conf").string();
+    std::ofstream(rel.conf) << "TONA_BACKEND='cuda'\nTONA_SEQS='2'\nTONA_SEQS_AUTO='0'\n";
+    Config cuda = load_config(rel);
+    EXPECT(set_value(cuda, "agents", "automatic").empty() && save_config(rel, cuda).empty());
+    const tona::install::Values cuda_vals = tona::install::read_values(rel.conf);
+    EXPECT(cuda_vals.at("TONA_SEQS_AUTO") == "1" && cuda_vals.at("TONA_SEQS") == "2");
+}
+
 }  // namespace
 
 int main() {
@@ -287,5 +326,6 @@ int main() {
         test_settings_rejects_nan_and_inf();
         test_save_settings_creates_missing_api_key();
         test_mac_context_32k_and_auto_rejection();
+        test_agents_automatic_and_number();
     });
 }

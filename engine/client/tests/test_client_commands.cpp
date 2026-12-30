@@ -256,7 +256,7 @@ void test_config_keeps_other_lines() {
            has(r.err.str(), "auto|32K|64K|128K|256K"));  // below the table's minimum
     EXPECT(r.run({"config", "set", "nope", "1"}) == kExitUsage && r.run({"config", "get", "nope"}) == kExitUsage);
     EXPECT(r.run({"config", "list"}) == kExitOk && has(r.out.str(), "priority=work") &&
-           has(r.out.str(), "context=128K") && has(r.out.str(), "agents=2"));
+           has(r.out.str(), "context=128K") && has(r.out.str(), "agents=automatic"));
     // The installer's own save keeps the client's keys
     tona::install::Settings s = tona::install::load(r.env.conf, {});
     s.seqs = 3;
@@ -289,6 +289,14 @@ int auto_ctx(const tona::install::Settings& s) {
     return std::clamp(fit, tona::install::kContextFloor, 262144);
 }
 
+void check_config_agents_automatic(Rig& r) {
+    EXPECT(r.run({"config", "get", "agents"}) == kExitOk && r.out.str() == "2\n");
+    EXPECT(r.run({"config", "set", "agents", "automatic"}) == kExitOk);
+    EXPECT(r.run({"config", "get", "agents"}) == kExitOk && r.out.str() == "automatic\n");
+    const tona::install::Settings s = tona::install::load(r.env.conf, {});
+    EXPECT(s.agents_auto && has(read_text(r.env.conf), "TONA_SEQS_AUTO='1'"));
+}
+
 // agents and context: "auto" is the default and follows agents; a size is exact; a running server restarts like `use`
 void test_config_agents_and_context() {
     Rig r("cmd-agents");
@@ -297,13 +305,14 @@ void test_config_agents_and_context() {
     };
     r.svc.status = [] { return parse_status({}, false, "refused"); };
     EXPECT(r.run({"config", "get", "context"}) == kExitOk && r.out.str() == "auto\n");
-    EXPECT(r.run({"config", "get", "agents"}) == kExitOk && r.out.str() == "2\n");
+    EXPECT(r.run({"config", "get", "agents"}) == kExitOk && r.out.str() == "automatic\n");
     EXPECT(r.run({"config", "set", "ram_gb", "34"}) == kExitOk);
     EXPECT(r.run({"config", "set", "agents", "2"}) == kExitOk);
     tona::install::Settings s = tona::install::load(r.env.conf, {});
-    EXPECT(s.ctx_auto && s.ctx == auto_ctx(s) && s.ctx < 262144 &&
+    EXPECT(s.ctx_auto && s.ctx == auto_ctx(s) && s.ctx < 262144 && !s.agents_auto &&
            s.seqs ==
                2);  // 34 GB: 256K for two would unpin the experts (needs 2 x 256K x 13,824 B above the pinned 29.95 GB)
+    check_config_agents_automatic(r);
     EXPECT(r.run({"config", "set", "agents", "1"}) == kExitOk);
     s = tona::install::load(r.env.conf, {});
     EXPECT(s.ctx_auto && s.ctx == 262144 && s.seqs == 1 && has(read_text(r.env.conf), "TONA_CTX_AUTO='1'"));
