@@ -168,6 +168,52 @@ void test_slot_marks() {
     Tags t{a, b};
     EXPECT(!ChatSlots::release(t, a, false) && t == Tags{b});
     EXPECT(ChatSlots::release(t, b, false) && t.empty());
+    // Continuation preserves nostore even when the follow-up request defaults to nostore = false.
+    c.next = {{a}, true};
+    c.adopt(0);
+    c.commit(0, false);
+    EXPECT(c.write_mark(0).nostore);
+    c.next = {{b}, false};
+    c.adopt(0);
+    c.commit(0, true);
+    EXPECT(c.write_mark(0).nostore && (c.write_mark(0).tags == (Tags{a, b}) || c.write_mark(0).tags == (Tags{b, a})));
+}
+
+void test_queue_full_does_not_tag_index(const fs::path& dir) {
+    const uint64_t a = chat_tag("A"), b = chat_tag("B");
+    ChatMark now{{a}, false};
+    DiskCacheWriter w;
+    w.set_mark_source([&] { return now; });
+    w.start(dir.string(), FP, 1.0, {});
+    size_t queued = 0;
+    for (int32_t i = 0; i < 8; ++i)
+        if (w.enqueue(make_snap({40 + i, 2, 3, 4, 5}), logits())) ++queued;
+    now = {{b}, false};
+    bool rejected = false;
+    for (int32_t i = 100; i < 120 && !rejected; ++i) rejected = !w.enqueue(make_snap({40 + i, 2, 3, 4, 5}), logits());
+    w.flush();
+    w.stop();
+    EXPECT(queued >= 1 && rejected);
+    TagIndex idx(dir.string());
+    EXPECT(idx.release(b).empty());
+    EXPECT(idx.release(a).size() >= queued);
+}
+
+void test_tag_index_save_failure_keeps_old(const fs::path& dir) {
+    std::ofstream(dir / "keep.bin") << "x";
+    std::ofstream(dir / "other.bin") << "x";
+    const uint64_t a = chat_tag("A");
+    {
+        TagIndex idx(dir.string());
+        idx.add("keep.bin", {a});
+        // Non-empty directory at tags.idx.tmp makes NewFile unlink/open fail.
+        fs::create_directories(dir / "tags.idx.tmp" / "block");
+        idx.add("other.bin", {a});
+        fs::remove_all(dir / "tags.idx.tmp");
+    }
+    TagIndex reloaded(dir.string());
+    EXPECT(reloaded.tags_of("keep.bin") == Tags{a});
+    EXPECT(reloaded.tags_of("other.bin").empty());
 }
 
 void write_three(const fs::path& dir, uint64_t fp) {
@@ -255,7 +301,7 @@ void test_two_models_in_one_folder(const fs::path& dir) {
 int main() {
     test_slot_marks();
     const tona::test::TempDir tmp("tona-forget-chat");
-    for (const char* d : {"idx", "two", "fork", "old", "cut", "crash", "race", "models"})
+    for (const char* d : {"idx", "two", "fork", "old", "cut", "crash", "race", "models", "qfull", "savefail"})
         fs::create_directories(tmp.path() / d);
     test_tags_and_index(tmp.path() / "idx");
     test_two_chats_with_a_common_beginning(tmp.path() / "two");
@@ -265,6 +311,8 @@ int main() {
     test_a_crash_between_index_and_file(tmp.path() / "crash");
     test_a_delete_during_writes(tmp.path() / "race");
     test_two_models_in_one_folder(tmp.path() / "models");
+    test_queue_full_does_not_tag_index(tmp.path() / "qfull");
+    test_tag_index_save_failure_keeps_old(tmp.path() / "savefail");
     printf("forget_chat tests passed\n");
     return 0;
 }

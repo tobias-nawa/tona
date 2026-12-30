@@ -17,6 +17,8 @@ struct KeepRule {
     // missing. Leaves the slot it found current.
     static bool keeps(Generator& g, int slot, const std::vector<int32_t>& prompt, size_t& held_tokens,
                       std::string& why);
+    // True when disk_only_write() can fit a whole copy or a pieces head+row within RAM and writer limits.
+    static bool disk_ram_fits(const Generator& g, double bytes);
 
 private:
     static bool kept_elsewhere(Generator& g);

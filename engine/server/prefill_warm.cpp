@@ -222,6 +222,7 @@ size_t Generator::restore_mapped(const Source& src, PrefillInfo& info) {
 // holds it until the file is complete), is never in stash_ and pushes no entry out. No RAM left for it: no file, one
 // log line.
 bool Generator::disk_only_write(double pause_s, bool deferred) {
+    if (chat.write_mark(backend_.slot()).nostore) return false;
     const std::vector<int32_t>& tokens = backend_.snap_tokens();
     if (disk_dir_.empty() || tokens.size() < checkpoint_thresholds().stash_min) return false;
     const std::vector<backend::ImageTag> images = image_tags_upto(slot_images(), tokens.size());

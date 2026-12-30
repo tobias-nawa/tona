@@ -315,8 +315,8 @@ private:
     }
     CheckpointPlan plan_checkpoints(const std::vector<int32_t>& prompt, size_t best_len, size_t hint) const;
     void load_disk_checkpoint(const std::vector<int32_t>& prompt, Source& src, PrefillInfo& info);
-    size_t restore_source(const Source& src, PrefillInfo& info, size_t prompt_len);
-    size_t restore_chosen(const Source& src, PrefillInfo& info);
+    size_t restore_source(const Source& src, PrefillInfo& info, size_t prompt_len, const std::vector<int>& busy = {});
+    size_t restore_chosen(const Source& src, PrefillInfo& info, ChatMark* restored = nullptr);
     size_t last_message_start(const std::vector<int32_t>& prompt, size_t from) const;
     size_t save_seam(const std::vector<int32_t>& prompt) const;
     size_t checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, CkKind kind, PrefillInfo& info);

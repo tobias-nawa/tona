@@ -197,4 +197,30 @@ bool Engine::resolve_room(size_t asker, int victim_slot, std::vector<std::pair<i
     return false;
 }
 
+void Engine::prune_cancelled_parked() {
+    if (parked_.empty()) return;
+    std::vector<std::shared_ptr<Job>> gone;
+    std::erase_if(parked_, [&](ParkedAct& p) {
+        if (!p.act->job->cancel) return false;
+        gone.push_back(p.act->job);
+        return true;
+    });
+    if (gone.empty()) return;
+    {
+        std::lock_guard lk(mu_);
+        parked_n_ = static_cast<int>(parked_.size());
+    }
+    for (const auto& jp : gone) close(*jp);
+}
+
+void Engine::cleanup_parked() {
+    for (auto& p : parked_) {
+        p.act->job->error = "shutdown";
+        close(*p.act->job);
+    }
+    parked_.clear();
+    std::lock_guard lk(mu_);
+    parked_n_ = 0;
+}
+
 }  // namespace tona::server

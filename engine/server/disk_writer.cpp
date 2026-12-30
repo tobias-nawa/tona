@@ -207,12 +207,7 @@ void DiskCacheWriter::flush() {
 
 bool DiskCacheWriter::has_locked(const std::string& path, const std::vector<int32_t>& tokens,
                                  const std::vector<backend::ImageTag>& images) const {
-    const std::string name = base_name(path);
-    for (const OnDisk& d : entries_)
-        if (base_name(d.path) == name || (d.tokens == tokens && d.images == images)) return true;
-    for (const Pending& p : pending_)
-        if (base_name(p.path) == name || (p.tokens == tokens && p.images == images)) return true;
-    return false;
+    return match_locked(path, tokens, images) != Match::None;
 }
 
 bool DiskCacheWriter::has_or_pending(const std::vector<int32_t>& tokens,
@@ -251,12 +246,13 @@ bool DiskCacheWriter::enqueue_shared(SharedSnap snap, std::vector<float> logits,
     const ChatMark mark = mark_ ? mark_() : ChatMark{};
     if (mark.nostore) return false;  // tona_store: false
     const std::string path = checkpoint_path(dir_, fingerprint_, snap.local.tokens, snap.local.image_tags);
-    note_owner(path, mark.tags, &snap);
-    // The name is a 64-bit hash of the tokens and image digests: an existing valid or pending file under it is the
-    // same prompt (nothing to do) or a collision (must not be overwritten, a client could aim at another prompt's
-    // checkpoint).
-    if (has_locked(path, snap.local.tokens, snap.local.image_tags)) return false;
+    // The name is a 64-bit hash of the tokens and image digests: never overwrite or tag a colliding file; only an
+    // exact match inherits the new chat's tag. Check queue capacity before writing tags.idx for a new file.
+    const Match match = match_locked(path, snap.local.tokens, snap.local.image_tags);
+    if (match == Match::Collision) return false;
+    if (match == Match::Exact) return note_owner(path, mark.tags, &snap), false;
     if (queue_.size() >= MAX_QUEUED) return false;
+    note_owner(path, mark.tags, &snap);
     pending_.push_back({path, snap.local.tokens, snap.local.image_tags});
     queue_.push_back({path, std::move(snap), std::move(logits), transient});
     transient_ |= transient;
@@ -406,8 +402,10 @@ std::optional<std::string> DiskCacheWriter::reserve(const std::vector<int32_t>& 
     const ChatMark mark = mark_ ? mark_() : ChatMark{};
     if (mark.nostore) return std::nullopt;  // tona_store: false
     std::string path = checkpoint_path(dir_, fingerprint_, tokens, images);
+    const Match match = match_locked(path, tokens, images);
+    if (match == Match::Collision) return std::nullopt;
+    if (match == Match::Exact) return note_owner(path, mark.tags, nullptr), std::nullopt;
     note_owner(path, mark.tags, nullptr);
-    if (has_locked(path, tokens, images)) return std::nullopt;
     pending_.push_back({path, tokens, images});
     return path;
 }

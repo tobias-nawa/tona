@@ -29,6 +29,32 @@ void DiskCacheWriter::note_owner(const std::string& path, const Tags& tags, cons
 // as forget() takes it, the answer cannot change until the caller is done)
 bool DiskCacheWriter::forgotten(const std::string& path) const { return index_ && !index_->knows(base_name(path)); }
 
+Tags DiskCacheWriter::tags_of(const std::string& path) const {
+    std::shared_ptr<TagIndex> index;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        index = index_;
+    }
+    return index ? index->tags_of(base_name(path)) : Tags{};
+}
+
+// With mu_ held. Distinguishes an exact prompt match (safe to add another chat's tag) from a 64-bit filename hash
+// collision (must neither overwrite nor attach the new chat's tag to another prompt's file).
+DiskCacheWriter::Match DiskCacheWriter::match_locked(const std::string& path, const std::vector<int32_t>& tokens,
+                                                     const std::vector<backend::ImageTag>& images) const {
+    const std::string name = base_name(path);
+    bool collision = false;
+    for (const OnDisk& d : entries_) {
+        if (d.tokens == tokens && d.images == images) return Match::Exact;
+        if (base_name(d.path) == name) collision = true;
+    }
+    for (const Pending& p : pending_) {
+        if (p.tokens == tokens && p.images == images) return Match::Exact;
+        if (base_name(p.path) == name) collision = true;
+    }
+    return collision ? Match::Collision : Match::None;
+}
+
 ForgetStats DiskCacheWriter::forget(uint64_t tag, bool all) {
     std::lock_guard<std::mutex> files(file_mu_);
     std::shared_ptr<TagIndex> index;

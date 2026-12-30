@@ -9,6 +9,7 @@
 
 #include "server/cache/displace_mark.h"
 #include "server/cache/image_tags.h"
+#include "server/cache/keep_check.h"
 #include "server/generator.h"
 
 namespace tona::server {
@@ -33,13 +34,18 @@ size_t Generator::displace_open() {
 }
 
 // What a displacement would write: nothing when a file holds the conversation or is being written for it, when there
-// is no SSD, or when writing costs more than computing the tokens no file holds again. `log`: say so.
+// is no SSD, when nostore/given_up/RAM blocks it, or when writing costs more than recomputing the open tokens.
 std::optional<size_t> Generator::displace_plan(bool log) {
     if (disk_dir_.empty()) return std::nullopt;
+    const int slot = backend_.slot();
+    if (chat.write_mark(slot).nostore) return std::nullopt;
     const std::vector<int32_t>& t = backend_.snap_tokens();
+    if (t.size() < checkpoint_thresholds().stash_min) return std::nullopt;
+    if (displace_.is(slot, tokens_key(t)) && displace_.given_up) return std::nullopt;
     if (disk_writer_.has_or_pending(t, image_tags_upto(slot_images(), t.size()))) return std::nullopt;
     const size_t open = displace_open();
     const double bytes = static_cast<double>(backend_.stash_bytes()) + snap_logits().size() * sizeof(float);
+    if (!KeepRule::disk_ram_fits(*this, bytes)) return std::nullopt;
     if (ckpt_policy_.write_pays(bytes, open, disk_writer_.write_bytes_s())) return open;
     if (log)
         fprintf(stderr,
@@ -70,8 +76,8 @@ std::optional<Generator::KeepPlan> Generator::keep_plan() {
     const Clock::time_point marked = displace_.until;
     const std::optional<size_t> open = adopt ? std::optional<size_t>(displace_open()) : displace_plan(true);
     if (same) displace_ = {};
-    if (!open) return std::nullopt;
     if (given_up) return log_late(t.size()), std::nullopt;
+    if (!open) return std::nullopt;
     return KeepPlan{adopt, waited ? marked : deadline_after(recompute_s(*open))};
 }
 
@@ -158,6 +164,7 @@ bool Generator::displace_behind_other() {
     log_late(pieces_->tokens().size());
     pieces_.reset();
     displace_.running = false;
+    displace_.given_up = true;
     return false;
 }
 

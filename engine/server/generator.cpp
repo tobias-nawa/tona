@@ -430,6 +430,11 @@ bool Generator::reserve_after_blocker(int64_t need, int slot, const std::vector<
     if (v < 0 || v == slot) return false;
     if (std::find(busy.begin(), busy.end(), v) != busy.end())
         throw RoomBusy(std::format("the rows for {} positions are held by the conversation on slot {}", need, v));
+    if (background_) {
+        size_t held_tokens = 0;
+        if (std::string why; !KeepRule::keeps(*this, v, {}, held_tokens, why))
+            throw BackgroundHeld(why, held_tokens, v);
+    }
     drop_idle(v);
     backend_.use_slot(slot);
     return backend_.kv_reserve(need);
@@ -459,6 +464,7 @@ void Generator::drop_idle(int victim) {
     if (!backend_.deactivate_slot(victim)) backend_.reset();
     pending_[static_cast<size_t>(victim)] = 0;
     snap_logits_[victim].clear();
+    chat.slot[victim] = {};
 }
 
 void Generator::reset_pass_costs_for_recalibration(bool keep_current) {

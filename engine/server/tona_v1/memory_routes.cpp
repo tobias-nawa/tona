@@ -236,9 +236,14 @@ void post_preview(ServerContext& ctx, const httplib::Request& req, httplib::Resp
     if (!body.contains("text") || !body["text"].is_string()) return fail(res, 400, "bad_request");
     size_t window = kFallbackWindow;
     context::TokenCounter count = [](const std::string& s) { return s.size() / 4 + 1; };
-    if (const auto slot = ctx.active()) {
-        if (const size_t w = ctx.context->memory_window(*slot); w > 0) window = w;
-        count = ctx.context->memory_counter(*slot);
+    std::shared_ptr<ModelSlot> slot = ctx.active();
+    ModelLifecycle::Lease lease;
+    if (slot) {
+        if (slot->lifecycle) lease = slot->lifecycle->try_lease();
+        if (!slot->lifecycle || lease) {
+            if (const size_t w = ctx.context->memory_window(*slot); w > 0) window = w;
+            count = ctx.context->memory_counter(*slot);
+        }
     }
     const context::MemoryBlock b =
         c.memory->preview(c.tenant, req.matches[1], body["text"].get<std::string>(), window, count);
@@ -274,11 +279,11 @@ void register_memory_routes(ServerContext& ctx) {
     ctx.svr.Get(key, bind(get_project));
     ctx.svr.Put(key, bind(put_project));
     ctx.svr.Delete(key, bind(delete_project));
-    ctx.svr.Post(key + "/entries", bind(post_entry));
+    register_json_post(ctx, key + "/entries", false, bind(post_entry));
     ctx.svr.Patch(key + "/entries/(M[0-9]+)", bind(patch_entry));
     ctx.svr.Delete(key + "/entries/(M[0-9]+)", bind(delete_entry));
-    ctx.svr.Post(key + "/preview", bind(post_preview));
-    ctx.svr.Post(key + "/adopt", bind(post_adopt));
+    register_json_post(ctx, key + "/preview", false, bind(post_preview));
+    register_json_post(ctx, key + "/adopt", false, bind(post_adopt));
 }
 
 }  // namespace tona::server

@@ -10,6 +10,8 @@
 #include <format>
 
 #include "core/memory/budget.h"
+#include "core/memory/priority.h"
+#include "server/cache/displace_mark.h"
 #include "server/cache/image_tags.h"
 #include "server/generator.h"
 
@@ -76,6 +78,20 @@ bool KeepRule::keeps(Generator& g, int slot, const std::vector<int32_t>& prompt,
     held_tokens = g.backend_.snap_tokens().size();
     explain(g, slot, why);
     return false;
+}
+
+bool KeepRule::disk_ram_fits(const Generator& g, double bytes) {
+    const double free = backend::free_ram_bytes();
+    if (backend::stash_fits(bytes, g.ram_gb_, free, 0)) return true;
+    if (reads_in_pieces(g.backend_)) {
+        size_t row = 0;
+        for (const size_t w : g.backend_.stash_plane_bytes()) row += w;
+        const size_t kv = row * g.backend_.snap_tokens().size();
+        const size_t all = g.backend_.stash_bytes();
+        const double head = static_cast<double>(all > kv ? all - kv : 0);
+        return backend::transient_fits(head + static_cast<double>(row), free);
+    }
+    return backend::transient_fits(bytes, free) && g.disk_writer_.transient_free();
 }
 
 }  // namespace tona::server

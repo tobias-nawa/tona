@@ -89,6 +89,8 @@ public:
                                     const std::vector<backend::ImageTag>& want = {}) const;
     // Removes a broken/unusable entry from the in-memory index.
     void erase(const std::string& path);
+    // Owning chat tags recorded in tags.idx for `path` (empty when unknown or disabled).
+    Tags tags_of(const std::string& path) const;
     // Whose conversation a write is (called under the writer's lock, on the thread that writes); nostore refuses it
     void set_mark_source(std::function<ChatMark()> f);
     // A deleted chat: its files go, and the entries of them. `all`: every file of ours in the folder.
@@ -113,8 +115,11 @@ private:
                                        const std::vector<backend::ImageTag>& images);
     bool seal(const std::string& path, bool ok, const std::vector<int32_t>& tokens, bool logits,
               const std::vector<backend::ImageTag>& images);
+    enum class Match { None, Exact, Collision };
     void note_owner(const std::string& path, const Tags& tags, const SharedSnap* snap) const;
     bool forgotten(const std::string& path) const;
+    Match match_locked(const std::string& path, const std::vector<int32_t>& tokens,
+                       const std::vector<backend::ImageTag>& images) const;
     bool has_locked(const std::string& path, const std::vector<int32_t>& tokens,
                     const std::vector<backend::ImageTag>& images) const;
     void worker_loop();

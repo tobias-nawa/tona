@@ -422,11 +422,37 @@ static void log_token_ids(const Stream& s, int a, int32_t next) {
     std::fprintf(tl, "%d\n", next), std::fflush(tl);
 }
 
+namespace {
+
+struct SchemaSnap {
+    std::optional<schema::JsonSchemaConstrainer> cur;
+    bool in_think = false;
+    bool saved = false;
+};
+
+SchemaSnap save_schema_snap(const Stream& s) {
+    if (!s.schema_cur.has_value() || s.forcing || (s.think_left < 0 && s.think_carry < 0)) return {};
+    return {s.schema_cur, s.schema_in_think, true};
+}
+
+template <typename Advance>
+void restore_schema_if_cut(Stream& s, SchemaSnap& snap, int a, int accepted, Advance&& advance) {
+    if (!snap.saved || a >= accepted) return;
+    s.schema_cur = std::move(snap.cur);
+    s.schema_in_think = snap.in_think;
+    for (int i = 0; i <= a; i++) advance(s.blk[static_cast<size_t>(i)]);
+}
+
+}  // namespace
+
 void Generator::post(Stream& s, const float* lg, double ms_fw) {
+    SchemaSnap snap = save_schema_snap(s);
     int32_t next = 0;
     const int accepted = accept_drafts(s, lg, next);
     int a = accepted;
     cut_at_think_budget(s, a, next);
+    restore_schema_if_cut(s, snap, a, accepted,
+                          [this, &s](int32_t tok) { advance_schema(*s.schema_cur, s.schema_in_think, tok); });
     const int drafted = (int)s.blk.size() - 1;
     log_pass(s, accepted, ms_fw);
     if (s.wm)

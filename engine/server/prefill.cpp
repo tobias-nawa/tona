@@ -92,11 +92,8 @@ bool use_layer_yield(const backend::Backend& be, bool has_yield, bool has_abort,
     return has_yield && !has_abort && pf_slice == 0 && be.supports_prefill_layer_yield();
 }
 
-// The first m tokens through the prefill kernels, in slices when other work waits (yield_) or a warm-up may give way
-// (abort_); returns how many it computed (fewer only when abort_ stopped it). Slices take about slice_budget_ms_ each
-// (SlicePlan): whole kernel chunks, so the chunks are those of one call and the tokens do not change. When the backend
-// supports layer-boundary yielding and no fixed slice or warm-up abort is active, the full stretch enters one call so
-// layered prefill keeps full chunk size while yielding between layers.
+// First m tokens via prefill kernels in slices when yield_/abort_ is set; whole chunks keep bits identical.
+// Layer-boundary yielding (when supported, no fixed slice/abort) keeps full chunk size in a single call.
 namespace {
 
 // One slice through the backend. A warm-up's abort inside it returns false with the tokens of the chunks the backend
@@ -163,10 +160,7 @@ size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
     return i;
 }
 
-// Computes the n tokens by split_run: the prefill kernels for the part it names, the rest through forward. Without
-// `final` (a checkpoint inside the prompt) everything goes through the prefill and no logits remain: the caller stores
-// the state without them. After an interrupted warm-up the state also has no logits: the computed slices are the
-// checkpoint, no forward token is added
+// Computes n tokens per split_run; without `final` or after abort, prefill leaves no logits.
 Generator::RunResult Generator::run_prompt(const int32_t* ids, size_t n, bool final, bool force) {
     const size_t V = m_.dims().vocab;
     static const bool dbg = tona::env::flag("TONA_PF_DEBUG");
@@ -226,8 +220,7 @@ Generator::Source Generator::find_source(const std::vector<int32_t>& prompt) con
 
 namespace {
 
-// Where the next Lookback batch changes the prompt: the state up to there is the longest one that batch can reuse.
-// Only where it saves at least a tail's worth of recompute and clear of the other checkpoints (0: none).
+// Next Lookback batch seam: saves >= tail's recompute and stays clear of other checkpoints (0: none).
 size_t hint_checkpoint(size_t hint, size_t best_len, size_t prompt_size, std::array<size_t, 2> others, size_t gap) {
     constexpr size_t margin = 16;  // tokens at the seam can be merged differently
     const auto apart = [&](size_t other) { return other == 0 || hint + gap <= other || other + gap <= hint; };
@@ -237,15 +230,8 @@ size_t hint_checkpoint(size_t hint, size_t best_len, size_t prompt_size, std::ar
 
 }  // namespace
 
-// Two kinds of intermediate checkpoint besides the one at the start of the last message.
-// Fixed end behind growing content (the auto-mode reviewer: rules, action log, then the same question; new actions
-// come before the question): if the prompt deviates from a stashed one only far behind what can be reused, the rest
-// of the old one (tail) is probably the fixed end. A checkpoint `tail` tokens before the end fits next time. Before,
-// the state (it cannot be rewound) was stashed only at the start of the last message and the whole log was
-// recomputed every time (~11,500 tokens, 9 s).
-// Fork: a long common start with another conversation and separate ways afterwards (Claude Code in another project:
-// same system prompt up to the working directory; a reset conversation). A checkpoint there saves the next new
-// conversation its start, also across a restart (SSD).
+// Intermediate checkpoints besides last-message start: tail (fixed suffix behind growing log, e.g. reviewer)
+// and fork (long common prefix before divergence, also saved to SSD).
 Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>& prompt, size_t best_len,
                                                       size_t hint) const {
     size_t lcp = 0, tail = 0;
@@ -289,6 +275,7 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
                     static_cast<double>(disk_file_bytes(od->path)) / 1e6);
             return src.mapped.reset();
         }
+        src.mapped->tags = disk_writer_.tags_of(od->path);
         src.pick = 3, src.len = od->tokens.size(), info.disk_ms = ms_since(ts);
         return;
     }
@@ -305,6 +292,7 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
         got.snap = dedup_insert(std::move(raw), stash_peers(), backend_.snap_layout(), fingerprint_);
         got.logits = std::move(logits);
         got.ckpt = true, got.used = ++clock_;
+        got.mark.tags = disk_writer_.tags_of(od->path);
         stash_.push_back(std::move(got));
         sync_stash_stats();
         src.pick = 2, src.stash = stash_.size() - 1, src.len = od->tokens.size();
@@ -322,11 +310,18 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
 }
 
 // Restores the chosen source; returns held prompt tokens. CopyStalled resets the slot and recomputes from 0.
-size_t Generator::restore_source(const Source& src, PrefillInfo& info, size_t prompt_len) {
+size_t Generator::restore_source(const Source& src, PrefillInfo& info, size_t prompt_len,
+                                 const std::vector<int>& busy) {
     size_t from = 0;
+    ChatMark restored;
     try {
-        from = restore_chosen(src, info);
+        from = restore_chosen(src, info, &restored);
         chat.commit(backend_.slot(), src.pick <= 1);  // after the stash of the old conversation inside restore_chosen
+        if (from > 0 && (src.pick == 2 || src.pick == 3)) {
+            ChatMark& dst = chat.slot[backend_.slot()].mark;
+            merge_tags(dst.tags, restored.tags);
+            dst.nostore |= restored.nostore;
+        }
     } catch (const backend::CopyStalled& e) {
         fprintf(stderr, "Restore failed: %s; the prompt is computed from the start\n", e.what());
         keep_ = 0;
@@ -335,13 +330,14 @@ size_t Generator::restore_source(const Source& src, PrefillInfo& info, size_t pr
         backend_.reset();  // the stalled copy has ended (CopyStalled is thrown only then), so this cannot hang on it
         chat.commit(backend_.slot(), false);
     }
-    if (const int64_t need = (int64_t)prompt_len + n_draft_max() + 1; from == 0 && !backend_.kv_reserve(need))
+    if (const int64_t need = (int64_t)prompt_len + n_draft_max() + 1;
+        from == 0 && !backend_.kv_reserve(need) && !reserve_after_blocker(need, backend_.slot(), busy))
         throw std::runtime_error(std::format("no KV room for {} positions", need));
     slot_images() = want_images_;
     return from;
 }
 
-size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
+size_t Generator::restore_chosen(const Source& src, PrefillInfo& info, ChatMark* restored) {
     if (src.pick == 0) return backend_.tokens().size();
     if (src.pick == 1) {
         slot_rewinds(backend_.slot());
@@ -349,7 +345,10 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         return backend_.tokens().size();
     }
     const auto ts = Clock::now();
-    if (src.pick == 3) return restore_mapped(src, info);
+    if (src.pick == 3) {
+        if (restored) restored->tags = src.mapped->tags;
+        return restore_mapped(src, info);
+    }
     if (src.pick == 2) {
         // The chosen entry stays stashed (checkpoints are needed again); marked as used last, so trim_stash evicts it
         // last
@@ -367,6 +366,7 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
             backend_.reset();
             return 0;
         }
+        if (restored) *restored = it->mark;
         slot_rewinds(backend_.slot());
         if (it->snap.shared()) {
             const backend::HostSnap full = materialize_snap(it->snap, backend_.snap_layout());

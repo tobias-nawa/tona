@@ -31,7 +31,7 @@ struct ChatSlots {
         ChatSlot& c = slot[s];
         if (!goes_on) c.mark.tags.clear();
         merge_tags(c.mark.tags, incoming[s].tags);
-        c.mark.nostore = incoming[s].nostore;
+        c.mark.nostore = goes_on ? (c.mark.nostore || incoming[s].nostore) : incoming[s].nostore;
     }
     // The mark of what is written for slot s now
     ChatMark write_mark(int s) const {

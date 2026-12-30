@@ -206,6 +206,50 @@ void test_second_chat_gets_its_own_slot(Harness& h) {
     EXPECT(a->info.reused >= kLong - 8 && b->info.reused >= kLong - 8);
 }
 
+// P1-1: two queued idle Lookback jobs longer than slice_floor must not bypass KeepRule via interleaved admission.
+void test_idle_interleave_keeps_conversation(Harness& h) {
+    const EnvGuard ram("TONA_PROMPT_RAM_GB", "0.000001"), cache("TONA_PROMPT_CACHE", nullptr);
+    const EnvGuard interleave("TONA_PREFILL_INTERLEAVE", "1");
+    PreemptBackend be(2, VOCAB, 4096, false);
+    be.chunk = 64;
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    const std::vector<int32_t> chat_prompt = conversation(kLong, 3);
+    run(eng, job(chat_prompt, false));
+    auto bg1 = job(conversation(400, 9), true);
+    auto bg2 = job(conversation(420, 12), true);
+    eng.submit(bg1);
+    eng.submit(bg2);
+    for (const auto& j : {bg1, bg2}) {
+        std::unique_lock lk(j->mu);
+        j->cv.wait_for(lk, std::chrono::seconds(30), [&] { return j->done; });
+        EXPECT(j->done);
+    }
+    auto again = job(chat_prompt, false);
+    run(eng, again);
+    EXPECT(again->info.reused >= kLong - 8);
+}
+
+// P1-5: a conversation marked tona_store: false cannot be kept via SSD displacement, so background jobs hold back.
+void test_nostore_blocks_ssd_keep(Harness& h) {
+    TempDir cache_dir("background-keeps-chat-nostore");
+    const EnvGuard ram("TONA_PROMPT_RAM_GB", "0.000001"), cache("TONA_PROMPT_CACHE", cache_dir.path().string().c_str());
+    PreemptBackend be(1, VOCAB, 4096, false);
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    const std::vector<int32_t> chat_prompt = conversation(kLong, 3);
+    auto first = job(chat_prompt, false);
+    first->mark.nostore = true;
+    run(eng, first);
+    auto bg = job(conversation(400, 9), true);
+    run(eng, bg);
+    EXPECT(bg->held && !bg->error.empty());
+    auto again = job(chat_prompt, false);
+    again->mark.nostore = true;
+    run(eng, again);
+    EXPECT(again->info.reused >= kLong - 8);
+}
+
 }  // namespace
 
 int main() {
@@ -219,5 +263,7 @@ int main() {
         test_held_job_runs_later(h);
         test_side_requests_share_one_slot(h);
         test_second_chat_gets_its_own_slot(h);
+        test_idle_interleave_keeps_conversation(h);
+        test_nostore_blocks_ssd_keep(h);
     });
 }

@@ -388,6 +388,69 @@ void test_a_blocker_that_gives_nothing_back_ends_the_asker(Harness& h) {
     EXPECT(done.get().size() < 200);  // it ended long before 60 tokens of text
 }
 
+// P1-4: a background job choosing empty slot 1 must not drop an unkeepable idle conversation on slot 0.
+void test_background_does_not_drop_unkept_blocker(Harness& h) {
+    tona::test::set_env("TONA_PROMPT_RAM_GB", "0.000001");
+    tona::test::unset_env("TONA_PROMPT_CACHE");
+    RegionBackend be(1400);
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    std::vector<int32_t> chat_p(1300);
+    for (size_t i = 0; i < chat_p.size(); ++i) chat_p[i] = 3 + static_cast<int32_t>((i * 7) % 5);
+    auto chat = make_job(chat_p, 4, "main");
+    eng.submit(chat);
+    (void)collect(*chat);
+    std::vector<int32_t> bg_p(400, 9);
+    auto bg = make_job(bg_p, 4, "idle");
+    bg->idle = true;
+    eng.submit(bg);
+    {
+        std::unique_lock lk(bg->mu);
+        bg->cv.wait_for(lk, std::chrono::seconds(30), [&] { return bg->done; });
+    }
+    EXPECT(bg->done && bg->held);
+    auto again = make_job(chat_p, 4, "main");
+    eng.submit(again);
+    (void)collect(*again);
+    EXPECT(again->info.reused >= 1292);
+    tona::test::unset_env("TONA_PROMPT_RAM_GB");
+}
+
+// P1-8: RoomBusy during interleaved prefill admission waits for room instead of failing the request.
+void test_interleaved_prefill_waits_for_room(Harness& h) {
+    tona::test::set_env("TONA_PREFILL_INTERLEAVE", "1");
+    tona::test::set_env("TONA_AUTO_PREEMPT", "0");
+    struct BusyOnceBackend : PreemptBackend {
+        std::atomic<bool> block_next{false};
+        std::atomic<int> blocked{0};
+        using PreemptBackend::PreemptBackend;
+        bool kv_reserve(int64_t) override {
+            if (block_next.exchange(false)) return blocked++, false;
+            return true;
+        }
+        int kv_blocker() const override { return 0; }
+    };
+    BusyOnceBackend be(2, VOCAB, 4096, false);
+    be.chunk = 64;
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    std::vector<int32_t> p1(400, 5), p2(400, 7), p3(400, 11);
+    auto j1 = make_job(p1, 16, "main"), j2 = make_job(p2, 8, "main"), j3 = make_job(p3, 8, "main");
+    std::atomic<bool> wave{false};
+    be.on_forward = [&](int, int64_t) {
+        if (!wave.exchange(true)) {
+            be.block_next.store(true);
+            eng.submit(j2), eng.submit(j3);
+        }
+    };
+    eng.submit(j1);
+    EXPECT(!collect(*j1).empty() && j1->error.empty());
+    EXPECT(!collect(*j2).empty() && j2->error.empty());
+    EXPECT(!collect(*j3).empty() && j3->error.empty());
+    EXPECT(be.blocked.load() == 1);
+    tona::test::unset_env("TONA_PREFILL_INTERLEAVE");
+}
+
 }  // namespace
 
 int main() {
@@ -403,5 +466,7 @@ int main() {
         test_a_parked_chat_comes_back_when_the_engine_is_idle(h);
         test_a_chat_cancelled_while_parked_ends(h);
         test_a_blocker_that_gives_nothing_back_ends_the_asker(h);
+        test_background_does_not_drop_unkept_blocker(h);
+        test_interleaved_prefill_waits_for_room(h);
     });
 }
