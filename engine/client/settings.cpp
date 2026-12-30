@@ -242,7 +242,7 @@ std::string get_value(const Config& c, const std::string& key) {
     const std::map<std::string, std::function<std::string()>> getters = {
         {"ram_gb", [&] { return number_text(s.ram_gb); }},
         {"vram_gb", [&] { return s.vram_limit ? number_text(s.vram_gb) : std::string("auto"); }},
-        {"agents", [&] { return std::to_string(s.seqs); }},
+        {"agents", [&] { return s.agents_auto ? std::string("automatic") : std::to_string(s.seqs); }},
         {"context", [&] { return s.ctx_auto ? std::string("auto") : install::context_text(s.ctx); }},
         {"oea", [&] { return on_off(s.oea); }},
         {"api_key", [&] { return on_off(s.api_key); }},
@@ -275,7 +275,7 @@ std::string parse_number(const SettingSpec& spec, const std::string& value, doub
 void store_number(install::Settings& s, const std::string& key, double v) {
     if (key == "ram_gb") s.ram_gb = v;
     if (key == "vram_gb") s.vram_gb = v, s.vram_limit = true;  // a number typed by hand is a limit
-    if (key == "agents") s.seqs = (int)v;
+    if (key == "agents") s.seqs = (int)v, s.agents_auto = false;
     if (key == "port") s.port = (int)v;
     if (key == "prompt_cache_gb") s.prompt_cache_gb = v;
 }
@@ -302,16 +302,27 @@ void resolve_after(Config& c, const std::string& key) {
         c.resolve(c.s);
 }
 
+// Handles the automatic string forms of numeric keys (vram_gb "auto", agents "automatic").
+bool set_auto_keyword(Config& c, const std::string& key, const std::string& value) {
+    if (key == "vram_gb" && value == "auto") {  // no limit: the engine takes the free memory at its start
+        c.s.vram_limit = false;
+        resolve_after(c, key);
+        return true;
+    }
+    if (key == "agents" && value == "automatic") {  // engine picks up to the model's maximum
+        c.s.agents_auto = true;
+        resolve_after(c, key);
+        return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 std::string set_value(Config& c, const std::string& key, const std::string& value) {
     const SettingSpec* spec = find_setting(key);
     if (!spec) return "unknown setting: " + key;
-    if (key == "vram_gb" && value == "auto") {  // no limit: the engine takes the free memory at its start
-        c.s.vram_limit = false;
-        resolve_after(c, key);
-        return {};
-    }
+    if (set_auto_keyword(c, key, value)) return {};
     if (spec->kind == Kind::Number) {
         double v = 0;
         if (const std::string err = parse_number(*spec, value, v); !err.empty()) return err;
