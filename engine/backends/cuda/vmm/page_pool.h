@@ -32,6 +32,8 @@ public:
     bool init(int device, int pages);
     size_t granule() const { return granule_; }
     int pages() const { return books_ ? books_->total() : 0; }
+    // True after a rollback failed; subsequent mutations are refused so books and mappings cannot diverge further
+    bool faulted() const { return faulted_; }
 
     // Reserve an address range of `max_pages` pages; returns its id (>= 0), or -1. The base never changes.
     int add_range(int max_pages);
@@ -55,6 +57,7 @@ private:
     std::vector<unsigned long long> bases_;    // CUdeviceptr of each range
     std::vector<int> max_pages_;
     tona::backend::PagePool* books_ = nullptr;
+    bool faulted_ = false;
 };
 
 }  // namespace tona::cuda

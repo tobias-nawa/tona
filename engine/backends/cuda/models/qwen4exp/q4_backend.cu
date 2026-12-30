@@ -203,11 +203,28 @@ public:
         info_.expert_slots = w_->slots_per_layer();
         info_.kv_format = sl.kv_row8 > 0 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op);
+        log_vram_audit(op, lim, sl, okey);
+    }
+
+    // The load line of the plan against the allocation, including deferred MTP KV growth (vram_audit.h)
+    void log_vram_audit(const OffloadPlan& op, const OffloadLimits& lim, const Q4SeqLayout& sl,
+                        const OutsideKey& okey) const {
         size_t free_after = 0, total_after = 0;
         cudaMemGetInfo(&free_after, &total_after);
-        const VramAudit au{"qwen4exp",        dev_.free_vram,          free_after,
-                           w_->total_bytes(), run_->allocated_bytes(), pf_ ? pf_->allocated_bytes() : 0,
-                           info_.kv_bytes,    info_.kv_bytes};
+        // MTP slot 0 starts at kv_step_init and grows later toward counted_cells (q4_mtp_slots.cu, q4_plan.h)
+        const size_t mtp_row = sl.kv_k_one() + sl.kv_v_one();
+        const int64_t mtp_init_cap = backend::kv_step_init(max_ctx_, lim.env.kv_step_init);
+        const int64_t mtp_full_cells = std::max<int64_t>(1, backend::counted_cells(lim.count(), max_ctx_));
+        const size_t mtp_kv_now = run_->has_mtp() ? static_cast<size_t>(mtp_init_cap) * mtp_row : 0;
+        const size_t mtp_kv_whole = run_->has_mtp() ? static_cast<size_t>(mtp_full_cells) * mtp_row : 0;
+        const VramAudit au{"qwen4exp",
+                           dev_.free_vram,
+                           free_after,
+                           w_->total_bytes(),
+                           run_->allocated_bytes(),
+                           pf_ ? pf_->allocated_bytes() : 0,
+                           info_.kv_bytes + mtp_kv_whole,
+                           info_.kv_bytes + mtp_kv_now};
         std::fprintf(stderr, "%s\n", vram_audit_text(op, lim.reserve_vram, au).c_str());
         record_outside(okey, lim, au);
     }

@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -118,8 +119,12 @@ SeqState make_seq(const Qwen35Hparams& h, const SeqLayout& l, int64_t max_ctx, c
     s.kv_hot = std::max<int64_t>(0, l.kv_hot);
     s.kv_row8 = l.kv_row8;
     const size_t cells = static_cast<size_t>(std::min(s.kv_cap, s.kv_hot));
-    const bool on_pages = pages != nullptr && kv_pages_make(s, l, max_ctx, pages, slot);
-    for (uint32_t i = 0; i < l.n_attn && !on_pages; ++i) {
+    const bool use_pages = pages != nullptr && l.n_attn > 0 && s.kv_hot > 0;
+    if (use_pages && !kv_pages_make(s, l, max_ctx, pages, slot)) {
+        std::fprintf(stderr, "CUDA seq: VMM page pool cannot map initial KV cache for slot %zu\n", slot);
+        throw std::runtime_error("CUDA seq: VMM page pool cannot map initial KV cache");
+    }
+    for (uint32_t i = 0; i < l.n_attn && !use_pages; ++i) {
         s.kv_k[i].alloc(cells * l.kv_k_one());
         s.kv_v[i].alloc(cells * l.kv_v_one());
     }

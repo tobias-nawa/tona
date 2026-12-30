@@ -90,13 +90,7 @@ inline bool apply_grow_choice(const CacheChoiceInput& on, bool ctx_auto, const b
     rule.first_step = lim.env.kv_step_init;
     rule.min_slots = min_slots;
     const bool has_head = on.price_without_head.has_value();
-    const CacheChoiceInput off = without_head(on);  // the models hold references to their inputs
-    const backend::CacheModel m_on = backend::paged_model(backend::detail::cache_model(on), pages, on.slot_step_bytes);
-    const backend::CacheModel m_off =
-        backend::paged_model(backend::detail::cache_model(off), pages, on.slot_step_bytes);
-    const backend::GrowChoice g = has_head
-                                      ? backend::grow_choose(m_on, m_off, rule, on.limits.max_ctx)
-                                      : backend::GrowChoice{backend::grow_plan(m_on, rule, on.limits.max_ctx), false};
+    const backend::GrowChoice g = backend::eval_grow_choice(on, pages, rule, on.limits.max_ctx);
     if (g.plan.ctx <= 0) return false;
     if (!ctx_auto && g.plan.ctx < on.limits.max_ctx) return false;
     if (ctx_auto) lim.max_ctx = g.plan.ctx;

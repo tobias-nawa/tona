@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The KV cache of a sequence on pages of the pool (kv_pages.h).
 #include <algorithm>
+#include <cstdio>
 
 #include "backends/cuda/vmm/kv_pages.h"
 #include "core/memory/page_take.h"
@@ -18,6 +19,10 @@ KvRange KvPages::reserve(size_t max_bytes) {
 }
 
 bool KvPages::ensure(std::vector<KvRange*>& ranges, const std::vector<size_t>& bytes) {
+    if (slots_.pages().faulted()) {
+        std::fprintf(stderr, "CUDA VMM KvPages: refusing ensure on faulted pool\n");
+        return false;
+    }
     const size_t g = granule();
     std::vector<int> add(ranges.size(), 0);
     int need = 0;
@@ -38,7 +43,11 @@ bool KvPages::ensure(std::vector<KvRange*>& ranges, const std::vector<size_t>& b
         if (t.give[l] > 0) books.give(slots_.range_of(l), t.give[l], ops);
     for (size_t i = 0; i < ranges.size(); ++i)
         if (add[i] > 0) books.take(ranges[i]->id, add[i], ops);
-    if (!slots_.pages().run(ops)) return false;
+    if (!slots_.pages().run(ops)) {
+        std::fprintf(stderr, "CUDA VMM KvPages: ensure failed (%zu ops)%s\n", ops.size(),
+                     slots_.pages().faulted() ? "; pool is faulted" : "");
+        return false;
+    }
     for (size_t i = 0; i < ranges.size(); ++i) ranges[i]->mapped = static_cast<size_t>(books.mapped(ranges[i]->id)) * g;
     for (size_t l = 0; l < t.give.size(); ++l)
         if (t.give[l] > 0) on_slots_(l, slots_.slots(l));
@@ -46,6 +55,10 @@ bool KvPages::ensure(std::vector<KvRange*>& ranges, const std::vector<size_t>& b
 }
 
 void KvPages::shrink(std::vector<KvRange*>& ranges, const std::vector<size_t>& bytes) {
+    if (slots_.pages().faulted()) {
+        std::fprintf(stderr, "CUDA VMM KvPages: refusing shrink on faulted pool\n");
+        return;
+    }
     const size_t g = granule();
     tona::backend::PagePool& books = slots_.pages().books();
     std::vector<tona::backend::PageOp> ops;
@@ -56,12 +69,20 @@ void KvPages::shrink(std::vector<KvRange*>& ranges, const std::vector<size_t>& b
     }
     if (ops.empty()) return;
     quiesce_();
-    if (!slots_.pages().run(ops)) return;
+    if (!slots_.pages().run(ops)) {
+        std::fprintf(stderr, "CUDA VMM KvPages: shrink failed (%zu ops)%s\n", ops.size(),
+                     slots_.pages().faulted() ? "; pool is faulted" : "");
+        return;
+    }
     for (size_t i = 0; i < ranges.size(); ++i) ranges[i]->mapped = static_cast<size_t>(books.mapped(ranges[i]->id)) * g;
     regrow();
 }
 
 void KvPages::regrow() {
+    if (slots_.pages().faulted()) {
+        std::fprintf(stderr, "CUDA VMM KvPages: refusing regrow on faulted pool\n");
+        return;
+    }
     tona::backend::PagePool& books = slots_.pages().books();
     std::vector<tona::backend::PageOp> ops;
     std::vector<size_t> grown;
@@ -72,7 +93,11 @@ void KvPages::regrow() {
     }
     if (ops.empty()) return;
     quiesce_();
-    if (!slots_.pages().run(ops)) return;
+    if (!slots_.pages().run(ops)) {
+        std::fprintf(stderr, "CUDA VMM KvPages: regrow failed (%zu ops)%s\n", ops.size(),
+                     slots_.pages().faulted() ? "; pool is faulted" : "");
+        return;
+    }
     for (const size_t l : grown) on_slots_(l, slots_.slots(l));
 }
 

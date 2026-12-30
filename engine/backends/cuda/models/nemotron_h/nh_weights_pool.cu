@@ -12,6 +12,9 @@
 namespace tona::cuda {
 namespace {
 
+// Match nh_align256 in nh_plan.h, nh_backend.cu, nh_cache.h, and nh_weights.cu so pool strides equal planned sizes
+constexpr size_t kNhRecordAlign = 256;
+
 size_t pages_for(size_t bytes, size_t granule) { return (bytes + granule - 1) / granule; }
 
 // Distribute `total_pages` across uneven MoE layers starting from each layer's floored planned bytes, respecting
@@ -79,18 +82,36 @@ bool NhWeights::start_slot_pool(const NemotronHMoeModel& m, uint32_t pool_moe_la
     size_t planned_exp_bytes = 0;
     for (uint32_t i = 0; i < pool_moe_layers; ++i) {
         const NhMoeLayerPlan& mp = plan_.moe[i];
-        const tona::backend::SlotRecord rec = slot_record_ud(m.layers()[mp.block].moe);
+        const tona::backend::SlotRecord rec = slot_record_ud(m.layers()[mp.block].moe, kNhRecordAlign);
         if (rec.stride == 0) return false;
         base.push_back({rec.stride, static_cast<int>(mp.n_expert), static_cast<int>(mp.n_used), 0});
         planned.push_back(mp.slots);
         planned_exp_bytes += static_cast<size_t>(mp.slots) * mp.one_exp_bytes;
     }
-    const int slot_pages = static_cast<int>((planned_exp_bytes + kv.kv_bytes) / granule) - kv.kv_first_pages;
-    if (slot_pages <= 0) return false;
+    const int slot_pages = pool_slot_pages(planned_exp_bytes + kv.kv_bytes, granule, kv, "CUDA nemotron_h_moe");
+    if (slot_pages <= 0) {
+        std::fprintf(stderr,
+                     "CUDA nemotron_h_moe: VMM slot pool failed to start for %u layers (no slot pages); falling back "
+                     "to fixed arenas\n",
+                     pool_moe_layers);
+        return false;
+    }
     const std::vector<LayerSlotSpec> specs = nh_distribute_pages(base, planned, slot_pages, granule);
-    if (specs.empty()) return false;
+    if (specs.empty()) {
+        std::fprintf(stderr,
+                     "CUDA nemotron_h_moe: VMM slot pool cannot fit minimum slots for %u layers (%d pages); falling "
+                     "back to fixed arenas\n",
+                     pool_moe_layers, slot_pages);
+        return false;
+    }
     auto pool = std::make_unique<SlotPool>();
-    if (!pool->init_uneven(device, kv.kv_first_pages, specs)) return false;
+    if (!pool->init_uneven(device, kv.kv_first_pages, specs)) {
+        std::fprintf(stderr,
+                     "CUDA nemotron_h_moe: VMM slot pool init failed for %u layers (%d pages, granule %zu); falling "
+                     "back to fixed arenas\n",
+                     pool_moe_layers, slot_pages, granule);
+        return false;
+    }
     slot_pool_ = std::move(pool);
     slot_pool_layers_ = pool_moe_layers;
     return true;
@@ -100,7 +121,8 @@ void NhWeights::upload_moe_pool(const NemotronLayer& src, size_t moe_idx, NhDevM
     const int slots = slots_of(moe_idx);
     const TensorInfo* parts[2] = {src.moe.up_exps, src.moe.down_exps};
     DevMat* out[2] = {&dst.up_exps, &dst.down_exps};
-    const RecordUpload u{slot_pool_->base(moe_idx), slot_record_ud(src.moe), 2, slots, &stage_buf_, kStageChunkBytes};
+    const RecordUpload u{slot_pool_->base(moe_idx), slot_record_ud(src.moe, kNhRecordAlign), 2, slots, &stage_buf_,
+                         kStageChunkBytes};
     upload_exps_record(u, parts, out, seed_.slot_experts(moe_idx, slots));
 }
 

@@ -186,9 +186,13 @@ Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, 
     const size_t cells = static_cast<size_t>(std::min(s.kv_cap, s.kv_hot));
     const size_t pool_bytes =
         static_cast<size_t>(max_ctx / std::max<uint32_t>(1, h.idx_block) + 1) * h.idx_dim * sizeof(float);
-    const bool on_pages = pages != nullptr && q4_kv_pages_make(s, l, max_ctx, pages, slot);
+    const bool use_pages = pages != nullptr && l.n_qsa > 0 && s.kv_hot > 0;
+    if (use_pages && !q4_kv_pages_make(s, l, max_ctx, pages, slot)) {
+        std::fprintf(stderr, "CUDA qwen4exp: VMM page pool cannot map initial KV cache for slot %zu\n", slot);
+        throw std::runtime_error("CUDA qwen4exp: VMM page pool cannot map initial KV cache");
+    }
     for (uint32_t i = 0; i < l.n_qsa; ++i) {
-        if (!on_pages) {
+        if (!use_pages) {
             s.kv_k[i].alloc(cells * l.kv_k_one());
             s.kv_v[i].alloc(cells * l.kv_v_one());
         }

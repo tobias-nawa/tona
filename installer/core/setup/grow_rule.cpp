@@ -25,11 +25,9 @@
 namespace tona::install {
 namespace {
 
-constexpr size_t kRecordAlign = 16;
-
 // Worst-case record stride when only the summed expert bytes are stored (three aligned parts: gate, up, down).
 size_t conservative_gud_stride(size_t expert_bytes) {
-    return tona::backend::align_up(expert_bytes, kRecordAlign) + 2 * kRecordAlign;
+    return tona::backend::align_up(expert_bytes, tona::backend::kSlotRecordAlign) + 2 * tona::backend::kSlotRecordAlign;
 }
 
 const BoltFile* bolt_file_by_id(const std::string& model) {
@@ -38,21 +36,12 @@ const BoltFile* bolt_file_by_id(const std::string& model) {
     return nullptr;
 }
 
-int64_t eval_grow_choice(const tona::cuda::CacheChoiceInput& on, const tona::backend::PageShape& pages, int min_slots,
-                         int64_t first_step, int64_t asked) {
+int64_t eval_grow_ctx(const tona::cuda::CacheChoiceInput& on, const tona::backend::PageShape& pages, int min_slots,
+                      int64_t first_step, int64_t asked) {
     tona::backend::GrowRule rule;
     rule.first_step = first_step;
     rule.min_slots = min_slots;
-    const bool has_head = on.price_without_head.has_value();
-    const tona::cuda::CacheChoiceInput off = tona::cuda::without_head(on);
-    const tona::backend::CacheModel m_on =
-        tona::backend::paged_model(tona::backend::detail::cache_model(on), pages, on.slot_step_bytes);
-    const tona::backend::CacheModel m_off =
-        tona::backend::paged_model(tona::backend::detail::cache_model(off), pages, on.slot_step_bytes);
-    const tona::backend::GrowChoice g =
-        has_head ? tona::backend::grow_choose(m_on, m_off, rule, asked)
-                 : tona::backend::GrowChoice{tona::backend::grow_plan(m_on, rule, asked), false};
-    return g.plan.ctx;
+    return tona::backend::eval_grow_choice(on, pages, rule, asked).plan.ctx;
 }
 
 struct BoltGrowShape {
@@ -111,7 +100,7 @@ int64_t ornith_grow_ctx(const Settings& s, int agents, int64_t asked, size_t gra
                                          true};
     const tona::cuda::CacheChoiceInput on =
         tona::cuda::ornith_has_head(in) ? tona::cuda::ornith_head_choice(in) : tona::cuda::ornith_choice(in);
-    return eval_grow_choice(on, pages, static_cast<int>(hp.n_expert_used), in.limits.env.kv_step_init, asked);
+    return eval_grow_ctx(on, pages, static_cast<int>(hp.n_expert_used), in.limits.env.kv_step_init, asked);
 }
 
 int64_t q4_grow_ctx(const Settings& s, const Q4File& f, int agents, int64_t asked, size_t granule) {
@@ -141,7 +130,7 @@ int64_t q4_grow_ctx(const Settings& s, const Q4File& f, int agents, int64_t aske
                                          true};
     const tona::cuda::CacheChoiceInput on =
         tona::cuda::q4_has_head(in) ? tona::cuda::q4_head_choice(in) : tona::cuda::q4_choice(in);
-    return eval_grow_choice(on, pages, static_cast<int>(h.n_expert_used), in.limits.env.kv_step_init, asked);
+    return eval_grow_ctx(on, pages, static_cast<int>(h.n_expert_used), in.limits.env.kv_step_init, asked);
 }
 
 int64_t bolt_grow_ctx(const Settings& s, const BoltFile& f, int agents, int64_t asked, size_t granule) {
@@ -170,7 +159,7 @@ int64_t bolt_grow_ctx(const Settings& s, const BoltFile& f, int agents, int64_t 
                                          true};
     tona::cuda::CacheChoiceInput c = tona::cuda::nh_choice(in);
     if (b.sum_exp > 0) c.slot_step_bytes = b.sum_exp;
-    return eval_grow_choice(c, pages, b.max_used, in.limits.env.kv_step_init, asked);
+    return eval_grow_ctx(c, pages, b.max_used, in.limits.env.kv_step_init, asked);
 }
 
 int64_t grow_rule_ctx(const Settings& s, int agents, int64_t asked, bool vmm_supported, bool windows, size_t granule) {

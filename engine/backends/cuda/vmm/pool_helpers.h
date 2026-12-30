@@ -5,8 +5,10 @@
 #pragma once
 
 #include <algorithm>
+#include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -21,9 +23,6 @@
 #include "gguf/gguf.h"
 
 namespace tona::cuda {
-
-// 16-byte vector loads of the dense kernels (kernels/matvec_dense_fast.h) read a record at a multiple of 16.
-inline constexpr size_t kVmmRecordAlign = 16;
 
 inline constexpr bool kVmmWindows =
 #ifdef _WIN32
@@ -43,17 +42,17 @@ inline size_t slot_pool_granule() {
 
 inline tona::backend::SlotRecord slot_record_gud(const MoeWeights& m) {
     return tona::backend::make_slot_record(bytes_per_expert(m.gate_exps), bytes_per_expert(m.up_exps),
-                                           bytes_per_expert(m.down_exps), kVmmRecordAlign);
+                                           bytes_per_expert(m.down_exps), tona::backend::kSlotRecordAlign);
 }
 
-inline tona::backend::SlotRecord slot_record_ud(const MoeWeights& m) {
-    return tona::backend::make_slot_record(bytes_per_expert(m.up_exps), bytes_per_expert(m.down_exps), 0,
-                                           kVmmRecordAlign);
+inline tona::backend::SlotRecord slot_record_ud(const MoeWeights& m, size_t align = tona::backend::kSlotRecordAlign) {
+    return tona::backend::make_slot_record(bytes_per_expert(m.up_exps), bytes_per_expert(m.down_exps), 0, align);
 }
 
 struct PoolKvBudget {
     int kv_first_pages = 0;  // pages reserved free at start for the first KV step
-    size_t kv_bytes = 0;     // bytes of the planned hot KV cache
+    int kv_full_pages = 0;   // pages needed if all hot KV ranges grow to full planned cells
+    size_t kv_bytes = 0;     // unrounded bytes of the planned hot KV cache
 };
 
 inline PoolKvBudget pool_kv_budget_layers(const std::vector<size_t>& k_cells, const std::vector<size_t>& v_cells,
@@ -65,13 +64,38 @@ inline PoolKvBudget pool_kv_budget_layers(const std::vector<size_t>& k_cells, co
     for (size_t i = 0; i < k_cells.size(); ++i) {
         const size_t k_one = k_cells[i];
         const size_t v_one = i < v_cells.size() ? v_cells[i] : 0;
-        if (k_one > 0)
+        if (k_one > 0) {
             b.kv_first_pages += static_cast<int>((static_cast<size_t>(first) * k_one + granule - 1) / granule);
-        if (v_one > 0)
+            b.kv_full_pages += static_cast<int>((static_cast<size_t>(cells) * k_one + granule - 1) / granule);
+        }
+        if (v_one > 0) {
             b.kv_first_pages += static_cast<int>((static_cast<size_t>(first) * v_one + granule - 1) / granule);
+            b.kv_full_pages += static_cast<int>((static_cast<size_t>(cells) * v_one + granule - 1) / granule);
+        }
         b.kv_bytes += static_cast<size_t>(cells) * (k_one + v_one);
     }
     return b;
+}
+
+// Pages left for expert slots after reserving kv_first_pages free inside the planner's byte budget.
+// Keeps total_pages <= planned_bytes / granule and logs when per-range KV rounding takes bytes from slots.
+inline int pool_slot_pages(size_t planned_bytes, size_t granule, const PoolKvBudget& kv, const char* tag) {
+    if (granule == 0) return 0;
+    const size_t total_pages = planned_bytes / granule;
+    const size_t first_pages = static_cast<size_t>(std::max(0, kv.kv_first_pages));
+    if (total_pages <= first_pages) {
+        std::fprintf(stderr, "%s: VMM pool budget (%zu pages) cannot cover %zu initial KV pages\n", tag, total_pages,
+                     first_pages);
+        return 0;
+    }
+    const size_t first_bytes = first_pages * granule;
+    if (first_bytes > kv.kv_bytes) {
+        std::fprintf(stderr, "%s: initial KV page rounding uses %zu bytes beyond %zu planned KV bytes\n", tag,
+                     first_bytes - kv.kv_bytes, kv.kv_bytes);
+    }
+    const size_t slot_pages = total_pages - first_pages;
+    if (slot_pages > static_cast<size_t>(INT_MAX)) return 0;
+    return static_cast<int>(slot_pages);
 }
 
 struct RecordUpload {

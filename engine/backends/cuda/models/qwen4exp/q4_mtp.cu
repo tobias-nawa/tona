@@ -24,8 +24,6 @@ namespace tona::cuda {
 
 namespace {
 
-constexpr int kQ4PickBlocks = 64;
-
 template <typename Fn>
 void q4_mtp_launch_graph(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
     if (!g) {

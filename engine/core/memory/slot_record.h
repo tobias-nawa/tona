@@ -12,6 +12,9 @@
 
 namespace tona::backend {
 
+// 128-bit (16-byte) vector loads in dense matvec kernels (backends/cuda/kernels/matvec_dense_fast.h).
+inline constexpr size_t kSlotRecordAlign = 16;
+
 struct SlotRecord {
     std::array<size_t, 3> offset{};  // of gate, up, down in the record
     std::array<size_t, 3> bytes{};   // of each matrix of one expert

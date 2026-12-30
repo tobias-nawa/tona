@@ -34,8 +34,15 @@ bool Q4Weights::start_slot_pool(const Qwen4ExpModel& m, const OffloadPlan& plan,
         pool_kv_budget_layers(k_cells, v_cells, plan.max_ctx, plan.kv_hot, kv_step_init_env(), granule);
     const size_t planned_bytes =
         static_cast<size_t>(layers) * static_cast<size_t>(plan.slots_per_layer) * m.plan().expert_bytes + kv.kv_bytes;
-    const int slot_pages = static_cast<int>(planned_bytes / granule) - kv.kv_first_pages;
-    if (slot_pages <= 0) return false;
+    const int slot_pages = pool_slot_pages(planned_bytes, granule, kv, "CUDA qwen4exp");
+    if (slot_pages <= 0) {
+        if (kv_layout != nullptr)
+            std::fprintf(stderr,
+                         "CUDA qwen4exp: VMM slot pool failed to start for %u layers (no slot pages); falling back to "
+                         "fixed arenas\n",
+                         layers);
+        return false;
+    }
     SlotPoolShape shape;
     shape.record = rec;
     shape.layers = static_cast<int>(layers);
@@ -44,7 +51,14 @@ bool Q4Weights::start_slot_pool(const Qwen4ExpModel& m, const OffloadPlan& plan,
     shape.kv_pages = kv.kv_first_pages;
     shape.min_slots = static_cast<int>(m.hp().n_expert_used);
     auto pool = std::make_unique<SlotPool>();
-    if (!pool->init(device, shape)) return false;
+    if (!pool->init(device, shape)) {
+        if (kv_layout != nullptr)
+            std::fprintf(stderr,
+                         "CUDA qwen4exp: VMM slot pool init failed for %u layers (%d pages, granule %zu); falling back "
+                         "to fixed arenas\n",
+                         layers, slot_pages, granule);
+        return false;
+    }
     slot_pool_ = std::move(pool);
     slot_pool_layers_ = layers;
     total_bytes_ += slot_pool_->total_bytes();

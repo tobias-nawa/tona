@@ -285,10 +285,44 @@ void agents_row(const char* name, double card, int agents) {
                 after.slots, after.short_ms, after.slots > 0 ? (after.short_ms / g1.first_ms - 1.0) * 100.0 : 0.0);
 }
 
+void test_best_hot_tie_breaks_larger_hot() {
+    bk::GrowRule gr;
+    gr.first_step = 16384;
+    gr.min_slots = 1;
+    gr.grain = 1024;
+    bk::CacheModel m;
+    m.price.step_ms = [](int) { return 10.0; };
+    m.price.cold_ms_per_cell = 0.01;
+    m.price.cold_cell_cap = 2048.0;
+    m.slots = [](int64_t, int64_t hot) { return hot <= 8192 ? 16 : 0; };
+    m.hot_of = [](int64_t) { return int64_t{4096}; };
+    // Sparse attention cap flattens cold cost for hot <= 14336; equal ms prefers larger hot (8192 over 4096).
+    const bk::CachePlacement sparse = bk::detail::best_hot(m, gr, 16384);
+    EXPECT(sparse.slots == 16 && sparse.hot == 8192);
+    // Flat zero cold cost across all hot values picks the largest admissible hot.
+    m.price.cold_ms_per_cell = 0.0;
+    m.slots = [](int64_t, int64_t hot) { return hot <= 12288 ? 16 : 0; };
+    const bk::CachePlacement capped = bk::detail::best_hot(m, gr, 16384);
+    EXPECT(capped.slots == 16 && capped.hot == 12288);
+}
+
+void test_split_slots_kv_granule_rounding() {
+    // 12 KV buffers with 2 MiB granule: 12 KiB total still rounds each buffer to 1 granule (24 MiB total).
+    const bk::PageShape p{kGranule, 4, 1, kGranule / 2, 12, 1024, true};
+    EXPECT(bk::detail::split_slots(p, 10, 12 * kGranule, size_t{12} * 1024) == 0);
+    // Each of the 4 slot layers requires at least 1 page (4 slot pages = 8 MiB -> 16 granules total).
+    EXPECT(bk::detail::split_slots(p, 10, 14 * kGranule, size_t{12} * 1024) == 0);
+    EXPECT(bk::detail::split_slots(p, 10, 16 * kGranule, size_t{12} * 1024) == 2);
+    // Non-divisible kv_bytes rounds per-buffer up across the granule boundary (12 -> 24 KV pages).
+    EXPECT(bk::detail::split_slots(p, 10, 16 * kGranule, 12 * kGranule + 1) == 0);
+}
+
 }  // namespace
 
 int main() {
     return tona::test::guard("grow_plan", [] {
+        test_best_hot_tie_breaks_larger_hot();
+        test_split_slots_kv_granule_rounding();
         const char* names[] = {"ornith-1.5-35b-a3b", "coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"};
         std::puts(
             "one agent, ms per decode token of the planner's price; `slots` per layer; `worse`: chat lengths (steps of "

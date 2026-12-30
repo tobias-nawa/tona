@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 
@@ -121,8 +122,12 @@ NhSeqState make_nh_seq(const NemotronHparams&, const NhSeqLayout& layout, int64_
     s.kv_hot = std::max<int64_t>(0, layout.kv_hot);
     s.kv_row8 = layout.kv_row8;
     s.kv_cap = (nh_kv_steps(layout) || pages != nullptr) ? backend::kv_step_init(max_ctx, kv_step_init_env()) : max_ctx;
-    const bool on_pages = pages != nullptr && nh_kv_pages_make(s, layout, max_ctx, pages, slot);
-    for (uint32_t i = 0; i < layout.n_attn && !on_pages; ++i) {
+    const bool use_pages = pages != nullptr && layout.n_attn > 0 && s.kv_hot > 0;
+    if (use_pages && !nh_kv_pages_make(s, layout, max_ctx, pages, slot)) {
+        std::fprintf(stderr, "CUDA nemotron_h_moe: VMM pool cannot map KV cache for slot %zu\n", slot);
+        throw std::runtime_error("CUDA nemotron_h_moe: VMM pool cannot map KV cache");
+    }
+    for (uint32_t i = 0; i < layout.n_attn && !use_pages; ++i) {
         const size_t cells = static_cast<size_t>(std::min(s.kv_cap, s.kv_hot));
         s.kv_k[i].alloc(cells * layout.kv_k_cell[i]);
         s.kv_v[i].alloc(cells * layout.kv_v_cell[i]);

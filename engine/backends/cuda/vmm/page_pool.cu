@@ -4,6 +4,8 @@
 #include <cuda.h>
 #include <cuda_runtime.h>
 
+#include <cstdio>
+
 #include "backends/cuda/vmm/page_pool.h"
 
 namespace tona::cuda {
@@ -94,7 +96,7 @@ bool CudaPagePool::init(int device, int pages) {
 }
 
 int CudaPagePool::add_range(int max_pages) {
-    if (books_ == nullptr || max_pages <= 0) return -1;
+    if (books_ == nullptr || faulted_ || max_pages <= 0) return -1;
     CUdeviceptr base = 0;
     if (driver().reserve(&base, static_cast<size_t>(max_pages) * granule_, granule_, 0, 0) != CUDA_SUCCESS) return -1;
     bases_.push_back(base);
@@ -130,6 +132,11 @@ bool CudaPagePool::apply(const std::vector<PageOp>& ops, size_t& done) {
 }
 
 bool CudaPagePool::run(const std::vector<PageOp>& ops) {
+    if (faulted_) {
+        std::fprintf(stderr, "CUDA VMM page pool: refusing operation on faulted pool\n");
+        return false;
+    }
+    if (books_ == nullptr) return false;
     size_t done = 0;
     if (apply(ops, done)) {
         books_->commit();
@@ -138,7 +145,12 @@ bool CudaPagePool::run(const std::vector<PageOp>& ops) {
     std::vector<PageOp> undo;
     books_->rollback(done, undo);
     size_t undone = 0;
-    apply(undo, undone);  // a failed undo leaves pages the books think are home; the caller stops using the pool
+    if (!apply(undo, undone)) {
+        // Unrolling failed: driver mappings may diverge from books_, so refuse every later move on this pool
+        faulted_ = true;
+        std::fprintf(stderr, "CUDA VMM page pool: rollback failed at op %zu of %zu; marking pool faulted\n", undone,
+                     undo.size());
+    }
     return false;
 }
 

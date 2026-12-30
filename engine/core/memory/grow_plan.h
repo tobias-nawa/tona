@@ -59,12 +59,16 @@ inline size_t page_bytes(const PageShape& p, int slots, int64_t hot) {
 namespace detail {
 
 // The slots of the average layer when the layers share the pages that the bytes buy (page_split.h): the planner's slots
-// at most, rounded to the nearest. 0 when the pages do not give a slot to every layer.
+// at most, rounded to the nearest. Matches pool_kv_budget_layers (per-buffer granule rounding before subtracting from
+// total floor pages). Returns 0 when the pages do not give a slot to every layer.
 inline int split_slots(const PageShape& p, int planned, size_t budget, size_t kv_bytes) {
-    const size_t kv_paged =
-        p.kv_buffers == 0 ? 0 : round_up_to(kv_bytes / static_cast<size_t>(p.kv_buffers), p.granule) * p.kv_buffers;
-    if (budget <= kv_paged) return 0;
-    const int pages = static_cast<int>((budget - kv_paged) / p.granule);
+    if (p.granule == 0 || p.slot_layers <= 0) return 0;
+    const size_t bufs = static_cast<size_t>(p.kv_buffers);
+    const size_t per_buf = bufs == 0 ? 0 : (kv_bytes + bufs - 1) / bufs;
+    const size_t kv_pages = bufs * (round_up_to(per_buf, p.granule) / p.granule);
+    const size_t total_pages = budget / p.granule;
+    if (total_pages <= kv_pages) return 0;
+    const int pages = static_cast<int>(total_pages - kv_pages);
     const PageSplit sp = split_pages(pages, p.slot_layers, p.slot_range_bytes, p.granule, 1);
     if (sp.pages.empty()) return 0;
     return std::min(planned, (sp.total_slots + p.slot_layers / 2) / p.slot_layers);
@@ -127,7 +131,9 @@ inline CachePlacement best_hot(const CacheModel& m, const GrowRule& r, int64_t l
         const double cells = static_cast<double>(std::max<int64_t>(0, len - hot));
         const double cold = m.price.cold_cell_cap > 0.0 ? std::min(cells, m.price.cold_cell_cap) : cells;
         const double ms = m.price.step_ms(slots) + m.price.cold_ms_per_cell * cold;
-        if (best.slots <= 0 || ms < best.short_ms) best = {len, hot, slots, ms, ms, ms};
+        // Prefer larger hot on equal ms so already-paid KV granules are not wasted on sparse-attention models.
+        if (best.slots <= 0 || ms < best.short_ms || (ms == best.short_ms && hot > best.hot))
+            best = {len, hot, slots, ms, ms, ms};
     };
     for (int64_t hot = std::min(m.hot_of(len), cap); hot >= r.grain; hot = hot / 2 / r.grain * r.grain) try_hot(hot);
     for (int64_t hot = cap; hot >= r.grain; hot = hot / 2 / r.grain * r.grain) try_hot(hot);
@@ -158,6 +164,8 @@ inline GrowPlan grow_plan(const CacheModel& m, const GrowRule& r, int64_t asked)
         }
     }
     g.ctx = lo;
+    // Note: passing len = first asks the planner for max_ctx = first, which underestimates fixed max_ctx allocations
+    // such as qwen4exp's idx_pool (allocated for g.ctx in q4_seq.cu / q4_mtp_slots.cu).
     const CachePlacement a = detail::best_hot(m, r, std::min(g.ctx, kv_step_init(g.ctx, r.first_step)));
     const CachePlacement z = detail::best_hot(m, r, g.ctx);
     g.hot_first = a.hot, g.slots_first = a.slots, g.first_ms = a.short_ms;
@@ -180,6 +188,16 @@ inline GrowChoice grow_choose(const CacheModel& on, const CacheModel& off, const
         (p.ctx == c.plan.ctx && p.ctx > 0 && !drafter_keeps(c.plan.first_ms, p.first_ms)))
         c = {p, false};
     return c;
+}
+
+// Evaluate the moving-page grow choice for a CacheChoiceInput (with optional head variant).
+inline GrowChoice eval_grow_choice(const CacheChoiceInput& on, const PageShape& pages, const GrowRule& rule,
+                                   int64_t asked) {
+    const bool has_head = on.price_without_head.has_value();
+    const CacheChoiceInput off = without_head(on);  // the models hold references to their inputs
+    const CacheModel m_on = paged_model(detail::cache_model(on), pages, on.slot_step_bytes);
+    const CacheModel m_off = paged_model(detail::cache_model(off), pages, on.slot_step_bytes);
+    return has_head ? grow_choose(m_on, m_off, rule, asked) : GrowChoice{grow_plan(m_on, rule, asked), false};
 }
 
 }  // namespace tona::backend
