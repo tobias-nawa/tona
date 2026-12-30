@@ -19,6 +19,7 @@
 #include "backends/cuda/weights.h"
 #include "base/env.h"
 #include "core/memory/kv_dynamic.h"
+#include "core/memory/page_take.h"
 #include "core/memory/slot_record.h"
 #include "gguf/gguf.h"
 
@@ -35,9 +36,13 @@ inline constexpr bool kVmmWindows =
 inline size_t slot_pool_granule() {
     if (env::flag("TONA_NO_PAGE_POOL")) return 0;
     int device = 0;
-    cudaGetDevice(&device);
+    if (cudaGetDevice(&device) != cudaSuccess) return 0;
     const size_t granule = CudaPagePool::granule_of(device);
     return tona::backend::pages_move(granule != 0, kVmmWindows) ? granule : 0;
+}
+
+inline bool same_slot_record(const tona::backend::SlotRecord& a, const tona::backend::SlotRecord& b) {
+    return a.stride == b.stride && a.offset == b.offset && a.bytes == b.bytes;
 }
 
 inline tona::backend::SlotRecord slot_record_gud(const MoeWeights& m) {
@@ -51,7 +56,6 @@ inline tona::backend::SlotRecord slot_record_ud(const MoeWeights& m, size_t alig
 
 struct PoolKvBudget {
     int kv_first_pages = 0;  // pages reserved free at start for the first KV step
-    int kv_full_pages = 0;   // pages needed if all hot KV ranges grow to full planned cells
     size_t kv_bytes = 0;     // unrounded bytes of the planned hot KV cache
 };
 
@@ -64,14 +68,10 @@ inline PoolKvBudget pool_kv_budget_layers(const std::vector<size_t>& k_cells, co
     for (size_t i = 0; i < k_cells.size(); ++i) {
         const size_t k_one = k_cells[i];
         const size_t v_one = i < v_cells.size() ? v_cells[i] : 0;
-        if (k_one > 0) {
+        if (k_one > 0)
             b.kv_first_pages += static_cast<int>((static_cast<size_t>(first) * k_one + granule - 1) / granule);
-            b.kv_full_pages += static_cast<int>((static_cast<size_t>(cells) * k_one + granule - 1) / granule);
-        }
-        if (v_one > 0) {
+        if (v_one > 0)
             b.kv_first_pages += static_cast<int>((static_cast<size_t>(first) * v_one + granule - 1) / granule);
-            b.kv_full_pages += static_cast<int>((static_cast<size_t>(cells) * v_one + granule - 1) / granule);
-        }
         b.kv_bytes += static_cast<size_t>(cells) * (k_one + v_one);
     }
     return b;
@@ -165,9 +165,43 @@ void kv_pages_bind(SeqT& s, uint32_t n_attn, KCellFn&& k_one, VCellFn&& v_one, i
     for (uint32_t i = 0; i < n_attn; ++i) {
         const KvRange& k = (*s.kv_ranges)[2 * i];
         const KvRange& v = (*s.kv_ranges)[2 * i + 1];
-        s.kv_k[i].bind(s.kv_pages->base(k), cells * k_one(i));
+        if (k.id >= 0) s.kv_k[i].bind(s.kv_pages->base(k), cells * k_one(i));
         if (v.id >= 0) s.kv_v[i].bind(s.kv_pages->base(v), cells * v_one(i));
     }
+}
+
+inline int64_t paged_kv_target_cells(int64_t cur_cap, int64_t hot, int64_t max_ctx, int64_t init_step,
+                                     int64_t needed_pos) {
+    const bool cold = cur_cap <= 0;
+    const int64_t start = cold ? backend::kv_step_init(max_ctx, init_step) : cur_cap;
+    const int64_t want = std::min(needed_pos, max_ctx);
+    const int64_t next = want > start ? backend::kv_next_step(start, want, max_ctx, init_step) : start;
+    return std::min(next, hot);
+}
+
+inline int kv_range_delta_pages(const tona::backend::PagePool& books, const std::vector<KvRange>* ranges, size_t idx,
+                                size_t bytes, size_t granule) {
+    if (bytes == 0) return 0;
+    const int id = (ranges && idx < ranges->size()) ? (*ranges)[idx].id : -1;
+    const int mapped = id >= 0 ? books.mapped(id) : 0;
+    return std::max(0, static_cast<int>((bytes + granule - 1) / granule) - mapped);
+}
+
+// Check whether the page delta to reach `new_cells` fits in SlotPool free + stealable pages (plan_take).
+inline bool kv_pages_delta_fits(SlotPool& pool, const std::vector<KvRange>* ranges, const std::vector<size_t>& k_cells,
+                                const std::vector<size_t>& v_cells, int64_t new_cells) {
+    if (pool.pages().faulted()) return false;
+    const size_t g = pool.pages().granule();
+    if (g == 0) return false;
+    const size_t cells = static_cast<size_t>(std::max<int64_t>(0, new_cells));
+    const tona::backend::PagePool& books = pool.pages().books_const();
+    int need = 0;
+    for (size_t i = 0; i < k_cells.size(); ++i) {
+        need += kv_range_delta_pages(books, ranges, 2 * i, cells * k_cells[i], g);
+        if (i < v_cells.size()) need += kv_range_delta_pages(books, ranges, 2 * i + 1, cells * v_cells[i], g);
+    }
+    if (need == 0) return true;
+    return tona::backend::plan_take(need, books.free_pages(), pool.pages_now(), pool.least_now()).ok;
 }
 
 template <class SeqT>

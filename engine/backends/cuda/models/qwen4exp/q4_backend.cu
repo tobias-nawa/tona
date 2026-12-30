@@ -197,17 +197,18 @@ public:
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
         info_.pinned_bytes = w_->pinned_bytes() + run_->kv_cold_bytes();
-        info_.kv_bytes = static_cast<size_t>(seqs) *
-                         (3 * sl.recurrent + static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row() +
-                          sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim));
+        const size_t idx_pool_b = sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim);
+        info_.kv_bytes =
+            static_cast<size_t>(seqs) *
+            (3 * sl.recurrent + static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row() + idx_pool_b);
         info_.expert_slots = w_->slots_per_layer();
         info_.kv_format = sl.kv_row8 > 0 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op);
-        log_vram_audit(op, lim, sl, okey);
+        log_vram_audit(op, lim, sl, idx_pool_b, okey);
     }
 
     // The load line of the plan against the allocation, including deferred MTP KV growth (vram_audit.h)
-    void log_vram_audit(const OffloadPlan& op, const OffloadLimits& lim, const Q4SeqLayout& sl,
+    void log_vram_audit(const OffloadPlan& op, const OffloadLimits& lim, const Q4SeqLayout& sl, size_t idx_pool_b,
                         const OutsideKey& okey) const {
         size_t free_after = 0, total_after = 0;
         cudaMemGetInfo(&free_after, &total_after);
@@ -217,6 +218,13 @@ public:
         const int64_t mtp_full_cells = std::max<int64_t>(1, backend::counted_cells(lim.count(), max_ctx_));
         const size_t mtp_kv_now = run_->has_mtp() ? static_cast<size_t>(mtp_init_cap) * mtp_row : 0;
         const size_t mtp_kv_whole = run_->has_mtp() ? static_cast<size_t>(mtp_full_cells) * mtp_row : 0;
+        size_t trunk_now = w_->slot_pool() ? info_.kv_bytes : 0;  // VMM pool pages sit in w_->total_bytes()
+        for (int s = 0; !w_->slot_pool() && s < run_->seqs(); ++s) {
+            if (!run_->slot_active(s)) continue;
+            const auto& st = run_->at(s);
+            trunk_now +=
+                3 * sl.recurrent + static_cast<size_t>(std::min(st.kv_cap, st.kv_hot)) * sl.kv_row() + idx_pool_b;
+        }
         const VramAudit au{"qwen4exp",
                            dev_.free_vram,
                            free_after,
@@ -224,7 +232,7 @@ public:
                            run_->allocated_bytes(),
                            pf_ ? pf_->allocated_bytes() : 0,
                            info_.kv_bytes + mtp_kv_whole,
-                           info_.kv_bytes + mtp_kv_now};
+                           trunk_now + mtp_kv_now};
         std::fprintf(stderr, "%s\n", vram_audit_text(op, lim.reserve_vram, au).c_str());
         record_outside(okey, lim, au);
     }

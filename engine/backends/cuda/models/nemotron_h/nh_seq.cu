@@ -103,8 +103,7 @@ bool shrink_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t max_ctx) {
     const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
     if (s.kv_pages != nullptr) {
         if (s.kv_cap == init_cap) return false;
-        nh_kv_pages_shrink(s, l, init_cap);
-        return true;
+        return nh_kv_pages_shrink(s, l, init_cap);
     }
     const size_t cells = static_cast<size_t>(std::min(init_cap, s.kv_hot));
     const KvShrinkSpec spec{init_cap, cells * l.kv_k_cell[0], cells * l.kv_v_cell[0]};

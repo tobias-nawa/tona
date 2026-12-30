@@ -395,7 +395,8 @@ std::string set_automatic(Config& c, const AutoPlan& plan, const std::string& ke
 std::string step_value(const Config& c, const SettingSpec& spec, int direction) {
     const std::string now = get_value(c, spec.key);
     if (spec.kind == Kind::Number) {
-        const double v = std::clamp(to_double(now) + direction * spec.step, spec.min, spec.max);
+        const double cur = spec.key == "agents" && c.s.agents_auto ? static_cast<double>(c.s.seqs) : to_double(now);
+        const double v = std::clamp(cur + direction * spec.step, spec.min, spec.max);
         return number_text(v);
     }
     const auto it = std::find(spec.choices.begin(), spec.choices.end(), now);

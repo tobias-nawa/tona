@@ -12,6 +12,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
+#include "backends/cuda/vmm/pool_helpers.h"
 #include "base/env.h"
 #include "base/stall.h"
 
@@ -332,10 +333,26 @@ bool NhRunner::kv_fits(int s, int64_t positions) const {
     if (s < 0 || s >= seqs()) return true;
     const bool cold = !life_.active(s);  // a parked chat that comes back needs its rows at once, not the first step
     const NhSeqState& st = slots_[s];
-    const backend::KvGrowTerms t{
-        cold ? 0 : st.kv_cap, layout_.kv_hot,      max_ctx_, kv_step_init_env(), static_cast<int>(layout_.n_attn),
-        layout_.kv_k_cell[0], layout_.kv_v_cell[0]};
-    const size_t need = backend::kv_grow_vram_bytes(t, positions) + (cold ? 3 * layout_.recurrent : 0);
+    const size_t non_kv = cold ? 3 * layout_.recurrent : 0;
+    if (kv_pages_) {
+        SlotPool* pool = w_.slot_pool_mut();
+        if (!pool) return false;
+        const int64_t new_cells =
+            paged_kv_target_cells(cold ? 0 : st.kv_cap, layout_.kv_hot, max_ctx_, kv_step_init_env(), positions);
+        if (!kv_pages_delta_fits(*pool, cold ? nullptr : st.kv_ranges, layout_.kv_k_cell, layout_.kv_v_cell, new_cells))
+            return false;
+        return backend::kv_bytes_fit(non_kv, [] { return device_free_vram(); });
+    }
+    const size_t k_cell = layout_.n_attn > 0 ? layout_.kv_k_cell[0] : 0;
+    const size_t v_cell = layout_.n_attn > 0 ? layout_.kv_v_cell[0] : 0;
+    const backend::KvGrowTerms t{cold ? 0 : st.kv_cap,
+                                 layout_.kv_hot,
+                                 max_ctx_,
+                                 kv_step_init_env(),
+                                 static_cast<int>(layout_.n_attn),
+                                 k_cell,
+                                 v_cell};
+    const size_t need = backend::kv_grow_vram_bytes(t, positions) + non_kv;
     return backend::kv_bytes_fit(need, [] { return device_free_vram(); });
 }
 
@@ -369,7 +386,7 @@ size_t NhRunner::alloc_slot_storage(int s) {
 }
 
 void NhRunner::free_slot_storage(int s) {
-    stream_.sync();  // kernels and copies that still read the buffers
+    (void)cudaStreamSynchronize(stream_.get());  // non-throwing: safe when called from catch (...)
     invalidate_slot_graphs(s);
     release_nh_seq_kv(slots_[s]);
     slots_[s] = NhSeqState{};

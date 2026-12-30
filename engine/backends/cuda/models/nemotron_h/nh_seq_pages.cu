@@ -47,11 +47,12 @@ bool nh_kv_pages_grow(NhSeqState& s, const NhSeqLayout& l, int64_t new_cap) {
     return true;
 }
 
-void nh_kv_pages_shrink(NhSeqState& s, const NhSeqLayout& l, int64_t cap) {
+bool nh_kv_pages_shrink(NhSeqState& s, const NhSeqLayout& l, int64_t cap) {
     KvWantedRanges w = kv_pages_wanted(s, l.n_attn, nh_k_cell(l), nh_v_cell(l), cap);
-    s.kv_pages->shrink(w.ranges, w.bytes);
+    if (!s.kv_pages->shrink(w.ranges, w.bytes)) return false;
     kv_pages_bind(s, l.n_attn, nh_k_cell(l), nh_v_cell(l), cap);
     s.kv_cap = cap;
+    return true;
 }
 
 void release_nh_seq_kv(NhSeqState& s) { kv_pages_release_seq(s); }

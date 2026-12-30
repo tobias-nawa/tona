@@ -98,7 +98,8 @@ public:
             const size_t rows = p.section_bytes / p.row_bytes;
             for (size_t s = 0; s < p.bytes / p.section_bytes; ++s) {
                 for (const RowSpan& sp : live) {
-                    const size_t from = std::min(sp.row0, rows), to = std::min(sp.row0 + sp.rows, rows);
+                    const size_t from = std::min(sp.row0, rows);
+                    const size_t to = sp.rows >= rows - from ? rows : from + sp.rows;
                     if (to > from)
                         r.push_back({p.offset + s * p.section_bytes + from * p.row_bytes, (to - from) * p.row_bytes});
                 }

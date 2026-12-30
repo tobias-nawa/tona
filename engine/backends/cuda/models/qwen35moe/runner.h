@@ -71,7 +71,7 @@ public:
     // when the memory for the next step is not there
     bool kv_reserve(int64_t positions);
     bool kv_fits(int s, int64_t positions) const;  // read-only form of kv_reserve for the slot s
-    size_t slot_kv_bytes(int s) const { return seq_kv_vram_bytes(slots_[s], layout_); }
+    size_t slot_kv_bytes(int s) const { return kv_pages_ ? 0 : seq_kv_vram_bytes(slots_[s], layout_); }
     // Pinned host memory of the cold cells of all sequences
     size_t kv_cold_bytes() const {
         size_t n = 0;

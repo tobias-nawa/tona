@@ -40,8 +40,9 @@ public:
     // Map pages so that each range covers its wanted bytes (rounded up to the granule); one batch for all of them.
     // False, nothing changed, when the free pages and the slots above their least cannot give them.
     bool ensure(std::vector<KvRange*>& ranges, const std::vector<size_t>& bytes);
-    // Unmap what lies beyond the wanted bytes of each range; the pages go to the free list, then back to the layers
-    void shrink(std::vector<KvRange*>& ranges, const std::vector<size_t>& bytes);
+    // Unmap what lies beyond the wanted bytes of each range; the pages go to the free list, then back to the layers.
+    // False when the pool is faulted or the driver batch failed.
+    bool shrink(std::vector<KvRange*>& ranges, const std::vector<size_t>& bytes);
     // Free pages go back to the layers that lost pages, the first layer first
     void regrow();
 

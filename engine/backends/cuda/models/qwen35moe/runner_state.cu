@@ -12,6 +12,7 @@
 #include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/q35_shape_check.h"
+#include "backends/cuda/vmm/pool_helpers.h"
 #include "base/env.h"
 
 namespace tona::cuda {
@@ -179,11 +180,21 @@ bool Runner::kv_fits(int s, int64_t positions) const {
     if (s < 0 || s >= seqs()) return true;
     const bool cold = !life_.active(s);  // a parked chat that comes back needs its rows at once, not the first step
     const SeqState& st = slots_[s];
+    const size_t non_kv = (cold ? 3 * layout_.recurrent : 0) + (mtp_ ? mtp_->kv_fits_bytes(s, positions) : 0);
+    if (kv_pages_) {
+        SlotPool* pool = w_.slot_pool_mut();
+        if (!pool) return false;
+        const int64_t new_cells =
+            paged_kv_target_cells(cold ? 0 : st.kv_cap, layout_.kv_hot, max_ctx_, kv_step_init_env(), positions);
+        const std::vector<size_t> k_cells(layout_.n_attn, layout_.kv_k_one());
+        const std::vector<size_t> v_cells(layout_.n_attn, layout_.kv_v_one());
+        if (!kv_pages_delta_fits(*pool, cold ? nullptr : st.kv_ranges, k_cells, v_cells, new_cells)) return false;
+        return backend::kv_bytes_fit(non_kv, [] { return device_free_vram(); });
+    }
     const backend::KvGrowTerms t{
         cold ? 0 : st.kv_cap, layout_.kv_hot,    max_ctx_, kv_step_init_env(), static_cast<int>(layout_.n_attn),
         layout_.kv_k_one(),   layout_.kv_v_one()};
-    size_t need = backend::kv_grow_vram_bytes(t, positions) + (cold ? 3 * layout_.recurrent : 0);
-    if (mtp_) need += mtp_->kv_fits_bytes(s, positions);
+    const size_t need = backend::kv_grow_vram_bytes(t, positions) + non_kv;
     return backend::kv_bytes_fit(need, [] { return device_free_vram(); });
 }
 
@@ -343,7 +354,7 @@ size_t Runner::alloc_slot_storage(int s) {
 }
 
 void Runner::free_slot_storage(int s) {
-    stream_.sync();  // kernels and copies that still read the buffers
+    (void)cudaStreamSynchronize(stream_.get());  // non-throwing: safe when called from catch (...)
     invalidate_slot_graphs(s);
     for (int m = 0; m < backend::BMAX - 1 && !graphs_replay_.empty(); ++m)
         graphs_replay_[static_cast<size_t>(s) * (backend::BMAX - 1) + m].reset();

@@ -196,16 +196,25 @@ public:
                                         static_cast<size_t>(rsnap.observed_other_bytes), rsnap.adaptive);
         sync_kv_pool();
         info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent) + kv_pool_.vram_kv_bytes();
+        log_vram_audit(op, lim, sl, seqs, okey);
+    }
+
+    // The load line of the plan against the allocation (vram_audit.h)
+    void log_vram_audit(const OffloadPlan& op, const OffloadLimits& lim, const SeqLayout& sl, int seqs,
+                        const OutsideKey& okey) const {
         size_t free_after = 0, total_after = 0;
         cudaMemGetInfo(&free_after, &total_after);
+        const size_t cache_whole =
+            static_cast<size_t>(seqs) * static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row();
+        const size_t cache_now = w_->slot_pool() ? cache_whole : kv_pool_.vram_kv_bytes();
         const VramAudit au{"qwen35moe",
                            dev_.free_vram,
                            free_after,
                            w_->total_bytes(),
                            run_->allocated_bytes(),
                            pf_ ? pf_->allocated_bytes() : 0,
-                           static_cast<size_t>(seqs) * static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row(),
-                           kv_pool_.vram_kv_bytes()};
+                           cache_whole,
+                           cache_now};
         std::fprintf(stderr, "%s\n", vram_audit_text(op, lim.reserve_vram, au).c_str());
         record_outside(okey, lim, au);
     }

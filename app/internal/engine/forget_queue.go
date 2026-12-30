@@ -32,9 +32,10 @@ type forgetFile struct {
 // it: the user deleted the chat in the app, the engine was off or answered with an error. Stored in the app's data
 // folder, mode 0600; it holds chat ids only, no text.
 type ForgetQueue struct {
-	path string
-	mu   sync.Mutex
-	gen  uint64
+	path    string
+	mu      sync.Mutex
+	gen     uint64
+	sessGen map[string]uint64
 }
 
 // NewForgetQueue opens the queue file at path; a missing file is an empty queue.
@@ -84,6 +85,13 @@ func (q *ForgetQueue) write(f forgetFile) error {
 	return os.Rename(tmp, q.path)
 }
 
+func (q *ForgetQueue) bumpSession(session string) {
+	if q.sessGen == nil {
+		q.sessGen = make(map[string]uint64)
+	}
+	q.sessGen[session]++
+}
+
 // Add keeps the wish for one chat (the session name, see ChatSessionName), once.
 func (q *ForgetQueue) Add(session string) error {
 	q.mu.Lock()
@@ -94,11 +102,16 @@ func (q *ForgetQueue) Add(session string) error {
 	}
 	for _, s := range f.Sessions {
 		if s == session {
+			q.bumpSession(session)
 			return nil
 		}
 	}
 	f.Sessions = append(f.Sessions, session)
-	return q.write(f)
+	if err := q.write(f); err != nil {
+		return err
+	}
+	q.bumpSession(session)
+	return nil
 }
 
 // AddAll keeps the wish to delete every stored chat; it covers the single wishes.
@@ -131,6 +144,10 @@ func (q *ForgetQueue) Flush(ctx context.Context, c *Client) (ForgetResult, error
 	q.mu.Lock()
 	f, err := q.read()
 	gen := q.gen
+	snap := make(map[string]uint64, len(f.Sessions))
+	for _, s := range f.Sessions {
+		snap[s] = q.sessGen[s]
+	}
 	q.mu.Unlock()
 	if err != nil {
 		return sum, err
@@ -164,8 +181,14 @@ func (q *ForgetQueue) Flush(ctx context.Context, c *Client) (ForgetResult, error
 			q.mu.Unlock()
 			return sum, rerr
 		}
-		cur.Sessions = without(cur.Sessions, s)
-		werr := q.write(cur)
+		var werr error
+		if q.sessGen[s] == snap[s] {
+			cur.Sessions = without(cur.Sessions, s)
+			werr = q.write(cur)
+			if werr == nil {
+				delete(q.sessGen, s)
+			}
+		}
 		q.mu.Unlock()
 		if werr != nil {
 			return sum, werr

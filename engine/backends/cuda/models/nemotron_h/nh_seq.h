@@ -77,7 +77,7 @@ NhSeqState make_nh_seq(const NemotronHparams& h, const NhSeqLayout& layout, int6
                        KvPages* pages = nullptr, size_t slot = 0);
 bool nh_kv_pages_make(NhSeqState& s, const NhSeqLayout& l, int64_t max_ctx, KvPages* pages, size_t slot);
 bool nh_kv_pages_grow(NhSeqState& s, const NhSeqLayout& l, int64_t new_cap);
-void nh_kv_pages_shrink(NhSeqState& s, const NhSeqLayout& l, int64_t cap);
+bool nh_kv_pages_shrink(NhSeqState& s, const NhSeqLayout& l, int64_t cap);
 void release_nh_seq_kv(NhSeqState& s);
 void copy_nh_recurrent(const NhRecurrentViews& src, NhRecurrentViews& dst, cudaStream_t st);
 void clear_nh_seq(NhSeqState& s, cudaStream_t st);

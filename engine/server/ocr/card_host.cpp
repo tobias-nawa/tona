@@ -39,6 +39,14 @@ public:
     }
 
     bool run(const std::function<void(mineru::CardCtx&)>& fn) override {
+        ModelLifecycle::Lease lease;
+        if (slot_ && slot_->lifecycle) {
+            lease = slot_->lifecycle->try_lease();
+            if (!lease) {
+                std::lock_guard lk(slot_->card_mu);
+                return !engine() && alone_->run(fn);
+            }
+        }
         if (!engine()) {
             // No engine: a load, or none yet. The reader builds in its own memory while no model loads; a load that
             // starts takes it back first (ModelSlot::release_card holds this mutex), so the two never fight
@@ -65,6 +73,11 @@ public:
     bool wait_free(std::chrono::milliseconds max) override {
         const auto end = std::chrono::steady_clock::now() + max;
         if (probe_ && !wait_load_end(probe_, max, stop_)) return false;
+        ModelLifecycle::Lease lease;
+        if (slot_ && slot_->lifecycle) {
+            lease = slot_->lifecycle->try_lease();
+            if (!lease) return probe_ ? !probe_().loading : true;
+        }
         Engine* e = engine();
         if (!e) return probe_ ? !probe_().loading : true;
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now());

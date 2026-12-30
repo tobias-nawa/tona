@@ -15,7 +15,7 @@ bool q4_slot_pool_possible(const Qwen4ExpModel& m, uint32_t layers, size_t& gran
     if (granule == 0) return false;
     rec = slot_record_gud(m.moe_weights(0));
     for (uint32_t l = 1; l < layers; ++l)
-        if (slot_record_gud(m.moe_weights(l)).stride != rec.stride) return false;
+        if (!same_slot_record(slot_record_gud(m.moe_weights(l)), rec)) return false;
     return true;
 }
 
@@ -25,7 +25,7 @@ bool Q4Weights::start_slot_pool(const Qwen4ExpModel& m, const OffloadPlan& plan,
     tona::backend::SlotRecord rec;
     if (resident_ || plan.slots_per_layer <= 0 || !q4_slot_pool_possible(m, layers, granule, rec)) return false;
     int device = 0;
-    cudaGetDevice(&device);
+    if (cudaGetDevice(&device) != cudaSuccess) return false;
     const std::vector<size_t> k_cells =
         kv_layout ? std::vector<size_t>(kv_layout->n_qsa, kv_layout->kv_k_one()) : std::vector<size_t>{};
     const std::vector<size_t> v_cells =
@@ -36,11 +36,10 @@ bool Q4Weights::start_slot_pool(const Qwen4ExpModel& m, const OffloadPlan& plan,
         static_cast<size_t>(layers) * static_cast<size_t>(plan.slots_per_layer) * m.plan().expert_bytes + kv.kv_bytes;
     const int slot_pages = pool_slot_pages(planned_bytes, granule, kv, "CUDA qwen4exp");
     if (slot_pages <= 0) {
-        if (kv_layout != nullptr)
-            std::fprintf(stderr,
-                         "CUDA qwen4exp: VMM slot pool failed to start for %u layers (no slot pages); falling back to "
-                         "fixed arenas\n",
-                         layers);
+        std::fprintf(stderr,
+                     "CUDA qwen4exp: VMM slot pool failed to start for %u layers (no slot pages); falling back to "
+                     "fixed arenas\n",
+                     layers);
         return false;
     }
     SlotPoolShape shape;
@@ -52,11 +51,10 @@ bool Q4Weights::start_slot_pool(const Qwen4ExpModel& m, const OffloadPlan& plan,
     shape.min_slots = static_cast<int>(m.hp().n_expert_used);
     auto pool = std::make_unique<SlotPool>();
     if (!pool->init(device, shape)) {
-        if (kv_layout != nullptr)
-            std::fprintf(stderr,
-                         "CUDA qwen4exp: VMM slot pool init failed for %u layers (%d pages, granule %zu); falling back "
-                         "to fixed arenas\n",
-                         layers, slot_pages, granule);
+        std::fprintf(stderr,
+                     "CUDA qwen4exp: VMM slot pool init failed for %u layers (%d pages, granule %zu); falling back "
+                     "to fixed arenas\n",
+                     layers, slot_pages, granule);
         return false;
     }
     slot_pool_ = std::move(pool);

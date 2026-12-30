@@ -7,14 +7,12 @@
 #include <vector>
 
 #include "backends/cuda/kv_realloc.h"
+#include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
 #include "backends/cuda/vmm/pool_helpers.h"
 
 namespace tona::cuda {
 namespace {
-
-// Match nh_align256 in nh_plan.h, nh_backend.cu, nh_cache.h, and nh_weights.cu so pool strides equal planned sizes
-constexpr size_t kNhRecordAlign = 256;
 
 size_t pages_for(size_t bytes, size_t granule) { return (bytes + granule - 1) / granule; }
 
@@ -75,7 +73,7 @@ bool NhWeights::start_slot_pool(const NemotronHMoeModel& m, uint32_t pool_moe_la
     const size_t granule = slot_pool_granule();
     if (resident_or_empty(pool_moe_layers) || granule == 0 || kv_layout == nullptr) return false;
     int device = 0;
-    cudaGetDevice(&device);
+    if (cudaGetDevice(&device) != cudaSuccess) return false;
     const PoolKvBudget kv = pool_kv_budget_layers(kv_layout->kv_k_cell, kv_layout->kv_v_cell, plan_.base.max_ctx,
                                                   plan_.base.kv_hot, kv_step_init_env(), granule);
     std::vector<LayerSlotSpec> base;

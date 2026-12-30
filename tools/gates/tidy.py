@@ -3,32 +3,16 @@
 """Lint gate: clang-tidy (.clang-tidy) on the C++/HIP/Objective-C++ files changed against a base.
 
 Usage: tidy.py [--all] [--base REF] [--engine-db DIR] [--installer-db DIR] [-j N] [--shard K/N] [FILE...]
-Without FILE: the files changed against the merge base with REF (default origin/main, else main), including
-uncommitted and untracked ones. Findings in files that were not changed (headers a changed file includes) do not count.
-A changed header is linted through the sources that include it (it needs their context, e.g. the HIP macros), and
-findings in those sources count: a header change can make a finding there, such as a copy of a value that is now
-returned by reference.
+Without FILE: files changed against the merge base with REF (default origin/main, else main), including uncommitted and
+untracked ones. Changed headers are linted through the sources that include them, and findings in those sources count.
 
-Needs a clang-tidy and a compile database. Linux: the ROCm toolchain's (it parses HIP). macOS: the wheel of
-tools/gates/requirements-tidy-macos.txt in work/venv-tidy (`just lint` sets it up), with the SDK from xcrun. The
-database comes from configuring only, no build: `source toolchain/env.sh && cmake -S engine -B work/build/engine -G
-Ninja` (macOS: without env.sh, with -DTONA_BACKEND_METAL=ON). A missing toolchain or database is an error, never a
-silent pass.
+Needs clang-tidy and a compile database (Linux: ROCm toolchain; macOS: work/venv-tidy). Configure only, no build:
+`source toolchain/env.sh && cmake -S engine -B work/build/engine -G Ninja` (macOS: -DTONA_BACKEND_METAL=ON).
+A missing toolchain or database is an error, never a silent pass.
 
---shard K/N: after the plan (changed files plus the sources that include changed headers) this run takes every N-th
-entry of the sorted sources, and the same for the headers linted alone. The N parts together are the whole plan, no
-source twice, so CI runs the parts as a matrix. A part without a source says so and is ok. -j defaults to 2, and on CI
-(CI=true) to the cap: one job per core and per GiB of available memory (tidy_shard.py).
-
-The compile database is read once and written again under <build dir>/tidy-db with one entry per distinct command of
-a file (the engine lists a server source once per test program, and clang-tidy checks a file once per entry); only
-clang-tidy's -p reads it (tidy_db.py).
-
---system (CI without ROCm): the clang-tidy and run-clang-tidy of the PATH, and only the translation units of the given
-compile database, which then holds the host-only sources (the engine configured without the toolchain, the installer).
-Sources and headers that only the GPU build compiles are not linted there; `just lint` lints them with the toolchain.
-The system clang-tidy has another major version than the toolchain's, so a finding that only one of them reports is
-looked at in `just lint`, which decides.
+--shard K/N takes every N-th planned source and orphan header for CI matrices. -j defaults to 2 (CI: core/GiB cap).
+The compile database is deduplicated under <build dir>/tidy-db (tidy_db.py).
+--system runs PATH clang-tidy on host-only sources in the database; `just lint` checks GPU-only files with ROCm.
 """
 
 import argparse
@@ -324,7 +308,21 @@ def tree_of(name: str) -> str:
     return next(p for p in DATABASES if name.startswith(p))
 
 
-def plan_sources(files: list[str], known: set[str]) -> tuple[list[str], list[str]]:
+def _header_includers(
+    root: Path, header: str, known: set[str], users_by_tree: dict[str, dict[str, set[str]]]
+) -> tuple[set[str], bool]:
+    tree = tree_of(header)
+    governed_by = config_dir(root, header)
+    all_includers = {s for s in including_sources(header, tree, users_by_tree[tree]) if str(root / s) in known}
+    includers = {s for s in all_includers if config_dir(root, s) == governed_by}
+    if not includers and shared_gpu_header(header):
+        return all_includers, bool(all_includers)
+    return includers, False
+
+
+def plan_sources(
+    files: list[str], known: set[str], fallback_headers: set[str] | None = None
+) -> tuple[list[str], list[str]]:
     """Sources to run clang-tidy on, and headers no source in the database includes (linted on their own).
 
     A header is linted through the sources that include it: on its own it lacks the context (HIP macros and
@@ -337,12 +335,9 @@ def plan_sources(files: list[str], known: set[str]) -> tuple[list[str], list[str
     headers = [f for f in files if is_header(f)]
     users_by_tree = {tree: reverse_includes(tree) for tree in {tree_of(h) for h in headers}}
     for h in headers:
-        tree = tree_of(h)
-        governed_by = config_dir(root, h)
-        all_includers = {s for s in including_sources(h, tree, users_by_tree[tree]) if str(root / s) in known}
-        includers = {s for s in all_includers if config_dir(root, s) == governed_by}
-        if not includers and shared_gpu_header(h):
-            includers = all_includers
+        includers, fell_back = _header_includers(root, h, known, users_by_tree)
+        if fell_back and fallback_headers is not None:
+            fallback_headers.add(h)
         sources |= includers
         if not includers:
             orphans.append(h)
@@ -403,7 +398,8 @@ def run_group(
 ) -> tuple[str, list[str]]:
     """clang-tidy output of the group, and the sources it ran on (the includers of changed headers among them)."""
     files = group_files(db, files, system)
-    sources, orphans = plan_sources(files, database_files(db))
+    fallback_headers: set[str] = set()
+    sources, orphans = plan_sources(files, database_files(db), fallback_headers)
     if system:
         orphans = []  # a header no host source includes belongs to the GPU build
     else:
@@ -417,8 +413,9 @@ def run_group(
         by_config.setdefault(config_dir(root, src), []).append(src)
     parts = []
     for cfg, group in by_config.items():
-        # Header findings only for headers under the same configuration as the sources of this run
-        own = [f for f in files if config_dir(root, f) == cfg or (cfg != root and shared_gpu_header(f))]
+        # Header findings only for headers under the same configuration as the sources of this run,
+        # plus shared GPU headers that fell back to includers under another configuration.
+        own = [f for f in files if config_dir(root, f) == cfg or (cfg != root and f in fallback_headers)]
         parts.append(check_tidy_result(*tidy_sources(tc, db, group, file_filter(own), jobs)))
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         results = list(pool.map(lambda h: tidy_header(tc, db, h, file_filter([h])), orphans))

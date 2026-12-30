@@ -5,14 +5,15 @@
 #include <stdexcept>
 
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
+#include "backends/cuda/vmm/pool_helpers.h"
 
 namespace tona::cuda {
 
-// Three recurrent states, the KV of the hot cells at their current step and the indexer pool of one conversation
+// Three recurrent states, the indexer pool, and (when KV is not on SlotPool pages) the hot-cell KV of one slot
 size_t Q4Runner::slot_bytes(int s) const {
-    return 3 * layout_.recurrent +
-           static_cast<size_t>(std::min(slots_[s].kv_cap, slots_[s].kv_hot)) * layout_.kv_row() +
-           layout_.idx_pool_bytes(max_ctx_, h_.idx_block, h_.idx_dim);
+    const size_t kv =
+        kv_pages_ ? 0 : static_cast<size_t>(std::min(slots_[s].kv_cap, slots_[s].kv_hot)) * layout_.kv_row();
+    return 3 * layout_.recurrent + kv + layout_.idx_pool_bytes(max_ctx_, h_.idx_block, h_.idx_dim);
 }
 
 void Q4Runner::invalidate_slot_graphs(int s) {
@@ -51,12 +52,23 @@ bool Q4Runner::kv_fits(int s, int64_t positions) const {
     if (s < 0 || s >= seqs()) return true;
     const bool cold = !life_.active(s);  // a parked chat that comes back needs its rows at once, not the first step
     const Q4SeqState& st = slots_[s];
+    const size_t non_kv =
+        (cold ? 3 * layout_.recurrent + layout_.idx_pool_bytes(max_ctx_, h_.idx_block, h_.idx_dim) : 0) +
+        (mtp_ ? mtp_->kv_fits_bytes(s, positions) : 0);
+    if (kv_pages_) {
+        SlotPool* pool = w_.slot_pool_mut();
+        if (!pool) return false;
+        const int64_t new_cells =
+            paged_kv_target_cells(cold ? 0 : st.kv_cap, layout_.kv_hot, max_ctx_, kv_step_init_env(), positions);
+        const std::vector<size_t> k_cells(layout_.n_qsa, layout_.kv_k_one());
+        const std::vector<size_t> v_cells(layout_.n_qsa, layout_.kv_v_one());
+        if (!kv_pages_delta_fits(*pool, cold ? nullptr : st.kv_ranges, k_cells, v_cells, new_cells)) return false;
+        return backend::kv_bytes_fit(non_kv, [] { return device_free_vram(); });
+    }
     const backend::KvGrowTerms t{
         cold ? 0 : st.kv_cap, layout_.kv_hot,    max_ctx_, kv_step_init_env(), static_cast<int>(layout_.n_qsa),
         layout_.kv_k_one(),   layout_.kv_v_one()};
-    size_t need = backend::kv_grow_vram_bytes(t, positions) +
-                  (cold ? 3 * layout_.recurrent + layout_.idx_pool_bytes(max_ctx_, h_.idx_block, h_.idx_dim) : 0);
-    if (mtp_) need += mtp_->kv_fits_bytes(s, positions);
+    const size_t need = backend::kv_grow_vram_bytes(t, positions) + non_kv;
     return backend::kv_bytes_fit(need, [] { return device_free_vram(); });
 }
 
@@ -90,7 +102,7 @@ size_t Q4Runner::alloc_slot_storage(int s) {
 }
 
 void Q4Runner::free_slot_storage(int s) {
-    stream_.sync();  // kernels and copies that still read the buffers
+    (void)cudaStreamSynchronize(stream_.get());  // non-throwing: safe when called from catch (...)
     invalidate_slot_graphs(s);
     if (mtp_) mtp_->free_slot(s);
     release_q4_seq_kv(slots_[s]);

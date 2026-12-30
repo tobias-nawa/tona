@@ -470,6 +470,21 @@ def test_shared_gpu_header_routes_to_hip_includer(repo):
     write(repo, "engine/backends/hip/vision/encoder_hip.hip", '#include "media/image/gpu/tower_kernels.h"\n')
     commit_all(repo)
     known = {str(repo / "engine/backends/hip/vision/encoder_hip.hip")}
-    sources, orphans = tidy.plan_sources(["engine/media/image/gpu/tower_kernels.h"], known)
+    fallbacks: set[str] = set()
+    sources, orphans = tidy.plan_sources(["engine/media/image/gpu/tower_kernels.h"], known, fallbacks)
     assert sources == ["engine/backends/hip/vision/encoder_hip.hip"]
     assert orphans == []
+    assert fallbacks == {"engine/media/image/gpu/tower_kernels.h"}
+
+
+def test_shared_gpu_header_with_own_config_includer_is_not_fallback(repo):
+    write(repo, ".clang-tidy")
+    write(repo, "engine/backends/hip/.clang-tidy")
+    write(repo, "engine/media/image/gpu/tower_kernels.h", "#pragma once\n")
+    write(repo, "engine/host.cpp", '#include "media/image/gpu/tower_kernels.h"\n')
+    write(repo, "engine/backends/hip/vision/encoder_hip.hip", '#include "media/image/gpu/tower_kernels.h"\n')
+    commit_all(repo)
+    known = {str(repo / "engine/host.cpp"), str(repo / "engine/backends/hip/vision/encoder_hip.hip")}
+    fallbacks: set[str] = set()
+    sources, orphans = tidy.plan_sources(["engine/media/image/gpu/tower_kernels.h"], known, fallbacks)
+    assert sources == ["engine/host.cpp"] and orphans == [] and fallbacks == set()

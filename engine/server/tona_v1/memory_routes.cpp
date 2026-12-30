@@ -7,6 +7,7 @@
 #include "base/project_key.h"
 #include "context/memory/memory_filters.h"
 #include "server/context/context_hook.h"
+#include "server/request_guard.h"
 #include "server/schema/json_schema.h"
 
 namespace tona::server {
@@ -257,6 +258,8 @@ void post_adopt(ServerContext& ctx, const httplib::Request& req, httplib::Respon
     json body;
     if (!open_call(ctx, req, res, c) || !read_body(req, res, body)) return;
     if (!body.contains("from") || !body["from"].is_string()) return fail(res, 400, "bad_request");
+    const bool loopback = req.remote_addr.empty() ? is_loopback_bind(ctx.opt.host) : is_loopback_bind(req.remote_addr);
+    if (!loopback) return fail(res, 403, "forbidden");
     // The only thing the server does with a stored path: ask whether the folder is still there
     const auto exists = [](const std::string& path) {
         std::error_code ec;
@@ -264,6 +267,35 @@ void post_adopt(ServerContext& ctx, const httplib::Request& req, httplib::Respon
     };
     const std::string key = req.matches[1];
     answer_project(c, key, c.memory->store().adopt(c.tenant, key, body["from"].get<std::string>(), exists));
+}
+
+bool read_bounded_json_body(const httplib::ContentReader& reader, size_t limit, std::string& body, bool& too_large) {
+    return reader([&](const char* data, size_t len) {
+        if (len > limit || body.size() > limit - len) {
+            too_large = true;
+            return false;
+        }
+        body.append(data, len);
+        return true;
+    });
+}
+
+auto bind_json_body(ServerContext& ctx, void (*fn)(ServerContext&, const httplib::Request&, httplib::Response&)) {
+    return [&ctx, fn](const httplib::Request& req, httplib::Response& res, const httplib::ContentReader& reader) {
+        if (req.is_multipart_form_data()) return fail(res, 400, "bad_request");
+        std::string body;
+        bool too_large = false;
+        const bool ok = read_bounded_json_body(reader, ctx.opt.max_json_body_bytes, body, too_large);
+        if (too_large || res.status == 413) return send_payload_too_large(res, false);
+        if (!ok) {
+            if (res.status < 400) res.status = 400;
+            return;
+        }
+        if (!schema::check_json_depth(body)) return fail(res, 400, "bad_request");
+        httplib::Request copy = req;
+        copy.body = std::move(body);
+        fn(ctx, copy, res);
+    };
 }
 
 }  // namespace
@@ -275,12 +307,12 @@ void register_memory_routes(ServerContext& ctx) {
         return [&ctx, fn](const httplib::Request& req, httplib::Response& res) { fn(ctx, req, res); };
     };
     ctx.svr.Get(base + "projects", bind(list_projects));
-    ctx.svr.Put(base + "default", bind(put_default));
+    ctx.svr.Put(base + "default", bind_json_body(ctx, put_default));
     ctx.svr.Get(key, bind(get_project));
-    ctx.svr.Put(key, bind(put_project));
+    ctx.svr.Put(key, bind_json_body(ctx, put_project));
     ctx.svr.Delete(key, bind(delete_project));
     register_json_post(ctx, key + "/entries", false, bind(post_entry));
-    ctx.svr.Patch(key + "/entries/(M[0-9]+)", bind(patch_entry));
+    ctx.svr.Patch(key + "/entries/(M[0-9]+)", bind_json_body(ctx, patch_entry));
     ctx.svr.Delete(key + "/entries/(M[0-9]+)", bind(delete_entry));
     register_json_post(ctx, key + "/preview", false, bind(post_preview));
     register_json_post(ctx, key + "/adopt", false, bind(post_adopt));

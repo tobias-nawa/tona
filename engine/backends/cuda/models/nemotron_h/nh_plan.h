@@ -124,7 +124,10 @@ inline void nh_check_shapes(const NemotronHparams& h, const NhOffloadPlan& plan,
     nh_check_moe_shapes(h, plan);
 }
 
-inline size_t nh_align256(size_t v) { return (v + 255) & ~size_t{255}; }
+// 256-byte cache-line and GPU coalesced expert record alignment (shared by nh_weights_pool.cu, nh_cache.h,
+// nh_backend.cu).
+inline constexpr size_t kNhRecordAlign = 256;
+inline size_t nh_align256(size_t v) { return (v + kNhRecordAlign - 1) & ~(kNhRecordAlign - 1); }
 
 // Worst-case FP16 element count for Nemotron-H MoE prefill w_f16 dequantization scratch.
 // Covers Mamba-2 in/out, GQA Q/K/V/O, router, latent projections, shared/routed experts, and 4096-row LM head NLL.
@@ -311,7 +314,9 @@ inline void nh_take_cold_stage(const NhSeqLayout& sl, const OffloadLimits& lim, 
 
 inline constexpr size_t kNhStepParamsBytes = size_t{11} * sizeof(int32_t);  // kernels/ops.h StepParams
 inline constexpr size_t kNhQ8MetaBytes = 8;                                 // kernels/dequant_q8.h Q8Meta
+inline constexpr size_t kNhQ8Group = 32;                                    // kernels/dequant_q8.h Q8_0 block size
 inline constexpr size_t kNhAttnSplitsDefault = 128;                         // kernels/attn.h kAttnSplitsDefault
+inline constexpr size_t kNhAttnSplitsMax = 256;                             // kernels/attn.h kAttnSplitsMax
 inline constexpr size_t kNhLookaheadK = 24;                                 // lookahead.h Lookahead::kK
 // Sub-allocation slack for small runner cudaMallocs; CUDA graph memory is driver-opaque (kVramReserveBytes).
 inline constexpr size_t kNhRunnerAlignCushion = size_t{8} << 20;
@@ -325,15 +330,19 @@ inline size_t nh_pend_bytes(const NemotronHparams& h, const NhSeqLayout& sl, siz
 
 inline size_t nh_runner_q8_bytes(size_t xq_cap, size_t lat, size_t shexp_ff) {
     constexpr size_t B = static_cast<size_t>(backend::BMAX);
-    const size_t q = std::max<size_t>(32, xq_cap);
+    const size_t q = std::max<size_t>(kNhQ8Group, xq_cap);
     const size_t l = B * lat;
     const size_t s = B * shexp_ff;
-    return (q + size_t{2} * l + s) + ((q / 32) + size_t{2} * (B * (lat / 32)) + B * (shexp_ff / 32)) * kNhQ8MetaBytes;
+    return (q + size_t{2} * l + s) +
+           ((q / kNhQ8Group) + size_t{2} * (B * (lat / kNhQ8Group)) + B * (shexp_ff / kNhQ8Group)) * kNhQ8MetaBytes;
 }
 
+// Default attn_splits to kNhAttnSplitsMax (256) so >128-SM GPUs (e.g. RTX 5090, H100) do not underestimate part_o/ml.
 inline size_t estimate_nh_runner_scratch_bytes(const NemotronHparams& h, const NhSeqLayout& sl,
-                                               const NhOffloadPlan& out, uint32_t max_nkv, size_t n_seq) {
+                                               const NhOffloadPlan& out, uint32_t max_nkv, size_t n_seq,
+                                               size_t attn_splits = kNhAttnSplitsMax) {
     constexpr size_t B = static_cast<size_t>(backend::BMAX);
+    const size_t splits = std::clamp<size_t>(attn_splits, 1, kNhAttnSplitsMax);
     const size_t d = static_cast<size_t>(h.d);
     const size_t lat = h.latent ? static_cast<size_t>(h.latent) : d;
     const Mamba2Dims m = h.mamba2();
@@ -351,8 +360,8 @@ inline size_t estimate_nh_runner_scratch_bytes(const NemotronHparams& h, const N
     const size_t f32 =
         B *
         (size_t{5} * d + static_cast<size_t>(m.in_proj_dim()) + static_cast<size_t>(m.conv_dim()) + inner +
-         size_t{2} * aq + size_t{2} * akv + nh * kNhAttnSplitsDefault * (hd + size_t{2}) + n_exp +
-         (size_t{2} + nu) * lat + size_t{2} * nu * eff + size_t{2} * sff + nu + static_cast<size_t>(h.vocab)) *
+         size_t{2} * aq + size_t{2} * akv + nh * splits * (hd + size_t{2}) + n_exp + (size_t{2} + nu) * lat +
+         size_t{2} * nu * eff + size_t{2} * sff + nu + static_cast<size_t>(h.vocab)) *
         sizeof(float);
     const size_t int_bufs =
         B * nu * sizeof(int) + sizeof(int) + std::max<size_t>(128, static_cast<size_t>(h.n_layer)) * sizeof(unsigned);
@@ -385,16 +394,17 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     p.prefill_chunk = choose_nh_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     p.prefill_pool_bytes = estimate_nh_prefill_pool_bytes(h, p.prefill_chunk, out.max_exp_bytes, out.max_expert_ff,
                                                           out.max_n_used, max_nkv);
+    const size_t runner_sc = estimate_nh_runner_scratch_bytes(h, sl, out, max_nkv, n_seq);
+    const size_t res_extra = runner_sc > kDecodeScratchBytes ? (runner_sc - kDecodeScratchBytes) : 0;
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
-    if (try_plan_resident(wp, state_kv, static_pf, 0, lim, p)) {
+    if (try_plan_resident(wp, state_kv + res_extra, static_pf, 0, lim, p)) {
         for (auto& mp : out.moe) mp.slots = static_cast<int>(mp.n_expert);
         return out;
     }
 
     plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
-    const size_t base_fixed =
-        emb_vram + wp.dense + state_kv + estimate_nh_runner_scratch_bytes(h, sl, out, max_nkv, n_seq);
+    const size_t base_fixed = emb_vram + wp.dense + state_kv + runner_sc;
     p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed;
     p.dense_fits = p.fixed_vram_bytes <= usable;

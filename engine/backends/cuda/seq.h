@@ -55,8 +55,9 @@ struct SeqState {
     int32_t pending_tokens[backend::BMAX] = {};
 };
 
-// Bytes of the cache in VRAM
+// Bytes of the cache in VRAM (0 when backed by SlotPool pages, already counted in Weights::total_bytes())
 inline size_t seq_kv_vram_bytes(const SeqState& s, const SeqLayout& l) {
+    if (s.kv_pages != nullptr) return 0;
     return static_cast<size_t>(std::min(s.kv_cap, s.kv_hot)) * l.kv_row();
 }
 
@@ -79,8 +80,8 @@ SeqState make_seq(const Qwen35Hparams& h, const SeqLayout& l, int64_t max_ctx, c
 bool kv_pages_make(SeqState& s, const SeqLayout& l, int64_t max_ctx, KvPages* pages, size_t slot);
 // Map the pages for `new_cap` cells (VRAM part) and bind the buffers to them; false: the pool has no pages for it
 bool kv_pages_grow(SeqState& s, const SeqLayout& l, int64_t new_cap);
-// Give the pages beyond `cap` cells back (0: all of them)
-void kv_pages_shrink(SeqState& s, const SeqLayout& l, int64_t cap);
+// Give the pages beyond `cap` cells back (0: all of them); false if the pool is faulted or the batch failed
+bool kv_pages_shrink(SeqState& s, const SeqLayout& l, int64_t cap);
 // The pages of the sequence's KV go back to the pool (the slot is freed); no-op without pages
 void release_seq_kv(SeqState& s);
 // Grows s.kv_k/kv_v geometrically to hold needed_pos tokens, copying [0..live_pos). Returns true if reallocated.

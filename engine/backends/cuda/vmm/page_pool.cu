@@ -113,7 +113,11 @@ bool CudaPagePool::map_one(const PageOp& op) {
     acc.location.id = device_;
     acc.flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
     if (d.set_access(at, granule_, &acc, 1) == CUDA_SUCCESS) return true;
-    d.unmap(at, granule_);
+    const CUresult unmap_err = d.unmap(at, granule_);
+    if (unmap_err != CUDA_SUCCESS) {
+        std::fprintf(stderr, "CUDA VMM page pool: rollback unmap failed (CUresult %d) at range %d index %d\n",
+                     static_cast<int>(unmap_err), op.range, op.index);
+    }
     return false;
 }
 
@@ -127,8 +131,7 @@ bool CudaPagePool::apply(const std::vector<PageOp>& ops, size_t& done) {
         const PageOp& op = ops[done];
         if (!(op.kind == PageOp::Map ? map_one(op) : unmap_one(op))) return false;
     }
-    // The map calls are synchronous for this use; the unmapped memory was last read by a pass that has finished
-    return cudaGetLastError() == cudaSuccess;
+    return true;
 }
 
 bool CudaPagePool::run(const std::vector<PageOp>& ops) {
@@ -166,6 +169,12 @@ void CudaPagePool::release_all() {
     bases_.clear(), max_pages_.clear(), handles_.clear();
     delete books_;
     books_ = nullptr;
+    granule_ = 0;
+}
+
+void CudaPagePool::reset() {
+    release_all();
+    faulted_ = false;
 }
 
 CudaPagePool::~CudaPagePool() { release_all(); }

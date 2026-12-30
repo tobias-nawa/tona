@@ -45,6 +45,8 @@ public:
     bool apply(const std::vector<tona::backend::PageOp>& ops, size_t& done);
     // Run a batch of the books: commit when every call was made, else undo the calls made and restore the books
     bool run(const std::vector<tona::backend::PageOp>& ops);
+    // Unmap mapped pages, free reserved address ranges, release allocation handles, and clear faulted state
+    void reset();
 
 private:
     bool map_one(const tona::backend::PageOp& op);

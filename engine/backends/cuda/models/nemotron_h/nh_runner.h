@@ -71,13 +71,13 @@ public:
         for (const NhSeqState& s : slots_) n += kv_cold_total(s.kv_k_cold, s.kv_v_cold);
         return n;
     }
+    size_t slot_bytes(int s) const;
     size_t allocated_bytes() const { return alloc_bytes_ + life_.total_held_bytes(); }
     int64_t router_nans() const { return nan_rows_; }
     bool nan_reported() const { return nan_reported_; }
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
-    size_t slot_bytes(int s) const;
     void invalidate_slot_graphs(int s);
     size_t alloc_slot_storage(int s);
     void free_slot_storage(int s);

@@ -7,6 +7,22 @@
 #include "core/memory/page_split.h"
 
 namespace tona::cuda {
+namespace {
+
+bool validate_slot_specs(int kv_pages, size_t granule, const std::vector<LayerSlotSpec>& specs, int& total_pages) {
+    if (kv_pages < 0 || specs.empty() || granule == 0) return false;
+    total_pages = kv_pages;
+    for (const LayerSlotSpec& sp : specs) {
+        if (sp.stride == 0 || sp.pages < 0 || sp.max_slots <= 0) return false;
+        const int least =
+            static_cast<int>((static_cast<size_t>(std::max(0, sp.min_slots)) * sp.stride + granule - 1) / granule);
+        if (sp.pages < least) return false;
+        total_pages += sp.pages;
+    }
+    return true;
+}
+
+}  // namespace
 
 bool SlotPool::init(int device, const SlotPoolShape& shape) {
     if (active_ || shape.layers <= 0 || shape.record.stride == 0 || !CudaPagePool::supported(device)) return false;
@@ -23,24 +39,30 @@ bool SlotPool::init(int device, const SlotPoolShape& shape) {
 }
 
 bool SlotPool::init_uneven(int device, int kv_pages, const std::vector<LayerSlotSpec>& specs) {
-    if (active_ || specs.empty() || !CudaPagePool::supported(device)) return false;
+    if (active_ || kv_pages < 0 || specs.empty() || !CudaPagePool::supported(device)) return false;
     const size_t granule = CudaPagePool::granule_of(device);
-    if (granule == 0) return false;
-    int total_pages = kv_pages;
-    for (const LayerSlotSpec& sp : specs) {
-        if (sp.stride == 0 || sp.pages < 0 || sp.max_slots <= 0) return false;
-        const int least =
-            static_cast<int>((static_cast<size_t>(std::max(0, sp.min_slots)) * sp.stride + granule - 1) / granule);
-        if (sp.pages < least) return false;
-        total_pages += sp.pages;
-    }
+    int total_pages = 0;
+    if (!validate_slot_specs(kv_pages, granule, specs, total_pages)) return false;
     if (!pool_.init(device, total_pages)) return false;
+    auto fail = [&] {
+        if (pool_.books().open()) {
+            std::vector<tona::backend::PageOp> unused;
+            pool_.books().rollback(0, unused);
+        }
+        pool_.reset();
+        range_.clear();
+        strides_.clear();
+        least_pages_.clear();
+        home_.clear();
+        max_slots_.clear();
+        return false;
+    };
     std::vector<tona::backend::PageOp> ops;
     for (const LayerSlotSpec& sp : specs) {
         const int range_pages = std::max(
             sp.pages, static_cast<int>((static_cast<size_t>(sp.max_slots) * sp.stride + granule - 1) / granule));
         const int r = pool_.add_range(range_pages);
-        if (r < 0 || !pool_.books().take(r, sp.pages, ops)) return false;
+        if (r < 0 || !pool_.books().take(r, sp.pages, ops)) return fail();
         range_.push_back(r);
         strides_.push_back(sp.stride);
         max_slots_.push_back(sp.max_slots);
@@ -48,7 +70,7 @@ bool SlotPool::init_uneven(int device, int kv_pages, const std::vector<LayerSlot
             static_cast<int>((static_cast<size_t>(std::max(0, sp.min_slots)) * sp.stride + granule - 1) / granule));
         home_.push_back(sp.pages);
     }
-    if (!pool_.run(ops)) return false;
+    if (!pool_.run(ops)) return fail();
     active_ = true;
     return true;
 }

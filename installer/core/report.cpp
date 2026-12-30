@@ -60,8 +60,8 @@ static std::string memory_line(const Settings& s) {
 }
 
 static std::string agents_line(const Settings& s) {
-    return s.agents_auto ? "Agents           automatic, as many as memory allows\n"
-                         : std::format("Agents           at most {} in parallel\n", s.seqs);
+    return engine_picks_agents(s) ? "Agents           automatic, as many as memory allows\n"
+                                  : std::format("Agents           at most {} in parallel\n", s.seqs);
 }
 
 std::string settings_text(const Settings& s) {

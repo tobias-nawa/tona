@@ -98,7 +98,7 @@ Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, 
                        KvPages* pages = nullptr, size_t slot = 0);
 bool q4_kv_pages_make(Q4SeqState& s, const Q4SeqLayout& l, int64_t max_ctx, KvPages* pages, size_t slot);
 bool q4_kv_pages_grow(Q4SeqState& s, const Q4SeqLayout& l, int64_t new_cap);
-void q4_kv_pages_shrink(Q4SeqState& s, const Q4SeqLayout& l, int64_t cap);
+bool q4_kv_pages_shrink(Q4SeqState& s, const Q4SeqLayout& l, int64_t cap);
 void release_q4_seq_kv(Q4SeqState& s);
 void clear_q4_seq(Q4SeqState& s, cudaStream_t st);
 // The KV tensors hold `needed_pos` positions: true when they were reallocated (graphs that hold their pointers are

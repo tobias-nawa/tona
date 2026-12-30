@@ -241,9 +241,7 @@ public:
         size_t cache_now = w_->slot_pool() ? info_.kv_bytes : 0;  // VMM pool pages sit in w_->total_bytes()
         for (int s = 0; !w_->slot_pool() && s < run_->seqs(); ++s) {
             if (!run_->slot_active(s)) continue;
-            const auto& st = run_->at(s);
-            cache_now += 3 * run_->layout().recurrent +
-                         static_cast<size_t>(std::min(st.kv_cap, st.kv_hot)) * run_->layout().kv_row_bytes;
+            cache_now += run_->slot_bytes(s);
         }
         const VramAudit au{"nemotron_h", dev_.free_vram, free_after, w_->total_bytes(), run,
                            pf,           info_.kv_bytes, cache_now,  drafter_reserve};
