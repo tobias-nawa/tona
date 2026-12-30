@@ -18,6 +18,7 @@
 #include "backends/cuda/offload.h"
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/price_track.h"
+#include "backends/cuda/vmm/kv_pages.h"
 #include "core/backend_types.h"
 #include "cpu/experts/experts.h"
 
@@ -30,6 +31,9 @@ struct NhRecurrentViews {
 };
 
 struct NhSeqState {
+    // Pages of the pool for the KV (vmm/kv_pages.h): ranges K0, V0, K1, V1 ... of this slot; null: DevBuf allocations
+    KvPages* kv_pages = nullptr;
+    std::vector<KvRange>* kv_ranges = nullptr;
     NhRecurrentViews live;
     NhRecurrentViews backup;
     NhRecurrentViews saved;
@@ -69,7 +73,12 @@ struct NhScratchSizes {
     size_t meta_bytes = 0;
 };
 
-NhSeqState make_nh_seq(const NemotronHparams& h, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st);
+NhSeqState make_nh_seq(const NemotronHparams& h, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st,
+                       KvPages* pages = nullptr, size_t slot = 0);
+bool nh_kv_pages_make(NhSeqState& s, const NhSeqLayout& l, int64_t max_ctx, KvPages* pages, size_t slot);
+bool nh_kv_pages_grow(NhSeqState& s, const NhSeqLayout& l, int64_t new_cap);
+void nh_kv_pages_shrink(NhSeqState& s, const NhSeqLayout& l, int64_t cap);
+void release_nh_seq_kv(NhSeqState& s);
 void copy_nh_recurrent(const NhRecurrentViews& src, NhRecurrentViews& dst, cudaStream_t st);
 void clear_nh_seq(NhSeqState& s, cudaStream_t st);
 bool nh_kv_steps(const NhSeqLayout& l);  // the KV can grow in steps (every attention layer has the same cell size)
@@ -124,6 +133,13 @@ public:
     void wait_promoted(int moe_idx, cudaStream_t compute_st);
     void run_cpu_misses(int moe_idx, int nb, const LayerWorkPlan& plan);
     void finish_layer(int moe_idx, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
+    // A page move changed the slots of MoE layer moe_idx: its cache follows (vmm/kv_pages.h); between two passes only
+    void resize_cache(int moe_idx, int slots) {
+        if (slots < caches_[moe_idx].n_slots())
+            caches_[moe_idx].shrink(slots);
+        else
+            caches_[moe_idx].grow(slots);
+    }
     void sync_copies();
     void evict_tail_layers(int n_tail);
     // Drops the cache of `count` layers from `first` (the layers whose slots a loan takes)
