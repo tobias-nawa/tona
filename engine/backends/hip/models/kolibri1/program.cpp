@@ -10,6 +10,7 @@
 #include "backends/hip/models/kolibri1/prefill.h"
 #include "backends/hip/models/kolibri1/shape_check.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "models/kolibri1/slot_state.h"
 
 namespace tona::gpu {
 
@@ -32,8 +33,7 @@ Kolibri1Program::Dims Kolibri1Program::dims_of(const Kolibri1Hparams& h, int64_t
     s.nh = (int)h.n_head, s.nkv = (int)h.n_head_kv, s.hd = (int)h.head_dim;
     s.win = (int)h.window, s.rcap = (int)h.window + MEGA_BMAX;
     s.topk = (int)h.index_topk, s.pblk = (int)h.pool_block, s.pblks = (int)h.pool_blocks;
-    const int raw_blk = (int)((max_ctx + s.pblk - 1) / s.pblk) + 1;
-    s.max_blk = ((raw_blk + 3) / 4) * 4;  // 4-byte aligned row stride for per-slot alloc_b patching
+    s.max_blk = (int)tona::kolibri1::hip_max_blocks(h, max_ctx);  // 4-byte aligned row stride for per-slot patching
     s.eps = h.rms_eps, s.base = h.rope_base;
     return s;
 }

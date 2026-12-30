@@ -9,15 +9,18 @@
 #include "backends/hip/models/kolibri1/prefill.h"
 #include "backends/hip/models/kolibri1/program.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "models/kolibri1/slot_state.h"
 
 namespace tona::gpu {
+
+static_assert(tona::kolibri1::nvfp4_head_bytes(kolibri::kHeadDim) == kolibri::kNvfp4HeadBytes);
 
 void Kolibri1Program::layer_sliding(uint32_t l, const Kolibri1Layer& S) {
     const Dims& s = dm_;
     const GatedAttentionWeights& W = S.attn;
     PfLayer& F = g_.pf_[l];
     // Ring cache in f16: rcap * 2 * nkv * 128 _Float16 = rcap * nkv * 128 floats (saved/restored by Mega state slots)
-    float* ring = g_.alloc_state((size_t)s.rcap * s.nkv * s.hd);
+    float* ring = g_.alloc_state(tona::kolibri1::hip_ring_floats(h_, MEGA_BMAX));
     res_->ring[l] = reinterpret_cast<_Float16*>(ring);
     const void *w_q = g_.upload(*W.q), *w_k = g_.upload(*W.k), *w_v = g_.upload(*W.v);
     F.attn.q = pb_.pw(*W.q, w_q), F.attn.k = pb_.pw(*W.k, w_k), F.attn.v = pb_.pw(*W.v, w_v);
@@ -52,8 +55,8 @@ void Kolibri1Program::layer_sparse(uint32_t l, const Kolibri1Layer& S) {
     if (owns) {
         const KvBuf kvb = pb_.kv_buffer(g_.max_ctx_);
         kv = kvb.kv;
-        blk = reinterpret_cast<uint8_t*>(g_.alloc_state(((size_t)s.max_blk * kolibri::kNvfp4HeadBytes + 3) / 4));
-        raw = g_.alloc_state((size_t)(s.pblk + MEGA_BMAX) * s.hd);
+        blk = reinterpret_cast<uint8_t*>(g_.alloc_state(tona::kolibri1::hip_blk_floats(h_, g_.max_ctx_)));
+        raw = g_.alloc_state(tona::kolibri1::hip_raw_floats(h_, MEGA_BMAX));
         sparse_kv_[l] = kv, sparse_blk_[l] = blk, sparse_raw_[l] = raw;
     } else {
         kv = sparse_kv_[src], blk = sparse_blk_[src], raw = sparse_raw_[src];

@@ -71,6 +71,26 @@ void test_hip_further_slot_bytes_match_the_start_log() {
     EXPECT(in::model_memory_of(s).vram_seq_gb > 0.14 && in::model_memory_of(s).vram_seq_gb < 0.16);  // 149 MB counted
     s.backend = "cuda";  // CUDA keeps its own figure until its state buffers are listed the same way
     EXPECT(in::model_memory_of(s).vram_seq_gb == 0.422);
+
+    // Kolibri 1.1 (Bienenelfe) HIP state buffers: 40 window rings + 4 owning sparse (blk_sum + raw_k0)
+    s.backend = "hip", s.drafter = "none";
+    for (const char* model : {"bienenelfe-1.1-iq2_xs", "bienenelfe-1.1-q4_k_m"}) {
+        s.model = model;
+        s.ctx = 65536;
+        const double mb_64k = in::model_memory_of(s).vram_seq_gb * 1000.0;
+        EXPECT(mb_64k > 43.9 && mb_64k < 43.92);
+        s.ctx = 131072;
+        const double mb_128k = in::model_memory_of(s).vram_seq_gb * 1000.0;
+        EXPECT(mb_128k > 45.08 && mb_128k < 45.1);
+        s.ctx = 262144;
+        const double mb_262k = in::model_memory_of(s).vram_seq_gb * 1000.0;
+        EXPECT(mb_262k > 47.44 && mb_262k < 47.46);
+    }
+    s.backend = "cuda";
+    s.model = "bienenelfe-1.1-iq2_xs";
+    EXPECT(in::model_memory_of(s).vram_seq_gb == 0.35);
+    s.model = "bienenelfe-1.1-q4_k_m";
+    EXPECT(in::model_memory_of(s).vram_seq_gb == 0.38);
 }
 
 }  // namespace
