@@ -60,7 +60,8 @@ void test_room() {
 // Both promises of host_pin_budget at once, and it never falls when the free RAM or the cap grows
 void test_pin_budget_promises() {
     double last_free = 0;
-    for (double free_gb = 0; free_gb <= 60; free_gb += 0.5) {
+    for (int half_gb = 0; half_gb <= 120; ++half_gb) {
+        const double free_gb = static_cast<double>(half_gb) * 0.5;
         for (double cap_gb : {0.0, 8.0, 19.0, 40.0}) {
             const double leave = 8 * 1e9, own = host_own_bytes(false);
             const double b = host_pin_budget(free_gb * 1e9, cap_gb * 1e9, leave, own);

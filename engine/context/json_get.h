@@ -56,8 +56,11 @@ inline Int json_int(const nlohmann::json& obj, const char* key, Int fallback = 0
     if (!obj.is_object()) return fallback;
     const auto it = obj.find(key);
     if (it == obj.end()) return fallback;
-    if constexpr (std::is_unsigned_v<Int>) return json_unsigned(*it, fallback);
-    return json_signed(*it, fallback);
+    if constexpr (std::is_unsigned_v<Int>) {
+        return json_unsigned(*it, fallback);
+    } else {
+        return json_signed(*it, fallback);
+    }
 }
 
 }  // namespace tona::context

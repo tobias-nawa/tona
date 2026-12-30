@@ -42,6 +42,7 @@ inline std::vector<size_t> kv_uniform_widths(size_t n_layers, bool one_tensor, s
 
 inline std::vector<size_t> kv_plane_widths(const std::vector<KvPlane>& planes) {
     std::vector<size_t> w;
+    w.reserve(planes.size());
     for (const KvPlane& p : planes) w.push_back(p.row);
     return w;
 }

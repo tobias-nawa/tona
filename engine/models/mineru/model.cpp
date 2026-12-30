@@ -59,11 +59,13 @@ public:
             return run_generate(context(), gated);
         } catch (const GpuFailed& e) {
             drop_gpu(e);
+            if (gate) gate->reset_attempt();
+            return run_generate(context(), gated);
         } catch (const GpuYielded&) {
             // the card went back to a chat: the page reads on the CPU from here to its end
+            if (gate) gate->reset_attempt();
+            return run_generate(context(), gated);
         }
-        if (gate) gate->reset_attempt();
-        return run_generate(context(), gated);
     }
     std::vector<GenerateResult> generate_many(const std::vector<GenerateRequest>& reqs) override {
         std::vector<std::shared_ptr<StreamGate>> gates;
@@ -78,12 +80,13 @@ public:
             return run_generate_many(context(), gated);
         } catch (const GpuFailed& e) {
             drop_gpu(e);
+            reset_gates(gates);
+            return run_generate_many(context(), gated);
         } catch (const GpuYielded&) {
+            // the card went back to a chat: the page reads on the CPU from here to its end
+            reset_gates(gates);
+            return run_generate_many(context(), gated);
         }
-        for (const auto& g : gates) {
-            if (g) g->reset_attempt();
-        }
-        return run_generate_many(context(), gated);
     }
     int batch_size() const override { return engine_->max_seqs(); }
     void begin_page() override { engine_->begin_page(); }
@@ -120,6 +123,11 @@ private:
         const auto bytes = [at, offer](const ReaderShape& shape) { return offer.bytes(at(shape, {})); };
         LeasedPlan plan{build, bytes, limits.max_seqs, static_cast<size_t>(text_hp_.n_vocab)};
         engine_ = make_leased_engine(std::move(engine_), offer.host, std::move(plan), vision_hp_);
+    }
+    static void reset_gates(const std::vector<std::shared_ptr<StreamGate>>& gates) {
+        for (const auto& g : gates) {
+            if (g) g->reset_attempt();
+        }
     }
     void drop_gpu(const GpuFailed& e) {
         std::fprintf(stderr, "MinerU: the GPU path failed (%s), reading on the CPU\n", e.what());

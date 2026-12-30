@@ -93,7 +93,7 @@ void test_pattern_over_the_whole_block() {
             for (size_t row = 0; row < pos; ++row)
                 for (size_t c = 0; c < 8; ++c)
                     EXPECT(dev[layer * 256 + row * 8 + c] == before[layer * 256 + row * 8 + c]);
-        for (size_t i = 3 * 256; i < 3 * 256 + 32; ++i) EXPECT(dev[i] == before[i]);  // the ring
+        for (size_t i = size_t{3} * 256; i < size_t{3} * 256 + 32; ++i) EXPECT(dev[i] == before[i]);  // the ring
         if (pos < 32) EXPECT(dev[pos * 8] == 0xA5);  // what lies above the position is not restored
     }
 }
@@ -101,9 +101,10 @@ void test_pattern_over_the_whole_block() {
 }  // namespace
 
 int main() {
-    test_rejects_incomplete_lists();
-    test_runs_follow_the_position();
-    test_two_regions();
-    test_pattern_over_the_whole_block();
-    return tona::test::finish("state_block");
+    return tona::test::run("state_block", [] {
+        test_rejects_incomplete_lists();
+        test_runs_follow_the_position();
+        test_two_regions();
+        test_pattern_over_the_whole_block();
+    });
 }

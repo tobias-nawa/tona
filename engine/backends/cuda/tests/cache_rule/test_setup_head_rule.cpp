@@ -87,38 +87,39 @@ void test_ornith_head_rule() {
         }
 }
 
+void check_q4_head_case(const in::Q4File& f, double card, int agents, const char* drafter) {
+    const tona::Hparams h = in::q4_hparams(f);
+    const tona::WeightPlan wp = in::q4_weights(f, h);
+    const KvPlanOptions opt;
+    const Q4SeqLayout sl = compute_q4_seq_layout(h, opt.int8);
+    const in::Settings s = setup_of(f.id, card, agents, drafter);
+    const int64_t shown = in::cache_rule_ctx(s, agents, 262144);  // the rule the setup shows
+    const in::CardTerms t = in::card_terms(s, agents, 262144);
+    const bool mtp_on = std::string(drafter) == "mtp";
+    expect_not_above(s, shown, card, [&](size_t free) {
+        Q4CacheInput at;
+        at.weights = &wp, at.hp = &h, at.layout = &sl, at.options = opt;
+        at.mtp_weight_bytes = mtp_on ? f.mtp_bytes : 0;
+        at.shape = {1, 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(h.n_expert_used)};
+        at.limits = t.limits;
+        at.limits.free_vram = free, at.limits.reserve_vram = t.reserve_at(free);
+        at.step = moe_step_shape(wp, static_cast<int>(h.n_expert), sl.kv_row(), t.device_bytes_per_s,
+                                 t.read_bytes_per_s, t.copy_bytes_per_s);
+        const tona::Q4ModelData* data = tona::q4_model_data(h);
+        at.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
+        at.gain = data ? data->gain : nullptr;
+        const int64_t ctx = engine_ctx(at, q4_has_head, q4_head_choice, q4_choice);
+        return ctx > 0 ? ctx : q4_lowered_ctx(at);  // no placement: the planner lowers
+    });
+    std::printf("%s %g GB, %d agents, drafter %s: setup %lld\n", f.id, card, agents, drafter,
+                static_cast<long long>(shown));
+}
+
 void test_q4_head_rule() {
     for (const in::Q4File& f : in::kQ4Files)
         for (const double card : {8.0, 12.0, 16.0, 24.0})
-            for (const int agents : {1, 2}) {
-                const tona::Hparams h = in::q4_hparams(f);
-                const tona::WeightPlan wp = in::q4_weights(f, h);
-                const KvPlanOptions opt;
-                const Q4SeqLayout sl = compute_q4_seq_layout(h, opt.int8);
-                for (const char* drafter : {"mtp", "none"}) {
-                    const in::Settings s = setup_of(f.id, card, agents, drafter);
-                    const int64_t shown = in::cache_rule_ctx(s, agents, 262144);  // the rule the setup shows
-                    (void)0;
-                    const in::CardTerms t = in::card_terms(s, agents, 262144);
-                    expect_not_above(s, shown, card, [&](size_t free) {
-                        Q4CacheInput at;
-                        at.weights = &wp, at.hp = &h, at.layout = &sl, at.options = opt;
-                        at.mtp_weight_bytes = std::string(drafter) == "mtp" ? f.mtp_bytes : 0;
-                        at.shape = {1, 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(h.n_expert_used)};
-                        at.limits = t.limits;
-                        at.limits.free_vram = free, at.limits.reserve_vram = t.reserve_at(free);
-                        at.step = moe_step_shape(wp, static_cast<int>(h.n_expert), sl.kv_row(), t.device_bytes_per_s,
-                                                 t.read_bytes_per_s, t.copy_bytes_per_s);
-                        const tona::Q4ModelData* data = tona::q4_model_data(h);
-                        at.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
-                        at.gain = data ? data->gain : nullptr;
-                        const int64_t ctx = engine_ctx(at, q4_has_head, q4_head_choice, q4_choice);
-                        return ctx > 0 ? ctx : q4_lowered_ctx(at);  // no placement: the planner lowers
-                    });
-                    std::printf("%s %g GB, %d agents, drafter %s: setup %lld\n", f.id, card, agents, drafter,
-                                static_cast<long long>(shown));
-                }
-            }
+            for (const int agents : {1, 2})
+                for (const char* drafter : {"mtp", "none"}) check_q4_head_case(f, card, agents, drafter);
 }
 
 // The head is a variant in the setup too: switching it on never lowers the shown context below the plain start's by

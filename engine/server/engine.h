@@ -102,6 +102,7 @@ private:
     static double weight(const Job& j) { return j.prio() == 0 ? 1.2 : j.prio() == 1 ? 1.0 : 0.8; }
 
     void loop();
+    bool housekeep_and_serve_card();
     void admit_pending();
     bool quitting() const;
     std::vector<Stream*> live_streams() const;

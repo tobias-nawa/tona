@@ -22,7 +22,7 @@ namespace in = tona::install;
 constexpr int64_t kMiB = 1 << 20;
 
 // Made up: 40 % of the picks miss with 100 slots, none with all 256, a line between (only the logic is under test)
-const tona::MissCurve kCurve{{100, 0.40}, {160, 0.15}};
+constexpr tona::MissCurve kCurve{{100, 0.40}, {160, 0.15}};
 
 OrnithCacheInput input_of(const tona::WeightPlan& wp, const tona::Qwen35Hparams& hp, const SeqLayout& sl, int card_mib,
                           int seqs, int64_t ctx) {
@@ -62,7 +62,11 @@ void test_shown_never_above_given_and_always_starts() {
 // The first number after `"key":` in a model record
 double number_after(const std::string& text, const std::string& key) {
     const size_t at = text.find("\"" + key + "\":");
-    return at == std::string::npos ? -1.0 : std::atof(text.c_str() + at + key.size() + 3);
+    if (at == std::string::npos) return -1.0;
+    const char* start = text.c_str() + at + key.size() + 3;
+    char* end = nullptr;
+    const double val = std::strtod(start, &end);
+    return end == start ? -1.0 : val;
 }
 
 // The numbers of the Q4_K_M file in the setup against the model record of the catalog (layers, experts, experts per

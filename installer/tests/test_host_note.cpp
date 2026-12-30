@@ -35,7 +35,7 @@ void test_three_outcomes() {
         in::Settings warn = machine(backend, 13);  // the floor fits, the reserve does not: no recommendation
         EXPECT(in::kv_engine_ctx(backend, warn, 262144, 0, 0, &missing) == 0 && missing > 0);
         const auto note = in::host_ram_note(backend, warn);
-        EXPECT(note && note->warn && note->text.find("more free RAM") != std::string::npos);
+        EXPECT(note && note->warn && note->text.contains("more free RAM"));
 
         in::Settings refused = machine(backend, 8);  // below the floor: the engine refuses, the setup names the RAM
         EXPECT(in::kv_engine_ctx(backend, refused, 262144, 0, 0, &missing) == 0 && missing > 0);

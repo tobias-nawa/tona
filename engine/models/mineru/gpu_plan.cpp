@@ -36,9 +36,9 @@ int64_t tower_work_bytes(const VisionHparams& v, int64_t n) {
     const int64_t product = n * std::max(3 * e, ff) * 4;
     // patch rows padded to a multiple of 32 for the matrix product; the attention block table: 64 queries per entry,
     // one extra entry per image (an image has at least 4 patches)
-    const int64_t patch_cols = (3 * v.patch * v.patch + 31) / 32 * 32;
+    const int64_t patch_cols = (3 * static_cast<int64_t>(v.patch) * v.patch + 31) / 32 * 32;
     const int64_t input = n * patch_cols * 2 + (n / 64 + n / 4 + 1) * 16, rotary = n * v.head_dim / 2 * 2 * 4;
-    const int64_t out = n / (v.merge * v.merge) * v.proj_dim * 4;
+    const int64_t out = n / (static_cast<int64_t>(v.merge) * v.merge) * v.proj_dim * 4;
     return residual + normed + att + qkv + up + product + input + rotary + out;
 }
 
@@ -95,7 +95,7 @@ std::vector<ReaderPiece> tower_pieces(const ReaderBuild& b) {
     const VisionHparams& v = *b.vision;
     const VisionWeights& vw = *b.vision_weights;
     const int64_t E = v.n_embd, FF = v.n_ff, n = b.limits.max_patches;
-    const int64_t kpad = (3 * v.patch * v.patch + 31) / 32 * 32;
+    const int64_t kpad = (3 * static_cast<int64_t>(v.patch) * v.patch + 31) / 32 * 32;
     std::vector<ReaderPiece> out;
     const bool resident = b.placement == GpuPlacement::Resident;
     const size_t slots = resident ? vw.layers.size() : std::min<size_t>(2, vw.layers.size());
@@ -144,7 +144,7 @@ std::vector<ReaderPiece> text_pieces(const ReaderBuild& b) {
     const TextWeights& tw = *b.text_weights;
     const int64_t d = t.n_embd, kvd = static_cast<int64_t>(t.n_head_kv) * t.head_dim, ff = t.n_ff;
     const int64_t R = b.limits.max_rows, seqs = b.limits.max_seqs;
-    const int64_t cache_rows = b.limits.kv_tokens / 64 * 64;  // whole pages of 64 rows
+    const int64_t cache_rows = static_cast<int64_t>(b.limits.kv_tokens) / 64 * 64;  // whole pages of 64 rows
     std::vector<ReaderPiece> out;
     out.push_back({"x.tok_embd", bytes_of(tw.tok_embd)});
     out.push_back({"x.out_norm", f32_bytes(tw.out_norm)});
@@ -183,7 +183,7 @@ GpuPlacement choose_placement(const ReaderBytes& need, int64_t available) {
 
 std::vector<float> first_frame_patches(const PreparedImage& img, const VisionHparams& hp) {
     const int64_t n = static_cast<int64_t>(img.grid_h) * img.grid_w, plane = static_cast<int64_t>(hp.patch) * hp.patch;
-    const int64_t row = 3 * hp.temporal * plane;
+    const int64_t row = int64_t{3} * hp.temporal * plane;
     std::vector<float> out(static_cast<size_t>(n * 3 * plane));
     for (int64_t p = 0; p < n; ++p) {
         for (int c = 0; c < 3; ++c) {

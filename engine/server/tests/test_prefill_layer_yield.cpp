@@ -28,13 +28,10 @@
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 
-using tona::backend::PrefillYield;
 using tona::server::Engine;
 using tona::server::Generator;
 using tona::server::Job;
-using tona::test::TempDir;
 using tona::test::lc::VOCAB;
-using tona::test::lc::write_tiny_bolt;
 using tona::test::preempt::PreemptBackend;
 
 namespace {
@@ -309,7 +306,7 @@ void test_hand_over_between_stash_and_tail(Harness& h) {
         be.chunk = 64;
         be.on_prefill = [&](int, int n) { order.push_back("prefill " + std::to_string(n)); };
         Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
-        if (others_wait) gen.set_yield([&](double) { order.push_back("hand over"); });
+        if (others_wait) gen.set_yield([&](double) { order.emplace_back("hand over"); });
         gen.select_slot(prompt, {});
         gen.prefill(prompt, 1500);
         EXPECT(be.tokens() == prompt);

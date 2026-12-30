@@ -31,43 +31,51 @@ int old_cuda_victim(const std::vector<uint64_t>& stamp, const std::vector<int>& 
     return best;
 }
 
+struct ReplayMirror {
+    std::vector<uint64_t> stamp;
+    std::vector<int> slot_exp;
+    uint64_t clock = 0;
+
+    explicit ReplayMirror(int n_slots) : stamp(n_slots), slot_exp(n_slots) { reset(false); }
+
+    void reset(bool empty) {
+        clock = 0;
+        for (int s = 0; s < static_cast<int>(stamp.size()); ++s) {
+            slot_exp[s] = empty ? -1 : s;
+            stamp[s] = empty ? 0 : ++clock;
+        }
+    }
+};
+
+void run_replay_step(tona::cuda::LruCache& c, ReplayMirror& m, std::mt19937& rng, int n_exp) {
+    const int e = static_cast<int>(rng() % n_exp);
+    std::vector<uint8_t> pinned(n_exp), taken(c.n_slots());
+    for (auto& p : pinned) p = rng() % 5 == 0;
+    for (auto& t : taken) t = rng() % 6 == 0;
+    const bool use_taken = rng() % 2;
+    const int want = old_cuda_victim(m.stamp, m.slot_exp, pinned, use_taken ? &taken : nullptr);
+    EXPECT(c.pick_victim(pinned, use_taken ? &taken : nullptr) == want);
+    if (rng() % 97 == 0) {
+        c.invalidate_all();
+        m.reset(true);
+    } else if (const int hit = c.lookup(e); hit >= 0) {
+        c.touch_slot(hit);
+        m.stamp[hit] = ++m.clock;
+    } else if (want >= 0) {
+        if (m.slot_exp[want] >= 0) EXPECT(c.slot_expert(want) == m.slot_exp[want]);
+        c.install(want, e);
+        m.slot_exp[want] = e;
+        m.stamp[want] = ++m.clock;
+    }
+}
+
 void test_cuda_cache_replay() {
     std::mt19937 rng(7);
     for (int round = 0; round < 40; ++round) {
         const int n_exp = 8 + static_cast<int>(rng() % 24), n_slots = 2 + static_cast<int>(rng() % 6);
         tona::cuda::LruCache c(n_exp, n_slots);
-        std::vector<uint64_t> stamp(c.n_slots());
-        std::vector<int> slot_exp(c.n_slots());
-        uint64_t clock = 0;
-        auto reset_mirror = [&](bool empty) {
-            clock = 0;
-            for (int s = 0; s < c.n_slots(); ++s) {
-                slot_exp[s] = empty ? -1 : s;
-                stamp[s] = empty ? 0 : ++clock;
-            }
-        };
-        reset_mirror(false);
-        for (int step = 0; step < 400; ++step) {
-            const int e = static_cast<int>(rng() % n_exp);
-            std::vector<uint8_t> pinned(n_exp), taken(c.n_slots());
-            for (auto& p : pinned) p = rng() % 5 == 0;
-            for (auto& t : taken) t = rng() % 6 == 0;
-            const bool use_taken = rng() % 2;
-            const int want = old_cuda_victim(stamp, slot_exp, pinned, use_taken ? &taken : nullptr);
-            EXPECT(c.pick_victim(pinned, use_taken ? &taken : nullptr) == want);
-            if (rng() % 97 == 0) {
-                c.invalidate_all();
-                reset_mirror(true);
-            } else if (const int hit = c.lookup(e); hit >= 0) {
-                c.touch_slot(hit);
-                stamp[hit] = ++clock;
-            } else if (want >= 0) {
-                if (slot_exp[want] >= 0) EXPECT(c.slot_expert(want) == slot_exp[want]);
-                c.install(want, e);
-                slot_exp[want] = e;
-                stamp[want] = ++clock;
-            }
-        }
+        ReplayMirror mirror(c.n_slots());
+        for (int step = 0; step < 400; ++step) run_replay_step(c, mirror, rng, n_exp);
     }
 }
 

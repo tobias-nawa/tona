@@ -64,6 +64,7 @@ public:
     // Every byte of the block belongs to exactly one piece (padding is a Scratch piece of its own)
     void seal() {
         std::vector<const StatePiece*> by_offset;
+        by_offset.reserve(pieces_.size());
         for (const StatePiece& p : pieces_) by_offset.push_back(&p);
         std::sort(by_offset.begin(), by_offset.end(),
                   [](const StatePiece* a, const StatePiece* b) { return a->offset < b->offset; });

@@ -21,6 +21,7 @@ size_t layer_bytes(size_t slots, size_t gate, size_t up, size_t down) {
 
 std::vector<size_t> model(int n_layers, size_t slots) {
     std::vector<size_t> v;
+    v.reserve(static_cast<size_t>(n_layers));
     for (int l = 0; l < n_layers; ++l)
         v.push_back(layer_bytes(slots + static_cast<size_t>(l % 3), 1500 + l, 1500, 2100));
     return v;
