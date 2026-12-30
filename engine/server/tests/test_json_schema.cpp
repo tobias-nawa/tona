@@ -410,10 +410,11 @@ void run_adversarial_trial(const VocabIndex& vocab, int32_t eos_id, std::string_
         generated.append(piece);
     }
     EXPECT(hit_eos && c.is_complete());
-    try {  // a legal number such as 1.5e2026 is valid JSON that a double cannot hold: the parser throws, the answer is
-           // ok
+    try {  // valid numbers like 1.5e2026 overflow double in json::parse
         verify_adversarial_json(name, generated, json::parse(generated));
-    } catch (const json::out_of_range&) {
+    } catch (const json::out_of_range& e) {
+        std::fprintf(stderr, "json_schema: %.*s skipped out-of-range JSON number (%s)\n", static_cast<int>(name.size()),
+                     name.data(), e.what());
     }
 }
 

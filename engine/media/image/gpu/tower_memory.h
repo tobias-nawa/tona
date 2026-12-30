@@ -19,7 +19,7 @@ struct TowerVram {
     int64_t total() const { return weights + params + workspace; }
     // What a backend may lend for the time of one image (an arena it owns anyway): everything but the F32 parameters.
     // A little slack covers the 256-byte alignment of the roughly fifteen buffers carved from it.
-    int64_t lent() const { return lendable ? weights + workspace + 16 * 256 : 0; }
+    int64_t lent() const { return lendable ? weights + workspace + int64_t{16} * 256 : 0; }
     // What stays on the card between two images and has to be kept free by the plan when nothing is lent
     int64_t held() const { return lendable ? params : total(); }
 };

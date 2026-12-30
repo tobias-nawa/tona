@@ -68,7 +68,7 @@ std::string tool_verdict(const json& r) {
     const json args = tona::safe_json_parse(string_of(*fn, "arguments"));
     if (args.is_discarded() || !args.is_object()) return "the arguments are not JSON";
     const std::string city = string_of(args, "city");
-    return city.find("Paris") != std::string::npos ? "" : "the argument city is '" + city + "', not Paris";
+    return city.contains("Paris") ? "" : "the argument city is '" + city + "', not Paris";
 }
 
 std::string schema_verdict(const json& r) {
@@ -78,7 +78,7 @@ std::string schema_verdict(const json& r) {
     const json* age = member(v, "age");
     if (!v.is_object() || v.size() != 2 || !name || !name->is_string() || !age || !age->is_number_integer())
         return "the JSON does not follow the schema";
-    return name->get<std::string>().find("Ada") != std::string::npos && age->get<int64_t>() == 36
+    return name->get<std::string>().contains("Ada") && age->get<int64_t>() == 36
                ? ""
                : "the JSON follows the schema but has the wrong values";
 }

@@ -92,7 +92,7 @@ void test_piece_lists(const Pair& pair) {
             const int64_t pad = 256 * static_cast<int64_t>(tower.size());
             EXPECT(pieces_bytes(tower) >= tower_plan && pieces_bytes(tower) <= tower_plan + pad);
             const int64_t text_plan = need.text_weights + need.text_kv + need.text_work;
-            const int64_t text_pad = 256 * static_cast<int64_t>(text.size()) + 4096 * seqs;
+            const int64_t text_pad = 256 * static_cast<int64_t>(text.size()) + int64_t{4096} * seqs;
             EXPECT(pieces_bytes(text) + text_pad >= text_plan && pieces_bytes(text) <= text_plan + text_pad);
         }
     }
@@ -103,7 +103,8 @@ void test_piece_lists(const Pair& pair) {
 // 14 * 14 * 3 weights, not as rows of its first dimension
 void check_merged_kernel(const PreparedImage& img, const std::vector<float>& first, const std::vector<float>& merged,
                          const VisionHparams& vh, const VisionWeights& vw) {
-    const int64_t n = static_cast<int64_t>(img.grid_h) * img.grid_w, plane = vh.patch * vh.patch;
+    const int64_t n = static_cast<int64_t>(img.grid_h) * img.grid_w;
+    const int64_t plane = static_cast<int64_t>(vh.patch) * vh.patch;
     const int64_t cols = 3 * plane, e = vh.n_embd;
     std::vector<float> want(static_cast<size_t>(n * e), 0.0f), part(want.size()), frame(static_cast<size_t>(n * cols));
     for (int t = 0; t < vh.temporal; ++t) {
@@ -136,13 +137,15 @@ void test_inputs(const Pair& pair) {
     const auto px = fx::page_like(280, 196);
     const PreparedImage img = prepare_image({px.data(), 280, 196}, vh);
     const std::vector<float> first = first_frame_patches(img, vh);
-    const int64_t n = static_cast<int64_t>(img.grid_h) * img.grid_w, plane = vh.patch * vh.patch;
+    const int64_t n = static_cast<int64_t>(img.grid_h) * img.grid_w;
+    const int64_t plane = static_cast<int64_t>(vh.patch) * vh.patch;
     EXPECT(static_cast<int64_t>(first.size()) == n * 3 * plane);
     // The second frame is a copy of the first, so the merged kernel on the first frame equals the two kernels
     bool frames_equal = true;
     for (int64_t p = 0; p < n; ++p) {
         for (int c = 0; c < 3; ++c) {
-            const float* a = img.pixels.data() + p * 3 * vh.temporal * plane + c * vh.temporal * plane;
+            const float* a =
+                img.pixels.data() + p * 3 * vh.temporal * plane + static_cast<int64_t>(c) * vh.temporal * plane;
             for (int64_t i = 0; i < plane; ++i) {
                 frames_equal = frames_equal && a[i] == a[plane + i] && a[i] == first[(p * 3 + c) * plane + i];
             }
@@ -150,7 +153,7 @@ void test_inputs(const Pair& pair) {
     }
     EXPECT(frames_equal);
     const std::vector<float> merged = merged_patch_weights(vw, vh);
-    EXPECT(static_cast<int64_t>(merged.size()) == vh.n_embd * 3 * plane);
+    EXPECT(static_cast<int64_t>(merged.size()) == static_cast<int64_t>(vh.n_embd) * 3 * plane);
     check_merged_kernel(img, first, merged, vh, vw);
     const RotaryTables rot = vision_rotary_tables(img.grid_h, img.grid_w, vh);
     EXPECT(rot.cos.size() == static_cast<size_t>(n) * vh.head_dim / 2 && rot.cos.size() == rot.sin.size());
@@ -181,7 +184,7 @@ public:
     size_t n_vocab() const override { return n_vocab_; }
     int max_seqs() const override { return static_cast<int>(engines_.size()); }
     void reset_seqs(int) override {
-        for (auto& e : engines_) e->reset();
+        for (auto& e : engines_) (*e).reset();
     }
     std::vector<const float*> forward_seqs(const std::vector<SeqChunk>& chunks) override {
         if (full_ && chunks.size() > 1) {
@@ -189,6 +192,7 @@ public:
             throw KvFull();
         }
         std::vector<const float*> out;
+        out.reserve(chunks.size());
         for (const SeqChunk& c : chunks)
             out.push_back(engines_[static_cast<size_t>(c.seq)]->forward(c.emb, c.n, c.pos).data());
         return out;
@@ -242,6 +246,7 @@ void test_batched_loop(const Pair& pair) {
     const auto single_engine = make_oracle_engine(m.th, m.tw, m.vh, m.vw, 2);
     const GenerateContext single{*single_engine, m.tok, m.sp, m.vh, m.th.n_embd};
     std::vector<GenerateResult> want;
+    want.reserve(reqs.size());
     for (const GenerateRequest& r : reqs) want.push_back(run_generate(single, r));
 
     for (const bool full : {false, true}) {

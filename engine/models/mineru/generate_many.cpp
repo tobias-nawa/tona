@@ -38,6 +38,7 @@ public:
     std::vector<GenerateResult> run() {
         if (!encode()) {
             std::vector<GenerateResult> out;
+            out.reserve(seqs_.size());
             for (Seq& s : seqs_) out.push_back(std::move(s.res));
             return out;
         }
@@ -46,6 +47,7 @@ public:
         while (step()) {
         }
         std::vector<GenerateResult> out;
+        out.reserve(seqs_.size());
         for (Seq& s : seqs_) out.push_back(std::move(s.res));
         return out;
     }
@@ -86,6 +88,7 @@ private:
         if (!any_live) return false;
         if (prepared.empty()) return true;
         std::vector<const PreparedImage*> ptrs;
+        ptrs.reserve(prepared.size());
         for (const PreparedImage& p : prepared) ptrs.push_back(&p);
         std::vector<std::vector<float>> rows = ctx_.engine.encode_images(ptrs, shared_cancel_flag());
         any_live = false;

@@ -33,7 +33,7 @@ public:
 
     // An address range of `max_pages` pages: reserved, with no page mapped. Returns its id.
     int add_range(int max_pages) {
-        ranges_.push_back({});
+        ranges_.emplace_back();
         caps_.push_back(std::max(0, max_pages));
         return static_cast<int>(ranges_.size()) - 1;
     }

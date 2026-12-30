@@ -118,6 +118,7 @@ void test_loan_limits(PagePool& p, int loan_range, const std::vector<int>& donor
 void test_loan_in_a_long_chat() {
     PagePool p(40);
     std::vector<int> layer;
+    layer.reserve(6);
     for (int l = 0; l < 6; ++l) layer.push_back(p.add_range(20));
     const int kv = p.add_range(40), loan_range = p.add_range(20);
     std::vector<PageOp> ops;

@@ -288,24 +288,27 @@ void agents_row(const char* name, double card, int agents) {
 }  // namespace
 
 int main() {
-    const char* names[] = {"ornith-1.5-35b-a3b", "coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"};
-    std::puts(
-        "one agent, ms per decode token of the planner's price; `slots` per layer; `worse`: chat lengths (steps of "
-        "4096 up to today's context) where the pool is slower than today's start");
-    std::puts(
-        "| model | card | pages | old ctx | old slots | old ms (16K chat) | new ctx | slots first | slots full | first "
-        "ms | full ms | worse |");
-    std::puts("|---|---|---|---|---|---|---|---|---|---|---|---|");
-    for (const char* n : names)
-        for (const double card : kCards)
-            for (const int mode : {0, 1, 3, 2}) lone_row(n, card, mode);
-    std::puts("\nmore agents: the first chat before another starts is the one-agent row; after it starts:");
-    std::puts(
-        "| model | card | agents | ctx | slots first | first ms | second chat | slots after | ms after | first chat "
-        "loses |");
-    std::puts("|---|---|---|---|---|---|---|---|---|---|");
-    for (const char* n : names)
-        for (const double card : kCards)
-            for (int agents = 2; agents <= 3; ++agents) agents_row(n, card, agents);
-    return tona::test::finish("grow_plan");
+    return tona::test::guard("grow_plan", [] {
+        const char* names[] = {"ornith-1.5-35b-a3b", "coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"};
+        std::puts(
+            "one agent, ms per decode token of the planner's price; `slots` per layer; `worse`: chat lengths (steps of "
+            "4096 up to today's context) where the pool is slower than today's start");
+        std::puts(
+            "| model | card | pages | old ctx | old slots | old ms (16K chat) | new ctx | slots first | slots full | "
+            "first ms | full ms | worse |");
+        std::puts("|---|---|---|---|---|---|---|---|---|---|---|---|");
+        for (const char* n : names)
+            for (const double card : kCards)
+                for (const int mode : {0, 1, 3, 2}) lone_row(n, card, mode);
+        std::puts("\nmore agents: the first chat before another starts is the one-agent row; after it starts:");
+        std::puts(
+            "| model | card | agents | ctx | slots first | first ms | second chat | slots after | ms after | first "
+            "chat "
+            "loses |");
+        std::puts("|---|---|---|---|---|---|---|---|---|---|");
+        for (const char* n : names)
+            for (const double card : kCards)
+                for (int agents = 2; agents <= 3; ++agents) agents_row(n, card, agents);
+        return tona::test::finish("grow_plan");
+    });
 }

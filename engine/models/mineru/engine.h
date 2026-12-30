@@ -56,6 +56,7 @@ public:
     virtual std::vector<std::vector<float>> encode_images(const std::vector<const PreparedImage*>& imgs,
                                                           const std::atomic<bool>* cancel) {
         std::vector<std::vector<float>> out;
+        out.reserve(imgs.size());
         for (const PreparedImage* img : imgs) out.push_back(encode_image(*img, cancel));
         return out;
     }
@@ -65,6 +66,7 @@ public:
     // pointers stay valid until the next call.
     virtual std::vector<const float*> forward_seqs(const std::vector<SeqChunk>& chunks) {
         std::vector<const float*> out;
+        out.reserve(chunks.size());
         for (const SeqChunk& c : chunks) out.push_back(forward(c.emb, c.n, c.pos).data());
         return out;
     }

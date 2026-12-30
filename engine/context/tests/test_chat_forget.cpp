@@ -97,6 +97,7 @@ void test_summary_preserves_chat_tag() {
         (void)store.observe(chat_with("sum_beta.csv"), rough_tokens, scope_of(b, false));
         const auto w = store.next_work();
         CHECK(w.has_value());
+        if (!w) return;
         SectionSummary sm;
         sm.text = "Alpha summary text.";
         sm.tokens = 5;

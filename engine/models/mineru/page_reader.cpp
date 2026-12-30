@@ -57,6 +57,7 @@ void read_regions(std::vector<Block>& blocks, const Rgb& page, BlockReader& read
         if (todo.empty()) return;
         check_cancel(cancel);
         std::vector<BlockReader::Item> items;
+        items.reserve(todo.size());
         for (size_t i = 0; i < todo.size(); ++i) items.push_back({&crops[i], prompt_for(todo[i]->type), kMaxNewTokens});
         const std::vector<std::string> answers = reader.read_many(items);
         for (size_t i = 0; i < todo.size(); ++i) {

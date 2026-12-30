@@ -23,6 +23,7 @@ public:
                                                   const std::atomic<bool>* cancel) override {
         if (!parts_.tower) return cpu_->encode_images(imgs, cancel);
         std::vector<TowerImage> in;
+        in.reserve(imgs.size());
         for (const PreparedImage* p : imgs) in.push_back(tower_image(*p));
         const std::vector<float> rows = parts_.tower->encode(in, cancel);
         std::vector<std::vector<float>> out(imgs.size());
@@ -36,7 +37,7 @@ public:
         }
         return out;
     }
-    void reset() override { parts_.text ? parts_.text->reset(1) : cpu_->reset(); }
+    void reset() override { parts_.text ? (*parts_.text).reset(1) : (*cpu_).reset(); }
     void embed(int32_t token, float* out) const override { cpu_->embed(token, out); }
     const std::vector<float>& forward(const float* emb, int n, const Pos3* pos) override {
         if (!parts_.text) return cpu_->forward(emb, n, pos);
@@ -48,7 +49,7 @@ public:
     int context_length() const override { return cpu_->context_length(); }
     size_t n_vocab() const override { return parts_.text ? parts_.text->n_vocab() : cpu_->n_vocab(); }
     int max_seqs() const override { return parts_.text ? parts_.text->max_seqs() : 1; }
-    void reset_seqs(int n) override { parts_.text ? parts_.text->reset(n) : cpu_->reset(); }
+    void reset_seqs(int n) override { parts_.text ? (*parts_.text).reset(n) : (*cpu_).reset(); }
     std::vector<const float*> forward_seqs(const std::vector<SeqChunk>& chunks) override {
         if (parts_.text) return parts_.text->forward(chunks);
         return cpu_->forward_seqs(chunks);

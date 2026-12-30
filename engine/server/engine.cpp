@@ -106,6 +106,18 @@ void Engine::admit_pending() {
     }
 }
 
+bool Engine::housekeep_and_serve_card() {
+    try {
+        mark_recal_busy();
+        poll_pressure(false);
+        gen_.park_idle_if_requested(busy_slots()), serve_forgets();
+        return serve_card_calls();
+    } catch (const std::exception& e) {
+        fprintf(stderr, "%s Idle housekeeping failed: %s\n", hms().c_str(), e.what());
+        return true;
+    }
+}
+
 void Engine::loop() {
     while (true) {
         pump_pieces();
@@ -119,15 +131,7 @@ void Engine::loop() {
                 continue;
             }
         }
-        bool chat = true;
-        try {
-            mark_recal_busy();
-            poll_pressure(false);
-            gen_.park_idle_if_requested(busy_slots()), serve_forgets();
-            chat = serve_card_calls();
-        } catch (const std::exception& e) {
-            fprintf(stderr, "%s Idle housekeeping failed: %s\n", hms().c_str(), e.what());
-        }
+        const bool chat = housekeep_and_serve_card();
         // A chat that arrived during the calls or after them waits for the next turn: the borrower gives back first
         if (idle && !chat) continue;
         admit_pending();

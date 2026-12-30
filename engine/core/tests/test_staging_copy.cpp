@@ -86,7 +86,7 @@ void test_d2h_bit_exact_and_overlapped() {
     for (size_t total :
          {size_t{0}, size_t{1}, size_t{4095}, size_t{4096}, size_t{4097}, size_t{100000}, size_t{1000003}}) {
         const std::vector<uint8_t> dev = pattern(total, 7);
-        std::vector<uint8_t> host(total, 0xEE), pinned(3 * 4096);
+        std::vector<uint8_t> host(total, 0xEE), pinned(size_t{3} * 4096);
         FakeOps ops;
         StagedCopy<FakeOps> cp(ops, pinned.data(), {4096, 3});
         // three calls with ragged boundaries, like the arrays of one stash
@@ -97,7 +97,7 @@ void test_d2h_bit_exact_and_overlapped() {
         cp.finish();
         EXPECT(host == dev);
         EXPECT(ops.bad_reuse == 0 && ops.in_flight == 0);
-        if (total > 4 * 4096) {
+        if (total > size_t{4} * 4096) {
             EXPECT(ops.max_in_flight == 3);
             // the host copied a block while the device still had another one queued, except for the last ones
             EXPECT(ops.host_work_with_device_busy >= ops.host_work - 3);
@@ -108,7 +108,7 @@ void test_d2h_bit_exact_and_overlapped() {
 void test_h2d_bit_exact_and_ring_reuse() {
     for (size_t total : {size_t{1}, size_t{4096}, size_t{4097}, size_t{250000}, size_t{1000003}}) {
         const std::vector<uint8_t> src = pattern(total, 11);
-        std::vector<uint8_t> dev(total, 0), pinned(3 * 4096);
+        std::vector<uint8_t> dev(total, 0), pinned(size_t{3} * 4096);
         FakeOps ops;
         StagedCopy<FakeOps> cp(ops, pinned.data(), {4096, 3});
         const size_t a = total / 4;
@@ -121,7 +121,7 @@ void test_h2d_bit_exact_and_ring_reuse() {
 }
 
 void test_two_transfers_reuse_one_ring() {
-    std::vector<uint8_t> pinned(3 * 4096);
+    std::vector<uint8_t> pinned(size_t{3} * 4096);
     FakeOps ops;
     StagedCopy<FakeOps> cp(ops, pinned.data(), {4096, 3});
     for (uint32_t round = 0; round < 4; round++) {

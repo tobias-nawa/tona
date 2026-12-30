@@ -33,44 +33,52 @@ int best_slots(int pages, int layers, size_t record, size_t granule, int pmin) {
         for (int used = 0; used <= pages; ++used) {
             if (dp[static_cast<size_t>(used)] < 0) continue;
             for (int p = pmin; used + p <= pages; ++p)
-                next[static_cast<size_t>(used + p)] =
-                    std::max(next[static_cast<size_t>(used + p)], dp[static_cast<size_t>(used)] + f(p));
+                next[static_cast<size_t>(used) + static_cast<size_t>(p)] = std::max(
+                    next[static_cast<size_t>(used) + static_cast<size_t>(p)], dp[static_cast<size_t>(used)] + f(p));
         }
         dp = next;
     }
     return dp[static_cast<size_t>(pages)];
 }
 
+struct SplitStats {
+    int cases = 0;
+    int worse_than_uniform = 0;
+    int off_by_more_than_two = 0;
+};
+
+void check_split_case(size_t record, int layers, int pages, SplitStats& stats) {
+    const PageSplit s = split_pages(pages, layers, record, 2 * kMiB, 1);
+    if (s.pages.empty()) return;
+    const int pmin = static_cast<int>((record + 2 * kMiB - 1) / (2 * kMiB));
+    const int best = best_slots(pages, layers, record, 2 * kMiB, pmin);
+    ++stats.cases;
+    if (s.total_slots < uniform_slots(pages, layers, record, 2 * kMiB)) ++stats.worse_than_uniform;
+    if (s.total_slots < best - 2) ++stats.off_by_more_than_two;
+    EXPECT(s.total_slots <= best);
+    int sum = 0;
+    for (const int p : s.pages) sum += p;
+    EXPECT(sum == pages);
+    for (const int n : s.slots) EXPECT(n >= 1);
+}
+
 void test_split_against_the_best() {
-    int cases = 0, worse_than_uniform = 0, off_by_more_than_one = 0;
+    SplitStats stats;
     for (const size_t record : {size_t{1700} * 1024, size_t{3} * kMiB / 2, size_t{1} * kMiB, size_t{2900} * 1024}) {
         for (int layers = 2; layers <= 6; ++layers) {
-            for (int pages = layers * 3; pages <= layers * 14; ++pages) {
-                const PageSplit s = split_pages(pages, layers, record, 2 * kMiB, 1);
-                if (s.pages.empty()) continue;
-                const int pmin = static_cast<int>((record + 2 * kMiB - 1) / (2 * kMiB));
-                const int best = best_slots(pages, layers, record, 2 * kMiB, pmin);
-                ++cases;
-                if (s.total_slots < uniform_slots(pages, layers, record, 2 * kMiB)) ++worse_than_uniform;
-                if (s.total_slots < best - 2) ++off_by_more_than_one;
-                EXPECT(s.total_slots <= best);
-                int sum = 0;
-                for (const int p : s.pages) sum += p;
-                EXPECT(sum == pages);
-                for (const int n : s.slots) EXPECT(n >= 1);
-            }
+            for (int pages = layers * 3; pages <= layers * 14; ++pages) check_split_case(record, layers, pages, stats);
         }
     }
-    std::printf("split: %d cases, %d worse than equal pages, %d more than two slots from the best\n", cases,
-                worse_than_uniform, off_by_more_than_one);
-    EXPECT(cases > 100 && worse_than_uniform == 0 && off_by_more_than_one == 0);
+    std::printf("split: %d cases, %d worse than equal pages, %d more than two slots from the best\n", stats.cases,
+                stats.worse_than_uniform, stats.off_by_more_than_two);
+    EXPECT(stats.cases > 100 && stats.worse_than_uniform == 0 && stats.off_by_more_than_two == 0);
 }
 
 void test_split_of_a_real_layer_count() {
     // 40 layers, a record of 1.7 MiB: 17 pages hold 20 records exactly
-    const PageSplit s = split_pages(40 * 9 + 5, 40, 1700 * 1024, 2 * kMiB, 8);
+    const PageSplit s = split_pages(40 * 9 + 5, 40, size_t{1700} * 1024, 2 * kMiB, 8);
     EXPECT(s.pages.size() == 40 && s.total_slots >= 40 * 10);
-    EXPECT(split_pages(10, 40, 1700 * 1024, 2 * kMiB, 8).pages.empty());  // too few pages for the minimum
+    EXPECT(split_pages(10, 40, size_t{1700} * 1024, 2 * kMiB, 8).pages.empty());  // too few pages for the minimum
 }
 
 void test_slot_record() {

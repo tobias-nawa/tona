@@ -24,7 +24,6 @@ using tona::backend::SnapLayout;
 using tona::server::CheckpointPolicy;
 using tona::server::CheckpointThresholds;
 using tona::server::Generator;
-using tona::server::tail_checkpoint_at;
 
 namespace {
 

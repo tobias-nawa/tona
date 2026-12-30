@@ -57,8 +57,7 @@ void give_and_take() {
     EXPECT(tier.held_bytes() == 2 * GB);
     // calm for long enough: the most used given-back piece comes back first, one at a time
     PinPieces::Step t;
-    double now = 2;
-    for (; now < 200 && t.take < 0; now += 1) t = tier.step(at(now, 14 * GB));
+    for (int tick = 2; tick < 200 && t.take < 0; ++tick) t = tier.step(at(static_cast<double>(tick), 14 * GB));
     EXPECT(t.take == 4);
     EXPECT(t.give.empty());
     tier.took(static_cast<uint32_t>(t.take));

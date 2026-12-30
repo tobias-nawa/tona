@@ -39,6 +39,7 @@ public:
     void begin_region(int calls_left) override { model_->begin_region(calls_left); }
     std::vector<std::string> read_many(const std::vector<Item>& items) override {
         std::vector<mineru::GenerateRequest> reqs;
+        reqs.reserve(items.size());
         for (const Item& it : items) reqs.push_back(request(*it.image, it.prompt, it.max_new_tokens));
         std::vector<std::string> answers;
         for (mineru::GenerateResult& r : model_->generate_many(reqs)) {

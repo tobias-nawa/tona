@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // PrefillTapRows: rows that arrive layer by layer and chunk by chunk leave as one record per token in position order,
 // in the layout of a decode step's tap.
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -35,18 +36,35 @@ void test_chunks_join_by_position() {
     }
     check(tap.tokens() == kTokens, "one entry per token");
     std::FILE* fp = std::tmpfile();
+    check(fp != nullptr, "tmpfile");
+    if (!fp) return;
     tap.write(fp);
-    std::rewind(fp);
+    if (std::fseek(fp, 0, SEEK_SET) != 0) {
+        check(false, "seek");
+        std::fclose(fp);
+        return;
+    }
+    bool read_ok = true;
     for (int p = 0; p < kTokens; p++) {
         int32_t h[4];
-        check(std::fread(h, sizeof h, 1, fp) == 1, "header");
+        errno = 0;
+        if (std::fread(h, sizeof h, 1, fp) != 1) {
+            check(false, "header");
+            read_ok = false;
+            break;
+        }
         check(h[0] == kLayers && h[1] == kD && h[2] == 1 && h[3] == p, "header values");
         std::vector<float> s((size_t)kLayers * kD);
-        check(std::fread(s.data(), sizeof(float), s.size(), fp) == s.size(), "slots");
+        errno = 0;
+        if (std::fread(s.data(), sizeof(float), s.size(), fp) != s.size()) {
+            check(false, "slots");
+            read_ok = false;
+            break;
+        }
         for (int l = 0; l < kLayers; l++)
             for (int k = 0; k < kD; k++) check(s[(size_t)l * kD + k] == (float)(l * 100 + p * 10 + k), "row value");
     }
-    check(std::fgetc(fp) == EOF, "nothing after the last token");
+    if (read_ok) check(std::fgetc(fp) == EOF, "nothing after the last token");
     std::fclose(fp);
 }
 
@@ -57,9 +75,16 @@ void test_partial_token() {
     part.add(0, 7, 1, r0.data());
     part.add(1, 7, 1, r1.data());
     std::FILE* fp = std::tmpfile();
+    check(fp != nullptr, "tmpfile");
+    if (!fp) return;
     part.write(fp);
-    std::rewind(fp);
+    if (std::fseek(fp, 0, SEEK_SET) != 0) {
+        check(false, "seek");
+        std::fclose(fp);
+        return;
+    }
     int32_t h[4];
+    errno = 0;
     check(std::fread(h, sizeof h, 1, fp) == 1 && h[0] == 2 && h[3] == 7, "a token with two layers has two slots");
     std::fclose(fp);
     check(part.tokens() == 0, "write empties the tap");
@@ -73,7 +98,8 @@ void test_sink() {
     off.add(0, 0, 1, z.data());
     off.done();
     check(!off.on(), "no path: the sink is off");
-    const std::string path = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : ".") + "/prefill_tap_sink.bin";
+    const char* tmpdir = std::getenv("TMPDIR");
+    const std::string path = std::string(tmpdir ? tmpdir : ".") + "/prefill_tap_sink.bin";
     {
         tona::backend::PrefillTapSink sink;
         sink.open(kLayers, kD, path.c_str());

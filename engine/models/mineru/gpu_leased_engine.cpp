@@ -83,6 +83,7 @@ public:
                                                   const std::atomic<bool>* cancel) override {
         const Spent spent(*this);
         std::vector<TowerImage> in;
+        in.reserve(imgs.size());
         for (const PreparedImage* p : imgs) in.push_back({p->grid_h, p->grid_w, first_frame_patches(*p, vision_)});
         // Only the first call of a page is watched: the layout call is by far the longest read, and a group of calls
         // is never split between the engines

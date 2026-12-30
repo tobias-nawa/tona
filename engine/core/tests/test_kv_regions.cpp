@@ -52,12 +52,16 @@ void test_second_chat_takes_the_free_end() {
     r.note_used(kA, 1000);
     const auto b = r.place(kB);
     EXPECT(b.has_value());
+    if (!b) return;
     EXPECT(b->row0 == 4608 && b->rows == kTotal - 4608);  // 1000 + (8192 - 1000) / 2 = 4596, up to the next tile
-    EXPECT(r.find(kA)->rows == 4608);
+    const auto a = r.find(kA);
+    EXPECT(a != nullptr);
+    if (!a) return;
+    EXPECT(a->rows == 4608);
     expect_tiled(r);
     // the two keep about the same room
-    const int64_t room_a = r.find(kA)->rows - 1000, room_b = b->rows;
-    EXPECT(std::abs(room_a - room_b) <= 2 * 64);
+    const int64_t room_a = a->rows - 1000, room_b = b->rows;
+    EXPECT(std::abs(room_a - room_b) <= int64_t{2} * 64);
 }
 
 // A pass whose width crosses the border fails before anything is written
@@ -145,8 +149,11 @@ void test_free_start_and_page_reader() {
     r.place(kA);
     r.note_used(kA, 6000);
     const auto reader = r.place(kReader);  // what is left above A: 2192 rows, upper half
-    EXPECT(reader && reader->row0 >= 6000 && reader->row0 % 64 == 0);
-    EXPECT(r.find(kA)->row0 + r.find(kA)->rows == reader->row0);
+    const auto a = r.find(kA);
+    EXPECT(reader.has_value() && a != nullptr);
+    if (!reader || !a) return;
+    EXPECT(reader->row0 >= 6000 && reader->row0 % 64 == 0);
+    EXPECT(a->row0 + a->rows == reader->row0);
     expect_tiled(r);
     EXPECT(throws([&] { r.check_span(kA, 6000, kTotal - 6000); }));  // the reader's rows are not A's
 }

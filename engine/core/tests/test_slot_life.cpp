@@ -19,7 +19,7 @@ void test_cold_until_used() {
     int calls = 0;
     const auto alloc = [&](int s) {
         ++calls;
-        return static_cast<size_t>(10 * s);
+        return size_t{10} * static_cast<size_t>(s);
     };
     EXPECT(life.ensure(1, alloc) && life.active(1) && calls == 1);
     EXPECT(!life.ensure(1, alloc) && calls == 1);  // already allocated: no second allocation

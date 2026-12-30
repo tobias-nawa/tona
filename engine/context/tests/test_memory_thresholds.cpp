@@ -89,7 +89,8 @@ void print_same_statement(const Overlaps& o) {
     std::printf("same statement: share of pairs at or above the value (%zu / %zu / %zu / %zu pairs)\n", o.same.size(),
                 o.changed.size(), o.similar.size(), o.unrelated.size());
     std::printf("  value  same-meaning  other-value  similar-subject  other-topic\n");
-    for (double t = 0.20; t < 0.901; t += 0.05) {
+    for (int step = 20; step <= 90; step += 5) {
+        const double t = static_cast<double>(step) / 100.0;
         std::printf("  %.2f   %9.1f%%  %9.1f%%  %12.1f%%  %10.1f%%\n", t, share_at_least(o.same, t),
                     share_at_least(o.changed, t), share_at_least(o.similar, t), share_at_least(o.unrelated, t));
     }
@@ -111,6 +112,7 @@ std::vector<ForgetCase> forget_cases(const Pairs& p, char form, bool in_store_re
     const size_t in_store = bases.size() - 2;
     for (const auto& lang : languages(p)) {
         std::vector<std::string> entries;
+        entries.reserve(in_store);
         for (size_t i = 0; i < in_store; i++) entries.push_back(p.at(bases[i]).at(lang).at('A'));
         for (size_t i = 0; i < bases.size(); i++) {
             const bool stored = i < in_store;
@@ -173,45 +175,56 @@ struct SelectAtValue {
     double wanted = 0.0, other = 0.0;
 };
 
-SelectAtValue print_select(const Pairs& p) {
-    SelectAtValue at;
+struct SelectObs {
+    double cover;
+    size_t matched, words;
+};
+
+struct SelectSets {
+    std::vector<SelectObs> wanted, similar_own, others;
+};
+
+SelectSets collect_select_obs(const Pairs& p) {
     std::vector<std::string> bases;
     for (const auto& [base, langs] : p) bases.push_back(base);
     const size_t in_store = bases.size() - 2;
-    struct Obs {
-        double cover;
-        size_t matched, words;
-    };
-    std::vector<Obs> wanted, similar_own, others;
+    SelectSets sets;
     for (const auto& lang : languages(p)) {
         for (size_t i = 0; i < in_store; i++) {
             const std::string& entry = p.at(bases[i]).at(lang).at('A');
             for (const char f : {'P', 'C', 'Q'}) {
                 const EntryMatch m = entry_match(entry, p.at(bases[i]).at(lang).at(f));
-                wanted.push_back({m.cover, m.matched, m.words});
+                sets.wanted.push_back({m.cover, m.matched, m.words});
             }
             const EntryMatch r = entry_match(entry, p.at(bases[i]).at(lang).at('R'));
-            similar_own.push_back({r.cover, r.matched, r.words});
+            sets.similar_own.push_back({r.cover, r.matched, r.words});
             for (size_t j = 0; j < bases.size(); j++) {
                 if (j == i) continue;
                 for (const char f : {'A', 'P'}) {
                     const EntryMatch m = entry_match(entry, p.at(bases[j]).at(lang).at(f));
-                    others.push_back({m.cover, m.matched, m.words});
+                    sets.others.push_back({m.cover, m.matched, m.words});
                 }
             }
         }
     }
-    const auto shown = [](const Obs& o, double cover) {
+    return sets;
+}
+
+SelectAtValue print_select(const Pairs& p) {
+    SelectAtValue at;
+    const SelectSets sets = collect_select_obs(p);
+    const auto shown = [](const SelectObs& o, double cover) {
         return o.cover >= cover && o.matched >= std::min(kEntryMinWords, o.words);
     };
     std::printf("select: request shows an entry (cover of the entry's words), %zu wanted, %zu similar, %zu other\n",
-                wanted.size(), similar_own.size(), others.size());
+                sets.wanted.size(), sets.similar_own.size(), sets.others.size());
     std::printf("  cover  wanted shown  similar subject shown  other topic shown\n");
-    for (double c = 0.10; c < 0.801; c += 0.05) {
+    for (int step = 10; step <= 80; step += 5) {
+        const double c = static_cast<double>(step) / 100.0;
         Rate w, s, o;
-        for (const auto& x : wanted) w.add(shown(x, c));
-        for (const auto& x : similar_own) s.add(shown(x, c));
-        for (const auto& x : others) o.add(shown(x, c));
+        for (const auto& x : sets.wanted) w.add(shown(x, c));
+        for (const auto& x : sets.similar_own) s.add(shown(x, c));
+        for (const auto& x : sets.others) o.add(shown(x, c));
         std::printf("  %.2f  %10.1f%%  %18.1f%%  %16.1f%%\n", c, w.pct(), s.pct(), o.pct());
         if (std::abs(c - kEntryCover) < 0.001) at = {w.pct(), o.pct()};
     }
