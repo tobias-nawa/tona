@@ -159,8 +159,7 @@ public:
     // Pick and activate a free slot with the longest matching start (the request is in chat.next first)
     void select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy);
     void set_background(bool b) { background_ = b; }  // select_slot: no slot whose conversation it would cost
-    // Between passes: the slot whose rows keep the stream's next block from fitting (backend::Backend::kv_blocker),
-    // else -1 (it fits, or nothing can make room)
+    // Slot whose rows block the stream's next block (Backend::kv_blocker), else -1
     int room_blocker(Stream& s);
     // An idle conversation (no stream) gives its rows up; its prefix stays in the stash where that fits
     void drop_idle(int slot);
