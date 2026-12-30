@@ -338,6 +338,7 @@ Read by `engine/backends/cuda/` ([cuda.md](../backends/cuda.md)).
 | `TONA_CUDA_WAIT_MS` | integer | 100 | Device polling wait cap in ms (clamped to `[10, 500]` under a display watchdog). |
 | `TONA_CUDA_ALLOC_CHECK` | flag | off | Inkling on CUDA: print the number of device allocations a request made after the load at each reset (expected 0). |
 | `TONA_NO_MTP` | flag | off | Leaves the embedded MTP head out (AMD, NVIDIA and Mac); `1` turns speculative decoding by the head off. |
+| `TONA_NO_PAGE_POOL` | flag | off | CUDA (Ornith, Coder, Bolt): `1` disables the moving-page VMM pool and falls back to the fixed split between expert slots and KV cache ([cuda.md](../backends/cuda.md#moving-page-vmm-pool-ornith-coder-bolt)). |
 | `TONA_CUDA_GRAPH` | flag | 1 | Enable CUDA graph capture for decode (`0` disables). |
 | `TONA_CUDA_HOST_EMBD` | flag | 1 | Map token embeddings in pinned host memory (`cudaHostAllocMapped`) when supported. |
 | `TONA_CUDA_PREFILL_MIN` | integer | 64 | Minimum prompt length for chunked prefill. |

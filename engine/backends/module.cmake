@@ -67,6 +67,8 @@ tona_unit_test(moe_cache_models SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cac
 target_include_directories(test_moe_cache_models PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
 tona_unit_test(grow_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_grow_plan.cpp ${TONA_KV_PLAN_SOURCES} LIBS tona_backend tona_model)
 target_include_directories(test_grow_plan PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
+tona_unit_test(setup_grow_rule SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_setup_grow_rule.cpp ${TONA_KV_PLAN_SOURCES} LIBS tona_backend tona_model)
+target_include_directories(test_setup_grow_rule PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
 tona_unit_test(cuda_kolibri_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kolibri_ops.cpp LIBS tona_cpu tona_backend)
 tona_unit_test(host_exps_tier SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_host_exps_tier.cpp
     ${CMAKE_CURRENT_LIST_DIR}/cuda/pin/host_exps_tier.cpp LIBS tona_backend)
