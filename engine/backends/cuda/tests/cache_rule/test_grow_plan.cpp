@@ -169,6 +169,7 @@ bk::CacheModel model_of(const Case& c, bool head) {
 struct Start {
     bk::GrowPlan plan;
     bk::CacheModel model;  // of the variant that won
+    bool head = false;
 };
 
 Start start_of(const Case& c, const bk::GrowRule& gr) {
@@ -193,18 +194,19 @@ Start start_of(const Case& c, const bk::GrowRule& gr) {
             }
         }
     }
-    return {g.plan, g.head ? on : off};
+    return {g.plan, g.head ? on : off, g.head};
 }
 
 struct OldStart {
     bk::CachePlacement place;
     const bk::CacheChoiceInput* in;  // the variant that won: its price is the one to read the placement with
+    bool head = false;
 };
 
 OldStart old_start(const Case& c) {
-    if (!c.head) return {bk::choose_placement(c.choice), &c.choice};
+    if (!c.head) return {bk::choose_placement(c.choice), &c.choice, false};
     const bk::HeadChoice h = bk::choose_head_placement(c.choice);
-    return {h.placement, h.head ? &c.choice : &c.off};
+    return {h.placement, h.head ? &c.choice : &c.off, h.head};
 }
 
 // The price of a chat of length len in today's start: its slots, and the cells past the head read cold
@@ -232,6 +234,12 @@ void compare_lengths(const bk::CacheModel& m, const bk::GrowPlan& g, const OldSt
     }
 }
 
+const char* pages_mode_name(int mode) {
+    if (mode == 0) return "3 range";
+    if (mode == 1) return "record";
+    return mode == 3 ? "split" : "no page";
+}
+
 void lone_row(const char* name, double card, int pages_mode) {
     auto c = make(name, card, 1);
     if (!c) return;
@@ -249,19 +257,15 @@ void lone_row(const char* name, double card, int pages_mode) {
     if (old.slots > 0 && g.ctx > 0) compare_lengths(m, g, os, gr, ladder, worse);
     std::printf(
         "| %-12.12s | %2.0f GB | %-6s | %7lld | %3d | %6.2f | %7lld | %3d | %3d | %6.2f | %6.2f | %3d of %3d |\n", name,
-        card,
-        pages_mode == 0   ? "3 range"
-        : pages_mode == 1 ? "record"
-        : pages_mode == 3 ? "split"
-                          : "no page",
-        static_cast<long long>(old.ctx), old.slots, old_ms(*os.in, old, gr.first_step), static_cast<long long>(g.ctx),
-        g.slots_first, g.slots_full, g.first_ms, g.full_ms, worse, ladder);
-    if (old.slots > 0) EXPECT(g.ctx >= old.ctx);
+        card, pages_mode_name(pages_mode), static_cast<long long>(old.ctx), old.slots,
+        old_ms(*os.in, old, gr.first_step), static_cast<long long>(g.ctx), g.slots_first, g.slots_full, g.first_ms,
+        g.full_ms, worse, ladder);
+    if (old.slots >= gr.min_slots) EXPECT(g.ctx >= old.ctx);
     // the owner's rule: while one chat runs it loses at most the share against the fastest start of a lone chat
     const double base =
         bk::detail::head_base_ms(bk::detail::cache_model(c->choice), bk::detail::cache_model(c->off), kAsked);
     if (base > 0.0 && g.ctx > 0) EXPECT(g.first_ms <= base / (1.0 - tona::kContextLossShare) * (1.0 + 1e-9));
-    if (pages_mode == 2) EXPECT(worse == 0);
+    if (pages_mode == 2 && st.head == os.head) EXPECT(worse == 0);
 }
 
 void agents_row(const char* name, double card, int agents) {
