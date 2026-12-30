@@ -158,6 +158,7 @@ public:
     void advance(const std::vector<Stream*>& live);
     // Pick and activate a free slot with the longest matching start (the request is in chat.next first)
     void select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy);
+    void set_background(bool b) { background_ = b; }  // select_slot: no slot whose conversation it would cost
     // Between passes: the slot whose rows keep the stream's next block from fitting (backend::Backend::kv_blocker),
     // else -1 (it fits, or nothing can make room)
     int room_blocker(Stream& s);
@@ -213,7 +214,6 @@ public:
     // Image tags of the prompt the next prefill computes (empty: text only). A cached state serves the prompt only if
     // it holds the same digests: equal virtual token ids are a 30-bit hash prefix and can be forced to collide.
     void set_prompt_images(std::vector<backend::ImageTag> tags) { want_images_ = std::move(tags); }
-
     int64_t max_ctx() const { return max_ctx_; }
     // Positions at full speed (the rest of max_ctx is in pinned RAM); the whole context when the backend does not split
     int64_t kv_fast_ctx() const {
@@ -296,7 +296,6 @@ private:
         if (slice_clock_) return slice_clock_();
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }
-
     // --- prompt cache and prefill (prompt_cache.cpp, prefill.cpp)
     // How many tokens run_prompt computed (fewer only when abort_ ended a warm-up) and whether the state has the logits
     // of the last one (a checkpoint inside the prompt has none)
@@ -317,7 +316,7 @@ private:
     }
     CheckpointPlan plan_checkpoints(const std::vector<int32_t>& prompt, size_t best_len, size_t hint) const;
     void load_disk_checkpoint(const std::vector<int32_t>& prompt, Source& src, PrefillInfo& info);
-    size_t restore_source(const Source& src, PrefillInfo& info);
+    size_t restore_source(const Source& src, PrefillInfo& info, size_t prompt_len);
     size_t restore_chosen(const Source& src, PrefillInfo& info);
     size_t last_message_start(const std::vector<int32_t>& prompt, size_t from) const;
     size_t save_seam(const std::vector<int32_t>& prompt) const;
@@ -334,10 +333,12 @@ private:
     void trim_stash();
     bool evict_one();  // the least valuable entry except keep_; false if there is none
     double stash_held_bytes(bool evictable = false) const;
-    bool can_stash(double budget_bytes, double peak_bytes);  // false: stash must not be made, logged once
-    void make_room(double bytes);                            // drops older entries until `bytes` fit
+    bool can_stash(double budget_bytes, double peak_bytes, bool log = true);  // false: no stash, logged once
+    void make_room(double bytes);                                             // drops older entries until `bytes` fit
     void make_room_for(const std::vector<int32_t>& tokens, double peak_bytes);
     void sync_stash_stats();
+    bool stash_admits(bool tail, bool hint, bool log);  // keep_check.cpp
+    friend struct KeepRule;                             // cache/keep_check.h
     std::vector<SharedSnap*> stash_peers();
     std::vector<const SharedSnap*> stash_const_peers() const;
     void init_fingerprint();
@@ -492,7 +493,7 @@ private:
     std::atomic<int> idle_parks_{0};
     std::atomic<bool> halting_{false};                                // set from the thread that stops the engine
     bool transient_skip_logged_ = false, stash_skip_logged_ = false;  // each reason is logged once
-    bool aborted_ = false;
+    bool aborted_ = false, background_ = false;
     SwitchMeter switch_meter_;
     bool serial_multi_ = false;  // forward_multi runs one pass per slot (PassCosts::serial_multi)
 };

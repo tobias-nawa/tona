@@ -16,6 +16,7 @@
 #include "core/host_trace.h"
 #include "core/memory/budget.h"
 #include "core/option_probs.h"
+#include "server/cache/keep_check.h"
 #include "server/generator_env.h"
 #include "watermark/detect.h"
 
@@ -373,8 +374,9 @@ void Generator::advance(const std::vector<Stream*>& live) {
     backend::HostTrace::mark("cycle_end");
 }
 
-// The slot a request takes: the longest start, then an empty one, then the longest unused; -1: all are busy. Leaves
-// some slot current and changes nothing else (displace.cpp asks before it commits to it).
+// The slot a request takes: the longest start, then a slot with nothing worth keeping, an empty or unused one, then
+// the longest unused conversation; -1: all are busy. Leaves some slot current and changes nothing else (displace.cpp
+// asks before it commits to it).
 int Generator::choose_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
     int best = -1;
     std::tuple<size_t, int, uint64_t> key{};
@@ -384,14 +386,18 @@ int Generator::choose_slot(const std::vector<int32_t>& prompt, const std::vector
     for (int s = 0; s < backend_.seqs(); s++) {
         if (std::find(busy.begin(), busy.end(), s) != busy.end() || avail_.failed(s)) continue;
         size_t len = 0;
-        bool empty = true;
+        int rank = 2;  // unused: starting it costs memory
         if (backend_.slot_active(s)) {
             backend_.use_slot(s);
             len = std::max(prefix(backend_.tokens()), backend_.has_state() ? prefix(backend_.snap_tokens()) : 0);
-            empty = backend_.pos() == 0 && !backend_.has_state();
+            // 2: nothing in it, 3: nothing worth keeping, 1: a conversation
+            const bool spare =
+                KeepRule::spare(*this) && backend_.kv_fits(s, (int64_t)prompt.size() + n_draft_max() + 1);
+            rank = backend_.pos() == 0 && !backend_.has_state() ? 2 : spare ? 3 : 1;
         }
-        // longest start, then empty, then the longest unused
-        const std::tuple<size_t, int, uint64_t> k{len, empty, ~slot_used_[s]};
+        // longest start, then a slot that holds a finished side request (a title must not start one more sequence),
+        // then an empty or unused one, then the longest unused conversation
+        const std::tuple<size_t, int, uint64_t> k{len, rank, ~slot_used_[s]};
         if (best < 0 || k > key) best = s, key = k;
     }
     return best;
@@ -403,6 +409,10 @@ void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vecto
     while (best >= 0 && !avail_.activate(backend_, best)) best = choose_slot(prompt, busy);
     if (best < 0 && avail_.any_failed(backend_.seqs())) throw SlotUnavailable();
     if (best < 0) throw std::runtime_error("no free slot");
+    // A background job takes this slot only when the conversation in it survives (cache/keep_check.cpp)
+    size_t held_tokens = 0;
+    if (std::string why; background_ && !KeepRule::keeps(*this, best, prompt, held_tokens, why))
+        throw BackgroundHeld(why, held_tokens, best);
     slot_used_[best] = ++clock_;
     chat.adopt(best);
     // Before the request starts: the prompt and the first block must fit into the KV the backend can still allocate

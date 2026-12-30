@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <stdexcept>
+#include <string>
 
 namespace tona::server {
 
@@ -12,6 +13,15 @@ namespace tona::server {
 // waits and the engine decides by the priority of the roles which of the two is parked
 struct RoomBusy : std::runtime_error {
     using std::runtime_error::runtime_error;
+};
+
+// A background job (Lookback, title, memory) would take a slot whose conversation cannot be kept (no room in the RAM
+// stash, no SSD): the job does not run now, so the conversation keeps its state (cache/keep_check.cpp)
+struct BackgroundHeld : std::runtime_error {
+    BackgroundHeld(const std::string& why, size_t held_tokens, int held_slot)
+        : std::runtime_error(why), tokens(held_tokens), slot(held_slot) {}
+    size_t tokens;  // the conversation that would have been lost
+    int slot;
 };
 
 enum class Stop { eos, length, callback, loop };  // loop: ended by the loop guard, sent as length

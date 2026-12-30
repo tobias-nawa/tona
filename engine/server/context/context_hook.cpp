@@ -302,6 +302,7 @@ json ContextHook::status() const {
             {"words_calls", words_calls_.load()},
             {"words_ms", words_ms_.load()},
             {"idle_cancelled", idle_cancelled_.load()},
+            {"idle_held", idle_held_.load()},
             {"recalls", recalls_.load()},
             {"head_changes_without_batch", stray_changes_.load()},
             {"masked_tools", masked_tools_.load()},
@@ -403,6 +404,8 @@ bool ContextHook::run_idle_request(ModelSlot& slot, const Request& q, const std:
     take(parser->finish());
     clear_bg_job();
 
+    // Held back by the engine: it would have cost the conversation its state, so nothing ran; it is asked again later
+    if (job->held) return idle_held_++, false;
     if (job->cancel || !job->error.empty()) {
         idle_cancelled_++;
         return false;

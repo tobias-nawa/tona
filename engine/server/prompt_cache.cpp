@@ -209,12 +209,8 @@ bool Generator::stash_current(bool ckpt, bool tail, bool hint) {
         return replaceable_by(s, tail, hint) && s.used != keep_ && is_strict_prefix(s.tokens(), t);
     };
     const backend::SnapLayout layout = backend_.snap_layout();
-    std::vector<const SharedSnap*> surviving;
-    for (const Stashed& s : stash_)
-        if (!is_old(s)) surviving.push_back(&s.snap);
     const double raw_need = backend_.stash_bytes() + snap_logits().size() * sizeof(float);
-    const double shared_est = static_cast<double>(estimate_shared_bytes(t, surviving, layout));
-    if (!can_stash(std::max(0.0, raw_need - shared_est), raw_need)) return false;
+    if (!stash_admits(tail, hint, true)) return false;
     int hits = 0;
     std::erase_if(stash_, [&](const Stashed& s) {
         const bool old = is_old(s);
@@ -306,18 +302,18 @@ std::pair<size_t, size_t> Generator::evict_stash() {
 
 // Decides before the copy is made whether a stash fits both the steady-state budget (`budget_bytes` after dedup) and
 // the transient OS RAM reserve (`peak_bytes` during GPU-to-host copy). The reason is logged once per server run.
-bool Generator::can_stash(double budget_bytes, double peak_bytes) {
+bool Generator::can_stash(double budget_bytes, double peak_bytes, bool log) {
     // The entry being fetched cannot make room: counting it would let a stash through that leaves less than the reserve
     const double held = stash_held_bytes(true), free = backend::free_ram_bytes();
     const bool budget_ok = budget_bytes <= ram_gb_ * 1e9;
     const bool ram_ok = peak_bytes + backend::stash_reserve_gb() * 1e9 <= free + held;
     if (!budget_ok || !ram_ok) {
-        if (!stash_skip_logged_)
+        if (log && !stash_skip_logged_)
             fprintf(stderr,
                     "Conversation of %zu tokens not stashed: needs %.1f GB (%.1f GB peak), budget %.1f GB "
                     "(TONA_PROMPT_RAM_GB), free RAM %.1f GB; further skips are not logged\n",
                     backend_.snap_tokens().size(), budget_bytes / 1e9, peak_bytes / 1e9, ram_gb_, free / 1e9);
-        stash_skip_logged_ = true;
+        if (log) stash_skip_logged_ = true;
         return false;
     }
     return true;

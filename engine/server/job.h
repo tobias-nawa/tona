@@ -59,6 +59,7 @@ struct Job {
     ChatMark mark;                    // whose conversation this is and whether it may be stored (cache/chat_tags.h)
     size_t ckpt_at = 0;               // token position of Request::ckpt_msg in prompt (0: none)
     bool warm = false;                // warm-up: computes the prompt and stores checkpoints, generates nothing
+    bool held = false;                // a background job that was not run: it would have cost a conversation its state
     bool idle = false;                // background Lookback job: lowest priority, runs only when idle
     int prio() const { return idle ? 4 : warm ? 3 : role == "auxiliary" ? 0 : role == "subagent" ? 2 : 1; }
     // Warm-up result: prompt tokens the stored state covers now (all of them unless a real request interrupted it)
