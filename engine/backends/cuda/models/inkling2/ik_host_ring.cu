@@ -43,7 +43,7 @@ double IkForward::Impl::ring_link_rate() {
         }
         float ms = 0.f;
         cuda_check(cudaEventElapsedTime(&ms, a.get(), b.get()), "ring probe");
-        return (double)host.bytes() / ((double)ms * 1e-3);
+        return ms > 0.f ? (double)host.bytes() / ((double)ms * 1e-3) : 0.0;
     }
     return 0.0;
 }
@@ -59,8 +59,9 @@ double IkForward::Impl::ring_direct_rate() {
         sink.alloc(sizeof(unsigned));
         CudaEvent a(cudaEventDefault), b(cudaEventDefault);  // default events carry no timing
         const size_t n = host.bytes() / sizeof(uint4);
-        int sms = 0;
-        cuda_check(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, 0), "ring probe");
+        int dev_id = 0, sms = 0;
+        cuda_check(cudaGetDevice(&dev_id), "ring probe");
+        cuda_check(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev_id), "ring probe");
         for (int rep = 0; rep < 2; ++rep) {
             cuda_check(cudaEventRecord(a.get(), st), "ring probe");
             k_ring_probe_read<<<8 * std::max(1, sms), 256, 0, st>>>(host.as<uint4>(), n, sink.as<unsigned>());
@@ -69,7 +70,7 @@ double IkForward::Impl::ring_direct_rate() {
         }
         float ms = 0.f;
         cuda_check(cudaEventElapsedTime(&ms, a.get(), b.get()), "ring probe");
-        return (double)(n * sizeof(uint4)) / ((double)ms * 1e-3);
+        return ms > 0.f ? (double)(n * sizeof(uint4)) / ((double)ms * 1e-3) : 0.0;
     }
     return 0.0;
 }

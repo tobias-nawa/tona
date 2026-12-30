@@ -11,6 +11,14 @@
 
 namespace tona::gpu {
 
+namespace {
+int64_t gr_up_lds_need(int64_t rank, bool two_planes) {
+    const int64_t one_plane = MEGA_BMAX * (rank + rank / 32 * (int64_t)sizeof(Q8Meta));
+    const int64_t p1_bytes = two_planes ? ((one_plane + 15) & ~int64_t{15}) : one_plane;
+    return p1_bytes + (two_planes ? one_plane : 0) + MEGA_BMAX * 32 * (int64_t)sizeof(float);
+}
+}  // namespace
+
 // Two int8 planes per activation need the fused steps (OP_GR_DOWN, OP_GR_UP_MIX), the only ones that read the second
 // plane: the shapes of their conditions (gr_down, gr_up) and the LDS of the up step with both planes. The model's own
 // entry in hc_planes.h says whether it takes them; TONA_MEGA_HC_PLANES=1 or 2 overrides it.
@@ -19,8 +27,7 @@ bool Qwen4ExpProgram::hc_planes_fit(const Dims& dm, int64_t rank, const Gguf& fi
         (int)env::integer("TONA_MEGA_HC_PLANES",
                           hc_planes_of(file.has("general.name") ? file.get_string("general.name") : std::string()));
     if (env::flag("TONA_MEGA_NO_FUSE_GR") || planes < 2) return false;
-    const int64_t lds_need =
-        MEGA_BMAX * (2 * (rank + rank / 32 * (int64_t)sizeof(Q8Meta)) + 32 * (int64_t)sizeof(float));
+    const int64_t lds_need = gr_up_lds_need(rank, true);
     return dm.hd_all % 64 == 0 && dm.hd_all >= 2048 && dm.hc == 4 && dm.d % 32 == 0 && rank % 32 == 0 &&
            lds_need <= XSTAGE_BYTES;
 }
@@ -52,9 +59,7 @@ void Qwen4ExpProgram::gr_down(const GatedResidual& S, float* inject_out, bool fu
 void Qwen4ExpProgram::gr_up(const GatedResidual& S, int64_t r_out, bool fuse_gr, PfGR* rec) {
     const int64_t u_out = (int64_t)S.up->elements() / r_out;
     const void* wup = hc8_ ? g_.upload_q8_0(*S.up) : g_.upload(*S.up);
-    const int64_t planes = 1 + (int64_t)hc2_;
-    const int64_t lds_need =
-        MEGA_BMAX * (planes * (r_out + r_out / 32 * (int64_t)sizeof(Q8Meta)) + 32 * (int64_t)sizeof(float));
+    const int64_t lds_need = gr_up_lds_need(r_out, hc2_);
     const bool fast_up =
         hc8_ && fuse_gr && dm_.hc == 4 && dm_.d % 32 == 0 && r_out % 32 == 0 && lds_need <= XSTAGE_BYTES;
     if (fast_up) {

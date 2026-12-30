@@ -140,6 +140,27 @@ void test_fits_matches_reserve_and_changes_nothing() {
     EXPECT(s.reserve(250));
 }
 
+void test_released_slot_binds_empty_while_other_owns_rows() {
+    Fake f;
+    tona::backend::ResidentSlots<Fake> s(f);
+    s.set_rows(512);
+    s.use(0);
+    EXPECT(s.reserve(100));
+    s.use(1);
+    EXPECT(s.reserve(100));
+    s.use(0);
+    s.reset();
+    EXPECT(f.row0 == 0 && f.rows == 0 && s.region_rows() == 0);
+    EXPECT(s.deactivate(1));
+    s.use(0);
+    EXPECT(f.row0 == 0 && f.rows == 512 && s.region_rows() == 512);
+    EXPECT(s.reserve(100));
+    s.use(1);
+    EXPECT(s.reserve(100));
+    EXPECT(s.deactivate(1));
+    EXPECT(f.row0 == 0 && f.rows == 0 && s.region_rows() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -149,5 +170,6 @@ int main() {
         test_a_failed_import_leaves_no_owner_and_a_valid_copy();
         test_reserve_names_the_slot_in_the_way();
         test_fits_matches_reserve_and_changes_nothing();
+        test_released_slot_binds_empty_while_other_owns_rows();
     });
 }

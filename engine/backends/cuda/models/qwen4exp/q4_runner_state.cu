@@ -231,6 +231,7 @@ void Q4Runner::recover() {
 void Q4Runner::save_state() {
     Q4SeqState& s = slots_[cur_slot_];
     if (s.pending_nb != 0) throw std::logic_error("CUDA qwen4exp: save_state with uncommitted pass");
+    if (mtp_) mtp_->ensure_kv(cur_slot_, s.pos, stream_.get());
     copy_q4_recurrent(s.live, s.saved, stream_.get());
     if (mtp_) mtp_->on_save(cur_slot_, stream_.get());
     stream_.sync();

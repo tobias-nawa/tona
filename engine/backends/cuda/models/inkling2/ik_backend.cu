@@ -1,9 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// CUDA Backend for inkling2_loop (Inkling-2-Mini): IkForward behind the Backend interface. One sequence (seqs() == 1),
-// no drafter and no MTP head. A pass of nb tokens runs the tokens one after the other; commit(m < nb) rolls the
-// convolution histories back and replays m tokens (the caches need nothing: global rows are appended, the rings of the
-// local layers are wider than a pass). Everything is resident: the context is what the VRAM leaves after the weights.
+// CUDA Backend for inkling2_loop (Inkling-2-Mini): IkForward behind the Backend interface.
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -287,6 +284,7 @@ public:
         return sl().has_saved ? state_bytes() + sl().snap_tokens.size() * kv_row_bytes() : 0;
     }
     void unstash(const backend::HostSnap& s) override {
+        loan_.check_pass();
         if (!snap_fits(s)) throw std::runtime_error("CUDA inkling2_loop: incompatible snapshot");
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
         if (!rs_.reserve(s.pos)) throw std::runtime_error("CUDA inkling2_loop: no KV rows left for the conversation");
@@ -298,9 +296,7 @@ public:
         sl().tokens = sl().snap_tokens = s.tokens;
         fw_->set_pos(s.pos);
         sl().has_saved = true;
-        sl().pending.clear();
-        sl().draft_toks.clear();
-        sl().draft_probs.clear();
+        sl().pending.clear(), sl().draft_toks.clear(), sl().draft_probs.clear(), sl().draft_anchor = 0;
         rs_.note_used(s.pos);
     }
     bool snap_fits(const backend::HostSnap& s) const override {
@@ -335,6 +331,7 @@ public:
     void set_draft_anchor(int32_t tok) override { sl().draft_anchor = tok; }
 
     void draft(int m, const float*, int nb) override {
+        loan_.check_pass();
         sl().draft_toks.clear();
         sl().draft_probs.clear();
         if (!dr_) {

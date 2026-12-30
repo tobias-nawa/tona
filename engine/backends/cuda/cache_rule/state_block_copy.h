@@ -12,6 +12,8 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "core/memory/budget.h"
+#include "core/memory/host_leave.h"
 #include "core/memory/state_block.h"
 #include "core/scratch_loan.h"
 
@@ -20,8 +22,10 @@ namespace tona::cuda {
 // False when the host has no room for the copy (nothing is changed then); the caller declines the loan
 inline bool save_block(const backend::StateBlock& b, const void* dev, const std::vector<backend::RowSpan>& live,
                        std::vector<uint8_t>& host, cudaStream_t st) {
+    const size_t need = b.saved_bytes(live);
+    if (static_cast<int64_t>(need) > backend::host_room_now(backend::free_ram_bytes()).leave_floor) return false;
     try {
-        host.resize(b.saved_bytes(live));
+        host.resize(need);
     } catch (const std::bad_alloc&) {
         host = {};
         return false;
@@ -39,6 +43,7 @@ inline bool save_block(const backend::StateBlock& b, const void* dev, const std:
 
 inline void restore_block(const backend::StateBlock& b, void* dev, const std::vector<backend::RowSpan>& live,
                           std::vector<uint8_t>& host, cudaStream_t st) {
+    cuda_check(cudaMemsetAsync(dev, 0, b.bytes(), st), "clear state block");
     size_t at = 0;
     for (const backend::StateBlock::Run& r : b.runs(live)) {
         cuda_check(cudaMemcpyAsync(static_cast<uint8_t*>(dev) + r.offset, host.data() + at, r.bytes,

@@ -18,7 +18,7 @@ size_t pool_one(const Hparams& h, int64_t pos) { return backend::snap_pool_bytes
 std::vector<KvPlane> Q4Runner::stash_planes(int64_t rows) const {
     std::vector<KvPlane> planes = q4_kv_planes(slots_[cur_slot_], layout_);
     if (mtp_) {
-        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, rows, stream_.get());
+        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, rows);
         planes.insert(planes.end(), head.begin(), head.end());
     }
     return planes;
@@ -97,7 +97,10 @@ bool Q4Runner::snap_fits(const backend::HostSnap& in) const {
 }
 
 void Q4Runner::unstash(const backend::HostSnap& in) {
-    if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
+    if (snap_fits(in)) {
+        ensure_kv_capacity(cur_slot_, in.pos);
+        if (mtp_) mtp_->ensure_kv(cur_slot_, in.pos, stream_.get());
+    }
     unstash_q4_seq(slots_[cur_slot_], h_, layout_, in, {max_ctx_, head_shape()}, stream_.get());
     fw_nb_[cur_slot_] = 0;
     if (!mtp_) return;
@@ -105,7 +108,7 @@ void Q4Runner::unstash(const backend::HostSnap& in) {
         backend::classify_snapshot(in.state.size(), in.kv_size(), static_cast<size_t>(in.pos), layout_.recurrent,
                                    layout_.kv_row(), head_shape()) == backend::HeadIn::kHead;
     if (with_head) {
-        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, in.pos, stream_.get());
+        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, in.pos);
         const size_t one = pool_one(h_, in.pos);
         kv_planes_write(head, static_cast<size_t>(in.pos),
                         in.kv_data() + static_cast<size_t>(in.pos) * layout_.kv_row(), stream_.get(),

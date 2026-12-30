@@ -194,6 +194,29 @@ void test_decode_price_follows_the_rows_switch() {
                      (24.31 - 13.1) / (20.68 - 13.1)) < 1e-12);
 }
 
+void test_ring_parts_gets_post_loop_shared() {
+    tona::cuda::IkVramBudget b = budget(11600, 743 + 219 + 80);
+    b.wanted_ctx = 262144;
+    int calls = 0;
+    double last_ring_bytes_shared = -1.0;
+    double parts_shared = -1.0;
+    b.ring_bytes = [&](const std::vector<int>&, double shared) -> int64_t {
+        last_ring_bytes_shared = shared;
+        ++calls;
+        return static_cast<int64_t>(calls) * 64 * kMiB;  // keeps changing across all 4 steps
+    };
+    b.ring_parts = [&](const std::vector<int>&, double shared) -> int {
+        parts_shared = shared;
+        return 1;
+    };
+    const auto p = tona::cuda::plan_ik_vram_at(b);
+    const double expected_shared =
+        p.max_ctx < b.wanted_ctx ? static_cast<double>(p.max_ctx * b.kv_per_pos + int64_t{4} * 64 * kMiB) : 0.0;
+    EXPECT(calls == 4);
+    EXPECT(parts_shared == expected_shared);
+    EXPECT(parts_shared != last_ring_bytes_shared);
+}
+
 }  // namespace
 
 int main() {
@@ -204,5 +227,6 @@ int main() {
         test_pass_choice_prices_every_host_path();
         test_measured_pair_with_experts_in_host_ram();
         test_decode_price_follows_the_rows_switch();
+        test_ring_parts_gets_post_loop_shared();
     });
 }

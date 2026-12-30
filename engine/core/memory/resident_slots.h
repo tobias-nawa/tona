@@ -47,7 +47,8 @@ public:
     bool active(int s) const { return s == cur_ || regions_.find(s) != nullptr; }
     int64_t region_rows() const {
         const KvSeg* r = regions_.find(cur_);
-        return r ? r->rows : total_;
+        if (r) return r->rows;
+        return other_owns() ? 0 : total_;
     }
     void note_used(int64_t pos) { regions_.note_used(cur_, pos); }
     // Test only: the next import of a state into the device fails once
@@ -122,10 +123,17 @@ private:
             if (o != cur_ && regions_.find(o)) blocker_ = o;
         return false;
     }
+    bool other_owns() const {
+        for (int o = 0; o < N; o++)
+            if (o != cur_ && regions_.find(o)) return true;
+        return false;
+    }
     void bind() {
         const KvSeg* r = regions_.find(cur_);
         if (r)
             ops_.bind(r->row0, r->rows);
+        else if (other_owns())
+            ops_.bind(0, 0);
         else
             ops_.bind(0, total_);
     }
