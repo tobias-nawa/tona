@@ -26,7 +26,10 @@ MemoryAnswer memory_call(int port, const std::string& api_key, const std::string
     };
     const httplib::Result res = send();
     MemoryAnswer out;
-    if (!res) return out;
+    if (!res) {
+        out.silent = reach_of(res, port) == Reach::Silent;
+        return out;
+    }
     out.reached = true;
     out.status = res->status;
     out.body = tona::safe_json_parse(res->body);

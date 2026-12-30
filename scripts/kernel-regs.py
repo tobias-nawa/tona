@@ -108,12 +108,22 @@ def spills(row):
     )
 
 
+def _product_filter(build):
+    path = Path(build)
+    if path.is_file():
+        return None
+    if (path / "build.ninja").is_file() or any(any(path.rglob(d)) for d in PRODUCT_DIRS):
+        return PRODUCT_DIRS
+    return None
+
+
 def worst_spills(build, archs):
     """(rows, worst): every spilling kernel per architecture, and the worst (vgpr, sgpr, scratch) per kernel name."""
     rows, worst = [], {}
+    only = _product_filter(build)
     for arch in archs:
         isa.TARGET = f"hipv4-amdgcn-amd-amdhsa--{arch}"
-        for name, row in profile(build, PRODUCT_DIRS).items():
+        for name, row in profile(build, only).items():
             sp, short = spills(row), short_name(name)
             worst[short] = tuple(max(a, b) for a, b in zip(worst.get(short, (0, 0, 0)), sp, strict=True))
             if any(sp):

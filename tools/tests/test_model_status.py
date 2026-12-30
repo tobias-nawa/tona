@@ -201,3 +201,30 @@ def test_overview_stays_readable_with_30_models_and_6_platforms(tmp_path: Path):
     assert len(rows) == 30
     assert all(r.count("|") == 13 for r in rows)  # model, shared, 6 platforms, 4 state counts
     assert max(len(r) for r in rows) < 150
+
+
+def test_derive_uses_supplied_root_and_validates_gguf_header(tmp_path: Path):
+    import lzma
+    import struct
+
+    def make_header(key: bytes, val: bytes) -> bytes:
+        return (
+            b"GGUF"
+            + struct.pack("<IQQ", 3, 0, 1)
+            + struct.pack("<Q", len(key))
+            + key
+            + struct.pack("<IQ", 8, len(val))
+            + val
+        )
+
+    mini_dir = tmp_path / "data/mini-models"
+    (mini_dir / "expected").mkdir(parents=True)
+    (mini_dir / "expected/cpu.json").write_text(json.dumps({"models": {"m1": {}}}), encoding="utf-8")
+    (mini_dir / "m1.header.gguf.xz").write_bytes(lzma.compress(make_header(b"general.architecture", b"customarch")))
+    offer = {"models": {"demo": {"modeldb": "demo"}}}
+    records = {"demo": {"architecture": {"gguf_arch": "customarch"}}}
+    assert model_status.derive("mini-reference", "demo", offer, {}, records, tmp_path) is True
+    assert model_status.derive("mini-reference", "demo", offer, {}, records) is False
+    assert model_status._gguf_arch(b"BAD!") is None
+    assert model_status._gguf_arch(b"GGUF" + struct.pack("<IQQ", 3, 0, 1) + b"\xff") is None
+    assert model_status._gguf_arch(make_header(b"other.key", b"customarch")) is None

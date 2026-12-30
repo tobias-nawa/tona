@@ -84,3 +84,20 @@ def test_bare_isa_macros_fail_outside_the_shared_header():
     assert [p.split(":")[1] for p in problems] == ["1", "3"]
     assert check_msvc_portability(ISA_HEADER, src) == []
     assert check_msvc_portability(REL, "// the __FMA__ macro is explained in x86_isa.h\n") == []
+
+
+def test_negated_posix_and_has_include_and_cmake_or_win32():
+    from cpp_safety_msvc import _cmake_branch_posix_only
+
+    assert len(check_msvc_portability(REL, "#if !defined(__linux__)\n#include <unistd.h>\n#endif\n")) == 1
+    assert len(check_msvc_portability(REL, "#ifndef __linux__\n#include <unistd.h>\n#endif\n")) == 1
+    assert len(check_msvc_portability(REL, '#if __has_include("a.h")\nsetenv("A", "B", 1);\n#endif\n')) == 1
+    assert check_msvc_portability(REL, "#if __has_include(<unistd.h>)\n#include <unistd.h>\n#endif\n") == []
+    assert (
+        len(check_msvc_portability(REL, "#if defined(__linux__) || defined(_WIN32)\n#include <unistd.h>\n#endif\n"))
+        == 1
+    )
+    assert _cmake_branch_posix_only("if", "UNIX OR WIN32", False) is False
+    assert _cmake_branch_posix_only("if", "NOT UNIX", False) is False
+    assert _cmake_branch_posix_only("if", "UNIX OR APPLE", False) is True
+    assert _cmake_branch_posix_only("if", "UNIX AND NOT WIN32", False) is True

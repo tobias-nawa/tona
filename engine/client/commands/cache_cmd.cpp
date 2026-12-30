@@ -48,11 +48,14 @@ CacheStats inspect_cache(const fs::path& dir) {
     if (!fs::exists(dir, ec)) return st;
     for (const auto& entry : fs::directory_iterator(dir, ec)) {
         if (ec) break;
-        if (!entry.is_regular_file(ec)) continue;
+        std::error_code entry_ec;
+        if (!entry.is_regular_file(entry_ec) || entry_ec) continue;
         const auto ext = entry.path().extension();
         if (ext != ".json" && ext != ".tmp") continue;
+        const auto sz = entry.file_size(entry_ec);
+        if (entry_ec) continue;
         st.files++;
-        st.bytes += static_cast<size_t>(entry.file_size(ec));
+        st.bytes += static_cast<size_t>(sz);
     }
     return st;
 }
@@ -64,14 +67,16 @@ CacheStats clear_cache_dir(const fs::path& dir) {
     if (!fs::exists(dir, ec)) return removed;
     for (const auto& entry : fs::directory_iterator(dir, ec)) {
         if (ec) break;
-        if (!entry.is_regular_file(ec)) continue;
+        std::error_code entry_ec;
+        if (!entry.is_regular_file(entry_ec) || entry_ec) continue;
         const auto ext = entry.path().extension();
         if (ext != ".json" && ext != ".tmp") continue;
-        const size_t sz = static_cast<size_t>(entry.file_size(ec));
+        const auto sz = entry.file_size(entry_ec);
+        if (entry_ec) continue;
         std::error_code rm_ec;
         if (fs::remove(entry.path(), rm_ec) && !rm_ec) {
             removed.files++;
-            removed.bytes += sz;
+            removed.bytes += static_cast<size_t>(sz);
         }
     }
     return removed;
@@ -126,11 +131,13 @@ CacheStats sweep_prompt_cache(const std::vector<fs::path>& dirs, bool remove) {
         for (const auto& entry : fs::directory_iterator(dir, ec)) {
             if (ec) break;
             if (!is_prompt_cache_file(entry)) continue;
-            const size_t sz = static_cast<size_t>(entry.file_size(ec));
+            std::error_code entry_ec;
+            const auto sz = entry.file_size(entry_ec);
+            if (entry_ec) continue;
             std::error_code rm_ec;
             if (remove && !(fs::remove(entry.path(), rm_ec) && !rm_ec)) continue;
             total.files++;
-            total.bytes += sz;
+            total.bytes += static_cast<size_t>(sz);
         }
     }
     return total;
@@ -147,12 +154,32 @@ std::string readable_size(size_t bytes) {
     return buf;
 }
 
+enum class ForgetOutcome { NotRunning, Cleared, Failed };
+
+struct ForgetStatus {
+    ForgetOutcome outcome = ForgetOutcome::NotRunning;
+    int status = 0;
+    bool silent = false;
+};
+
 // A running server holds conversations in memory and in the cards as well, and writes them back when it stops. It
-// drops them itself (#1644); without an answer there is nothing running to drop.
-bool ask_server_to_forget_all(const Env& env) {
+// drops them itself (#1644); only a refused connection means nothing is running to drop.
+ForgetStatus ask_server_to_forget_all(const Env& env) {
     const MemoryAnswer a =
         memory_call(env.port, load_local_api_key(env), "POST", "/admin/forget", json({{"all", true}}));
-    return a.reached && a.status == 200;
+    if (a.reached && a.status == 200) return {ForgetOutcome::Cleared, a.status, false};
+    if (!a.reached && !a.silent) return {ForgetOutcome::NotRunning, 0, false};
+    return {ForgetOutcome::Failed, a.status, a.silent};
+}
+
+void warn_server_not_cleared(const ForgetStatus& server, Io& io) {
+    if (server.silent) {
+        *io.err << "tona cache: the running server did not answer /admin/forget in time; "
+                   "conversations in memory were not cleared and may be written back.\n";
+    } else {
+        *io.err << "tona cache: the running server refused /admin/forget (HTTP " << server.status
+                << "); conversations in memory were not cleared and may be written back.\n";
+    }
 }
 
 void print_status(const fs::path& dir, const CacheStats& lb, const CacheStats& pc, size_t dirs, bool as_json, Io& io) {
@@ -173,14 +200,16 @@ void print_status(const fs::path& dir, const CacheStats& lb, const CacheStats& p
             << ")\n";
 }
 
-void print_cleared(const fs::path& dir, const CacheStats& lb, const CacheStats& pc, bool server, bool as_json, Io& io) {
+void print_cleared(const fs::path& dir, const CacheStats& lb, const CacheStats& pc, const ForgetStatus& server,
+                   bool as_json, Io& io) {
+    const bool cleared = server.outcome == ForgetOutcome::Cleared;
     if (as_json) {
         *io.out << json({{"dir", dir.string()},
                          {"removed_files", lb.files},
                          {"removed_bytes", lb.bytes},
                          {"removed_prompt_cache_files", pc.files},
                          {"removed_prompt_cache_bytes", pc.bytes},
-                         {"server_forgot", server}})
+                         {"server_forgot", cleared}})
                        .dump(2)
                 << "\n";
         return;
@@ -189,7 +218,7 @@ void print_cleared(const fs::path& dir, const CacheStats& lb, const CacheStats& 
             << " bytes)\n"
             << "Cleared prompt cache: " << pc.files << " file" << (pc.files == 1 ? "" : "s") << " ("
             << readable_size(pc.bytes) << ")\n";
-    if (server) *io.out << "The running server dropped the conversations it holds in memory too.\n";
+    if (cleared) *io.out << "The running server dropped the conversations it holds in memory too.\n";
 }
 
 }  // namespace
@@ -205,8 +234,12 @@ int run_cache(std::vector<std::string> args, const Env& env, Io& io) {
         print_status(dir, inspect_cache(dir), sweep_prompt_cache(dirs, false), dirs.size(), as_json, io);
         return kExitOk;
     }
-    const bool server = ask_server_to_forget_all(env);
+    const ForgetStatus server = ask_server_to_forget_all(env);
     print_cleared(dir, clear_cache_dir(dir), sweep_prompt_cache(dirs, true), server, as_json, io);
+    if (server.outcome == ForgetOutcome::Failed) {
+        warn_server_not_cleared(server, io);
+        return kExitFailed;
+    }
     return kExitOk;
 }
 

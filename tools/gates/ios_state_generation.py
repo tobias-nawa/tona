@@ -164,6 +164,8 @@ def _scan(rel: str, lines: list[str], f: Func, ctx: tuple[re.Pattern[str], re.Pa
     depth = 0
     for k in range(f.start, f.end + 1):
         line = lines[k]
+        lead = len(re.match(r"^\s*(\}*)", line).group(1))
+        depth -= lead
         pending = _expire(pending, depth)
         if network.search(line):
             pending.append(Await(k, depth))
@@ -174,7 +176,7 @@ def _scan(rel: str, lines: list[str], f: Func, ctx: tuple[re.Pattern[str], re.Pa
         elif open_awaits and write.search(line):
             problems.append(_message(rel, k, f.name, open_awaits[0].line))
             pending = [a for a in pending if a not in open_awaits]
-        depth += line.count("{") - line.count("}")
+        depth += line.count("{") - line.count("}") + lead
     return problems
 
 

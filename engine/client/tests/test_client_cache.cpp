@@ -5,7 +5,9 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <thread>
 
+#include "base/io/httplib_include.h"
 #include "client/commands/commands.h"
 #include "client/tests/client_testkit.h"
 #include "third_party/nlohmann/json.hpp"
@@ -129,8 +131,53 @@ void test_cache_status_and_clear() {
     EXPECT(has(out.str(), "Cleared prompt cache: 0 files"));
 }
 
+void test_cache_dangling_symlink_and_server_refusal() {
+    TempDir dir("client-cache-edge");
+    const fs::path cache = dir.path() / "lookback";
+    fs::create_directories(cache);
+    {
+        std::ofstream f(cache / "good.json", std::ios::binary);
+        f << R"({"version":1})";
+    }
+#ifndef _WIN32
+    fs::create_symlink(dir.path() / "missing.json", cache / "a_dangling.json");
+#endif
+    const EnvGuard guard("TONA_LOOKBACK_CACHE_DIR", cache.string().c_str());
+    Env env = Env::for_checkout(dir.path().string());
+    env.cache_dir = (dir.path() / "empty-pc").string();
+    const EnvGuard outside_guard("TONA_CACHE_DIR", "");
+
+    httplib::Server svr;
+    svr.Post("/admin/forget", [](const httplib::Request&, httplib::Response& res) {
+        res.status = 500;
+        res.set_content(R"({"error":"refused"})", "application/json");
+    });
+    env.port = svr.bind_to_any_port("127.0.0.1");
+    std::thread th([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+
+    Services svc;
+    std::ostringstream out, err;
+    Io io{&out, &err, {}};
+    EXPECT(run_command({"cache", "status", "--json"}, env, svc, io) == kExitOk);
+    const auto st = nlohmann::json::parse(out.str());
+    EXPECT(st["files"].get<size_t>() == 1);
+    EXPECT(st["bytes"].get<size_t>() == 13);
+
+    out.str(""), err.str("");
+    EXPECT(run_command({"cache", "clear"}, env, svc, io) == kExitFailed);
+    EXPECT(has(err.str(), "HTTP 500"));
+    EXPECT(!fs::exists(cache / "good.json"));
+
+    svr.stop();
+    th.join();
+}
+
 }  // namespace
 
 int main() {
-    return tona::test::run("test_client_cache", [] { test_cache_status_and_clear(); });
+    return tona::test::run("test_client_cache", [] {
+        test_cache_status_and_clear();
+        test_cache_dangling_symlink_and_server_refusal();
+    });
 }
