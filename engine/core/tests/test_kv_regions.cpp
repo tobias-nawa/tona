@@ -72,6 +72,8 @@ void test_a_pass_over_the_border_fails_loudly() {
     EXPECT(throws([&] { r.check_span(kA, cap_a - 8, 512); }));          // a prefill chunk across it
     EXPECT(throws([&] { r.note_used(kA, cap_a + 1); }));
     EXPECT(throws([&] { r.check_span(7, 0, 1); }));  // an owner without rows
+    EXPECT(throws([&] { r.check_span(kA, INT64_MAX - 10, 20); }));
+    EXPECT(throws([&] { r.check_span(kA, 10, INT64_MAX); }));
     r.check_span(kB, 0, r.find(kB)->rows);
     EXPECT(throws([&] { r.check_span(kB, 0, r.find(kB)->rows + 1); }));  // past the end of the buffer
 }

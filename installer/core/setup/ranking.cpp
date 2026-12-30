@@ -50,7 +50,7 @@ int card_context(const std::string& model, const HwBudget& b) {
     if (!b.has_gpu) return kContextFloor;
     if (b.one_memory)
         return kv_unified_context(model, default_drafter(model), b.vram_gb, b.ram_gb, metal_resident_gb(model));
-    return kv_card_context(model, default_drafter(model), b.vram_gb, b.ram_gb);
+    return kv_card_context(model, default_drafter(model), b.vram_gb, b.ram_gb, b.backend);
 }
 
 }  // namespace

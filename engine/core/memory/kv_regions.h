@@ -93,7 +93,10 @@ public:
     // the border would destroy the rows of the other conversation.
     void check_span(int owner, int64_t pos, int64_t n) const {
         const KvSeg& s = need(owner);
-        if (pos < 0 || n < 0 || pos + n > s.rows) throw overrun(owner, pos + n, s.rows);
+        if (pos < 0 || n < 0 || pos > s.rows || n > s.rows - pos) {
+            const int64_t end = (pos >= 0 && n >= 0 && n > INT64_MAX - pos) ? INT64_MAX : pos + n;
+            throw overrun(owner, end, s.rows);
+        }
     }
 
     // The room for `need` rows of the owner: Ok, or the owner whose rows are in the way, or a move down to a free start

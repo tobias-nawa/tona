@@ -238,6 +238,11 @@ bool walk_point(size_t f, int most, CacheChoiceInput& at, Walk& w, Choose choose
 template <class Choose, class ReachFn>
 HeadChoice best_at_or_below(const CacheChoiceInput& in, int most, Choose choose, ReachFn reach) {
     constexpr size_t kPointsPerSlot = 8;
+    if (in.slot_step_bytes == 0) {
+        HeadChoice direct = choose(in);
+        direct.free_vram = in.limits.free_vram, direct.seqs = in.limits.seqs;
+        return direct;
+    }
     const size_t unit = std::max<size_t>(1, in.slot_step_bytes / kPointsPerSlot);
     CacheChoiceInput at = in;  // one copy for the whole walk: the plan and the price own tables
     const size_t top = in.limits.free_vram / unit * unit;

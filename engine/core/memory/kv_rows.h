@@ -283,9 +283,9 @@ constexpr int engine_slots(std::string_view id, Backend b, bool drafter = false)
 }
 
 // Two conversations in regions of one cache (kv_regions.h): the second takes rows of the same cache, so a setup charges
-// one copy of the cache however many agents it offers
+// one copy of the cache however many agents it offers. Metal does not use KvRegions.
 constexpr bool one_cache_for_all(std::string_view id, Backend b) {
-    return (id == "ministral-3-14b" || id == "inkling-2-mini-iq3_s") && engine_slots(id, b) > 1;
+    return b != Backend::Metal && (id == "ministral-3-14b" || id == "inkling-2-mini-iq3_s") && engine_slots(id, b) > 1;
 }
 
 }  // namespace tona::kvrows

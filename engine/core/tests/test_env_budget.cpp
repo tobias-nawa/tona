@@ -283,6 +283,7 @@ void test_ram_cap_cases() {
     EXPECT(cgroup_limit_bytes(root.string(), nested) == 32e9);  // the smallest of the chain
     EXPECT(cgroup_limit_bytes(root.string(), "0::/a/b\n") == 32e9);
     EXPECT(cgroup_limit_bytes(root.string(), "0::/\n") < 0);                     // the root: no limit
+    EXPECT(cgroup_limit_bytes(root.string(), "0::malformed\n") < 0);             // missing slash: must not throw
     EXPECT(cgroup_limit_bytes(root.string(), "12:memory:/a\n11:cpu:/a\n") < 0);  // v1: not read
     EXPECT(cgroup_limit_bytes(root.string(), "") < 0);
     fs::remove_all(root);

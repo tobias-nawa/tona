@@ -254,7 +254,7 @@ public:
         s.ram_gb = engine_ram_limit_gb(h.ram_total / GB, s.priority);
         // VRAM: what is free now; no limit is written, the engine takes the free memory at its start less its reserve
         if (const Gpu* g = pick(h)) {
-            s.vram_gb = std::floor((g->vram_total - g->vram_used) / GB * 10) / 10;
+            s.vram_gb = std::floor(std::max<int64_t>(0, g->vram_total - g->vram_used) / GB * 10) / 10;
             s.vram_total_gb = static_cast<double>(g->vram_total) / GB;
             s.vram_used_gb = static_cast<double>(std::max<int64_t>(0, g->vram_used)) / GB;
             if (const AmdGpuSpec* spec = gpu_spec(g)) s.gpu_gbs = spec->gbs;

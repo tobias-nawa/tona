@@ -1,7 +1,11 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // core/memory/cache_rule.h: the context and the placement of the KV cells by the price of slots and of cold cells
+#include <cmath>
+
+#include "core/memory/cache_choice.h"
 #include "core/memory/cache_rule.h"
+#include "core/memory/moe_price.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -92,9 +96,25 @@ void test_sparse_attention_caps_the_cold_read() {
     EXPECT(sparse.full_ms <= dear.step_ms(sparse.slots) + dear.cold_ms_per_cell * dear.cold_cell_cap + 1e-9);
 }
 
+void test_guards_for_zero_rates_and_step() {
+    StepShape zero_dev;
+    zero_dev.pick_bytes = 1e6, zero_dev.dense_bytes = 1e6, zero_dev.device_bytes_s = 0.0, zero_dev.n_expert = 8;
+    const StepPrice sp = step_price(zero_dev, {{1, 0.5}});
+    EXPECT(std::isfinite(sp.step_ms(4)) && sp.step_ms(4) > 0.0);
+    CacheChoiceInput in;
+    in.limits.max_ctx = 65536, in.limits.free_vram = 16ull << 30, in.limits.seqs = 1;
+    in.price = sp, in.slot_step_bytes = 0;
+    in.plan = [](const RuleLimits& lim, int64_t hot, bool) {
+        return CachePlanView{true, lim.max_ctx, 100, hot, false};
+    };
+    const CachePlacement p = choose_placement(in);
+    EXPECT(p.ctx == 65536 && p.slots == 100);
+}
+
 }  // namespace
 
 int main() {
+    test_guards_for_zero_rates_and_step();
     test_sparse_attention_caps_the_cold_read();
     test_asked_context_is_placed_not_lowered();
     test_whole_when_cold_cells_are_dear();

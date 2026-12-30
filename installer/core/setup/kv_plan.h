@@ -84,7 +84,8 @@ inline constexpr int kContextUseful = 8192;
 // The context per agent one agent of `model` (with `drafter`) gets on a card of `card_gb` GiB with `ram_gb` GiB RAM as
 // the setup configures it (the card's memory less 1 GB, the RAM limit of engine_ram_limit_gb): the setup's choice of
 // models asks it
-int kv_card_context(const std::string& model, const std::string& drafter, double card_gb, double ram_gb);
+int kv_card_context(const std::string& model, const std::string& drafter, double card_gb, double ram_gb,
+                    const std::string& backend = "hip");
 
 // The context one agent gets on a Mac with `working_set_gib` GiB of GPU working set and `ram_gib` GiB of RAM, planned
 // as the Metal backend starts: the weights, the cache and every buffer share one pool, and the engine's own planner

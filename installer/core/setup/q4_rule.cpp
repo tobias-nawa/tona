@@ -68,11 +68,13 @@ CardTerms card_terms(const Settings& s, int agents, int64_t asked) {
     t.device_bytes_per_s = (s.gpu_gbs > 0 ? s.gpu_gbs : inkling::kCudaReferenceDeviceGbs) * GB;
     t.read_bytes_per_s = link * inkling::kCudaMappedReadLinkShare;
     t.copy_bytes_per_s = link * inkling::kCudaCopyLinkShare;
+    const bool watchdog = !s.vram_headless;
+    t.limits.has_watchdog = watchdog;
     const auto total = static_cast<size_t>(s.vram_total_gb * GB);
     if (total > 0) {
         const tona::backend::Priority prio = tona::backend::priority_of(s.priority);
-        t.reserve_at = [total, prio](size_t free_vram) {
-            return tona::cuda::cuda_startup_reserve_bytes(free_vram, total, false, false, prio);
+        t.reserve_at = [total, watchdog, prio](size_t free_vram) {
+            return tona::cuda::cuda_startup_reserve_bytes(free_vram, total, watchdog, false, prio);
         };
     }
     t.whole_card = static_cast<size_t>(std::max(0.0, s.vram_total_gb * GB - tona::backend::kCudaContextBytes));

@@ -45,9 +45,15 @@ std::optional<LoneCost> lone_cost_of(const RuleStart& one, const RuleStart& many
         if (step == 0) hot_alone = v.kv_hot;
         return v.dense_fits && v.kv_hot == hot_alone ? v.slots_per_layer : 0;
     };
+    const int base_slots = slots_of(0);
+    if (base_slots <= 0) {
+        many.limits->seq_step = first_step;
+        return std::nullopt;
+    }
     const be::SecondChat c = be::choose_second_chat(slots_of, nullptr, tona::kContextLossShare, first_step);
     const int slots = slots_of(c.step);
     many.limits->seq_step = first_step;
+    if (slots <= 0) return std::nullopt;
     const be::CacheRule rule{tona::kSmallestOfferedCtx, tona::kContextLossShare, be::kCtxGrain,
                              tona::kAgentPromptTokens};
     return LoneCost{base_ms, be::detail::price_of(rule, use.price, pl.ctx, pl.hot, slots).short_ms};

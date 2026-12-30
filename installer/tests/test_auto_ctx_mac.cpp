@@ -134,6 +134,13 @@ void test_plan_counts_one_cache_and_names_the_step() {
         EXPECT(in::second_chat_note("metal", s).empty());
     }
     EXPECT(!in::kv_is_stepped("metal", "ministral-3-14b"));
+    // Unfitting Mac (zero room): unified_second_chat_note returns empty and metal_memory_text never prints negative GB.
+    in::Settings tiny = m.recommend(mac(16));
+    tiny.model = "ornith-1.5-35b-a3b", tiny.seqs = 2, tiny.vram_gb = 12.0, tiny.ram_gb = 10.0, tiny.ram_total_gb = 16.0;
+    EXPECT(in::unified_second_chat_note(tiny).empty());
+    tiny.ctx = 32768;
+    const std::string mem_text = in::metal_memory_text(tiny);
+    EXPECT(!mem_text.contains("-"));
 }
 
 }  // namespace

@@ -48,8 +48,9 @@ struct StepShape {
 // The price of a step: all picks served by the card, plus the missing ones over the link; and a cell past the head. A
 // link that was not measured makes every miss and every cold cell cost a lot, so nothing is moved out for context.
 inline StepPrice step_price(const StepShape& s, MissCurve curve) {
+    const double device = s.device_bytes_s > 0 ? s.device_bytes_s : 1e6;
     const double host = s.host_bytes_s > 0 ? s.host_bytes_s : 1e6;
-    const double resident_ms = (s.pick_bytes + s.dense_bytes) / s.device_bytes_s * 1e3;
+    const double resident_ms = (s.pick_bytes + s.dense_bytes) / device * 1e3;
     const double pick_ms = s.pick_bytes / host * 1e3;
     return {[=, c = std::move(curve)](int slots) { return resident_ms + pick_ms * miss_rate(c, slots, s.n_expert); },
             static_cast<double>(s.kv_row) / (s.cell_bytes_s > 0 ? s.cell_bytes_s : host) * 1e3, s.cold_cell_cap};
