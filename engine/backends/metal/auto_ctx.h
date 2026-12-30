@@ -98,10 +98,9 @@ struct StartPlan {
     int64_t seq_step = 0;  // 0: nothing reserved, the further conversations take turns (second_chat.h)
 };
 
-// As start_ctx, and with TONA_CTX_AUTO=1 the further conversations' reserve chosen by the shared rule
-// (core/memory/second_chat.h): the first KV step, else half of it, else none, as long as the lone chat loses at most
-// kContextLossShare of the context it would have alone. Metal has no expert slots, so the context is the measure.
-// held_of(runner): slot 0's storage in the second trial build, whose planes hold kCtxTrialB cells.
+// A start with several conversations: a chat that does not exist reserves nothing (core/memory/second_chat_admit.h), so
+// the lone chat keeps its full auto context and each further slot is admitted on first use when free GPU memory holds
+// its state and first KV step (else it takes turns on the active slots).
 // What a start asks for: the model's name for the log, the bytes of its weights file, the context, the conversations
 struct StartAsk {
     const char* model;
@@ -110,30 +109,10 @@ struct StartAsk {
 };
 
 template <class Build, class Held>
-StartPlan start_plan(Device& dev, const StartAsk& q, Build&& build, Held&& held_of) {
-    const char* model = q.model;
-    const int64_t mapped = q.mapped, asked = q.asked;
-    const int seqs = q.seqs;
-    const int64_t first = backend::kv_step_init(asked, slot_kv_step_init());
-    if (seqs <= 1) return {start_ctx(model, dev, mapped, asked, build), first};
-    if (env::integer("TONA_CTX_AUTO", 0) == 0 || asked <= kCtxTrialB) return {asked, first};
-    const auto t0 = std::chrono::steady_clock::now();
-    int64_t held = 0;
-    const CtxCost c = trial_ctx_cost(dev, build, [&](const auto& r, int64_t) { return held = (int64_t)held_of(r), 0; });
-    const int64_t usable = usable_bytes((int64_t)dev.dev().recommendedMaxWorkingSetSize, dev.others_in_use());
-    // slot 0 holds its state and kCtxTrialB cells of every plane; a further conversation holds the state and its step
-    const backend::UnifiedStart us{asked, mapped + (int64_t)dev.allocated(), usable,
-                                   c,     held - kCtxTrialB * c.per_pos,     seqs};
-    log_ctx_terms(model, c, held, us.held, dev);
-    const backend::UnifiedPlan plan = backend::plan_unified_second_chat(us, tona::kContextLossShare, first);
-    const backend::SecondChat sc = plan.chat;
-    const StartPlan out{plan.ctx, sc.step};
-    log_ctx_cut(model, out.ctx, asked, dev,
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-    std::fprintf(stderr,
-                 "Metal: %s second chat: %s (reserve %lld cells; a lone chat keeps a context of %lld of %lld)\n", model,
-                 backend::second_chat_text(sc), (long long)sc.step, (long long)out.ctx, (long long)plan.lone_ctx);
-    return out;
+StartPlan start_plan(Device& dev, const StartAsk& q, Build&& build, Held&&) {
+    const int64_t ctx = start_ctx(q.model, dev, q.mapped, q.asked, build);
+    if (q.seqs <= 1) return {ctx, backend::kv_step_init(ctx, slot_kv_step_init())};
+    return {ctx, 0};
 }
 
 }  // namespace tona::metal

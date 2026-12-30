@@ -16,6 +16,8 @@
 #include "backends/metal/pool_check.h"
 #include "base/env.h"
 #include "core/memory/kv_dynamic.h"
+#include "core/memory/second_chat_admit.h"
+#include "models/context_floors.h"
 
 namespace tona::metal {
 
@@ -35,11 +37,23 @@ inline void slot_kv_regrow(Device& dev, Buf& b, uint64_t bytes, uint64_t keep) {
     b = next;
 }
 
+// Free GPU memory inside what a start may hold beside other programs (pool_check.h usable_bytes); negative when over
+inline int64_t slot_kv_free_bytes(Device& dev, int64_t mapped) {
+    const int64_t usable = usable_bytes((int64_t)dev.dev().recommendedMaxWorkingSetSize, dev.others_in_use());
+    return usable - mapped - (int64_t)dev.allocated();
+}
+
 // Whether `grow` more bytes fit into what a start may hold beside other programs (pool_check.h usable_bytes): on
 // unified memory an allocation over it does not fail, it makes every pass several times slower
 inline bool slot_kv_fits(Device& dev, int64_t mapped, uint64_t grow) {
-    const int64_t usable = usable_bytes((int64_t)dev.dev().recommendedMaxWorkingSetSize, dev.others_in_use());
-    return mapped + (int64_t)dev.allocated() + (int64_t)grow <= usable;
+    return (int64_t)grow <= slot_kv_free_bytes(dev, mapped);
+}
+
+// Cells a cold slot starts with now (core/memory/second_chat_admit.h), or 0 when GPU memory is too short
+inline int64_t slot_kv_admit_step(Device& dev, int64_t mapped, int64_t state_bytes, int64_t cell_bytes,
+                                  int64_t first_step) {
+    const backend::SecondChatNow now{slot_kv_free_bytes(dev, mapped), 0, 0, 0, state_bytes, cell_bytes};
+    return backend::admit_second_chat(now, nullptr, tona::kContextLossShare, first_step).chat.step;
 }
 
 }  // namespace tona::metal

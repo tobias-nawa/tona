@@ -57,8 +57,21 @@ void check(const char* name, const std::string& path) {
     EXPECT(same(s0, full) && same(s1, full));
     be->use_slot(0);
     EXPECT(be->deactivate_slot(1) && !be->slot_active(1) && !be->deactivate_slot(0));
-    std::printf("  %-6s slot 1 cold until used, %d positions in steps of 16: %s, parked: %s\n", name, kPrompt + kDecode,
-                same(s0, full) && same(s1, full) ? "same logits" : "DIFFERENT",
+    // Under tight GPU memory, admit_second_chat refuses cold slot 1 so the server takes turns on slot 0
+    tona::test::set_env("TONA_TEST_METAL_WORKING_SET_MB", "1");
+    EXPECT(!be->kv_fits(1, 1));
+    bool refused = false;
+    try {
+        be->use_slot(1);
+    } catch (const std::runtime_error&) {
+        refused = true;
+    }
+    EXPECT(refused && !be->slot_active(1) && be->slot() == 0);
+    tona::test::set_env("TONA_TEST_METAL_WORKING_SET_MB", "");
+    be->use_slot(1);
+    EXPECT(be->slot_active(1) && be->deactivate_slot(1));
+    std::printf("  %-6s slot 1 cold until used, %d positions in steps of 16: %s, parked: %s, tight-refused: yes\n",
+                name, kPrompt + kDecode, same(s0, full) && same(s1, full) ? "same logits" : "DIFFERENT",
                 be->slot_active(1) ? "STILL HELD" : "memory given back");
 }
 

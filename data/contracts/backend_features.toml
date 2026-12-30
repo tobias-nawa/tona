@@ -139,3 +139,10 @@ shared = ["core/memory/state_block.h"]
 hip = "yes: backends/hip/runtime/inkling/lend.hip :: lend_scratch"
 cuda = "yes: backends/cuda/cache_rule/state_block_copy.h :: BlockLoan"
 metal = "no: the memory is shared with the CPU, a reader allocates beside the cache (#1638)"
+
+[features.second_chat_admit]
+title = "A further chat is admitted at its first use from free memory, else takes turns"
+shared = ["core/memory/second_chat_admit.h"]
+hip = "no: Mega activates slots from elastic pool growth without admit_second_chat yet (#1638)"
+cuda = "no: follows with the page growth tick (#1638)"
+metal = "yes: backends/metal/slot_kv.h :: admit_second_chat"
