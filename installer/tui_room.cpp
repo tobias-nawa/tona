@@ -53,12 +53,6 @@ std::vector<int> context_options(const Settings& s, const Limits& l) {
     return o;
 }
 
-std::vector<std::string> agent_labels(int max) {
-    std::vector<std::string> out;
-    for (int i = 1; i <= max; i++) out.push_back(std::to_string(i));
-    return out;
-}
-
 std::string context_label(int ctx) { return ctx == 0 ? "auto" : context_text(ctx); }
 
 std::vector<std::string> context_labels(const std::vector<int>& options) {
@@ -216,7 +210,7 @@ Element Wizard::options_body() {
     };
     Elements l = {ui::title("Options (defaults pre-selected, Esc to return)"), ui::blank()};
     l.push_back(lim.max_agents > 1 ? row_el(OptRow::Agents, "Parallel agents",
-                                            ui::plain(ui::radios(agent_labels(lim.max_agents), s().seqs - 1)))
+                                            ui::plain(ui::radios(agent_labels(lim.max_agents), agent_index(s()))))
                                    : ui::dim("One chat answers at a time; more chats take turns and wait in RAM."));
     l.push_back(row_el(OptRow::Context, "Context per agent",
                        ui::plain(ui::radios(context_labels(ctx), context_choice(s(), ctx)))));
@@ -256,7 +250,7 @@ void Wizard::change_option_row(int dir) {
     const Limits lim = limits_now();
     switch (option_rows_order(lim)[static_cast<size_t>(cursor_)]) {
         case OptRow::Agents:
-            s().seqs = (s().seqs - 1 + dir + lim.max_agents) % lim.max_agents + 1;
+            step_agents(s(), dir, lim.max_agents, st_.recommended.seqs);
             break;
         case OptRow::Context:
             change_context(s(), lim, dir);
@@ -346,16 +340,17 @@ std::string ram_help(bool custom, double planned_gb, const Settings& s) {
 }
 
 std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom, bool& drafter_custom,
-                                double planned_ram_gb) {
+                                double planned_ram_gb, int recommended_agents) {
     static const std::vector<std::string> efforts = {"low", "medium", "high"};
     const std::vector<std::string> drafters = drafter_choices(s.model);
     const bool has_drafter = drafters.size() > 1;
     const std::vector<int> ctx = context_options(s, lim);
     std::vector<AdvRow> rows = {
         {"Parallel agents",
-         "Every agent has its own context; idle agents park in RAM/SSD automatically.",
-         ui::radios(agent_labels(lim.max_agents), s.seqs - 1),
-         [&s, max = lim.max_agents](int d) { s.seqs = (s.seqs - 1 + d + max) % max + 1; },
+         "Automatic: one chat gets the full context and a second chat starts when asked, if memory allows. A number is "
+         "your upper limit. Idle agents park in RAM/SSD.",
+         ui::radios(agent_labels(lim.max_agents), agent_index(s)),
+         [&s, max = lim.max_agents, rec = recommended_agents](int d) { step_agents(s, d, max, rec); },
          {}},
         {"Context per agent",
          lim.auto_context ? "auto: the largest context that keeps all experts in RAM (full speed)."
@@ -464,7 +459,7 @@ int Wizard::advanced_rows() const { return 13; }
 
 Element Wizard::advanced_body() {
     const Limits lim = limits_now();
-    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram());
+    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram(), st_.recommended.seqs);
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     Elements l = {ui::title("Advanced")};
     for (size_t i = 0; i < rows.size(); i++) {
@@ -486,7 +481,7 @@ bool Wizard::key_advanced(const Event& e) {
 
 bool Wizard::key_advanced_row(const Event& e) {
     const Limits lim = limits_now();
-    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram());
+    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram(), st_.recommended.seqs);
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     if (editing_) return edit_key(e, editing_, edit_, rows[adv_cursor_]);
     if (ui::is_down(e) && adv_cursor_ + 1 < static_cast<int>(rows.size())) return ++adv_cursor_, true;

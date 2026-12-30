@@ -59,6 +59,11 @@ static std::string memory_line(const Settings& s) {
     return !mac.empty() ? mac : std::format("RAM limit        {:g} GB (page cache included)\n", s.ram_gb);
 }
 
+static std::string agents_line(const Settings& s) {
+    return s.agents_auto ? "Agents           automatic, as many as memory allows\n"
+                         : std::format("Agents           at most {} in parallel\n", s.seqs);
+}
+
 std::string settings_text(const Settings& s) {
     std::string o;
     o += memory_line(s);
@@ -70,7 +75,7 @@ std::string settings_text(const Settings& s) {
     if (!s.languages.empty()) o += std::format("Languages        {}\n", join_list(s.languages));
     o += std::format("Use              {}, priority in a shortage: {}\n", s.use, s.priority);
     o += std::format("Drafter          {}\n", s.drafter);
-    o += std::format("Agents           {} in parallel\n", s.seqs);
+    o += agents_line(s);
     // The Metal engine gives the written context as it is (its plan is the setup's), so the page shows that number
     const int real = s.backend == "metal" ? s.ctx : kv_shown_ctx(s, kv_expected_ctx(s.backend, s));
     if (real > 0 && real < s.ctx)

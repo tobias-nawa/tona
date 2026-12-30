@@ -55,7 +55,7 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     ev_fill_done_.resize(h_.n_layer);
     caches_.reserve(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_per_layer());
+        caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_of(l));
         w_.expert_seed().seed_cache(caches_.back(), l);
     }
     const size_t B = backend::BMAX;
@@ -278,14 +278,14 @@ void OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, 
         const int e = plan.fill_exps[i];
         const int slot = plan.fill_slots[i];
         cuda_check(
-            cudaMemcpyAsync(dm.gate_exps.mut_ptr() + static_cast<int64_t>(slot) * he.gate_eb,
+            cudaMemcpyAsync(dm.gate_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.gate_exps.exp_bytes,
                             he.gate + static_cast<int64_t>(e) * he.gate_eb, he.gate_eb, cudaMemcpyHostToDevice, cst),
             "fill gate");
-        cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * he.up_eb,
+        cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.up_exps.exp_bytes,
                                    he.up + static_cast<int64_t>(e) * he.up_eb, he.up_eb, cudaMemcpyHostToDevice, cst),
                    "fill up");
         cuda_check(
-            cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * he.down_eb,
+            cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.down_exps.exp_bytes,
                             he.down + static_cast<int64_t>(e) * he.down_eb, he.down_eb, cudaMemcpyHostToDevice, cst),
             "fill down");
         caches_[l].install(slot, e);

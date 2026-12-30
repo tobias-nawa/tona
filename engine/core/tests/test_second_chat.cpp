@@ -127,6 +127,16 @@ void test_agents_from_env() {
     tona::test::unset_env("TONA_SEQS");
 }
 
+// One budget for the context and the reserve: what the lone start used of the share is gone for the reserve
+void test_one_budget() {
+    EXPECT(second_chat_budget(10.0, 10.0, 0.10) > 0.1110 &&
+           second_chat_budget(10.0, 10.0, 0.10) < 0.1112);  // 1/0.9 - 1
+    EXPECT(second_chat_budget(10.0, 9.0, 0.10) < 1e-12);    // the start sits at the limit of the share: no reserve
+    EXPECT(second_chat_budget(11.0, 9.0, 0.10) == 0.0);     // above it: never negative
+    EXPECT(second_chat_budget(9.5, 9.0, 0.10) > 0.0 && second_chat_budget(9.5, 9.0, 0.10) < 0.0527);
+    EXPECT(second_chat_budget(0.0, 9.0, 0.10) == 0.10 && second_chat_budget(9.0, 0.0, 0.10) == 0.10);  // no prices
+}
+
 int main() {
     return tona::test::run("second_chat", [] {
         test_ladder();
@@ -136,5 +146,6 @@ int main() {
         test_unified_agents();
         test_admit_now();
         test_agents_from_env();
+        test_one_budget();
     });
 }

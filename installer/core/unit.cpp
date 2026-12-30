@@ -86,7 +86,7 @@ ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     set("KMP_BLOCKTIME", "0");
     env_if(l, "TONA_EXPERT_PROFILE", u.profile);
     set("TONA_PROMPT_CACHE", u.prompt_cache);
-    set("TONA_SEQS", std::to_string(u.seqs));
+    if (u.seqs > 0) set("TONA_SEQS", std::to_string(u.seqs));
     // 0: no limit of its own; the engine reads a present 0 as a 0 GB limit (core/memory/budget.h)
     if (u.ram_gb > 0) set("TONA_RAM_GB", std::format("{:g}", u.ram_gb));
     if (u.vram_gb > 0) set("TONA_VRAM_GB", std::format("{:g}", u.vram_gb));

@@ -11,7 +11,9 @@
 #include <cstdint>
 
 #include "core/memory/cache_choice.h"
+#include "core/memory/drafter_choice.h"
 #include "core/memory/kv_dynamic.h"
+#include "core/memory/page_split.h"
 
 namespace tona::backend {
 
@@ -31,6 +33,69 @@ struct GrowPlan {
     double full_ms = 0.0;   // a chat that fills the context, ms per token
 };
 
+// What the pages round: every range (the gate, up and down slots of a layer, the cache of a layer) is mapped in whole
+// granules, so its last page is part empty. The planner counts bytes; this counts pages.
+struct PageShape {
+    size_t granule = 0;           // cuMemGetAllocationGranularity (queried; 2 MiB on most cards); 0: no pages
+    int slot_layers = 0;          // layers with expert slots
+    int slot_ranges = 3;          // ranges per layer: gate, up, down apart (3), or one record per expert (1)
+    size_t slot_range_bytes = 0;  // bytes of one slot in one range (a third of the expert, or the whole expert)
+    int kv_buffers = 0;           // cache ranges: one per attention layer, or one per agent
+    size_t kv_cell_bytes = 0;     // bytes of one cell of one range
+    bool split = false;           // one record per expert, and the layers share the pages unevenly (page_split.h)
+};
+
+inline size_t round_up_to(size_t bytes, size_t unit) { return unit == 0 ? bytes : (bytes + unit - 1) / unit * unit; }
+
+// Bytes that the pages of `slots` expert slots per layer and `hot` cells of the cache take
+inline size_t page_bytes(const PageShape& p, int slots, int64_t hot) {
+    const size_t s = static_cast<size_t>(p.slot_layers) * p.slot_ranges *
+                     round_up_to(static_cast<size_t>(slots) * p.slot_range_bytes, p.granule);
+    const size_t k = static_cast<size_t>(p.kv_buffers) *
+                     round_up_to(static_cast<size_t>(std::max<int64_t>(0, hot)) * p.kv_cell_bytes, p.granule);
+    return s + k;
+}
+
+namespace detail {
+
+// The slots of the average layer when the layers share the pages that the bytes buy (page_split.h): the planner's slots
+// at most, rounded to the nearest. 0 when the pages do not give a slot to every layer.
+inline int split_slots(const PageShape& p, int planned, size_t budget, size_t kv_bytes) {
+    const size_t kv_paged =
+        p.kv_buffers == 0 ? 0 : round_up_to(kv_bytes / static_cast<size_t>(p.kv_buffers), p.granule) * p.kv_buffers;
+    if (budget <= kv_paged) return 0;
+    const int pages = static_cast<int>((budget - kv_paged) / p.granule);
+    const PageSplit sp = split_pages(pages, p.slot_layers, p.slot_range_bytes, p.granule, 1);
+    if (sp.pages.empty()) return 0;
+    return std::min(planned, (sp.total_slots + p.slot_layers / 2) / p.slot_layers);
+}
+
+}  // namespace detail
+
+// The model with the rounding of its pages counted: the most slots per layer whose pages fit the bytes that the
+// planner gave to the slots and the cache (it counted them whole). `planner_slot_bytes` = bytes of one slot of every
+// layer.
+inline CacheModel paged_model(const CacheModel& m, const PageShape& p, size_t planner_slot_bytes) {
+    if (p.granule == 0) return m;
+    CacheModel out = m;
+    out.slots = [m, p, planner_slot_bytes](int64_t ctx, int64_t hot) {
+        const int planned = m.slots(ctx, hot);
+        if (planned <= 0) return planned;
+        const int64_t cells = std::min(hot, ctx);
+        const size_t kv = static_cast<size_t>(p.kv_buffers) * static_cast<size_t>(cells) * p.kv_cell_bytes;
+        const size_t budget = static_cast<size_t>(planned) * planner_slot_bytes + kv;
+        if (p.split) return detail::split_slots(p, planned, budget, kv);
+        int lo = 0, hi = planned;  // lo fits (no slot needs no page), hi is the planner's
+        if (page_bytes(p, hi, cells) <= budget) return hi;
+        while (hi - lo > 1) {
+            const int mid = lo + (hi - lo) / 2;
+            (page_bytes(p, mid, cells) <= budget ? lo : hi) = mid;
+        }
+        return lo;
+    };
+    return out;
+}
+
 namespace detail {
 
 // The most cells in VRAM at context `ctx` that keep `min_slots`; ctx when the whole cache does; 0 when even one grain
@@ -46,33 +111,35 @@ inline int64_t hot_most(const CacheModel& m, const GrowRule& r, int64_t ctx) {
     return lo;
 }
 
-// The cells in VRAM that make a chat of length `len` cheapest, at most `cap`: the candidates are the ones of the rule
-// (cache_rule.h placements: the policy's head and its halvings, the chat's length, the length less the cells a token
-// reads cold) and the most the slots allow. `slots` of the answer is 0 where none keeps min_slots.
-inline CachePlacement best_hot(const CacheModel& m, const GrowRule& r, int64_t ctx, int64_t len, int64_t cap) {
+// The cells in VRAM that make a chat of length `len` cheapest. The chat holds `len` cells and no more, so the planner
+// is asked for a context of `len` (the head's own cache, which stays whole in VRAM, is that long too). The candidates
+// are the rule's (cache_rule.h placements: the policy's head and its halvings, the chat's length, the length less the
+// cells a token reads cold) and the most the slots allow. `slots` of the answer is 0 where none keeps min_slots.
+inline CachePlacement best_hot(const CacheModel& m, const GrowRule& r, int64_t len) {
     CachePlacement best;
+    const int64_t cap = hot_most(m, r, len);
     const auto cold_cap = static_cast<int64_t>(m.price.cold_cell_cap);
     const auto try_hot = [&](int64_t hot) {
         hot = std::min(hot, cap) / r.grain * r.grain;
         if (hot < r.grain) return;
-        const int slots = m.slots(ctx, hot);
+        const int slots = m.slots(len, hot);
         if (slots < r.min_slots) return;
         const double cells = static_cast<double>(std::max<int64_t>(0, len - hot));
         const double cold = m.price.cold_cell_cap > 0.0 ? std::min(cells, m.price.cold_cell_cap) : cells;
         const double ms = m.price.step_ms(slots) + m.price.cold_ms_per_cell * cold;
-        if (best.slots <= 0 || ms < best.short_ms) best = {ctx, hot, slots, ms, ms, ms};
+        if (best.slots <= 0 || ms < best.short_ms) best = {len, hot, slots, ms, ms, ms};
     };
-    for (int64_t hot = std::min(m.hot_of(ctx), cap); hot >= r.grain; hot = hot / 2 / r.grain * r.grain) try_hot(hot);
+    for (int64_t hot = std::min(m.hot_of(len), cap); hot >= r.grain; hot = hot / 2 / r.grain * r.grain) try_hot(hot);
     for (int64_t hot = cap; hot >= r.grain; hot = hot / 2 / r.grain * r.grain) try_hot(hot);
     try_hot(len);
     try_hot(len - cold_cap);
     return best;
 }
 
-// A chat can start at `ctx`: its first step and the slots it leaves fit, and the full cache keeps min_slots
+// A chat can start at `ctx`: it can run at its first step, and the full cache keeps min_slots
 inline bool grow_fits(const CacheModel& m, const GrowRule& r, int64_t ctx) {
     const int64_t first = std::min(ctx, kv_step_init(ctx, r.first_step));
-    return m.slots(ctx, first) >= r.min_slots && hot_most(m, r, ctx) >= first;
+    return m.slots(first, first) >= r.min_slots && hot_most(m, r, ctx) >= first;
 }
 
 }  // namespace detail
@@ -91,12 +158,28 @@ inline GrowPlan grow_plan(const CacheModel& m, const GrowRule& r, int64_t asked)
         }
     }
     g.ctx = lo;
-    const int64_t most = detail::hot_most(m, r, g.ctx);
-    const int64_t first = std::min(g.ctx, kv_step_init(g.ctx, r.first_step));
-    const CachePlacement a = detail::best_hot(m, r, g.ctx, first, most), z = detail::best_hot(m, r, g.ctx, g.ctx, most);
+    const CachePlacement a = detail::best_hot(m, r, std::min(g.ctx, kv_step_init(g.ctx, r.first_step)));
+    const CachePlacement z = detail::best_hot(m, r, g.ctx);
     g.hot_first = a.hot, g.slots_first = a.slots, g.first_ms = a.short_ms;
     g.hot_full = z.hot, g.slots_full = z.slots, g.full_ms = z.short_ms;
     return g;
+}
+
+// The start with the drafter's head as a variant (cache_choice.h choose_with_head): each variant has its own best
+// context; the one that reaches more of it wins, at equal context the head stays unless plain decode is faster by the
+// margin of drafter_keeps. `off` is the model with the head left out; the same without a head.
+struct GrowChoice {
+    GrowPlan plan;
+    bool head = true;
+};
+
+inline GrowChoice grow_choose(const CacheModel& on, const CacheModel& off, const GrowRule& r, int64_t asked) {
+    GrowChoice c{grow_plan(on, r, asked), true};
+    const GrowPlan p = grow_plan(off, r, asked);
+    if (c.plan.ctx <= 0 || p.ctx > c.plan.ctx ||
+        (p.ctx == c.plan.ctx && p.ctx > 0 && !drafter_keeps(c.plan.first_ms, p.first_ms)))
+        c = {p, false};
+    return c;
 }
 
 }  // namespace tona::backend

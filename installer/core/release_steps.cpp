@@ -266,7 +266,7 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
     u.api_key_file = key ? key_path() : "";
     // other PCs only with a key: a server open to the network without one would answer anyone
     if (s.network && key) u.host = "0.0.0.0";
-    u.port = s.port, u.ctx = s.ctx, u.seqs = s.seqs;
+    u.port = s.port, u.ctx = s.ctx, u.seqs = engine_picks_agents(s) ? 0 : s.seqs;
     u.idle_unload_s = s.idle_unload ? kDefaultIdleUnloadS : 0;
     u.ram_gb = s.ram_gb, u.vram_gb = s.vram_limit ? s.vram_gb : 0, u.prompt_cache_gb = s.prompt_cache_gb;
     u.oea = s.oea, u.role_effort = s.role_effort, u.clock_hold = s.clock_hold;
@@ -285,6 +285,17 @@ std::string write_unit_file(const std::string& root, const std::string& unit_dir
     return write_atomic(fs::path(unit_dir) / (std::string(kAgentUnitName) + ".service"), render_agent_unit(root), 0644);
 }
 
+namespace {
+
+std::string agents_release_lines(const Settings& s) {
+    std::string out;
+    if (!engine_picks_agents(s)) out += std::format("TONA_SEQS={}\n", s.seqs);
+    out += std::format("TONA_SEQS_AUTO={}\n", s.agents_auto ? 1 : 0);
+    return out;
+}
+
+}  // namespace
+
 std::string render_release_conf(const Settings& s) {
     // The whole of Settings: the command tona reads the port, effort and key file, and `tona start` starts the server
     // from the rest
@@ -293,12 +304,12 @@ std::string render_release_conf(const Settings& s) {
     return std::format(
         "# written by tona setup; the one file of the settings: tona start reads it and starts the server with them.\n"
         "TONA_PORT={}\nTONA_EFFORT={}\nTONA_API_KEY_FILE={}\nTONA_NETWORK={}\nTONA_IDLE_UNLOAD_S={}\n"
-        "TONA_MODEL_ID={}\nTONA_DRAFTER={}\nTONA_CTX={}\nTONA_CTX_AUTO={}\nTONA_SEQS={}\nTONA_RAM_GB={:g}\n{}"
+        "TONA_MODEL_ID={}\nTONA_DRAFTER={}\nTONA_CTX={}\nTONA_CTX_AUTO={}\n{}TONA_RAM_GB={:g}\n{}"
         "TONA_OEA_K0={}\nTONA_CLOCK_HOLD={}\nTONA_PROMPT_CACHE_GB={:g}\nTONA_MODELS={}\nTONA_LANGS={}\n"
         "TONA_DOCUMENTS={}\nTONA_USE={}\nTONA_PRIORITY={}\n{}",
         s.port, s.effort, key ? key_path() : "none", s.network ? 1 : 0, s.idle_unload ? kDefaultIdleUnloadS : 0,
-        primary, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs, s.ram_gb, vram_limit_line(s, false), s.oea ? 7 : 0,
-        s.clock_hold ? 1 : 0, s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages),
+        primary, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, agents_release_lines(s), s.ram_gb, vram_limit_line(s, false),
+        s.oea ? 7 : 0, s.clock_hold ? 1 : 0, s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages),
         documents_chosen(s) ? "on" : "off", s.use, s.priority,
         (s.knowledge_languages.empty() ? "" : "TONA_KNOWLEDGE_LANGS=" + join_list(s.knowledge_languages) + "\n") +
             (s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n") +

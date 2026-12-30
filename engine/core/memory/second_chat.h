@@ -8,6 +8,7 @@
 // step, else half of it, else none, and then the second conversation takes turns through the park path.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 
@@ -19,6 +20,16 @@ struct SecondChat {
     int64_t step = 0;  // cells each further conversation reserves; 0: nothing, it takes turns
     bool together() const { return step > 0; }
 };
+
+// What the second chat's reserve may still cost. The owner's rule is one budget for the context and the reserve
+// together: while one chat runs, a pass takes at most base_ms / (1 - share), where base_ms is the fastest start of a
+// lone chat. The lone chat's own start (rule_ms, its context included) has used part of that, so the reserve gets the
+// rest as a share of rule_ms. Without prices (0) the whole share stands, as before. Never below 0: then the chats take
+// turns.
+inline double second_chat_budget(double rule_ms, double base_ms, double share) {
+    if (rule_ms <= 0.0 || base_ms <= 0.0) return share;
+    return std::max(0.0, base_ms / ((1.0 - share) * rule_ms) - 1.0);
+}
 
 // slots_of(step): what the lone chat keeps when each further conversation reserves `step` cells (0: no reserve; <= 0
 // result: the start does not fit): its expert slots per layer, or its context where a backend has no expert slots
