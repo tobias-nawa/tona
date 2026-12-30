@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -200,11 +201,16 @@ int run(bool f16, const std::string& path) {
 }  // namespace
 
 int main() {
-    tona::test::set_env("TONA_DETERMINISTIC", "1");
-    const std::string path = (std::filesystem::temp_directory_path() / "test_gpu_ministral3_slots.gguf").string();
-    tona::testing::write_mini_ministral3(path, true);
-    int fails = run(false, path);
-    fails += run(true, path);
-    std::filesystem::remove(path);
-    return fails ? 1 : 0;
+    try {
+        tona::test::set_env("TONA_DETERMINISTIC", "1");
+        const std::string path = (std::filesystem::temp_directory_path() / "test_gpu_ministral3_slots.gguf").string();
+        tona::testing::write_mini_ministral3(path, true);
+        int fails = run(false, path);
+        fails += run(true, path);
+        std::filesystem::remove(path);
+        return fails ? 1 : 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "test_gpu_ministral3_slots: %s\n", e.what());
+        return 1;
+    }
 }

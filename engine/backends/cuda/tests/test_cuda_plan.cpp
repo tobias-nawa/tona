@@ -217,7 +217,7 @@ void test_mtp_and_prefill_plan() {
     wp.expert_bytes = 2039808ull;
     wp.experts = wp.expert_bytes * 40 * 256;
 
-    const size_t mtp_b = estimate_mtp_vram(wp, hp, l, 1, 4096);
+    const size_t mtp_b = estimate_mtp_vram(wp, hp, l, {1}, 4096);
     EXPECT(mtp_b > wp.mtp && mtp_b < 750ull * 1024 * 1024);
 
     OffloadLimits lim;

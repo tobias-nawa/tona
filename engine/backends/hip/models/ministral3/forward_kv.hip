@@ -61,26 +61,46 @@ void Forward::set_region(int64_t row0, int64_t rows) {
     row0_ = row0, region_rows_ = rows;
 }
 
+namespace {
+
+struct MoveSlice {
+    int64_t dst_row;
+    int64_t src_row;
+    int64_t n;
+    size_t kvd;
+    hipStream_t st;
+};
+
+void copy_kv8_chunk(uint8_t* base, int64_t row_bytes, const MoveSlice& s) {
+    HIPCHECK(hipMemcpyAsync(base + s.dst_row * row_bytes, base + s.src_row * row_bytes, (size_t)(s.n * row_bytes),
+                            hipMemcpyDeviceToDevice, s.st));
+}
+
+void copy_kv16_chunk(_Float16* kc, _Float16* vc, const MoveSlice& s) {
+    for (_Float16* plane : {kc, vc})
+        HIPCHECK(hipMemcpyAsync(plane + (size_t)s.dst_row * s.kvd, plane + (size_t)s.src_row * s.kvd,
+                                (size_t)s.n * s.kvd * sizeof(_Float16), hipMemcpyDeviceToDevice, s.st));
+}
+
+void sync_stream(hipStream_t st) { HIPCHECK(hipStreamSynchronize(st)); }
+
+}  // namespace
+
 // Ascending chunks no longer than the distance, so that a chunk never overlaps its own source
 void Forward::move_rows(int64_t from, int64_t to, int64_t rows) {
     if (to < 0 || to >= from || from + rows > max_ctx_) throw std::logic_error("HIP mistral3: bad row move");
     const int64_t step = from - to;
     const size_t kvd = (size_t)h_.n_head_kv * h_.head_dim;
-    HIPCHECK(hipStreamSynchronize(st_));
+    sync_stream(st_);
     for (int64_t r = 0; r < rows; r += step) {
-        const int64_t n = std::min(step, rows - r);
+        const MoveSlice s{to + r, from + r, std::min(step, rows - r), kvd, st_};
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
-            if (kv8_) {
-                uint8_t* base = kv8_layer(l);
-                HIPCHECK(hipMemcpyAsync(base + (to + r) * kv8_row_bytes_, base + (from + r) * kv8_row_bytes_,
-                                        (size_t)(n * kv8_row_bytes_), hipMemcpyDeviceToDevice, st_));
-                continue;
-            }
-            for (_Float16* plane : {kc_[l], vc_[l]})
-                HIPCHECK(hipMemcpyAsync(plane + (size_t)(to + r) * kvd, plane + (size_t)(from + r) * kvd,
-                                        (size_t)n * kvd * sizeof(_Float16), hipMemcpyDeviceToDevice, st_));
+            if (kv8_)
+                copy_kv8_chunk(kv8_layer(l), kv8_row_bytes_, s);
+            else
+                copy_kv16_chunk(kc_[l], vc_[l], s);
         }
-        HIPCHECK(hipStreamSynchronize(st_));
+        sync_stream(st_);
     }
 }
 

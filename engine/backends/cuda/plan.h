@@ -481,7 +481,7 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     // The first conversation decides alone whether the MTP head fits; the others' bytes are reserved after it, as far
     // as they fit (core/memory/seq_kv_terms.h), so a second conversation never takes the head or the start away
     const size_t first_fixed = emb_vram + wp.dense + state_first + kDecodeScratchBytes;
-    const size_t mtp_first = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, 1, lim.max_ctx, lim.env.kv_step_init) : 0;
+    const size_t mtp_first = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, {1}, lim.max_ctx, lim.env.kv_step_init) : 0;
     if (mtp_first > 0 && first_fixed + mtp_first <= usable) {
         p.mtp_enabled = true;
         p.mtp_vram_bytes = mtp_first;

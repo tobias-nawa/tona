@@ -52,11 +52,9 @@ public:
         if (p.name.empty()) fail("a piece without a name");
         if (p.bytes == 0) fail(p.name + ": no bytes");
         if (p.offset > bytes_ || p.bytes > bytes_ - p.offset) fail(p.name + ": outside the block");
-        if (p.rule == StateRule::RowsPrefix) {
-            if (p.row_bytes == 0 || p.section_bytes < p.row_bytes || p.section_bytes % p.row_bytes != 0 ||
-                p.bytes % p.section_bytes != 0)
-                fail(p.name + ": sections and rows do not divide the piece");
-        }
+        if (p.rule == StateRule::RowsPrefix && (p.row_bytes == 0 || p.section_bytes < p.row_bytes ||
+                                                p.section_bytes % p.row_bytes != 0 || p.bytes % p.section_bytes != 0))
+            fail(p.name + ": sections and rows do not divide the piece");
         pieces_.push_back(std::move(p));
         sealed_ = false;
     }

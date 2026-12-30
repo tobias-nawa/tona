@@ -72,8 +72,12 @@ def including_sources(header: str, tree: str, users: dict[str, set[str]]) -> set
 
 
 # Headers of these trees are parsed only through a source that includes them (HIP types, macros and flags come from it)
-HIP_HEADER_PREFIXES = ("engine/backends/hip/",)
+HIP_HEADER_PREFIXES = ("engine/backends/hip/", "engine/media/image/gpu/", "engine/models/mineru/gpu/")
 
 
 def hip_headers(names: list[str]) -> list[str]:
     return [n for n in names if n.startswith(HIP_HEADER_PREFIXES)]
+
+
+def shared_gpu_header(name: str) -> bool:
+    return name.startswith(("engine/media/image/gpu/", "engine/models/mineru/gpu/"))

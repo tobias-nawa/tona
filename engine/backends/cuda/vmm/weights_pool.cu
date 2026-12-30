@@ -87,6 +87,7 @@ bool Weights::start_slot_pool(const Qwen35MoeModel& m, const OffloadPlan& plan, 
     layer_slots_.assign(m.hp().n_layer, plan.slots_per_layer);
     slot_pool_ = std::move(pool);
     slot_pool_layers_ = layers;
+    total_bytes_ += slot_pool_->total_bytes();
     return true;
 }
 

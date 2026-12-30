@@ -380,7 +380,7 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
     const size_t first_fixed = emb_vram + wp.dense + state_first + (128ull * 1024 * 1024);
-    const size_t mtp_first = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, 1, lim) : 0;
+    const size_t mtp_first = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, {1}, lim) : 0;
     const size_t base_fixed = reserve_with_first_mtp(p, first_fixed, mtp_first, extra_kv, mtp_b - mtp_first, usable);
     p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;

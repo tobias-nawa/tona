@@ -225,11 +225,11 @@ void compare_lengths(const bk::CacheModel& m, const bk::GrowPlan& g, const OldSt
     for (int64_t len = 4096; len <= top; len += 4096) {
         const bk::CachePlacement now = bk::detail::best_hot(m, gr, len);
         ++ladder;
-        if (now.slots <= 0 || now.short_ms > old_ms(*o.in, old, len) * (1.0 + 1e-9)) {
-            if (worse++ < 3 && std::getenv("GROW_DEBUG"))
-                std::printf("  len %lld: pool hot %lld slots %d %.2f ms; old hot %lld slots %d %.2f ms\n",
-                            static_cast<long long>(len), static_cast<long long>(now.hot), now.slots, now.short_ms,
-                            static_cast<long long>(old.hot), old.slots, old_ms(*o.in, old, len));
+        if ((now.slots <= 0 || now.short_ms > old_ms(*o.in, old, len) * (1.0 + 1e-9)) && worse++ < 3 &&
+            std::getenv("GROW_DEBUG")) {
+            std::printf("  len %lld: pool hot %lld slots %d %.2f ms; old hot %lld slots %d %.2f ms\n",
+                        static_cast<long long>(len), static_cast<long long>(now.hot), now.slots, now.short_ms,
+                        static_cast<long long>(old.hot), old.slots, old_ms(*o.in, old, len));
         }
     }
 }

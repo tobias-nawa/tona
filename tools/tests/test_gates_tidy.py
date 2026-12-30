@@ -461,3 +461,15 @@ def test_a_hip_header_is_linted_through_its_includer_in_the_database(repo, monke
     write_database(repo, ["engine/backends/hip/k.hip"])
     install_fake_llvm(repo)
     assert run_main(monkeypatch, "engine/backends/hip/kernels/kv8.h") == 0
+
+
+def test_shared_gpu_header_routes_to_hip_includer(repo):
+    write(repo, ".clang-tidy")
+    write(repo, "engine/backends/hip/.clang-tidy")
+    write(repo, "engine/media/image/gpu/tower_kernels.h", "#pragma once\n")
+    write(repo, "engine/backends/hip/vision/encoder_hip.hip", '#include "media/image/gpu/tower_kernels.h"\n')
+    commit_all(repo)
+    known = {str(repo / "engine/backends/hip/vision/encoder_hip.hip")}
+    sources, orphans = tidy.plan_sources(["engine/media/image/gpu/tower_kernels.h"], known)
+    assert sources == ["engine/backends/hip/vision/encoder_hip.hip"]
+    assert orphans == []

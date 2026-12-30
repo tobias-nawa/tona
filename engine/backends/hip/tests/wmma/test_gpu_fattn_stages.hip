@@ -288,7 +288,7 @@ int main() {
     if (hipGetDeviceProperties(&prop, 0) != hipSuccess) return 2;
     // RDNA 3 (gfx11): the packed tile gives other bits in the P x V product (observed on gfx1101; the cause is not
     // documented), which is why fattn_tstep gives it one token per tile. The difference is printed, not a failure.
-    const bool known_rdna3 = std::string(prop.gcnArchName).rfind("gfx11", 0) == 0;
+    const bool known_rdna3 = std::string(prop.gcnArchName).starts_with("gfx11");
     std::mt19937 rng(11);
     const int d = run_all_cases<128>(rng) + run_all_cases<256>(rng);
     std::printf(d ? "fattn_stages: packed differs from width 1 (first stage per case above)\n"

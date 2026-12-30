@@ -10,7 +10,7 @@
 #include "testing/test_support.h"
 
 using namespace tona::client;
-using json = nlohmann::json;
+using nlohmann::json;
 
 namespace {
 

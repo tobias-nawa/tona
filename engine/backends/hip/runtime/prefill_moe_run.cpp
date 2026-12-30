@@ -348,6 +348,14 @@ void PrefillRun::moe_experts_layered(uint32_t l, const MoeBufs& b, const std::ve
     run_segs(S.down_exps->type, dn_n);
 }
 
+namespace {
+
+void record_event(hipEvent_t ev, hipStream_t st) { HIPCHECK(hipEventRecord(ev, st)); }
+
+void wait_event(hipStream_t st, hipEvent_t ev) { HIPCHECK(hipStreamWaitEvent(st, ev, 0)); }
+
+}  // namespace
+
 // The batches of the experts that have tokens. Pinned experts are copied to VRAM in one piece on the copy stream (two
 // buffers inside w16) while the previous batch computes. Read directly over PCIe, gemm_q fetched 18-98 scattered
 // bytes per row and K step: IQ4_NL 0.92 instead of 0.25 ms per batch.
@@ -355,7 +363,7 @@ void PrefillRun::moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vec
     const size_t sb = M.cache_[l].slot_bytes;
     if (layered && j == 0) {
         wait_layer(l);
-        HIPCHECK(hipStreamWaitEvent(st, M.pf_lev_[2 + (l & 1)], 0));  // layer buffer full
+        wait_event(st, M.pf_lev_[2 + (l & 1)]);  // layer buffer full
     }
     if (layered) {
         if (D.gu_fused)
@@ -374,13 +382,13 @@ void PrefillRun::moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vec
     const int mb = prefill_moe_batch_limit(MB, B.w16_elems * sizeof(_Float16), sb, stg_slots);
     if (mb < 1) throw std::runtime_error("gpu::Mega: prefill staging buffer too small for a batch of experts");
     uint8_t* w16 = reinterpret_cast<uint8_t*>(B.w16);
-    HIPCHECK(hipEventRecord(M.pf_ev_[0], st));  // w16 free: the shared expert is done
-    HIPCHECK(hipEventRecord(M.pf_ev_[1], st));
+    record_event(M.pf_ev_[0], st);  // w16 free: the shared expert is done
+    record_event(M.pf_ev_[1], st);
     for (size_t b0 = 0; b0 < used.size(); b0 += mb) {
         const BatchPlan bp{
             b0, (int)std::min<size_t>(mb, used.size() - b0), (int)(b0 / mb) & 1, {w16, w16 + (size_t)mb * sb}};
         run_batch(l, b, used, bp, stage_batch(l, used, bp));
-        HIPCHECK(hipEventRecord(M.pf_ev_[bp.buf], st));  // buffer buf is free again
+        record_event(M.pf_ev_[bp.buf], st);  // buffer buf is free again
     }
 }
 

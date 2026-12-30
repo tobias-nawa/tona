@@ -65,7 +65,7 @@ private:
 
 class Reader final : public tona::mineru::BlockReader {
 public:
-    Reader(tona::mineru::GenerateContext ctx) : ctx_(ctx) {}
+    explicit Reader(tona::mineru::GenerateContext ctx) : ctx_(ctx) {}
     std::string read(const tona::mineru::Rgb& image, const std::string& prompt, int max_new) override {
         tona::mineru::GenerateRequest req;
         req.image = {image.data.data(), image.width, image.height};

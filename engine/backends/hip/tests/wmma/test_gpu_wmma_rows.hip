@@ -10,6 +10,8 @@
 #include <hip/hip_runtime.h>
 
 #include <algorithm>
+#include <cerrno>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -65,7 +67,17 @@ int bits_differ(const std::vector<float>& c, int i, int j) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    const int trials = argc > 1 ? std::atoi(argv[1]) : N * (N - 1) * 2;  // every ordered pair of rows twice
+    int trials = N * (N - 1) * 2;  // every ordered pair of rows twice
+    if (argc > 1) {
+        char* end = nullptr;
+        errno = 0;
+        const long parsed = std::strtol(argv[1], &end, 10);
+        if (errno != 0 || end == argv[1] || *end != '\0' || parsed < 0 || parsed > INT_MAX) {
+            std::fprintf(stderr, "test_gpu_wmma_rows: invalid trial count '%s'\n", argv[1]);
+            return 2;
+        }
+        trials = static_cast<int>(parsed);
+    }
     std::mt19937 rng(7);
     std::uniform_real_distribution<float> u(-1.0f, 1.0f);
     std::vector<_Float16> a(N * K), b(K * N);

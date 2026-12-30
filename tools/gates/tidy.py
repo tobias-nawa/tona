@@ -44,7 +44,7 @@ from typing import NamedTuple, NoReturn
 
 from common import EXCLUDED_PREFIXES, repo_root
 from tidy_db import reduced_database
-from tidy_graph import TIDY_SUFFIXES, hip_headers, including_sources, is_header, reverse_includes
+from tidy_graph import TIDY_SUFFIXES, hip_headers, including_sources, is_header, reverse_includes, shared_gpu_header
 from tidy_shard import parse_shard, part_label, resolve_jobs, take_part
 
 # Glob, not a fixed Python version: the venv takes the python3 of whoever ran scripts/setup.sh (3.12 on Ubuntu 24.04)
@@ -339,14 +339,12 @@ def plan_sources(files: list[str], known: set[str]) -> tuple[list[str], list[str
     for h in headers:
         tree = tree_of(h)
         governed_by = config_dir(root, h)
-        includers = {
-            s
-            for s in including_sources(h, tree, users_by_tree[tree])
-            if str(root / s) in known and config_dir(root, s) == governed_by
-        }
-        if includers:
-            sources |= includers
-        else:
+        all_includers = {s for s in including_sources(h, tree, users_by_tree[tree]) if str(root / s) in known}
+        includers = {s for s in all_includers if config_dir(root, s) == governed_by}
+        if not includers and shared_gpu_header(h):
+            includers = all_includers
+        sources |= includers
+        if not includers:
             orphans.append(h)
     return sorted(sources), orphans
 
@@ -420,7 +418,7 @@ def run_group(
     parts = []
     for cfg, group in by_config.items():
         # Header findings only for headers under the same configuration as the sources of this run
-        own = [f for f in files if config_dir(root, f) == cfg]
+        own = [f for f in files if config_dir(root, f) == cfg or (cfg != root and shared_gpu_header(f))]
         parts.append(check_tidy_result(*tidy_sources(tc, db, group, file_filter(own), jobs)))
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         results = list(pool.map(lambda h: tidy_header(tc, db, h, file_filter([h])), orphans))

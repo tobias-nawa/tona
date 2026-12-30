@@ -280,6 +280,7 @@ NhWeights::NhWeights(const NemotronHMoeModel& m, const NhOffloadPlan& plan, cons
     const size_t w_bytes = measure_weight_arena(m);
     weight_arena_.alloc(w_bytes);
     vram_bytes_ = weight_arena_.bytes() + borrow_arena_.bytes();
+    if (slot_pool_) vram_bytes_ += slot_pool_->total_bytes();
     stage_buf_.alloc(32ull * 1024 * 1024);
 
     size_t w_off = 0;

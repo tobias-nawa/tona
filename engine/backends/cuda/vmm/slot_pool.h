@@ -46,6 +46,7 @@ public:
     int layers() const { return static_cast<int>(range_.size()); }
     int range_of(size_t layer) const { return range_[layer]; }
     int home_pages(size_t layer) const { return home_[layer]; }
+    size_t total_bytes() const { return static_cast<size_t>(pool_.pages()) * pool_.granule(); }
     // Pages the layers can still give: what the growth of a cache may take
     std::vector<int> pages_now() const;
     std::vector<int> least_now() const { return least_pages_; }

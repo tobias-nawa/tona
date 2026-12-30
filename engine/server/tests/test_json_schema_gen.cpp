@@ -222,7 +222,7 @@ void test_think_budget_cut_rolls_back_schema(Harness& h) {
     row[kNoiseId] = 50.0f;
     row[kThinkEndId] = 40.0f;
     row[2] = 5.0f;
-    be.flat_row = row;
+    be.flat_row = std::move(row);
     Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
     gen.prefill({0, 1});
     Sampling smp;

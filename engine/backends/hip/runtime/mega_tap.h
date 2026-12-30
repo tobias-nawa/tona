@@ -37,7 +37,7 @@ struct MegaTap {
     // The prefill (core/prefill_tap.h): the residual of the n rows at pos0 after `layer`, copied to the host on
     // `stream`; prefill_done() writes one record per token, in the layout of a decode pass of one token
     void prefill_layer(int layer, int n_layer, int64_t pos0, int n, const float* dev, void* stream);
-    void prefill_done();
+    void prefill_done() const;
     std::unique_ptr<backend::PrefillTapRows> rows;
     ~MegaTap() {
         if (fp) std::fclose(fp);

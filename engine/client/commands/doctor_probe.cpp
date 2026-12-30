@@ -10,7 +10,7 @@
 
 namespace tona::client {
 
-using json = nlohmann::json;
+using nlohmann::json;
 
 namespace {
 

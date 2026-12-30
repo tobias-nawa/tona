@@ -133,6 +133,53 @@ std::vector<float> emulate_no_layers(const PreparedImage& img, const VisionHpara
     return host_matrix(*vw.mm2_w, vw.mm2_b, hid, {rows, vh.proj_dim, wide, false});
 }
 
+void print_row_errors(const std::vector<float>& got, const std::vector<float>& want, size_t width) {
+    std::printf("  relative error per row:");
+    for (size_t r = 0; r < std::min<size_t>(12, got.size() / width); ++r) {
+        const std::vector<float> a(got.begin() + r * width, got.begin() + (r + 1) * width),
+            b(want.begin() + r * width, want.begin() + (r + 1) * width);
+        std::printf(" %.1e", compare(a, b).rel);
+    }
+    std::printf("\n");
+}
+
+struct PlacementCheck {
+    const std::vector<PreparedImage>& prepared;
+    const VisionHparams& vh;
+    const VisionWeights& vw;
+    double bound;
+    const char* label;
+    size_t keep_layers;
+};
+
+void check_placement(const ReaderBuild& build, const PlacementCheck& c) {
+    const auto tower = tona::gpu::mineru::make_tower(build, {});
+    std::vector<TowerImage> in;
+    in.reserve(c.prepared.size());
+    for (const PreparedImage& p : c.prepared) in.push_back({p.grid_h, p.grid_w, first_frame_patches(p, c.vh)});
+    const std::vector<float> got = tower->encode(in, nullptr);
+    std::vector<float> want;
+    for (const PreparedImage& p : c.prepared) {
+        const std::vector<float> one = ref::encode_image(p, c.vh, c.vw, 8, nullptr, fast::kernels());
+        want.insert(want.end(), one.begin(), one.end());
+    }
+    EXPECT(got.size() == want.size());
+    const Diff d = compare(got, want);
+    if (c.keep_layers == 0) {
+        const std::vector<float> emu = emulate_no_layers(c.prepared[0], c.vh, c.vw);
+        std::printf("  zero layers: gpu vs host %.2e, oracle vs host %.2e\n", compare(got, emu).rel,
+                    compare(want, emu).rel);
+        EXPECT(compare(got, emu).rel < 5e-3);
+    }
+    std::printf("%s %s: %zu images, %zu rows, relative L2 error %.2e, largest %.2e\n", c.label,
+                build.placement == GpuPlacement::Resident ? "resident" : "streamed", c.prepared.size(),
+                got.size() / static_cast<size_t>(c.vh.proj_dim), d.rel, d.max_abs);
+    if (d.rel > c.bound) print_row_errors(got, want, static_cast<size_t>(c.vh.proj_dim));
+    EXPECT(d.rel <= c.bound);
+    const std::atomic<bool> stop{true};
+    if (c.keep_layers > 0) EXPECT(tower->encode(in, &stop).empty());  // the stop is looked at between layers
+}
+
 void run(const Files& f, const std::vector<Case>& cases, double bound, const char* label, size_t keep_layers = 1000) {
     const Gguf gt(f.text), gv(f.vision);
     const TextHparams th = read_text_hparams(gt);
@@ -149,41 +196,10 @@ void run(const Files& f, const std::vector<Case>& cases, double bound, const cha
     ReaderBuild build;
     build.text = &th, build.text_weights = &tw, build.vision = &vh, build.vision_weights = &vw;
     build.limits = reader_limits(th, vh);
+    const PlacementCheck check{prepared, vh, vw, bound, label, keep_layers};
     for (const GpuPlacement place : {GpuPlacement::Resident, GpuPlacement::Streamed}) {
         build.placement = place;
-        const auto tower = tona::gpu::mineru::make_tower(build, {});
-        std::vector<TowerImage> in;
-        for (const PreparedImage& p : prepared) in.push_back({p.grid_h, p.grid_w, first_frame_patches(p, vh)});
-        const std::vector<float> got = tower->encode(in, nullptr);
-        std::vector<float> want;
-        for (const PreparedImage& p : prepared) {
-            const std::vector<float> one = ref::encode_image(p, vh, vw, 8, nullptr, fast::kernels());
-            want.insert(want.end(), one.begin(), one.end());
-        }
-        EXPECT(got.size() == want.size());
-        const Diff d = compare(got, want);
-        if (keep_layers == 0) {
-            const std::vector<float> emu = emulate_no_layers(prepared[0], vh, vw);
-            std::printf("  zero layers: gpu vs host %.2e, oracle vs host %.2e\n", compare(got, emu).rel,
-                        compare(want, emu).rel);
-            EXPECT(compare(got, emu).rel < 5e-3);
-        }
-        std::printf("%s %s: %zu images, %zu rows, relative L2 error %.2e, largest %.2e\n", label,
-                    place == GpuPlacement::Resident ? "resident" : "streamed", cases.size(),
-                    got.size() / static_cast<size_t>(vh.proj_dim), d.rel, d.max_abs);
-        if (d.rel > bound) {
-            const size_t width = static_cast<size_t>(vh.proj_dim);
-            std::printf("  relative error per row:");
-            for (size_t r = 0; r < std::min<size_t>(12, got.size() / width); ++r) {
-                const std::vector<float> a(got.begin() + r * width, got.begin() + (r + 1) * width),
-                    b(want.begin() + r * width, want.begin() + (r + 1) * width);
-                std::printf(" %.1e", compare(a, b).rel);
-            }
-            std::printf("\n");
-        }
-        EXPECT(d.rel <= bound);
-        const std::atomic<bool> stop{true};
-        if (keep_layers > 0) EXPECT(tower->encode(in, &stop).empty());  // the stop is looked at between layers
+        check_placement(build, check);
     }
 }
 

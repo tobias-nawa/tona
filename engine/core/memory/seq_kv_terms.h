@@ -19,7 +19,6 @@ namespace tona::backend {
 struct SeqCount {
     int seqs = 1;
     int64_t step = kDefaultKvStepInit;
-    SeqCount(int n = 1, int64_t s = kDefaultKvStepInit) : seqs(n), step(s) {}
     int extra() const { return step > 0 ? std::max(0, seqs - 1) : 0; }
 };
 

@@ -243,7 +243,7 @@ public:
         regions_.release(cur_);
         sl() = Slot{};
         bind();
-        fw_->reset();
+        (*fw_).reset();
     }
     int64_t pos() const override { return (int64_t)sl().tokens.size(); }
     int64_t max_ctx() const override { return max_ctx_; }

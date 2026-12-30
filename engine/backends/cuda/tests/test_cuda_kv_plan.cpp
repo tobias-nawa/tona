@@ -150,7 +150,7 @@ void test_second_conversation_costs_the_first_nothing_but_its_state() {
     const WeightPlan wp = ornith_wp();
     const size_t slot_bytes = wp.expert_bytes * 40;  // one slot index in the 40 layers of one matrix set
     const size_t extra = 3 * sl.recurrent + static_cast<size_t>(tona::backend::kv_step_init(262144)) * sl.kv_row() +
-                         estimate_mtp_vram(wp, hp, sl, 2, 262144) - estimate_mtp_vram(wp, hp, sl, 1, 262144);
+                         estimate_mtp_vram(wp, hp, sl, {2}, 262144) - estimate_mtp_vram(wp, hp, sl, {1}, 262144);
     for (const size_t gib : {8, 12, 16, 24}) {
         OffloadLimits lim = card(gib, 262144);
         const OffloadPlan one = plan_offload_vram_split(wp, hp, sl, lim);

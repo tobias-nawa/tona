@@ -121,7 +121,7 @@ private:
             b.fwd_->import_state(b.slots_[(size_t)slot].live_state.data());
             b.fwd_->import_feat(b.slots_[(size_t)slot].live_feat.data());
         }
-        void blank() { b.fwd_->reset(); }
+        void blank() { (*b.fwd_).reset(); }
         void drop(int slot) { b.slots_[(size_t)slot] = Slot{}; }
         void drop_copy(int slot) {
             b.slots_[(size_t)slot].live_state.clear(), b.slots_[(size_t)slot].live_feat.clear();

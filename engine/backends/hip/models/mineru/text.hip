@@ -290,6 +290,7 @@ std::vector<const float*> HipText::forward(const std::vector<SeqChunk>& chunks) 
     }
     flush();
     std::vector<const float*> out;
+    out.reserve(chunks.size());
     for (size_t i = 0; i < chunks.size(); ++i) out.push_back(host_logits_ + i * hp_.n_vocab);
     return out;
 }

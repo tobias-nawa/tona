@@ -80,8 +80,9 @@ struct QkvArgs {
 }
 
 // Grid-stride element loops: any grid gives the same values
-#define TONA_READER_GRID_STRIDE(i, count) \
-    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < (count); i += int64_t(gridDim.x) * blockDim.x)
+#define TONA_READER_GRID_STRIDE(i, count)                                           \
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; (i) < (count); \
+         (i) += int64_t(gridDim.x) * blockDim.x)
 
 // x += y + bias, column of element i is i % cols (the residual add after the attention and after the MLP)
 [[maybe_unused]] static __global__ void k_bias_residual(float* x, const float* y, const float* bias, int64_t count,

@@ -26,7 +26,7 @@ void MegaTap::prefill_layer(int layer, int n_layer, int64_t pos0, int n, const f
     rows->add(layer, pos0, n, h.data());
 }
 
-void MegaTap::prefill_done() {
+void MegaTap::prefill_done() const {
     if (rows) rows->write(fp);
 }
 

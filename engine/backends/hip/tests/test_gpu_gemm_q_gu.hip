@@ -74,7 +74,12 @@ size_t run_shape(const Shape& sh, std::mt19937& rng) {
     (void)hipMemcpy(r.data(), dref, cells * 2, hipMemcpyDeviceToHost);
     (void)hipMemcpy(f.data(), dfus, cells * 2, hipMemcpyDeviceToHost);
     size_t diff = 0;
-    for (size_t i = 0; i < cells; i++) diff += std::memcmp(&r[i], &f[i], 2) != 0;
+    for (size_t i = 0; i < cells; i++) {
+        uint16_t rb_bits = 0, fb_bits = 0;
+        std::memcpy(&rb_bits, &r[i], sizeof(rb_bits));
+        std::memcpy(&fb_bits, &f[i], sizeof(fb_bits));
+        diff += rb_bits != fb_bits;
+    }
     (void)hipFree(dw), (void)hipFree(dx), (void)hipFree(dg), (void)hipFree(du), (void)hipFree(dref),
         (void)hipFree(dfus);
     return diff;

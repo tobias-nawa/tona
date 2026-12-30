@@ -288,19 +288,34 @@ void DSpark::kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) cons
     }
 }
 
+namespace {
+
+struct RowMove {
+    int64_t from;
+    int64_t to;
+    int64_t rows;
+    size_t kvd;
+};
+
+void shift_plane_rows(_Float16* plane, const RowMove& mv, hipStream_t st) {
+    const int64_t step = mv.from - mv.to;
+    for (int64_t r = 0; r < mv.rows; r += step) {
+        const size_t n = (size_t)std::min(step, mv.rows - r);
+        HIPCHECK(hipMemcpyAsync(plane + (size_t)(mv.to + r) * mv.kvd, plane + (size_t)(mv.from + r) * mv.kvd,
+                                n * mv.kvd * sizeof(_Float16), hipMemcpyDeviceToDevice, st));
+        HIPCHECK(hipStreamSynchronize(st));
+    }
+}
+
+}  // namespace
+
 // Ascending chunks no longer than the distance, so that a chunk never overlaps its own source
 void DSpark::move_rows(int64_t from, int64_t to, int64_t rows, hipStream_t st) {
-    const size_t kvd = (size_t)(nkv_ * hd_);
-    const int64_t step = from - to;
+    const RowMove mv{from, to, rows, (size_t)(nkv_ * hd_)};
     for (int l = 0; l < kLayers; l++) {
         if (layers_[l].is_swa) continue;
-        for (_Float16* plane : {layers_[l].K_cache, layers_[l].V_cache})
-            for (int64_t r = 0; r < rows; r += step) {
-                const size_t n = (size_t)std::min(step, rows - r);
-                HIPCHECK(hipMemcpyAsync(plane + (size_t)(to + r) * kvd, plane + (size_t)(from + r) * kvd,
-                                        n * kvd * sizeof(_Float16), hipMemcpyDeviceToDevice, st));
-                HIPCHECK(hipStreamSynchronize(st));
-            }
+        shift_plane_rows(layers_[l].K_cache, mv, st);
+        shift_plane_rows(layers_[l].V_cache, mv, st);
     }
 }
 

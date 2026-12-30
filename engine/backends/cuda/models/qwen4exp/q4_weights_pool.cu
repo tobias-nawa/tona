@@ -47,6 +47,7 @@ bool Q4Weights::start_slot_pool(const Qwen4ExpModel& m, const OffloadPlan& plan,
     if (!pool->init(device, shape)) return false;
     slot_pool_ = std::move(pool);
     slot_pool_layers_ = layers;
+    total_bytes_ += slot_pool_->total_bytes();
     return true;
 }
 
