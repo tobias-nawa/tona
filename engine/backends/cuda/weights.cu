@@ -316,13 +316,13 @@ void Weights::upload_layer_exps(const Qwen35MoeModel& m, uint32_t l, uint32_t bo
     drop_layer_exps(m.gguf(), src, pinned);
 }
 
-Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
+Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan, const SeqLayout* kv_layout)
     : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
     const Qwen35Hparams& h = m.hp();
     seed_ = ExpertSeed(!plan.resident, backend::ExpertLayout::uniform(h.n_layer, h.n_expert), plan.profile_path,
                        "CUDA experts");
     alloc_borrow_arena(m, plan);
-    start_slot_pool(m, plan, h.n_layer - static_cast<uint32_t>(block_.units()));
+    start_slot_pool(m, plan, h.n_layer - static_cast<uint32_t>(block_.units()), kv_layout);
     alloc_weight_arena(m, plan);
     tok_embd_ = plan.host_embd ? upload_mat_mapped(*m.tok_embd()) : upload_mat(*m.tok_embd());
     output_norm_ = upload_f32(*m.output_norm());

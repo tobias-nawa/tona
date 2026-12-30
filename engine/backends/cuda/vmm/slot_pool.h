@@ -21,6 +21,7 @@ struct SlotPoolShape {
     int max_slots = 0;  // the most any layer can hold: its range is reserved for it
     int pages = 0;      // pages for all layers together
     int min_slots = 1;  // fewest slots of any layer: a pass needs this many everywhere
+    int kv_pages = 0;   // pages that start free: the first steps of the caches (the layers share `pages`)
 };
 
 class SlotPool {

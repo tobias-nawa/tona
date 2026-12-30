@@ -18,6 +18,11 @@
 
 namespace tona::cuda {
 
+// Whether the Ornith slots can sit on pages of the pool on this card: the card maps pages, the system allows it
+// (pool_support.h), nothing turned it off, and the layers up to `layers` share one record size. Fills the card's
+// granule and the record.
+bool slot_pool_possible(const Qwen35MoeModel& m, uint32_t layers, size_t& granule, tona::backend::SlotRecord& rec);
+
 struct DevMat {
     DevBuf buf;
     PinnedBuf host_buf;
@@ -82,7 +87,8 @@ struct DevMtp {
 
 class Weights {
 public:
-    Weights(const Qwen35MoeModel& m, const OffloadPlan& plan);
+    // `kv_layout`: cache row layout of the sequence; the pool counts the plan's cache pages with it
+    Weights(const Qwen35MoeModel& m, const OffloadPlan& plan, const SeqLayout* kv_layout = nullptr);
 
     const DevMat& tok_embd() const { return tok_embd_; }
     const DevBuf& output_norm() const { return output_norm_; }
@@ -131,7 +137,7 @@ private:
     DevMat upload_mat_mapped(const TensorInfo& t);
     // Expert slots on pages of the pool (weights_pool.cu): the layers before `layers` get a range each
     void upload_layer_exps(const Qwen35MoeModel& m, uint32_t l, uint32_t borrow_first, DevLayer& dl, bool pinned);
-    bool start_slot_pool(const Qwen35MoeModel& m, const OffloadPlan& plan, uint32_t layers);
+    bool start_slot_pool(const Qwen35MoeModel& m, const OffloadPlan& plan, uint32_t layers, const SeqLayout* kv_layout);
     void upload_exps_pool(const MoeWeights& src, DevMoe& dst, size_t layer);
     DevMat upload_exps_arena(const TensorInfo& t, int slots, size_t layer);
     DevMat upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst, size_t layer);

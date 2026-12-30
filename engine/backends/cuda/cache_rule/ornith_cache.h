@@ -68,4 +68,11 @@ inline bool ornith_apply(const OrnithCacheInput& in, bool ctx_auto, OffloadLimit
     return apply_head_choice(ornith_head_choice(in), ctx_auto, lim, opt);
 }
 
+// The same with pages that move: the context and the head from the walk of grow_plan.h
+inline bool ornith_apply_grow(const OrnithCacheInput& in, bool ctx_auto, const backend::PageShape& pages,
+                              OffloadLimits& lim, KvPlanOptions& opt) {
+    const CacheChoiceInput on = ornith_has_head(in) ? ornith_head_choice(in) : ornith_choice(in);
+    return apply_grow_choice(on, ctx_auto, pages, static_cast<int>(in.hp->n_expert_used), lim, opt);
+}
+
 }  // namespace tona::cuda

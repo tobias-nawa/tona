@@ -12,6 +12,7 @@
 #include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/kv_plan.h"
 #include "core/memory/cache_choice.h"
+#include "core/memory/grow_plan.h"
 #include "core/memory/moe_price.h"
 
 namespace tona::cuda {
@@ -76,6 +77,34 @@ inline bool apply_head_choice(const CacheChoiceInput& on, bool ctx_auto, Offload
     opt.hot_cells = c.placement.hot;
     lim.enable_mtp = c.head;
     if (c.on_ms > 0.0 && c.off_ms > 0.0) backend::log_drafter_choice(c.head, c.on_ms, c.off_ms);
+    return true;
+}
+
+// With pages that move (core/memory/grow_plan.h): the context is the largest whose full cache still leaves the least
+// slots, the slots at the start take what the first step of the cache does not use, and the head is a variant of the
+// same walk. `pages` is the layout of the pool (granule, record, cache ranges); the setup calls the same function.
+inline bool apply_grow_choice(const CacheChoiceInput& on, bool ctx_auto, const backend::PageShape& pages, int min_slots,
+                              OffloadLimits& lim, KvPlanOptions& opt) {
+    if (opt.mode != KvSplitMode::kAuto || opt.vram_gb >= 0.0) return false;
+    backend::GrowRule rule;
+    rule.first_step = lim.env.kv_step_init;
+    rule.min_slots = min_slots;
+    const bool has_head = on.price_without_head.has_value();
+    const CacheChoiceInput off = without_head(on);  // the models hold references to their inputs
+    const backend::CacheModel m_on = backend::paged_model(backend::detail::cache_model(on), pages, on.slot_step_bytes);
+    const backend::CacheModel m_off =
+        backend::paged_model(backend::detail::cache_model(off), pages, on.slot_step_bytes);
+    const backend::GrowChoice g = has_head
+                                      ? backend::grow_choose(m_on, m_off, rule, on.limits.max_ctx)
+                                      : backend::GrowChoice{backend::grow_plan(m_on, rule, on.limits.max_ctx), false};
+    if (g.plan.ctx <= 0) return false;
+    if (!ctx_auto && g.plan.ctx < on.limits.max_ctx) return false;
+    if (ctx_auto) lim.max_ctx = g.plan.ctx;
+    opt.hot_cells = g.plan.hot_full;
+    if (has_head) lim.enable_mtp = g.head;
+    std::fprintf(stderr,
+                 "cache rule (pages): %d slots per layer at the start (%.2f ms/tok), %d when full (%.2f ms/tok)\n",
+                 g.plan.slots_first, g.plan.first_ms, g.plan.slots_full, g.plan.full_ms);
     return true;
 }
 

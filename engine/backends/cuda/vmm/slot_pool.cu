@@ -10,7 +10,7 @@ namespace tona::cuda {
 
 bool SlotPool::init(int device, const SlotPoolShape& shape) {
     if (active_ || shape.layers <= 0 || shape.record.stride == 0 || !CudaPagePool::supported(device)) return false;
-    if (!pool_.init(device, shape.pages)) return false;
+    if (!pool_.init(device, shape.pages + shape.kv_pages)) return false;
     stride_ = shape.record.stride;
     const tona::backend::PageSplit split =
         tona::backend::split_pages(shape.pages, shape.layers, stride_, pool_.granule(), shape.min_slots);
