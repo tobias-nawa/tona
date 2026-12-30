@@ -135,7 +135,8 @@ NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoe
                            stream_.get());
     life_.init(seqs);
     slots_.resize(seqs);
-    slots_[0] = make_nh_seq(h_, layout_, max_ctx_, stream_.get());
+    init_kv_pages();
+    slots_[0] = make_nh_seq(h_, layout_, max_ctx_, stream_.get(), kv_pages_.get(), 0);
 
     if (w_.resident()) {
         graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX * kGraphParts);
@@ -337,9 +338,26 @@ bool NhRunner::kv_fits(int s, int64_t positions) const {
     return backend::kv_bytes_fit(need, [] { return device_free_vram(); });
 }
 
+void NhRunner::init_kv_pages() {
+    SlotPool* pool = w_.slot_pool_mut();
+    if (pool == nullptr) return;
+    kv_pages_ = std::make_unique<KvPages>(
+        *pool, [this] { quiesce_for_pages(); },
+        [this](size_t l, int n) {
+            if (offload_) offload_->resize_cache(static_cast<int>(l), n);
+        });
+}
+
+void NhRunner::quiesce_for_pages() {
+    stream_.sync();
+    side_stream_.sync();
+    lat_stream_.sync();
+    if (offload_) offload_->sync_copies();
+}
+
 size_t NhRunner::alloc_slot_storage(int s) {
     try {
-        slots_[s] = make_nh_seq(h_, layout_, max_ctx_, stream_.get());
+        slots_[s] = make_nh_seq(h_, layout_, max_ctx_, stream_.get(), kv_pages_.get(), static_cast<size_t>(s));
         stream_.sync();
         return slot_bytes(s);
     } catch (...) {  // out of memory: nothing stays held by the half-made slot
@@ -352,6 +370,7 @@ size_t NhRunner::alloc_slot_storage(int s) {
 void NhRunner::free_slot_storage(int s) {
     stream_.sync();  // kernels and copies that still read the buffers
     invalidate_slot_graphs(s);
+    release_nh_seq_kv(slots_[s]);
     slots_[s] = NhSeqState{};
 }
 

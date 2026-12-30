@@ -43,4 +43,19 @@ inline bool nh_apply(const NhCacheInput& in, bool ctx_auto, OffloadLimits& lim, 
     return apply_cache_choice(nh_choice(in), ctx_auto, lim, opt);
 }
 
+// The same with pages that move: use the sum of per-MoE-layer expert bytes so paged_model matches nh_plan.h
+inline bool nh_apply_grow(const NhCacheInput& in, bool ctx_auto, const backend::PageShape& pages, OffloadLimits& lim,
+                          KvPlanOptions& opt) {
+    CacheChoiceInput c = nh_choice(in);
+    size_t sum_exp = 0;
+    int max_used = 1;
+    for (const NemotronLayer& l : *in.layers) {
+        if (l.kind != BoltBlockKind::Moe || l.n_expert == 0) continue;
+        sum_exp += nh_align256(l.moe.up_exps->bytes / l.n_expert) + nh_align256(l.moe.down_exps->bytes / l.n_expert);
+        max_used = std::max<int>(max_used, static_cast<int>(l.n_used));
+    }
+    if (sum_exp > 0) c.slot_step_bytes = sum_exp;
+    return apply_grow_choice(c, ctx_auto, pages, max_used, lim, opt);
+}
+
 }  // namespace tona::cuda

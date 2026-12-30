@@ -42,7 +42,9 @@ add_library(tona_backend_cuda STATIC
     backend.cu
     models/qwen35moe/backend.cu
     models/qwen4exp/q4_weights.cu
+    models/qwen4exp/q4_weights_pool.cu
     models/qwen4exp/q4_seq.cu
+    models/qwen4exp/q4_seq_pages.cu
     models/qwen4exp/q4_seq_snap.cu
     models/qwen4exp/q4_seq_promote.cu
     models/qwen4exp/q4_mtp.cu
@@ -62,7 +64,9 @@ add_library(tona_backend_cuda STATIC
     models/qwen4exp/q4_runner_moe.cu
     models/qwen4exp/q4_backend.cu
     models/nemotron_h/nh_weights.cu
+    models/nemotron_h/nh_weights_pool.cu
     models/nemotron_h/nh_seq.cu
+    models/nemotron_h/nh_seq_pages.cu
     models/nemotron_h/nh_seq_prefetch.cu
     models/nemotron_h/nh_prefill.cu
     models/nemotron_h/nh_prefill_moe.cu

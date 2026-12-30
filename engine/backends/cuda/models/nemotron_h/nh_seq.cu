@@ -72,9 +72,10 @@ bool nh_kv_steps(const NhSeqLayout& l) {
 }
 
 bool ensure_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st) {
-    if (needed_pos <= s.kv_cap || !nh_kv_steps(l)) return false;
+    if (needed_pos <= s.kv_cap || (!nh_kv_steps(l) && s.kv_pages == nullptr)) return false;
     const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
     if (new_cap <= s.kv_cap) return false;
+    if (s.kv_pages != nullptr) return nh_kv_pages_grow(s, l, new_cap);
     const int64_t live_pos = std::min(s.kv_cap, backend::live_kv_pos({s.pos, s.snap_pos, s.has_saved}));
     const size_t cells = static_cast<size_t>(std::min(new_cap, s.kv_hot));
     const size_t live = static_cast<size_t>(std::clamp<int64_t>(live_pos, 0, s.kv_hot));
@@ -97,14 +98,20 @@ bool ensure_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t needed_pos, i
 
 // Only reset() may call this: it has cleared the saved point, the pass and the tokens, so no cell is live.
 bool shrink_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t max_ctx) {
-    if (!nh_kv_steps(l)) return false;
+    if (!nh_kv_steps(l) && s.kv_pages == nullptr) return false;
     const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    if (s.kv_pages != nullptr) {
+        if (s.kv_cap == init_cap) return false;
+        nh_kv_pages_shrink(s, l, init_cap);
+        return true;
+    }
     const size_t cells = static_cast<size_t>(std::min(init_cap, s.kv_hot));
     const KvShrinkSpec spec{init_cap, cells * l.kv_k_cell[0], cells * l.kv_v_cell[0]};
     return shrink_kv_layers(s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); });
 }
 
-NhSeqState make_nh_seq(const NemotronHparams&, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st) {
+NhSeqState make_nh_seq(const NemotronHparams&, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st,
+                       KvPages* pages, size_t slot) {
     NhSeqState s;
     init_nh_views(s.live, layout, st);
     init_nh_views(s.backup, layout, st);
@@ -113,8 +120,9 @@ NhSeqState make_nh_seq(const NemotronHparams&, const NhSeqLayout& layout, int64_
     s.kv_v.resize(layout.n_attn);
     s.kv_hot = std::max<int64_t>(0, layout.kv_hot);
     s.kv_row8 = layout.kv_row8;
-    s.kv_cap = nh_kv_steps(layout) ? backend::kv_step_init(max_ctx, kv_step_init_env()) : max_ctx;
-    for (uint32_t i = 0; i < layout.n_attn; ++i) {
+    s.kv_cap = (nh_kv_steps(layout) || pages != nullptr) ? backend::kv_step_init(max_ctx, kv_step_init_env()) : max_ctx;
+    const bool on_pages = pages != nullptr && nh_kv_pages_make(s, layout, max_ctx, pages, slot);
+    for (uint32_t i = 0; i < layout.n_attn && !on_pages; ++i) {
         const size_t cells = static_cast<size_t>(std::min(s.kv_cap, s.kv_hot));
         s.kv_k[i].alloc(cells * layout.kv_k_cell[i]);
         s.kv_v[i].alloc(cells * layout.kv_v_cell[i]);
@@ -412,15 +420,7 @@ void NhOffloadEngine::promote_misses(int moe_idx, int nb, int nu, int keep, Laye
     int* tmap = h_work_.as<int>();
     const PromoteView view{caches_[moe_idx],     pinned_mask_, miss_pos_, h_exp_ids_.as<int>(), tmap, tmap + work_cap_,
                            tmap + 2 * work_cap_, nb,           nu};
-    const int moved = promoter_.run(view, keep, plan, [&](int e, int slot) {
-        cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * he.up_eb,
-                                   he.up + static_cast<int64_t>(e) * he.up_eb, he.up_eb, cudaMemcpyHostToDevice, cst),
-                   "nh promote up");
-        cuda_check(
-            cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * he.down_eb,
-                            he.down + static_cast<int64_t>(e) * he.down_eb, he.down_eb, cudaMemcpyHostToDevice, cst),
-            "nh promote down");
-    });
+    const int moved = promoter_.run(view, keep, plan, [&](int e, int slot) { copy_expert_ud(dm, he, e, slot, cst); });
     stats_.promoted += moved;
     stats_.upload_bytes += static_cast<double>(moved) * static_cast<double>(he.up_eb + he.down_eb);
     if (moved > 0) cuda_check(cudaEventRecord(ev_fill_done_[moe_idx], cst), "nh rec promote");
@@ -470,13 +470,7 @@ void NhOffloadEngine::finish_layer(int moe_idx, int nb, const LayerWorkPlan& pla
     for (size_t i = 0; i < plan.fill_exps.size(); ++i) {
         const int e = plan.fill_exps[i];
         const int slot = plan.fill_slots[i];
-        cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * he.up_eb,
-                                   he.up + static_cast<int64_t>(e) * he.up_eb, he.up_eb, cudaMemcpyHostToDevice, cst),
-                   "nh fill up");
-        cuda_check(
-            cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * he.down_eb,
-                            he.down + static_cast<int64_t>(e) * he.down_eb, he.down_eb, cudaMemcpyHostToDevice, cst),
-            "nh fill down");
+        copy_expert_ud(dm, he, e, slot, cst);
         caches_[moe_idx].install(slot, e);
         stats_.fills += 1;
         stats_.upload_bytes += static_cast<double>(he.up_eb + he.down_eb);

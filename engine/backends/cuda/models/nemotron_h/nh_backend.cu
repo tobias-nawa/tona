@@ -65,10 +65,11 @@ OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, s
 }
 
 // Where the KV cells lie and, with the context on auto (TONA_CTX_AUTO), how far it goes (cache_choice.h); the rates are
-// this card's: its memory bandwidth and the rate its kernels read mapped host memory at, measured once
-void apply_cache_rule(const NemotronHMoeModel& m, const DeviceInfo& dev, const NhSeqLayout& sl, const KvShape& shape,
+// this card's: its memory bandwidth and the rate its kernels read mapped host memory at, measured once. Returns true
+// when the pool of moving pages drove the choice.
+bool apply_cache_rule(const NemotronHMoeModel& m, const DeviceInfo& dev, const NhSeqLayout& sl, const KvShape& shape,
                       OffloadLimits& lim, KvPlanOptions& opt) {
-    if (dev.integrated) return;
+    if (dev.integrated) return false;
     const WeightPlan wp = m.plan();
     NhCacheInput in;
     in.weights = &wp, in.hp = &m.hp(), in.layers = &m.layers(), in.layout = &sl, in.shape = shape;
@@ -76,24 +77,56 @@ void apply_cache_rule(const NemotronHMoeModel& m, const DeviceInfo& dev, const N
     in.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert_max), sl.kv_row_bytes, dev.bw_gbps * 1e9,
                              host_read_bytes_per_s(), host_copy_bytes_per_s());
     in.curve = kNemotronHMissCurve;
+    const bool ctx_auto = env::integer("TONA_CTX_AUTO", 0) != 0;
     const int64_t asked = lim.max_ctx;
-    if (nh_apply(in, env::integer("TONA_CTX_AUTO", 0) != 0, lim, opt)) log_cache_choice(asked, lim, opt);
+    size_t granule = 0;
+    if (nh_slot_pool_possible(m, granule) && sl.n_moe > 0 && sl.n_attn > 0) {
+        size_t sum_exp = 0;
+        for (const NemotronLayer& l : m.layers()) {
+            if (l.kind == BoltBlockKind::Moe && l.n_expert > 0)
+                sum_exp +=
+                    nh_align256(l.moe.up_exps->bytes / l.n_expert) + nh_align256(l.moe.down_exps->bytes / l.n_expert);
+        }
+        const int ranges = sl.kv_v_cell[0] > 0 ? 2 : 1;
+        const int n_buf = static_cast<int>(sl.n_attn) * ranges;
+        const backend::PageShape ps{granule, static_cast<int>(sl.n_moe),
+                                    1,       sum_exp / sl.n_moe,
+                                    n_buf,   sl.kv_row_bytes / static_cast<size_t>(n_buf),
+                                    true};
+        if (!nh_apply_grow(in, ctx_auto, ps, lim, opt)) return false;
+        log_cache_choice(asked, lim, opt);
+        return true;
+    }
+    if (!nh_apply(in, ctx_auto, lim, opt)) return false;
+    log_cache_choice(asked, lim, opt);
+    return false;
 }
+
+struct NhPlanInputs {
+    const NemotronHMoeModel& m;
+    const NhSeqLayout& sl;
+    const KvPlanOptions& kv_opt;
+    const OffloadLimits& lim;
+    const backend::CreateOptions& o;
+    const KvShape& shape;
+    bool paged = false;
+};
 
 // The plan with the image encoder beside the model: kept free only where the arena of the borrowed layers cannot take
 // it. The second chat is decided inside, on the limits of each try.
-VisionPlan<NhOffloadPlan> plan_with_images(const NemotronHMoeModel& m, const NhSeqLayout& sl,
-                                           const KvPlanOptions& kv_opt, const OffloadLimits& lim,
-                                           const backend::CreateOptions& o, const KvShape& shape) {
+VisionPlan<NhOffloadPlan> plan_with_images(const NhPlanInputs& in) {
     const auto plan_fn = [&](const OffloadLimits& l) {
-        return plan_kv_split<NhOffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
-            return plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, h);
+        return plan_kv_split<NhOffloadPlan>(in.shape, l, in.kv_opt, [&](const OffloadLimits& h) {
+            return plan_nh_offload_vram(in.m.plan(), in.m.hp(), in.m.layers(), in.sl, h);
         });
     };
     return plan_with_vision<NhOffloadPlan>(
-        lim, o,
+        in.lim, in.o,
         [&](OffloadLimits& l) {
-            choose_seq_step(l, plan_fn, nullptr, kContextLossShare);
+            if (in.paged)
+                l.seq_step = 0;
+            else
+                choose_seq_step(l, plan_fn, nullptr, kContextLossShare);
             return plan_lowering_ctx(l, plan_fn, [](const NhOffloadPlan& p) { return p.base.dense_fits; });
         },
         // The arena is allocated only when the borrowed layers hold the whole pool: the pool is its least size
@@ -142,10 +175,10 @@ public:
         for (const NemotronLayer& l : m.layers()) used = std::max<int>(used, static_cast<int>(l.n_used));
         const KvShape shape{1, 0, sl.kv_row_bytes, sl.kv_row_bytes, 0, used};
         OffloadLimits rule_lim = with_vision_reserved(lim, o);
-        apply_cache_rule(m, dev_, sl, shape, rule_lim, kv_opt);
+        const bool paged = apply_cache_rule(m, dev_, sl, shape, rule_lim, kv_opt);
         lim.max_ctx = rule_lim.max_ctx;
         const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
-        const auto vp = plan_with_images(m, sl, kv_opt, lim, o, shape);
+        const auto vp = plan_with_images({m, sl, kv_opt, lim, o, shape, paged});
         NhOffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
         op.base.lend_bytes = allow_loan(loan_, vp.lend, o);
@@ -164,7 +197,7 @@ public:
             return f;
         };
         op.base.profile_path = o.profile_path;
-        w_ = std::make_unique<NhWeights>(m, op);
+        w_ = std::make_unique<NhWeights>(m, op, &sl);
         vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs, NhKvOptions{op.base.kv_hot, kv_int8});
         vs.step(get_free, "runner", run_->allocated_bytes(), dev_round_loss().load());

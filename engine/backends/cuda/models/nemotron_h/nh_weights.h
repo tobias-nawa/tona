@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: MIT
 // GPU and pinned host weight storage for nemotron_h_moe (Bolt 74B) using two contiguous VRAM arenas.
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "backends/cuda/cache_rule/lend_block.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/expert_seed.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
+#include "backends/cuda/vmm/slot_pool.h"
 #include "backends/cuda/weights.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 
@@ -53,9 +56,11 @@ struct NhDevLayer {
     int moe_idx = -1;
 };
 
+bool nh_slot_pool_possible(const NemotronHMoeModel& m, size_t& granule);
+
 class NhWeights {
 public:
-    NhWeights(const NemotronHMoeModel& m, const NhOffloadPlan& plan);
+    NhWeights(const NemotronHMoeModel& m, const NhOffloadPlan& plan, const NhSeqLayout* kv_layout = nullptr);
 
     const DevMat& tok_embd() const { return tok_embd_; }
     const DevBuf& output_norm() const { return output_norm_; }
@@ -66,7 +71,18 @@ public:
     const std::vector<uint32_t>& moe_blocks() const { return moe_blocks_; }
     const NhOffloadPlan& plan() const { return plan_; }
     bool resident() const { return plan_.base.resident; }
-    int min_slots() const { return plan_.base.slots_per_layer; }
+    int slots_of(size_t moe_idx) const {
+        if (slot_pool_ && moe_idx < slot_pool_layers_) return slot_pool_->slots(moe_idx);
+        return plan_.moe[moe_idx].slots;
+    }
+    int min_slots() const {
+        if (!slot_pool_ || slot_pool_layers_ == 0) return plan_.base.slots_per_layer;
+        int fewest = slot_pool_->slots(0);
+        for (size_t i = 1; i < plan_.moe.size(); ++i) fewest = std::min(fewest, slots_of(i));
+        return fewest;
+    }
+    SlotPool* slot_pool_mut() const { return slot_pool_.get(); }
+    const SlotPool* slot_pool() const { return slot_pool_.get(); }
     size_t total_bytes() const { return vram_bytes_; }
     size_t pinned_bytes() const { return pinned_bytes_; }
     bool experts_pinned() const { return pinned_any_; }
@@ -85,6 +101,9 @@ private:
     void upload_arena_f32(const TensorInfo& t, size_t& off, DevBuf& out);
     void bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base, size_t& off, DevMat& out,
                            const std::vector<int>& slot_experts);
+    bool resident_or_empty(uint32_t pool_moe_layers) const { return resident() || pool_moe_layers == 0; }
+    bool start_slot_pool(const NemotronHMoeModel& m, uint32_t pool_moe_layers, const NhSeqLayout* kv_layout);
+    void upload_moe_pool(const NemotronLayer& src, size_t moe_idx, NhDevMoe& dst);
     size_t measure_weight_arena(const NemotronHMoeModel& m) const;
     void alloc_borrow_arena(const NemotronHMoeModel& m);
     void upload_mamba(const Mamba2Weights& src, size_t& off, NhDevMamba& dst);
@@ -94,6 +113,8 @@ private:
     void point_host_exps(const NemotronHMoeModel& m, uint32_t blk, bool pinned);
 
     NhOffloadPlan plan_;
+    std::unique_ptr<SlotPool> slot_pool_;
+    uint32_t slot_pool_layers_ = 0;
     DevBuf weight_arena_;
     DevBuf borrow_arena_;
     int borrow_layers_ = 0;

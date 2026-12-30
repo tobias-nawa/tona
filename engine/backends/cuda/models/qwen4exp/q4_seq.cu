@@ -171,7 +171,8 @@ Q4Scratch alloc_q4_scratch(const Hparams& h, const Q4ScratchCfg& cfg, cudaStream
     return sc;
 }
 
-Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, cudaStream_t st) {
+Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, cudaStream_t st, KvPages* pages,
+                       size_t slot) {
     Q4SeqState s;
     s.live = alloc_q4_recurrent(l);
     s.backup = alloc_q4_recurrent(l);
@@ -185,9 +186,12 @@ Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, 
     const size_t cells = static_cast<size_t>(std::min(s.kv_cap, s.kv_hot));
     const size_t pool_bytes =
         static_cast<size_t>(max_ctx / std::max<uint32_t>(1, h.idx_block) + 1) * h.idx_dim * sizeof(float);
+    const bool on_pages = pages != nullptr && q4_kv_pages_make(s, l, max_ctx, pages, slot);
     for (uint32_t i = 0; i < l.n_qsa; ++i) {
-        s.kv_k[i].alloc(cells * l.kv_k_one());
-        s.kv_v[i].alloc(cells * l.kv_v_one());
+        if (!on_pages) {
+            s.kv_k[i].alloc(cells * l.kv_k_one());
+            s.kv_v[i].alloc(cells * l.kv_v_one());
+        }
         s.idx_pool[i].alloc(pool_bytes);
     }
     if (s.kv_hot < max_ctx) {
@@ -202,6 +206,7 @@ bool ensure_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t needed_pos, i
     if (needed_pos <= s.kv_cap || l.n_qsa == 0) return false;
     const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
     if (new_cap <= s.kv_cap) return false;
+    if (s.kv_pages != nullptr) return q4_kv_pages_grow(s, l, new_cap);
     const int64_t live_pos = std::min(s.kv_cap, backend::live_kv_pos({s.pos, s.snap_pos, s.has_saved}));
     const size_t cells = static_cast<size_t>(std::min(new_cap, s.kv_hot));
     const size_t live = static_cast<size_t>(std::clamp<int64_t>(live_pos, 0, s.kv_hot));
@@ -222,6 +227,11 @@ bool ensure_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t needed_pos, i
 bool shrink_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t max_ctx) {
     if (l.n_qsa == 0) return false;
     const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    if (s.kv_pages != nullptr) {
+        if (s.kv_cap == init_cap) return false;
+        q4_kv_pages_shrink(s, l, init_cap);
+        return true;
+    }
     const size_t cells = static_cast<size_t>(std::min(init_cap, s.kv_hot));
     const KvShrinkSpec spec{init_cap, cells * l.kv_k_one(), cells * l.kv_v_one()};
     return shrink_kv_layers(s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); });
@@ -264,7 +274,7 @@ Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), 
     ev_fill_done_.resize(h_.n_layer);
     caches_.reserve(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_per_layer());
+        caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_of(l));
         w_.expert_seed().seed_cache(caches_.back(), l);
     }
     const size_t B = backend::BMAX;
@@ -411,14 +421,14 @@ void Q4OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan
         const int e = plan.fill_exps[i];
         const int slot = plan.fill_slots[i];
         cuda_check(
-            cudaMemcpyAsync(dm.gate_exps.mut_ptr() + static_cast<int64_t>(slot) * he.gate_eb,
+            cudaMemcpyAsync(dm.gate_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.gate_exps.exp_bytes,
                             he.gate + static_cast<int64_t>(e) * he.gate_eb, he.gate_eb, cudaMemcpyHostToDevice, cst),
             "q4 fill g");
-        cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * he.up_eb,
+        cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.up_exps.exp_bytes,
                                    he.up + static_cast<int64_t>(e) * he.up_eb, he.up_eb, cudaMemcpyHostToDevice, cst),
                    "q4 fill u");
         cuda_check(
-            cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * he.down_eb,
+            cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.down_exps.exp_bytes,
                             he.down + static_cast<int64_t>(e) * he.down_eb, he.down_eb, cudaMemcpyHostToDevice, cst),
             "q4 fill d");
         caches_[l].install(slot, e);

@@ -63,30 +63,42 @@ OffloadLimits q4_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     return lim;
 }
 
+struct Q4PlanInputs {
+    const Qwen4ExpModel& m;
+    const Q4SeqLayout& sl;
+    const KvPlanOptions& kv_opt;
+    const OffloadLimits& lim;
+    const backend::CreateOptions& o;
+    const Q4CacheInput& terms;
+    bool paged = false;
+};
+
 // The plan with the image encoder beside the model: kept free only where the arena of the borrowed layers cannot take
 // it. The second chat is decided inside, on the limits of each try.
-VisionPlan<OffloadPlan> plan_with_images(const Qwen4ExpModel& m, const Q4SeqLayout& sl, const KvPlanOptions& kv_opt,
-                                         const OffloadLimits& lim, const backend::CreateOptions& o,
-                                         const Q4CacheInput& terms) {
+VisionPlan<OffloadPlan> plan_with_images(const Q4PlanInputs& in) {
     const auto plan_fn = [&](const OffloadLimits& l) {
-        return plan_kv_split<OffloadPlan>(terms.shape, l, kv_opt, [&](const OffloadLimits& h) {
-            return plan_q4_offload_vram(m.plan(), m.hp(), sl, h, terms.mtp_weight_bytes);
+        return plan_kv_split<OffloadPlan>(in.terms.shape, l, in.kv_opt, [&](const OffloadLimits& h) {
+            return plan_q4_offload_vram(in.m.plan(), in.m.hp(), in.sl, h, in.terms.mtp_weight_bytes);
         });
     };
     return plan_with_vision<OffloadPlan>(
-        lim, o,
+        in.lim, in.o,
         [&](OffloadLimits& l) {
-            choose_seq_step(l, plan_fn, nullptr, kContextLossShare);
+            if (in.paged)
+                l.seq_step = 0;
+            else
+                choose_seq_step(l, plan_fn, nullptr, kContextLossShare);
             return plan_lowering_ctx(l, plan_fn, [](const OffloadPlan& p) { return p.dense_fits; });
         },
-        [&](const OffloadPlan& p) { return lend_arena_max_bytes(p, m.plan().expert_bytes, m.hp().n_layer); });
+        [&](const OffloadPlan& p) { return lend_arena_max_bytes(p, in.m.plan().expert_bytes, in.m.hp().n_layer); });
 }
 
 // Where the KV cells lie and, with the context on auto (TONA_CTX_AUTO), how far it goes (cache_choice.h); the rates are
-// this card's: its memory bandwidth and the rate its kernels read mapped host memory at, measured once
-void apply_cache_rule(const Qwen4ExpModel& m, const DeviceInfo& dev, const Q4SeqLayout& sl, const Q4CacheInput& terms,
+// this card's: its memory bandwidth and the rate its kernels read mapped host memory at, measured once. Returns true
+// when the pool of moving pages drove the choice.
+bool apply_cache_rule(const Qwen4ExpModel& m, const DeviceInfo& dev, const Q4SeqLayout& sl, const Q4CacheInput& terms,
                       OffloadLimits& lim, KvPlanOptions& opt) {
-    if (dev.integrated) return;
+    if (dev.integrated) return false;
     const WeightPlan wp = m.plan();
     Q4CacheInput in = terms;  // the shape of the KV and the MTP bytes as the backend plans with them
     in.weights = &wp, in.hp = &m.hp(), in.layout = &sl;
@@ -96,8 +108,26 @@ void apply_cache_rule(const Qwen4ExpModel& m, const DeviceInfo& dev, const Q4Seq
     const Q4ModelData* data = q4_model_data(m.hp());
     in.curve = data ? *data->miss : kQwen4ExpMissCurve;
     in.gain = data ? data->gain : nullptr;
+    const bool ctx_auto = env::integer("TONA_CTX_AUTO", 0) != 0;
     const int64_t asked = lim.max_ctx;
-    if (q4_apply(in, env::integer("TONA_CTX_AUTO", 0) != 0, lim, opt)) log_cache_choice(asked, lim, opt);
+    size_t granule = 0;
+    tona::backend::SlotRecord rec;
+    if (q4_slot_pool_possible(m, m.hp().n_layer, granule, rec)) {
+        const int ranges = sl.kv_v_one() > 0 ? 2 : 1;
+        const backend::PageShape shape{granule,
+                                       static_cast<int>(m.hp().n_layer),
+                                       1,
+                                       rec.stride,
+                                       static_cast<int>(sl.n_qsa) * ranges,
+                                       (sl.kv_k_one() + sl.kv_v_one()) / static_cast<size_t>(ranges),
+                                       true};
+        if (!q4_apply_grow(in, ctx_auto, shape, lim, opt)) return false;
+        log_cache_choice(asked, lim, opt);
+        return true;
+    }
+    if (!q4_apply(in, ctx_auto, lim, opt)) return false;
+    log_cache_choice(asked, lim, opt);
+    return false;
 }
 
 class Q4CudaBackend final : public backend::Backend {
@@ -120,12 +150,12 @@ public:
         Q4CacheInput terms;
         terms.shape = shape, terms.mtp_weight_bytes = mtp_wb;
         OffloadLimits rule_lim = with_vision_reserved(lim, o);
-        apply_cache_rule(m, dev_, sl, terms, rule_lim, kv_opt);
+        const bool paged = apply_cache_rule(m, dev_, sl, terms, rule_lim, kv_opt);
         lim.max_ctx = rule_lim.max_ctx;
         lim.enable_mtp =
             rule_lim.enable_mtp;  // off where the start without the head is the faster one (cache_choice.h)
         const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
-        const auto vp = plan_with_images(m, sl, kv_opt, lim, o, terms);
+        const auto vp = plan_with_images({m, sl, kv_opt, lim, o, terms, paged});
         OffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
         op.lend_bytes = allow_loan(loan_, vp.lend, o);
@@ -150,7 +180,7 @@ public:
             return f;
         };
         op.profile_path = o.profile_path;
-        w_ = std::make_unique<Q4Weights>(m, o.mtp, op);
+        w_ = std::make_unique<Q4Weights>(m, o.mtp, op, &sl);
         vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<Q4Runner>(
             dev_, *w_, m,

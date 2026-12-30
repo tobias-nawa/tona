@@ -17,6 +17,7 @@
 #include "backends/cuda/offload.h"
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/price_track.h"
+#include "backends/cuda/vmm/kv_pages.h"
 #include "core/backend_types.h"
 #include "core/spec/mtp_stash.h"
 #include "cpu/experts/experts.h"
@@ -33,6 +34,9 @@ struct Q4Recurrent {
 };
 
 struct Q4SeqState {
+    // Pages of the pool for the KV (vmm/kv_pages.h): ranges K0, V0, K1, V1 ... of this slot; null: DevBuf allocations
+    KvPages* kv_pages = nullptr;
+    std::vector<KvRange>* kv_ranges = nullptr;
     Q4Recurrent live;
     Q4Recurrent backup;
     Q4Recurrent saved;
@@ -90,7 +94,12 @@ struct Q4ScratchCfg {
 
 Q4Scratch alloc_q4_scratch(const Hparams& h, const Q4ScratchCfg& cfg, cudaStream_t st);
 
-Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, cudaStream_t st);
+Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, cudaStream_t st,
+                       KvPages* pages = nullptr, size_t slot = 0);
+bool q4_kv_pages_make(Q4SeqState& s, const Q4SeqLayout& l, int64_t max_ctx, KvPages* pages, size_t slot);
+bool q4_kv_pages_grow(Q4SeqState& s, const Q4SeqLayout& l, int64_t new_cap);
+void q4_kv_pages_shrink(Q4SeqState& s, const Q4SeqLayout& l, int64_t cap);
+void release_q4_seq_kv(Q4SeqState& s);
 void clear_q4_seq(Q4SeqState& s, cudaStream_t st);
 // The KV tensors hold `needed_pos` positions: true when they were reallocated (graphs that hold their pointers are
 // stale). On an allocation failure the capacity stays and the layers stay consistent.
@@ -128,6 +137,13 @@ public:
     void wait_promoted(uint32_t l, cudaStream_t compute_st);
     void run_cpu_misses(uint32_t l, int nb, const LayerWorkPlan& plan);
     void finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
+    // A page move changed the slots of layer l: its cache follows (vmm/kv_pages.h); between two passes only
+    void resize_cache(uint32_t l, int slots) {
+        if (slots < caches_[l].n_slots())
+            caches_[l].shrink(slots);
+        else
+            caches_[l].grow(slots);
+    }
     void sync_copies();
     void evict_tail_layers(int n_tail);
     // Drops the cache of `count` layers from `first` (the layers whose slots a loan takes)

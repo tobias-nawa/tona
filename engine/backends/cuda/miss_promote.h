@@ -55,6 +55,17 @@ void copy_expert_gud(const DevMoeT& dm, const HostExpsT& he, int e, int slot, cu
                "promote down");
 }
 
+// The two tensors of one expert (up, down) from pinned host memory into a slot of the layer's VRAM range
+template <class DevMoeT, class HostExpsT>
+void copy_expert_ud(const DevMoeT& dm, const HostExpsT& he, int e, int slot, cudaStream_t cst) {
+    cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.up_exps.exp_bytes,
+                               he.up + static_cast<int64_t>(e) * he.up_eb, he.up_eb, cudaMemcpyHostToDevice, cst),
+               "copy up");
+    cuda_check(cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.down_exps.exp_bytes,
+                               he.down + static_cast<int64_t>(e) * he.down_eb, he.down_eb, cudaMemcpyHostToDevice, cst),
+               "copy down");
+}
+
 // The timed CPU calls of one wait mode (ms): n experts, tokens per expert t, tokens in the pass nb
 struct CpuPrices {
     double cpu1 = 0;    // 1 expert, 1 token

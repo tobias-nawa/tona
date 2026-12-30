@@ -115,6 +115,8 @@ private:
     void exec_moe_sh(int moe_idx, uint32_t l, int nb);
     void exec_moe_hit(int moe_idx, uint32_t l, int nb);
     void check_sync_timeout(cudaError_t err);
+    void init_kv_pages();
+    void quiesce_for_pages();
 
     DeviceInfo dev_;
     const NhWeights& w_;
@@ -147,6 +149,7 @@ private:
     std::vector<CudaGraphExec> graphs_sh_;
     std::vector<CudaGraphExec> graphs_hit_;
     std::unique_ptr<NhOffloadEngine> offload_;
+    std::unique_ptr<KvPages> kv_pages_;  // the KV of the sequences on pages of the pool; null: allocations
     DevBuf pend_xbc_, pend_dt_;
     LayerWorkPlan work_plan_;
     PinnedBuf h_logits_, h_nan_;

@@ -67,6 +67,13 @@ inline bool q4_apply(const Q4CacheInput& in, bool ctx_auto, OffloadLimits& lim, 
     return apply_head_choice(q4_head_choice(in), ctx_auto, lim, opt);
 }
 
+// The same with pages that move: the context and the head from the walk of grow_plan.h
+inline bool q4_apply_grow(const Q4CacheInput& in, bool ctx_auto, const backend::PageShape& pages, OffloadLimits& lim,
+                          KvPlanOptions& opt) {
+    const CacheChoiceInput on = q4_has_head(in) ? q4_head_choice(in) : q4_choice(in);
+    return apply_grow_choice(on, ctx_auto, pages, static_cast<int>(in.hp->n_expert_used), lim, opt);
+}
+
 // The context the start ends with where the rule gives no placement: its planner lowers the asked context until the
 // dense weights and the cache fit (ctx_fit.h), as in q4_backend.cu. The setup shows this number there.
 inline int64_t q4_lowered_ctx(const Q4CacheInput& in) {
