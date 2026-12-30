@@ -38,7 +38,12 @@ size_t Generator::displace_open() {
 std::optional<size_t> Generator::displace_plan(bool log) {
     if (disk_dir_.empty()) return std::nullopt;
     const int slot = backend_.slot();
-    if (chat.write_mark(slot).nostore) return std::nullopt;
+    if (chat.write_mark(slot).nostore) {
+        if (log)
+            fprintf(stderr, "Conversation of %zu tokens not saved: tona_store is false\n",
+                    backend_.snap_tokens().size());
+        return std::nullopt;
+    }
     const std::vector<int32_t>& t = backend_.snap_tokens();
     if (t.size() < checkpoint_thresholds().stash_min) return std::nullopt;
     if (displace_.is(slot, tokens_key(t)) && displace_.given_up) return std::nullopt;
