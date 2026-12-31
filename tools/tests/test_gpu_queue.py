@@ -172,6 +172,13 @@ def test_old_tickets_without_kind_count_as_exclusive(tmp_path):
     assert gpu_queue.ticket_kind(t) == "exclusive"
 
 
+def test_draw_sanitizes_multiline_label(tmp_path):
+    q = tmp_path / "gpu.lock.queue"
+    t = gpu_queue.draw(q, "line1\nline2\nline3", kind="cpu")
+    assert gpu_queue.ticket_kind(t) == "cpu"
+    assert t.read_text().splitlines()[0] == "line1 line2 line3"
+
+
 def test_a_gpu_job_and_a_cpu_job_overlap_but_exclusive_waits(tmp_path):
     lock = tmp_path / "gpu.lock"
     qdir = gpu_queue.queue_dir(lock)
