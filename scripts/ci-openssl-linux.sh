@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 # Builds OpenSSL 3 from the pinned release tarball as hardened static libraries (libssl.a, libcrypto.a) and installs
 # them under PREFIX: the OpenSSL of the Linux release builds (scripts/release-build.sh,
-# scripts/release-build-linux-cuda.sh, scripts/release-verify-build.sh, and jobs build-linux-hip / build-linux-cuda of
+# scripts/release-build-linux-cuda.sh, scripts/release-verify-build.sh, and jobs build / build-linux-cuda of
 # .github/workflows/release.yml).
 # no-asm: compiles every object through the C compiler with full hardening flags (-fPIC, -fcf-protection=full,
 # -fstack-protector-strong, -D_FORTIFY_SOURCE=3) so tools/check_hardening.py sees full CET IBT/SHSTK marks on tona;

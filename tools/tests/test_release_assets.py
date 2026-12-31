@@ -79,18 +79,24 @@ def test_windows_exe_count_and_dry_run_match_release_build_windows() -> None:
     assert "windows-x86_64-cuda-tona-parse.exe" in built_exes
     assert "windows-x86_64-hip-tona-parse.exe" in built_exes
 
-    cpu_cuda_exes = {exe for exe in built_exes if not exe.startswith("windows-x86_64-hip-")}
+    cpu_exes = {
+        exe
+        for exe in built_exes
+        if not exe.startswith("windows-x86_64-cuda-") and not exe.startswith("windows-x86_64-hip-")
+    }
+    cuda_exes = {exe for exe in built_exes if exe.startswith("windows-x86_64-cuda-")}
     hip_exes = {exe for exe in built_exes if exe.startswith("windows-x86_64-hip-")}
 
-    windows_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-windows-cuda")
-    count_match = re.search(r"\$bins\.Count\s+-ne\s+(\d+)", windows_job)
-    assert count_match, "Windows binary count assertion not found in build-windows-cuda"
-    # 10 .exe binaries + 2 pdfium.dll (CPU + CUDA)
-    assert int(count_match.group(1)) == len(cpu_cuda_exes) + 2, (
-        f"release.yml build-windows-cuda expects {count_match.group(1)} binaries, "
-        f"but release-build-windows.sh builds {len(cpu_cuda_exes)} .exe + 2 pdfium.dll"
-    )
-    assert "files-folder-filter: exe,dll" in windows_job
+    for job_name, exes in (("build-windows-cpu", cpu_exes), ("build-windows-cuda", cuda_exes)):
+        win_job = _extract_job_block(ROOT / ".github/workflows/release.yml", job_name)
+        count_match = re.search(r"\$bins\.Count\s+-ne\s+(\d+)", win_job)
+        assert count_match, f"Windows binary count assertion not found in {job_name}"
+        # 5 .exe binaries + 1 pdfium.dll
+        assert int(count_match.group(1)) == len(exes) + 1, (
+            f"release.yml {job_name} expects {count_match.group(1)} binaries, "
+            f"but release-build-windows.sh builds {len(exes)} .exe + 1 pdfium.dll"
+        )
+        assert "files-folder-filter: exe,dll" in win_job
 
     hip_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-windows-hip")
     hip_count = re.search(r"\$bins\.Count\s+-ne\s+(\d+)", hip_job)
@@ -100,14 +106,19 @@ def test_windows_exe_count_and_dry_run_match_release_build_windows() -> None:
     assert "files-folder-filter: exe,dll" in hip_job
 
     manifest_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "manifest")
-    assert "release-assets-windows-hip" in manifest_job
-    assert "parts/windows-hip" in manifest_job
+    for art, part in (
+        ("release-assets-windows-cpu", "parts/windows-cpu"),
+        ("release-assets-windows-cuda", "parts/windows-cuda"),
+        ("release-assets-windows-hip", "parts/windows-hip"),
+    ):
+        assert art in manifest_job
+        assert part in manifest_job
 
     dry_run_job = _extract_job_block(ROOT / ".github/workflows/tests.yml", "release-build-windows")
     for_match = re.search(r"^\s*for f in ([^;]+);\s*do$", dry_run_job, re.MULTILINE)
     assert for_match, "asset loop not found in tests.yml release-build-windows"
     checked_assets = set(for_match.group(1).split())
-    missing = cpu_cuda_exes - checked_assets
+    missing = (cpu_exes | cuda_exes) - checked_assets
     assert not missing, f"tests.yml release-build-windows dry run is missing Windows .exe assets: {sorted(missing)}"
 
 
@@ -310,6 +321,7 @@ def test_all_release_build_jobs_need_hw_preflight() -> None:
         "build-linux-hip",
         "build-linux-cuda",
         "build-macos-metal",
+        "build-windows-cpu",
         "build-windows-cuda",
         "build-windows-hip",
     ):
