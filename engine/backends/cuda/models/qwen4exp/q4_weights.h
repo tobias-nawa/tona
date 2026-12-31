@@ -9,8 +9,8 @@
 
 #include "backends/cuda/cache_rule/lend_block.h"
 #include "backends/cuda/device.h"
-#include "backends/cuda/expert_seed.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
+#include "backends/cuda/offload/expert_seed.h"
 #include "backends/cuda/vmm/slot_pool.h"
 #include "backends/cuda/weights.h"
 #include "models/qwen4exp/qwen4exp.h"

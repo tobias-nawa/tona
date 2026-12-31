@@ -44,11 +44,11 @@ file = "engine/backends/cuda/models/nemotron_h/nh_backend.cu"
 class = "NhCudaBackend"
 
 [backends."cuda/qwen35moe"]
-file = "engine/backends/cuda/models/qwen35moe/backend.cu"
+file = "engine/backends/cuda/models/qwen35moe/backend.cpp"
 class = "CudaBackend"
 
 [backends."cuda/qwen4exp"]
-file = "engine/backends/cuda/models/qwen4exp/q4_backend.cu"
+file = "engine/backends/cuda/models/qwen4exp/q4_backend.cpp"
 class = "Q4CudaBackend"
 
 [backends."metal/granite_docling"]

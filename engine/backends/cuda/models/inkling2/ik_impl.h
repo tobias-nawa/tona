@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/kernels/ik_mix.h"
+#include "backends/cuda/kernels/inkling/ik_mix.h"
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"

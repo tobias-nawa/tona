@@ -4,8 +4,8 @@
 #include <cmath>
 
 #include "backends/cuda/kernels/decode_fast.h"
-#include "backends/cuda/kernels/matvec_dense_fast.h"
-#include "backends/cuda/kernels/matvec_exp_fast.h"
+#include "backends/cuda/kernels/matvec/matvec_dense_fast.h"
+#include "backends/cuda/kernels/matvec/matvec_exp_fast.h"
 #include "backends/cuda/kernels/moe_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/subwarp_mask.h"

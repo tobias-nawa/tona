@@ -8,7 +8,7 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/mtp.h"
-#include "backends/cuda/offload.h"
+#include "backends/cuda/offload/offload.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"

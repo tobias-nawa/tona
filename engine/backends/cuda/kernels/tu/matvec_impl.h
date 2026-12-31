@@ -5,11 +5,11 @@
 #include "backends/cuda/kernels/dequant_q8_iq1.h"
 #include "backends/cuda/kernels/dequant_q8_staged.h"
 #include "backends/cuda/kernels/matvec.h"
-#include "backends/cuda/kernels/matvec_dense_fast.h"
-#include "backends/cuda/kernels/matvec_exp_fast.h"
-#include "backends/cuda/kernels/matvec_exp_host.h"
-#include "backends/cuda/kernels/matvec_kquant_smem.h"
-#include "backends/cuda/kernels/matvec_warp.h"
+#include "backends/cuda/kernels/matvec/matvec_dense_fast.h"
+#include "backends/cuda/kernels/matvec/matvec_exp_fast.h"
+#include "backends/cuda/kernels/matvec/matvec_exp_host.h"
+#include "backends/cuda/kernels/matvec/matvec_kquant_smem.h"
+#include "backends/cuda/kernels/matvec/matvec_warp.h"
 
 namespace tona::cuda::kern {
 

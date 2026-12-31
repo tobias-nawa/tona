@@ -5,11 +5,11 @@
 #include <algorithm>
 #include <cmath>
 
-#include "backends/cuda/kernels/ik_attn.h"
-#include "backends/cuda/kernels/ik_attn_tc.h"
-#include "backends/cuda/kernels/ik_conv.h"
-#include "backends/cuda/kernels/ik_head.h"
-#include "backends/cuda/kernels/ik_moe.h"
+#include "backends/cuda/kernels/inkling/ik_attn.h"
+#include "backends/cuda/kernels/inkling/ik_attn_tc.h"
+#include "backends/cuda/kernels/inkling/ik_conv.h"
+#include "backends/cuda/kernels/inkling/ik_head.h"
+#include "backends/cuda/kernels/inkling/ik_moe.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
 

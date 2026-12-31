@@ -9,7 +9,7 @@
 #include <memory>
 #include <vector>
 
-#include "backends/cuda/kv_plane_widths.h"
+#include "backends/cuda/kv/kv_plane_widths.h"
 #include "core/memory/state_block.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_constants.h"

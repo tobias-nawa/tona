@@ -6,7 +6,7 @@
 
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
-#include "backends/cuda/prefill.h"
+#include "backends/cuda/prefill/prefill.h"
 #include "core/host_logits.h"
 
 namespace tona::cuda {

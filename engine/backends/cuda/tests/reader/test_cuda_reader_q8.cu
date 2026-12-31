@@ -4,6 +4,7 @@
 // decode tile, odd row counts and a width that is no multiple of the tile. Needs the GPU, no model file.
 #include <cuda_fp16.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>

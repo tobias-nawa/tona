@@ -12,7 +12,7 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/host_read.h"
-#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv/kv_pieces.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
 #include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"

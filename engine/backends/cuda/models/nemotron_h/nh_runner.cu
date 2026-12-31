@@ -12,7 +12,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
-#include "backends/cuda/offload_split.h"
+#include "backends/cuda/offload/offload_split.h"
 
 namespace tona::cuda {
 

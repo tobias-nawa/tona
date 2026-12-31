@@ -11,7 +11,7 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/kernels/matvec.h"
-#include "backends/cuda/kv_plane_widths.h"
+#include "backends/cuda/kv/kv_plane_widths.h"
 #include "gguf/gguf.h"
 #include "models/inkling/inkling2_loop.h"
 

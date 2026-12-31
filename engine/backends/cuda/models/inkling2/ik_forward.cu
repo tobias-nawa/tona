@@ -8,11 +8,11 @@
 #include <stdexcept>
 
 #include "backends/cuda/gemm/dense_gemm.h"
-#include "backends/cuda/kernels/ik_conv.h"
-#include "backends/cuda/kernels/ik_draft_ops.h"
 #include "backends/cuda/kernels/ik_gemm.h"
-#include "backends/cuda/kernels/ik_head.h"
-#include "backends/cuda/kernels/ik_rowgemm.h"
+#include "backends/cuda/kernels/inkling/ik_conv.h"
+#include "backends/cuda/kernels/inkling/ik_draft_ops.h"
+#include "backends/cuda/kernels/inkling/ik_head.h"
+#include "backends/cuda/kernels/inkling/ik_rowgemm.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
 #include "models/inkling/kv_format.h"

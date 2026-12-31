@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Compiled-once TU for shared elementwise, norm, conv1d, RoPE, KV-store, and routing kernels (ops.h).
 #include "backends/cuda/kernels/ops.h"
-#include "backends/cuda/prefill_tap.h"
+#include "backends/cuda/prefill/prefill_tap.h"
 
 namespace tona::cuda::kern {
 

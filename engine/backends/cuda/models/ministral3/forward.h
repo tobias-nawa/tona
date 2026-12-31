@@ -14,7 +14,7 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/kernels/dequant_q8.h"
-#include "backends/cuda/kv_plane_widths.h"
+#include "backends/cuda/kv/kv_plane_widths.h"
 #include "backends/cuda/models/ministral3/work_shapes.h"
 #include "core/memory/state_block.h"
 #include "models/ministral3/ministral3.h"

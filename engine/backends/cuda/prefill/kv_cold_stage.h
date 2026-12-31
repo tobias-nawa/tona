@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "backends/cuda/kv_realloc.h"
+#include "backends/cuda/kv/kv_realloc.h"
 
 namespace tona::cuda {
 

@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv/kv_pieces.h"
 #include "backends/cuda/models/kolibri1/offload.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/kolibri1/prefill.h"

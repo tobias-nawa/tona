@@ -7,7 +7,7 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
-#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv/kv_pieces.h"
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/kolibri1/kernels_sparse.h"
 #include "backends/cuda/models/kolibri1/plan.h"

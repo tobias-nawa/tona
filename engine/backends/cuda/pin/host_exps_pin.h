@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/expert_seed.h"
+#include "backends/cuda/offload/expert_seed.h"
 #include "backends/cuda/pin/host_exps_tier.h"
 #include "backends/cuda/weights.h"
 #include "core/experts/expert_tiers.h"

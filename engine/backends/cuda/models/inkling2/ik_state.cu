@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "backends/cuda/cache_rule/state_block_copy.h"
-#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv/kv_pieces.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
 #include "models/inkling/kv_format.h"

@@ -17,7 +17,7 @@
 #include "backends/cuda/models/qwen4exp/q4_dense_mv.h"
 #include "backends/cuda/models/qwen4exp/q4_ple.h"
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
-#include "backends/cuda/offload_split.h"
+#include "backends/cuda/offload/offload_split.h"
 #include "base/stall.h"
 
 namespace tona::cuda {

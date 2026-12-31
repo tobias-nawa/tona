@@ -14,7 +14,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/models/qwen35moe/runner_ops.h"
-#include "backends/cuda/offload_split.h"
+#include "backends/cuda/offload/offload_split.h"
 #include "base/env.h"
 #include "base/stall.h"
 

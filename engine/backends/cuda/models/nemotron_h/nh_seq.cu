@@ -9,11 +9,11 @@
 #include "backends/cuda/attn_calib.h"
 #include "backends/cuda/diag/route_trace.h"
 #include "backends/cuda/kernels/attn.h"
-#include "backends/cuda/kv_pieces.h"
-#include "backends/cuda/kv_realloc.h"
-#include "backends/cuda/miss_promote.h"
+#include "backends/cuda/kv/kv_pieces.h"
+#include "backends/cuda/kv/kv_realloc.h"
 #include "backends/cuda/models/nemotron_h/nh_seq.h"
-#include "backends/cuda/offload_split.h"
+#include "backends/cuda/offload/miss_promote.h"
+#include "backends/cuda/offload/offload_split.h"
 #include "base/env.h"
 
 namespace tona::cuda {

@@ -10,9 +10,9 @@
 #include <stdexcept>
 #include <string>
 
-#include "backends/cuda/kernels/ik_draft_ops.h"
-#include "backends/cuda/kernels/ik_head.h"
-#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kernels/inkling/ik_draft_ops.h"
+#include "backends/cuda/kernels/inkling/ik_head.h"
+#include "backends/cuda/kv/kv_pieces.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
 #include "backends/cuda/models/inkling2/ik_draft_plan.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"

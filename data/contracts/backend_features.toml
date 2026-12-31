@@ -32,14 +32,14 @@ metal = "yes: backends/metal/arena_purge.mm :: RamGovernorConfig"
 title = "Planner split of missed experts between the CPU and a copy, with the measured CPU price"
 shared = ["core/experts/cpu_cost.h", "core/experts/expert_split.h", "core/experts/route_rank.h", "core/experts/price_track.h"]
 hip = "yes: backends/hip/runtime/mega.h :: CpuCost"
-cuda = "yes: backends/cuda/offload.h :: PriceTracker"
+cuda = "yes: backends/cuda/offload/offload.h :: PriceTracker"
 metal = "no: experts live in one unified arena, there is no CPU against copy choice"
 
 [features.prefetch_rule]
 title = "Prefetch pauses while a copy costs more than a share of a layer"
 shared = ["core/experts/prefetch_gate.h"]
 hip = "no: the fixed cap of 8 per layer is the measured optimum on AMD (lever audit); no gate needed so far"
-cuda = "yes: backends/cuda/offload.h :: PrefetchGate"
+cuda = "yes: backends/cuda/offload/offload.h :: PrefetchGate"
 metal = "no: the arena lookahead has its own rule (TONA_METAL_ARENA_AHEAD)"
 
 [features.unified_working_set]
@@ -81,7 +81,7 @@ metal = "no: unified memory"
 title = "The expert profile fills the cache at start"
 shared = ["core/experts/expert_profile.h", "core/experts/slot_seed.h"]
 hip = "yes: backends/hip/runtime/mega_experts.cpp :: TONA_EXPERT_PROFILE"
-cuda = "yes: backends/cuda/expert_seed.h :: slot_seed"
+cuda = "yes: backends/cuda/offload/expert_seed.h :: slot_seed"
 metal = "yes: backends/metal/arena.mm :: expert_profile"
 
 [features.gpu_embedding]

@@ -14,9 +14,9 @@
 #include "backends/cuda/gemm/grouped_experts.h"
 #include "backends/cuda/models/nemotron_h/nh_seq.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
-#include "backends/cuda/prefill.h"
 #include "backends/cuda/prefill/kv_cold_stage_run.h"
-#include "backends/cuda/prefill_tap.h"
+#include "backends/cuda/prefill/prefill.h"
+#include "backends/cuda/prefill/prefill_tap.h"
 #include "core/image_rows.h"
 #include "core/prefill_yield.h"
 

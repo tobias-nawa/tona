@@ -10,7 +10,7 @@
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/mamba2.h"
 #include "backends/cuda/kernels/ops.h"
-#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv/kv_pieces.h"
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
 #include "backends/cuda/vmm/pool_helpers.h"
 #include "base/env.h"

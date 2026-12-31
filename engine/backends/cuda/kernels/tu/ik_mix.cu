@@ -1,9 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Compiled-once TU for Inkling depth attention and loop controller kernels (ik_mix.h).
-#include "backends/cuda/kernels/ik_common.h"
-#include "backends/cuda/kernels/ik_mix.h"
-#include "backends/cuda/kernels/ik_rowgemm.h"
+#include "backends/cuda/kernels/inkling/ik_common.h"
+#include "backends/cuda/kernels/inkling/ik_mix.h"
+#include "backends/cuda/kernels/inkling/ik_rowgemm.h"
 
 namespace tona::cuda {
 

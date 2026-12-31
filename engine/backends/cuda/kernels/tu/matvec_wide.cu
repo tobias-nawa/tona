@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Compiled-once TU for wide/MMA/multi-row matvecs and F16/BF16 matvec + pair kernels (matvec.h).
 #include "backends/cuda/kernels/matvec.h"
-#include "backends/cuda/kernels/matvec_wide.h"
+#include "backends/cuda/kernels/matvec/matvec_wide.h"
 
 namespace tona::cuda::kern {
 

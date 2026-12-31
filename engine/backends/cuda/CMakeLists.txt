@@ -13,24 +13,24 @@ find_package(CUDAToolkit 12.6 REQUIRED)
 
 add_library(tona_backend_cuda STATIC
     host_read.cu
-    weights.cu
-    vmm/weights_pool.cu
+    weights.cpp
+    vmm/weights_pool.cpp
     vmm/page_pool.cpp
     vmm/slot_pool.cpp
     vmm/kv_pages.cpp
-    vmm/seq_pages.cu
-    seq.cu
-    offload.cu
+    vmm/seq_pages.cpp
+    seq.cpp
+    offload/offload.cpp
     mtp.cu
-    prefill.cu
-    prefill_chunk.cu
-    prefill_moe.cu
-    prefill_early.cu
+    prefill/prefill.cu
+    prefill/prefill_chunk.cu
+    prefill/prefill_moe.cu
+    prefill/prefill_early.cpp
     prefill/prefill_nll.cu
-    prefill/prefill_yield.cu
+    prefill/prefill_yield.cpp
     gemm/dense_gemm.cu
     gemm/grouped_experts.cu
-    gemm/expert_ring.cu
+    gemm/expert_ring.cpp
     gemm/ikx_gate_up.cu
     gemm/ikx_mixed.cu
     gemm/ikx_relu2.cu
@@ -47,6 +47,7 @@ add_library(tona_backend_cuda STATIC
     kernels/tu/matvec_std.cu
     kernels/tu/matvec_wide.cu
     kernels/tu/moe_ops.cu
+    kernels/tu/moe_tc_gemm.cu
     kernels/tu/nh_fattn_128.cu
     kernels/tu/nh_ops.cu
     kernels/tu/ops.cu
@@ -57,41 +58,41 @@ add_library(tona_backend_cuda STATIC
     kernels/tu/q4_qsa_ops.cu
     models/qwen35moe/runner.cu
     models/qwen35moe/runner_state.cu
-    models/qwen35moe/mtp_slots.cu
-    models/qwen35moe/mtp_stash.cu
+    models/qwen35moe/mtp_slots.cpp
+    models/qwen35moe/mtp_stash.cpp
     attn_calib.cu
-    backend.cu
-    models/qwen35moe/backend.cu
-    models/qwen4exp/q4_weights.cu
-    models/qwen4exp/q4_weights_pool.cu
+    backend.cpp
+    models/qwen35moe/backend.cpp
+    models/qwen4exp/q4_weights.cpp
+    models/qwen4exp/q4_weights_pool.cpp
     models/qwen4exp/q4_seq.cu
-    models/qwen4exp/q4_seq_pages.cu
-    models/qwen4exp/q4_seq_snap.cu
-    models/qwen4exp/q4_seq_promote.cu
+    models/qwen4exp/q4_seq_pages.cpp
+    models/qwen4exp/q4_seq_snap.cpp
+    models/qwen4exp/q4_seq_promote.cpp
     models/qwen4exp/q4_mtp.cu
     models/qwen4exp/q4_mtp_slots.cu
-    models/qwen4exp/q4_mtp_stash.cu
-    models/qwen4exp/q4_runner_stash.cu
+    models/qwen4exp/q4_mtp_stash.cpp
+    models/qwen4exp/q4_runner_stash.cpp
     models/qwen4exp/q4_prefill.cu
     models/qwen4exp/q4_prefill_moe.cu
-    models/qwen4exp/q4_prefill_ring.cu
+    models/qwen4exp/q4_prefill_ring.cpp
     models/qwen4exp/q4_prefill_run.cu
     models/qwen4exp/q4_prefill_tail.cu
-    models/qwen4exp/q4_prefill_yield.cu
+    models/qwen4exp/q4_prefill_yield.cpp
     models/qwen4exp/q4_prefill_qsa.cu
     models/qwen4exp/q4_runner.cu
     models/qwen4exp/q4_runner_state.cu
-    models/qwen4exp/q4_runner_slots.cu
+    models/qwen4exp/q4_runner_slots.cpp
     models/qwen4exp/q4_runner_moe.cu
-    models/qwen4exp/q4_backend.cu
-    models/nemotron_h/nh_weights.cu
-    models/nemotron_h/nh_weights_pool.cu
+    models/qwen4exp/q4_backend.cpp
+    models/nemotron_h/nh_weights.cpp
+    models/nemotron_h/nh_weights_pool.cpp
     models/nemotron_h/nh_seq.cu
-    models/nemotron_h/nh_seq_pages.cu
-    models/nemotron_h/nh_seq_prefetch.cu
+    models/nemotron_h/nh_seq_pages.cpp
+    models/nemotron_h/nh_seq_prefetch.cpp
     models/nemotron_h/nh_prefill.cu
     models/nemotron_h/nh_prefill_moe.cu
-    models/nemotron_h/nh_prefill_yield.cu
+    models/nemotron_h/nh_prefill_yield.cpp
     models/nemotron_h/nh_runner.cu
     models/nemotron_h/nh_runner_state.cu
     models/nemotron_h/nh_backend.cu
@@ -102,20 +103,20 @@ add_library(tona_backend_cuda STATIC
     models/inkling2/ik_visit.cu
     models/inkling2/ik_state.cu
     models/inkling2/ik_region.cu
-    models/inkling2/ik_make_plan.cu
+    models/inkling2/ik_make_plan.cpp
     models/inkling2/ik_prefill.cu
     models/inkling2/ik_host_ring.cu
     models/inkling2/ik_host_probe.cu
     models/inkling2/ik_draft.cu
     models/inkling2/ik_backend.cu
-    models/kolibri1/weights.cu
-    models/kolibri1/offload.cu
-    models/kolibri1/state.cu
+    models/kolibri1/weights.cpp
+    models/kolibri1/offload.cpp
+    models/kolibri1/state.cpp
     models/kolibri1/prefill.cu
     models/kolibri1/runner.cu
-    models/kolibri1/runner_slots.cu
+    models/kolibri1/runner_slots.cpp
     models/kolibri1/backend.cu
-    kv_pieces.cu
+    kv/kv_pieces.cpp
     models/ministral3/forward.cu
     models/ministral3/forward_kv.cu
     models/ministral3/backend.cu
@@ -142,7 +143,7 @@ else()
 endif()
 target_link_libraries(tona_backend_cuda PUBLIC tona_backend tona_model tona_cpu tona_qwen3_embed tona_vision
                       tona_mineru_models ${TONA_CUDART})
-target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
+target_compile_definitions(tona_backend_cuda PUBLIC TONA_HAVE_CUDA=1)
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::cuda)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_cuda)
 set_target_properties(tona_backend_cuda PROPERTIES
@@ -158,7 +159,7 @@ else()
         $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=-Wall,-Wextra,-fPIC>)
 endif()
 
-# The plain C++ sources (register.cpp, pin/host_exps_tier.cpp): the directory option reset above removed the engine's host flags for it too
+# The plain C++ host sources in tona_backend_cuda: the directory option reset above removed the engine's host flags
 if(MSVC)
     target_compile_options(tona_backend_cuda PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:/W4;/utf-8;/EHsc;/bigobj;/Zc:preprocessor;/D_CRT_SECURE_NO_WARNINGS;/D_WIN32_WINNT=0x0A00>)
@@ -176,6 +177,7 @@ set_target_properties(tona-reader-cuda PROPERTIES CUDA_ARCHITECTURES "${TONA_CUD
 # Time of the decode attention over split count, context and width (the data of the split model)
 add_executable(tona-attn-sweep tools/attn_sweep.cu)
 target_link_libraries(tona-attn-sweep PRIVATE tona_backend_cuda)
+set_target_properties(tona-attn-sweep PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 
 # LiLiCorr scorer against ref::LiLiCorr (F32 + NVFP4 weights, ties, NaN logits); needs the GPU, no model file
 add_executable(test_cuda_lilicorr tests/test_cuda_lilicorr.cu)
@@ -227,7 +229,15 @@ set_tests_properties(cuda_matvec PROPERTIES LABELS gpu)
 set_tests_properties(cuda_deltanet PROPERTIES LABELS gpu)
 
 # The own tensor-core GEMMs of the prefill (dense matrices and grouped experts) against a host computation; need the GPU
-foreach(t ik_gemm ik_ring ik_expert_gemm dense_gemm kv_split kv_split_q4 kv_int8 kv_int8_state)
+foreach(t ik_gemm ik_ring ik_expert_gemm)
+    add_executable(test_cuda_${t} tests/inkling/test_cuda_${t}.cu)
+    target_include_directories(test_cuda_${t} PRIVATE ${PROJECT_SOURCE_DIR})
+    target_link_libraries(test_cuda_${t} PRIVATE tona_backend_cuda)
+    set_target_properties(test_cuda_${t} PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+    add_test(NAME cuda_${t} COMMAND test_cuda_${t})
+    set_tests_properties(cuda_${t} PROPERTIES LABELS gpu)
+endforeach()
+foreach(t dense_gemm kv_split kv_split_q4 kv_int8 kv_int8_state)
     add_executable(test_cuda_${t} tests/test_cuda_${t}.cu)
     target_include_directories(test_cuda_${t} PRIVATE ${PROJECT_SOURCE_DIR})
     target_link_libraries(test_cuda_${t} PRIVATE tona_backend_cuda)
@@ -238,7 +248,7 @@ endforeach()
 
 # The host-expert ring on the mini Inkling model: forced host experts, a non-identity expert order, ring off against
 # on (the model file is written by tools/make_mini_model.py into the build directory by the fixture test)
-add_executable(test_cuda_ik_ring_model tests/test_cuda_ik_ring_model.cpp)
+add_executable(test_cuda_ik_ring_model tests/inkling/test_cuda_ik_ring_model.cpp)
 target_include_directories(test_cuda_ik_ring_model PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_cuda_ik_ring_model PRIVATE tona_backend_cuda)
 add_test(NAME cuda_ik_ring_model_file
@@ -268,23 +278,23 @@ set_tests_properties(cuda_inkling_slots PROPERTIES FIXTURES_REQUIRED mini_inklin
                      ENVIRONMENT "TONA_IK_HOST_RING=0")
 
 # Inkling short convolution against the CPU reference and across call widths; needs the GPU, no model file
-add_executable(test_cuda_ik_conv tests/test_cuda_ik_conv.cu)
+add_executable(test_cuda_ik_conv tests/inkling/test_cuda_ik_conv.cu)
 target_link_libraries(test_cuda_ik_conv PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_conv PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_conv COMMAND test_cuda_ik_conv)
 set_tests_properties(cuda_ik_conv PROPERTIES LABELS gpu)
 
 # Inkling attention kernels (clips, windowed and global attention with sink) against the CPU reference; needs the GPU
-add_executable(bench_cuda_ik_attn tests/bench_cuda_ik_attn.cu)
+add_executable(bench_cuda_ik_attn tests/inkling/bench_cuda_ik_attn.cu)
 target_link_libraries(bench_cuda_ik_attn PRIVATE tona_backend_cuda)
 set_target_properties(bench_cuda_ik_attn PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
-add_executable(test_cuda_ik_attn tests/test_cuda_ik_attn.cu)
-target_include_directories(test_cuda_ik_attn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+add_executable(test_cuda_ik_attn tests/inkling/test_cuda_ik_attn.cu)
+target_include_directories(test_cuda_ik_attn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/inkling)
 target_link_libraries(test_cuda_ik_attn PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_attn PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_attn COMMAND test_cuda_ik_attn)
 set_tests_properties(cuda_ik_attn PROPERTIES LABELS gpu)
-add_executable(test_cuda_ik_tile tests/test_cuda_ik_tile.cu)
+add_executable(test_cuda_ik_tile tests/inkling/test_cuda_ik_tile.cu)
 target_link_libraries(test_cuda_ik_tile PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_tile PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_tile COMMAND test_cuda_ik_tile)
@@ -318,14 +328,14 @@ add_test(NAME cuda_ministral3_slots COMMAND test_cuda_ministral3_slots)
 set_tests_properties(cuda_ministral3_slots PROPERTIES LABELS gpu)
 
 # Inkling depth attention and loop controller against the CPU reference; needs the GPU, no model file
-add_executable(test_cuda_ik_mix tests/test_cuda_ik_mix.cu)
+add_executable(test_cuda_ik_mix tests/inkling/test_cuda_ik_mix.cu)
 target_link_libraries(test_cuda_ik_mix PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_mix PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_mix COMMAND test_cuda_ik_mix)
 set_tests_properties(cuda_ik_mix PROPERTIES LABELS gpu)
 
 # Weight types of the Inkling file on the GPU against the CPU dequantization; needs the GPU, no model file
-add_executable(test_cuda_ik_quant tests/test_cuda_ik_quant.cu)
+add_executable(test_cuda_ik_quant tests/inkling/test_cuda_ik_quant.cu)
 target_include_directories(test_cuda_ik_quant PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_cuda_ik_quant PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_quant PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
@@ -333,15 +343,15 @@ add_test(NAME cuda_ik_quant COMMAND test_cuda_ik_quant)
 set_tests_properties(cuda_ik_quant PROPERTIES LABELS gpu)
 
 # Inkling MoE: router, SITU and the expert block with the weight types of the file; needs the GPU, no model file
-add_executable(test_cuda_ik_moe tests/test_cuda_ik_moe.cu)
-target_include_directories(test_cuda_ik_moe PRIVATE ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+add_executable(test_cuda_ik_moe tests/inkling/test_cuda_ik_moe.cu)
+target_include_directories(test_cuda_ik_moe PRIVATE ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests/inkling)
 target_link_libraries(test_cuda_ik_moe PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_moe PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_moe COMMAND test_cuda_ik_moe)
 set_tests_properties(cuda_ik_moe PROPERTIES LABELS gpu)
 
 # Inkling RMS norm and LM head with soft cap against the CPU reference; needs the GPU, no model file
-add_executable(test_cuda_ik_head tests/test_cuda_ik_head.cu)
+add_executable(test_cuda_ik_head tests/inkling/test_cuda_ik_head.cu)
 target_include_directories(test_cuda_ik_head PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_cuda_ik_head PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_head PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
