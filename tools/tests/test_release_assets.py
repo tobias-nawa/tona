@@ -315,6 +315,9 @@ def test_all_release_build_jobs_need_hw_preflight() -> None:
     ):
         job = _extract_job_block(workflow, job_name)
         assert "    needs: hw-preflight\n" in job, f"release.yml job {job_name!r} is missing needs: hw-preflight"
+        assert "    environment: release\n" in job, f"release.yml job {job_name!r} is missing environment: release"
+        if job_name.startswith("build-linux-"):
+            assert "secrets." not in job, f"release.yml Linux job {job_name!r} must not reference secrets"
 
 
 def test_desktop_release_workflow_is_decoupled_from_mobile() -> None:

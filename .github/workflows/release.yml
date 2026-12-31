@@ -88,6 +88,7 @@ jobs:
   build-linux-hip:
     name: build-linux-hip
     needs: hw-preflight
+    environment: release
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -153,6 +154,7 @@ jobs:
   build-linux-cuda:
     name: build-linux-cuda
     needs: hw-preflight
+    environment: release
     permissions:
       contents: read
     runs-on: ubuntu-24.04

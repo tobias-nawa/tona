@@ -22,7 +22,7 @@ Third-party system and GPU driver DLLs on Windows (`nvcuda.dll`, `amdhip64_7.dll
 - Official mobile companion releases (iOS TestFlight, Google Play `.aab`, and Android sideload `tona-<version>-android-universal.apk`) are built exclusively on GitHub-hosted runners from signed `mobile-v*` tags via [.github/workflows/release-mobile.yml](.github/workflows/release-mobile.yml).
 - All GitHub Actions are pinned to full commit SHAs.
 - GitHub immutable releases are enabled. Creating `v*` and `mobile-v*` tags is restricted to repository administrators.
-- The `build-macos`, `build-windows`, and `build-windows-hip` jobs run in the protected GitHub `release` environment with a `v*` deployment tag rule and fail closed if signing credentials are absent.
+- All five desktop build jobs (`build-linux-hip`, `build-linux-cuda`, `build-macos-metal`, `build-windows-cuda`, and `build-windows-hip`) run in the protected GitHub `release` environment with a `v*` deployment tag rule; the macOS and Windows signing jobs fail closed if signing credentials are absent, while the Linux jobs reference no signing secrets.
 - The `release-ios` and `release-android` jobs run in the protected GitHub `mobile-release` environment with a `mobile-v*` deployment tag rule and fail closed on partial credentials or missing signing secrets on tagged releases.
 - Linux binaries are locally rebuilt and SHA-256 verified against the CI draft before signing (`scripts/release-verify-build.sh`).
 - No developer-built local binaries are signed or published.
