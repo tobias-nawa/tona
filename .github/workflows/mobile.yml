@@ -22,6 +22,11 @@ on:
       - "app/internal/devices/**"
       - "app/internal/todos/**"
       - "app/internal/notes/**"
+      - "app/internal/chats/**"
+      - "app/internal/documents/**"
+      - "app/internal/canvas/**"
+      - "app/internal/sources/**"
+      - "app/internal/modelctl/**"
       - "scripts/test-mobile-wire.sh"
       - ".github/workflows/mobile.yml"
   workflow_dispatch:
@@ -64,7 +69,7 @@ jobs:
           run=false
           for f in "${files[@]}"; do
             case "$f" in
-              mobile/* | data/contracts/* | app/cmd/tona-app/* | app/internal/server/* | app/internal/sync/* | app/internal/syncstore/* | app/internal/httpx/* | app/internal/devices/* | app/internal/todos/* | app/internal/notes/* | scripts/test-mobile-wire.sh | .github/workflows/mobile.yml)
+              mobile/* | data/contracts/* | app/cmd/tona-app/* | app/internal/server/* | app/internal/sync/* | app/internal/syncstore/* | app/internal/httpx/* | app/internal/devices/* | app/internal/todos/* | app/internal/notes/* | app/internal/chats/* | app/internal/documents/* | app/internal/canvas/* | app/internal/sources/* | app/internal/modelctl/* | scripts/test-mobile-wire.sh | .github/workflows/mobile.yml)
                 run=true
                 break
                 ;;

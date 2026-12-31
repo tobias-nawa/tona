@@ -11,13 +11,14 @@ public struct TodosView: View {
 
     @State private var quickAddText = ""
     @State private var isReordering = false
+    @State private var navPath: [String] = []
     @FocusState private var quickAddFocused: Bool
 
     public init() {}
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             VStack(spacing: 0) {
                 VStack(spacing: 12) {
                     TonaSegmentedControl(
@@ -108,6 +109,23 @@ public struct TodosView: View {
                         isOnline: false,
                         isDemoMode: appState.isDemoMode || appState.isUITesting
                     )
+                }
+            }
+            .navigationDestination(for: String.self) { todoID in
+                if let todo = workspaceVM.todos.first(where: { $0.id == todoID }) {
+                    TodoDetailView(item: todo)
+                }
+            }
+            .onChange(of: appState.pendingTodoID) { _, newID in
+                if let newID {
+                    appState.pendingTodoID = nil
+                    navPath = [newID]
+                }
+            }
+            .onAppear {
+                if let pending = appState.pendingTodoID {
+                    appState.pendingTodoID = nil
+                    navPath = [pending]
                 }
             }
         }

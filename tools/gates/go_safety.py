@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Go safety gate: HTTP body deadlines, SQL LIKE/SUM, bounded JSON/splits, backup SQL/removes, and scoped sessions.
 
-Usage: go_safety.py [FILE...]  (no arguments: tracked non-test Go files under app/internal/ and app/parse/)
+Usage: go_safety.py [FILE...]  (no arguments: tracked non-test Go files under app/internal/, app/parse/, and app/cmd/)
 
 Rules:
 1. HTTP body read deadline (app/internal/server/*.go, non-test):
@@ -58,7 +58,8 @@ from go_safety_sink import check_discarded_sync_error
 
 INTERNAL_PREFIX = "app/internal/"
 PARSE_PREFIX = "app/parse/"
-CHECKED_PREFIXES = (INTERNAL_PREFIX, PARSE_PREFIX)
+CMD_PREFIX = "app/cmd/"
+CHECKED_PREFIXES = (INTERNAL_PREFIX, PARSE_PREFIX, CMD_PREFIX)
 SERVER_PREFIX = "app/internal/server/"
 BACKUP_PREFIX = "app/internal/backup/"
 ENGINE_PREFIX = "app/internal/engine/"
@@ -439,7 +440,7 @@ def _check_unbounded_strings_split(rel: str, code: str) -> list[str]:
 
 
 def check_file(rel: str, source: str) -> list[str]:
-    """Return all Go safety violations for one tracked non-test Go file under app/internal/ or app/parse/."""
+    """Return all Go safety violations for one tracked non-test Go file under app/internal/, app/parse/, or app/cmd/."""
     if not rel.startswith(CHECKED_PREFIXES) or rel.endswith("_test.go"):
         return []
     code, strings = _scan_go_source(source)

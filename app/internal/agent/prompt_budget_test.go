@@ -148,13 +148,32 @@ func TestSystemPromptSameDayKVStability(t *testing.T) {
 		t.Fatal("chatSystemAt did not update date across calendar days")
 	}
 
-	// Dynamic open-page context in notes must sit after the shared static prefix.
+	// Notes system prompt must be 100% static across page switches; open-page context attaches to the latest user message.
 	base := system("")
-	withPage := system("Customers/Acme")
-	sep := "\n\n"
-	basePrefix, _, ok := strings.Cut(base, sep)
-	if !ok || !strings.HasPrefix(withPage, basePrefix+sep) {
-		t.Fatalf("notes system() dynamic page broke static KV prefix:\nbase: %q\nwithPage: %q", base, withPage)
+	withPage := system("Projects/Roadmap")
+	if base != withPage {
+		t.Fatalf("notes system() changed across pages (KV-cache prefix bust):\nbase: %q\nwithPage: %q", base, withPage)
+	}
+	if strings.Contains(withPage, "Projects/Roadmap") {
+		t.Fatalf("open page leaked into notes system prompt: %q", withPage)
+	}
+	h, err := OpenHistory(t.TempDir() + "/notes-chat.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Add(Msg{Role: "user", Content: "Summarize this"}); err != nil {
+		t.Fatal(err)
+	}
+	r := &Runner{History: h}
+	mA, mB := r.messages("A/B"), r.messages("C/D")
+	if mA[0].Content != mB[0].Content {
+		t.Fatalf("notes system prompt changed across pages:\nA=%q\nB=%q", mA[0].Content, mB[0].Content)
+	}
+	if !strings.Contains(mA[1].Content, "The page the user has open: A/B") {
+		t.Fatalf("latest user message missing open page: %q", mA[1].Content)
+	}
+	if stored := h.Messages()[0].Content; stored != "Summarize this" {
+		t.Fatalf("Runner.messages mutated stored history: %q", stored)
 	}
 }
 

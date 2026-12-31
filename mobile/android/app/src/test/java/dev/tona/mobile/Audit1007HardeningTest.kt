@@ -233,10 +233,6 @@ class Audit1007HardeningTest {
             ex.sendResponseHeaders(404, -1)
             ex.close()
         }
-        server.createContext("/api/audio/transcribe") { ex ->
-            ex.sendResponseHeaders(404, -1)
-            ex.close()
-        }
         server.createContext("/api/models") { ex ->
             ex.sendResponseHeaders(401, -1)
             ex.close()

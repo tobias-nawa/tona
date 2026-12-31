@@ -47,3 +47,10 @@ def test_go_and_javascript_of_tona_app_count_too(repo, monkeypatch):
     write(repo, "app/web/b.js", "x;\n" * 501)
     assert run(monkeypatch, "app/a.go") == 1
     assert run(monkeypatch, "app/web/b.js") == 1
+
+
+def test_swift_and_kotlin_mobile_sources_count_too(repo, monkeypatch):
+    write(repo, "mobile/ios/A.swift", "let x = 1\n" * 501)
+    write(repo, "mobile/android/B.kt", "val x = 1\n" * 501)
+    assert run(monkeypatch, "mobile/ios/A.swift") == 1
+    assert run(monkeypatch, "mobile/android/B.kt") == 1

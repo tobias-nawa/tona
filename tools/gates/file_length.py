@@ -13,11 +13,12 @@ import sys
 from common import APP_SUFFIXES, SCRIPT_SUFFIXES, SIZE_SUFFIXES, fail_if_empty, gate_files, repo_root, report
 
 LIMIT = 500
+MOBILE_SUFFIXES = (".swift", ".kt")
 
 
 def main() -> int:
     root = repo_root()
-    files, explicit = gate_files(sys.argv[1:], SIZE_SUFFIXES + SCRIPT_SUFFIXES + APP_SUFFIXES)
+    files, explicit = gate_files(sys.argv[1:], SIZE_SUFFIXES + SCRIPT_SUFFIXES + APP_SUFFIXES + MOBILE_SUFFIXES)
     if not explicit:
         fail_if_empty(files, "file-length")
     problems = []

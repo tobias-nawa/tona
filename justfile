@@ -281,7 +281,7 @@ tidy-host:
 mem:
     @free -h | head -2
     @fincore -b {{model}} | tail -1 | awk '{printf "Model part 1 in page cache: %.1f GB\n", $1/1e9}'
-    @echo "VRAM in use: $(( $(cat /sys/class/drm/card1/device/mem_info_vram_used) / 1048576 )) MiB of $(( $(cat /sys/class/drm/card1/device/mem_info_vram_total) / 1048576 )) MiB"
+    @bash -c 'for d in /sys/class/drm/card*/device; do if [ -r "$d/mem_info_vram_used" ] && [ -r "$d/mem_info_vram_total" ]; then echo "VRAM in use: $(( $(cat "$d/mem_info_vram_used") / 1048576 )) MiB of $(( $(cat "$d/mem_info_vram_total") / 1048576 )) MiB"; exit 0; fi; done; echo "VRAM in use: unavailable"'
 
 # Hidden recipes: used by tona in a checkout, by the installer and by the recipes above
 
@@ -488,7 +488,7 @@ app-shots *args:
 _test-app:
     #!/usr/bin/env bash
     set -euo pipefail
-    scripts/go.sh -C app test -race -count=1 ./...
+    GOMAXPROCS=2 scripts/go.sh -C app test -race -count=1 ./...
     for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
         GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 scripts/go.sh -C app build -trimpath -o /dev/null ./cmd/tona-app ./cmd/tona-agent
     done
@@ -503,7 +503,7 @@ _test-parse:
     lib=$(scripts/pdfium.sh)/lib
     export LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     scripts/go.sh -C app/parse vet ./...
-    scripts/go.sh -C app/parse test -race -count=1 ./...
+    GOMAXPROCS=2 scripts/go.sh -C app/parse test -race -count=1 ./...
     for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
         GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 scripts/go.sh -C app/parse build -trimpath -o /dev/null ./cmd/tona-parse
     done

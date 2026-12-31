@@ -20,6 +20,7 @@ public final class NavigationRouter: ObservableObject {
     @Published public var selectedTab: AppTab = .chat
     @Published public var pendingDocumentID: String?
     @Published public var pendingNotePath: String?
+    @Published public var pendingTodoID: String?
     @Published public var toastMessage: String?
 
     private var toastTask: Task<Void, Never>?
@@ -29,7 +30,13 @@ public final class NavigationRouter: ObservableObject {
     public func resetToChat() {
         pendingDocumentID = nil
         pendingNotePath = nil
+        pendingTodoID = nil
         selectedTab = .chat
+    }
+
+    public func openTodo(id: String) {
+        pendingTodoID = id
+        selectedTab = .todos
     }
 
     public func openDocument(id: String) {
@@ -69,5 +76,16 @@ public final class NavigationRouter: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             self.toastMessage = nil
         }
+    }
+}
+
+extension AppState {
+    public var pendingTodoID: String? {
+        get { navigation.pendingTodoID }
+        set { navigation.pendingTodoID = newValue }
+    }
+
+    public func openTodo(id: String) {
+        navigation.openTodo(id: id)
     }
 }

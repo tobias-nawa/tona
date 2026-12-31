@@ -140,6 +140,7 @@ public struct NotesSearchView: View {
         let noteHits = workspaceVM.searchHits.filter { $0.kind == "note" }
         let docHits = workspaceVM.searchHits.filter { $0.kind == "document" }
         let chatHits = workspaceVM.searchHits.filter { $0.kind == "chat" }
+        let todoHits = workspaceVM.searchHits.filter { $0.kind == "todo" }
 
         if !noteHits.isEmpty {
             groupHeader(appState.t("notes.heading"), count: noteHits.count, palette: palette)
@@ -172,7 +173,18 @@ public struct NotesSearchView: View {
                 .buttonStyle(.plain)
             }
         }
-        if noteHits.isEmpty && docHits.isEmpty && chatHits.isEmpty {
+        if !todoHits.isEmpty {
+            groupHeader(appState.t("todos.heading"), count: todoHits.count, palette: palette)
+            ForEach(todoHits) { hit in
+                Button {
+                    appState.openTodo(id: hit.src)
+                } label: {
+                    noteRow(title: hit.title, snippet: hit.snippet, date: nil, isPendingSync: false, palette: palette)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        if noteHits.isEmpty && docHits.isEmpty && chatHits.isEmpty && todoHits.isEmpty {
             Text(appState.t("notes.noMatches"))
                 .font(TonaFont.subheadline())
                 .foregroundStyle(palette.muted)

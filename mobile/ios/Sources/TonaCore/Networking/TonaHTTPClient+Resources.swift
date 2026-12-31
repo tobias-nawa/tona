@@ -242,7 +242,7 @@ extension TonaHTTPClient {
             method: "GET",
             queryItems: [
                 URLQueryItem(name: "q", value: query),
-                URLQueryItem(name: "kinds", value: "note,document,chat"),
+                URLQueryItem(name: "kinds", value: "note,document,chat,todo"),
                 URLQueryItem(name: "limit", value: String(limit)),
             ]
         )
@@ -258,12 +258,6 @@ extension TonaHTTPClient {
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         req.httpBody = payload
         let (data, http) = try await sendRaw(req)
-        if http.statusCode == 404 {
-            var fallback = makeRequest(path: "/api/audio/transcribe", method: "POST")
-            fallback.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-            fallback.httpBody = payload
-            return try await sendJSON(fallback)
-        }
         try ensureSuccess(http: http, data: data)
         return try TonaJSONCoding.makeDecoder().decode(AudioTranscript.self, from: data)
     }

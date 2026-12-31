@@ -163,7 +163,7 @@ private fun RecentNotesList(
     }
 }
 
-internal val SUPPORTED_SEARCH_KINDS: Set<String> = setOf("note", "document", "chat")
+internal val SUPPORTED_SEARCH_KINDS: Set<String> = setOf("note", "document", "chat", "todo")
 
 internal fun groupSupportedSearchHits(hits: List<SearchHitItem>): Map<String, List<SearchHitItem>> =
     hits.filter { it.kind in SUPPORTED_SEARCH_KINDS }.groupBy { it.kind }
@@ -194,6 +194,7 @@ private fun SearchResultsList(
                         "note" -> viewModel.openNote(hit.id)
                         "document" -> viewModel.openDocument(hit.id)
                         "chat" -> viewModel.selectChat(hit.id)
+                        "todo" -> viewModel.openTodo(hit.id)
                     }
                 }
                 HorizontalDivider(color = colors.lineSubtle)
@@ -208,6 +209,7 @@ private fun SearchGroupHeader(kind: String, count: Int) {
     val label = when (kind) {
         "note" -> stringResource(R.string.notes_heading)
         "document" -> stringResource(R.string.documents_heading)
+        "todo" -> stringResource(R.string.tab_todos)
         else -> stringResource(R.string.chats_title)
     }
     Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {

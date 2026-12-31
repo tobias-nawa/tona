@@ -21,12 +21,12 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agentd"
+	"github.com/tobias-nawa/tona/app/internal/apptoken"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/notify"
 	"github.com/tobias-nawa/tona/app/internal/paths"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
-	"github.com/tobias-nawa/tona/app/internal/server"
 )
 
 var (
@@ -79,7 +79,7 @@ func parseFlags(args []string) (options, error) {
 	fl.StringVar(&o.engineURL, "engine", engine.DefaultEngineURL(), "address of the Tona engine")
 	fl.StringVar(&o.keyFile, "engine-key-file", paths.DefaultKeyFile(), "file with the engine API key")
 	fl.StringVar(&o.engineControl, "engine-control", "auto", "start the engine on due agent jobs: auto, off, or path to tona")
-	fl.StringVar(&o.appURL, "app-url", "http://127.0.0.1:"+server.DefaultPort, "loopback URL opened by notification Open button")
+	fl.StringVar(&o.appURL, "app-url", "http://127.0.0.1:"+apptoken.DefaultAppPort, "loopback URL opened by notification Open button")
 	fl.IntVar(&o.tickSec, "tick", 15, "schedule poll interval in seconds")
 	fl.BoolVar(&o.noTray, "no-tray", false, "disable desktop tray status indicator probe")
 	fl.BoolVar(&o.showVersion, "version", false, "print version and exit")
@@ -110,7 +110,7 @@ func parseFlags(args []string) (options, error) {
 }
 
 func buildDaemon(o options) (*agentd.Daemon, func(), error) {
-	tok, err := server.LoadToken(o.tokenFile, false)
+	tok, err := apptoken.LoadToken(o.tokenFile, false)
 	if err != nil {
 		return nil, nil, err
 	}

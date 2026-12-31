@@ -108,11 +108,16 @@ func TestChatSystemPromptAndNotesPrompt(t *testing.T) {
 		"Answer in the user's language.",
 		"If you do not know, say so clearly instead of guessing.",
 		"in one or two sentences in the user's language.",
-		"\n\nThe page the user has open: Projects/Plan",
 	} {
 		if !strings.Contains(notesSys, want) {
 			t.Errorf("notes system() missing %q in:\n%s", want, notesSys)
 		}
+	}
+	if strings.Contains(notesSys, "Projects/Plan") {
+		t.Errorf("notes system() must stay static across pages, got:\n%s", notesSys)
+	}
+	if got := openPageContext("Projects/Plan"); got != "\n\nThe page the user has open: Projects/Plan" {
+		t.Errorf("openPageContext = %q", got)
 	}
 }
 

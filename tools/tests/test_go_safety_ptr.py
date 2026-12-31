@@ -243,7 +243,7 @@ def test_rule11_deduplicates_repeated_var_in_single_return():
             "package sandbox\nfunc TestB() labelBuf { b := labelBuf{}; b.P = &b.X; return b }\n",
         ),
         (
-            "app/cmd/main.go",
+            "tools/other/main.go",
             "package main\nfunc b() labelBuf { b := labelBuf{}; b.P = &b.X; return b }\n",
         ),
     ],

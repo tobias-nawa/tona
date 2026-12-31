@@ -16,7 +16,7 @@ def run(monkeypatch, *files):
 
 
 def with_job(extra: str) -> str:
-    return f"name: t\non: push\njobs:\n  a:\n{extra}\n"
+    return f"name: t\non: push\njobs:\n  a:\n    timeout-minutes: 10\n{extra}\n"
 
 
 @pytest.mark.parametrize(
@@ -185,7 +185,7 @@ def test_release_workflows_allow_disabled_compiler_cache_scrub(repo, monkeypatch
     text = (
         "name: release\non:\n  push:\n    tags: ['v*']\npermissions: {}\n"
         "env:\n  CCACHE_DISABLE: '1'\n  CMAKE_CXX_COMPILER_LAUNCHER: ''\n"
-        "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+        "jobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n    steps:\n      - run: true\n"
     )
     rel = ".github/workflows/release.yml"
     write(repo, rel, text)

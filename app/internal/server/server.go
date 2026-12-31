@@ -13,6 +13,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/agentd"
+	"github.com/tobias-nawa/tona/app/internal/apptoken"
 	"github.com/tobias-nawa/tona/app/internal/backup"
 	"github.com/tobias-nawa/tona/app/internal/batchjobs"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
@@ -37,7 +38,7 @@ import (
 
 // DefaultPort of tona-app: next to the engine's 8662, clear of 8663 (the engine's fallback port) and of the test
 // ports 8673 to 8676 of the client tests.
-const DefaultPort = "8667"
+const DefaultPort = apptoken.DefaultAppPort
 
 // maxBody caps every JSON request body: a message (chats.MaxContent) plus its envelope.
 const maxBody = chats.MaxContent + 4<<10

@@ -143,6 +143,9 @@ def test_go_and_javascript_comment_like_c():
     assert any("TODO" in p for p in problems("app/a.go", "// TODO later\nfunc f() {}\n"))
     assert any("commented-out code" in p for p in problems("app/web/a.js", "// x = f(1);\n"))
     assert problems("app/a.go", "// TODO(#66) the canvas\n") == []
+    assert any("TODO" in p for p in problems("mobile/ios/A.swift", "// TODO later\nlet x = 1\n"))
+    assert any("banner" in p for p in problems("mobile/android/B.kt", "// === Section ===\nval x = 1\n"))
+    assert problems("mobile/ios/A.swift", "// TODO(#99) mobile\n") == []
 
 
 def test_raw_strings_and_templates_are_no_comments():

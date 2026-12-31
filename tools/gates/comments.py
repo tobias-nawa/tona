@@ -40,8 +40,8 @@ from common import (
     report,
 )
 
-# Go and JavaScript (tona-app) comment like C: `//` and `/* */`
-C_SUFFIXES = (*CPP_SUFFIXES, ".mm", ".metal", *APP_SUFFIXES)
+# Go, JavaScript (tona-app), Swift, and Kotlin (mobile/) comment like C: `//` and `/* */`
+C_SUFFIXES = (*CPP_SUFFIXES, ".mm", ".metal", *APP_SUFFIXES, ".swift", ".kt")
 SUFFIXES = (*C_SUFFIXES, ".py", ".sh")
 
 TODO = re.compile(r"\b(TODO|FIXME)\b(?!\(#\d+\))")

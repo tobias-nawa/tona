@@ -300,6 +300,7 @@ class Audit874Wave6Test {
                     {"kind": "note", "src": "ops/plan.md", "title": "Plan", "snippet": "Steps"},
                     {"kind": "document", "src": "doc-1", "title": "Invoice", "snippet": "Tax"},
                     {"kind": "chat", "src": "c-1", "title": "Budget", "snippet": "Q2"},
+                    {"kind": "todo", "src": "t-1", "title": "Pay tax", "snippet": "Due Friday"},
                     {"kind": "source", "src": "src/main.go", "title": "main.go", "snippet": "func main()"},
                     {"kind": "code", "src": "engine/core.cpp", "title": "core.cpp", "snippet": "int x"}
                   ]
@@ -313,10 +314,10 @@ class Audit874Wave6Test {
             val client = TonaClient("http://127.0.0.1:${server.address.port}")
             val hits = client.search("invoice")
             val query = capturedQuery.get().orEmpty()
-            assertTrue("Expected kinds=note,document,chat in query, got $query", query.contains("kinds=note%2Cdocument%2Cchat") || query.contains("kinds=note,document,chat"))
+            assertTrue("Expected kinds=note,document,chat,todo in query, got $query", query.contains("kinds=note%2Cdocument%2Cchat%2Ctodo") || query.contains("kinds=note,document,chat,todo"))
 
             val grouped = groupSupportedSearchHits(hits)
-            assertEquals(setOf("note", "document", "chat"), grouped.keys)
+            assertEquals(setOf("note", "document", "chat", "todo"), grouped.keys)
             assertFalse("source" in grouped)
             assertFalse("code" in grouped)
 

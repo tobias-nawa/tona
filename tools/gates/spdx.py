@@ -19,7 +19,7 @@ from common import EXCLUDED_PREFIXES, fail_if_empty, repo_root, report, tracked_
 HEADER_WINDOW = 10
 SPDX_TAG = "SPDX-License-Identifier: MIT"
 
-C_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hpp", ".hip", ".cu", ".mm", ".m", ".metal", ".go", ".js")
+C_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hpp", ".hip", ".cu", ".mm", ".m", ".metal", ".go", ".js", ".swift", ".kt")
 HASH_SUFFIXES = (".py", ".sh", ".ps1", ".cmake")
 CSS_SUFFIXES = (".css",)
 EXACT_NAMES = ("CMakeLists.txt",)

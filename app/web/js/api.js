@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Calls to tona-app. Every request carries the X-Tona-App header the server demands; the session is an HttpOnly
 // cookie, so no script ever holds a secret.
-import { ApiError, call, json, postForm, postRaw, q, saveBlob, setStatusErrorFormatter, setUnreachableFormatter, sid, stream } from "./api-http.js";
+import { ApiError, call, json, postForm, postRaw, q, saveBlob, sendKeepalive, setStatusErrorFormatter, setUnreachableFormatter, sid, stream } from "./api-http.js";
 import { backupApi, docsApi } from "./api-documents.js";
 
 export { ApiError, backupApi, docsApi, saveBlob, setStatusErrorFormatter, setUnreachableFormatter, stream };
@@ -62,6 +62,7 @@ export const notesApi = {
   undo: () => json("POST", "/api/notes/undo", {}),
   untrash: (entry) => json("POST", "/api/notes/trash/restore", { entry }),
   chat: (page = "") => json("GET", page ? `/api/notes/chat?${q({ page })}` : "/api/notes/chat"),
+  chatSend: (page, content, signal, onEvent) => stream("/api/notes/chat", { page, content }, signal, onEvent),
   chatReset: (page = "") => json("POST", "/api/notes/chat/reset", page ? { page } : {}),
   chatAnswer: (id, allow) => json("POST", "/api/notes/chat/answer", { id, allow }),
   undoTask: (task) => json("POST", "/api/notes/undo-task", { task }),
@@ -180,9 +181,10 @@ export const sourcesApi = {
     }
     return postRaw(`/api/sources?${q(params)}`, file);
   },
+  originalUrl: (id) => `/api/sources/${sid(id)}/original`,
   // download saves the stored original as a browser download, never rendered on this origin.
   async download(id, name) {
-    const res = await call("GET", `/api/sources/${sid(id)}/original`);
+    const res = await call("GET", sourcesApi.originalUrl(id));
     saveBlob(await res.blob(), name);
   },
 };
@@ -256,10 +258,7 @@ export const memoryApi = {
   setDefault: (enabled) => json("PUT", "/api/memory/default", { enabled }),
   remove: (key, id) => json("DELETE", `${mem(key)}/entries/${sid(id)}`),
   // removeNow is the delete sent when the page closes: keepalive lets the request outlive the page.
-  removeNow: (key, id) => {
-    const init = { method: "DELETE", headers: { "X-Tona-App": "1" }, credentials: "same-origin", keepalive: true };
-    fetch(`${mem(key)}/entries/${sid(id)}`, init).catch(() => {});
-  },
+  removeNow: (key, id) => sendKeepalive("DELETE", `${mem(key)}/entries/${sid(id)}`),
   removeAll: (key) => json("DELETE", mem(key)),
   preview: (key, text) => json("POST", `${mem(key)}/preview`, { text }),
   adopt: (key, from) => json("POST", `${mem(key)}/adopt`, { from }),

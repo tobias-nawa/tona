@@ -314,9 +314,10 @@ func (r *Runner) Views(page string) []View {
 	return viewsFromMessages(r.visibleMessages(page))
 }
 
-// messages is the conversation for the engine: the instruction, then the stored turns visible to page.
+// messages is the conversation for the engine: the static instruction, then the stored turns visible to page, with the
+// currently open page attached transiently to the latest user message so the KV-cache prefix stays stable across pages.
 func (r *Runner) messages(page string) []engine.Message {
-	out := []engine.Message{{Role: "system", Content: system(page)}}
+	out := []engine.Message{{Role: "system", Content: system("")}}
 	for _, m := range r.visibleMessages(page) {
 		switch m.Role {
 		case "tool":
@@ -324,6 +325,9 @@ func (r *Runner) messages(page string) []engine.Message {
 		default:
 			out = append(out, engine.Message{Role: m.Role, Content: m.Content, ToolCalls: m.Calls})
 		}
+	}
+	if idx, _ := lastUserMessageWithIndex(out); idx >= 0 {
+		out[idx].Content += openPageContext(page)
 	}
 	return out
 }

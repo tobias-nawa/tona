@@ -157,7 +157,14 @@ internal class NavigationCoordinator(
 
     fun setTodoView(filter: TodoViewFilter) = host.state.update { it.copy(todoView = filter) }
 
-    fun openTodo(id: String?) = host.state.update { it.copy(activeTodoId = id) }
+    fun openTodo(id: String?) = host.state.update {
+        it.copy(
+            activeTodoId = id,
+            activeTab = if (id != null) MainTab.TODOS else it.activeTab,
+            activeDocId = if (id != null) null else it.activeDocId,
+            activeNoteId = if (id != null) null else it.activeNoteId,
+        )
+    }
 
     fun setDocFolder(folder: String) = host.state.update { it.copy(selectedDocFolder = folder) }
 

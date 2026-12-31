@@ -3,7 +3,7 @@
 // The chat about the notes, in the right column of the notes view. The model works on the notes through functions that
 // tona-app runs; this file only shows the conversation, the questions before big deletes and the undo of a task. All
 // text goes in with textContent.
-import { notesApi as api, stream } from "./api.js";
+import { notesApi as api } from "./api.js";
 import { isPaired } from "./paired.js";
 import { t } from "./i18n.js";
 import { ScrollPinner, createStreamCoalescer } from "./stream-buffer.js";
@@ -188,7 +188,7 @@ export class NotesChat {
     this.busy(true);
     this.pinner.pin();
     try {
-      await stream("/api/notes/chat", { page: this.cb.page(), content: text }, controller.signal, (name, data) => {
+      await api.chatSend(this.cb.page(), text, controller.signal, (name, data) => {
         if (gen !== this.resetGen || this.controller !== controller) {
           return;
         }

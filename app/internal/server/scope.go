@@ -223,11 +223,11 @@ func (s *api) setNoteScope(w http.ResponseWriter, r *http.Request) {
 // filterLocalLedger excludes local-scoped sessions, entries, and references to local sources, documents, or notes from the shared graph (#606, #1077).
 func (s *api) filterLocalLedger(resp engine.LedgerResponse) engine.LedgerResponse {
 	blocked := s.collectLocalRefs()
-	blockedSessions := s.collectLocalSessions()
+	blockedSessions, blockedPrefixes := s.collectLocalSessions()
 	out := resp
 	out.Sessions = make([]engine.LedgerSession, 0, len(resp.Sessions))
 	for _, sess := range resp.Sessions {
-		if blockedSessions[strings.TrimSpace(sess.SessionID)] {
+		if isBlockedSessionID(strings.TrimSpace(sess.SessionID), blockedSessions, blockedPrefixes) {
 			continue
 		}
 		filtered := make([]engine.LedgerEntry, 0, len(sess.Entries))
@@ -245,8 +245,21 @@ func (s *api) filterLocalLedger(resp engine.LedgerResponse) engine.LedgerRespons
 	return out
 }
 
-func (s *api) collectLocalSessions() map[string]bool {
+func isBlockedSessionID(id string, exact map[string]bool, prefixes []string) bool {
+	if exact[id] {
+		return true
+	}
+	for _, p := range prefixes {
+		if strings.HasPrefix(id, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *api) collectLocalSessions() (map[string]bool, []string) {
 	blocked := map[string]bool{}
+	var prefixes []string
 	if s.cfg.Chats != nil {
 		for _, meta := range s.cfg.Chats.List() {
 			if c, err := s.cfg.Chats.Get(meta.ID); err == nil && chatContainsLocal(c, s.cfg.Sources) {
@@ -260,6 +273,7 @@ func (s *api) collectLocalSessions() map[string]bool {
 			sid := agent.NotesSessionID(p)
 			blocked[sid] = true
 			blocked["tona-todos-"+sid] = true
+			prefixes = append(prefixes, "tona-todos-"+sid+"-")
 		}
 	}
 	if s.cfg.Documents != nil {
@@ -273,7 +287,7 @@ func (s *api) collectLocalSessions() map[string]bool {
 			blocked["tona-todos-"+id] = true
 		}
 	}
-	return blocked
+	return blocked, prefixes
 }
 
 func (s *api) collectLocalRefs() map[string]bool {

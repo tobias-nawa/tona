@@ -79,7 +79,7 @@ repos:
         name: file length (500 lines)
         language: python
         entry: python tools/gates/file_length.py
-        files: \.(cpp|h|hpp|hip|cu|mm|metal|py|sh|go|js)$
+        files: \.(cpp|h|hpp|hip|cu|mm|metal|py|sh|go|js|swift|kt)$
 
       # The mechanical part of the comment rules in AGENTS.md: TODO(#n) only, no banners, no commented-out code
       # (tools/gates/comments.py). "Why, not what" is a review item (docs/contribute/verification.md).
@@ -87,7 +87,7 @@ repos:
         name: comments (TODO(#n), no banners, no commented-out code)
         language: python
         entry: python tools/gates/comments.py
-        files: \.(cpp|h|hpp|hip|cu|mm|metal|py|sh|go|js)$
+        files: \.(cpp|h|hpp|hip|cu|mm|metal|py|sh|go|js|swift|kt)$
 
       # Everything in the repository is English (AGENTS.md rule 5): the German check, with
       # its allow list, on the changed files (tools/gates/english.py).
@@ -246,7 +246,7 @@ repos:
         name: Go server HTTP body deadlines, SQL LIKE ESCAPE, and SQLite SUM coalesce
         language: python
         entry: python tools/gates/go_safety.py
-        files: ^app/(?:internal|parse)/.*\.go$
+        files: ^app/(?:internal|parse|cmd)/.*\.go$
         exclude: _test\.go$
 
       # The whole tree each time: a moved file or a changed table changes the verdict for files nobody touched
@@ -289,7 +289,7 @@ repos:
         name: Copyright and SPDX-License-Identifier headers on first-party sources
         language: python
         entry: python tools/gates/spdx.py
-        files: (\.(c|cc|cpp|h|hpp|hip|cu|mm|m|metal|go|js|py|sh|ps1|cmake|css)|(^|/)CMakeLists\.txt)$
+        files: (\.(c|cc|cpp|h|hpp|hip|cu|mm|m|metal|go|js|swift|kt|py|sh|ps1|cmake|css)|(^|/)CMakeLists\.txt)$
 
       - id: functions
         name: function size, complexity, parameters (lizard)
