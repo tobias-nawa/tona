@@ -145,47 +145,65 @@ void test_no_link() {
     EXPECT(!r.extend(c));
 }
 
+struct FakeClock {
+    inline static int64_t cur_us = 0;
+    static std::chrono::steady_clock::time_point now() {
+        return std::chrono::steady_clock::time_point{std::chrono::microseconds{cur_us}};
+    }
+};
+
 void test_evict_wait_backoff() {
     EXPECT(kEvictSyncDeadlineMs >= kEvictCapMs + 5000);
+    FakeClock::cur_us = 0;
 
     // Ready immediately: zero waits, zero sleeps
     int waits = 0, sleeps = 0;
-    EXPECT(evict_wait_loop([&] { return true; }, [&] { waits++; }, [&](int) { sleeps++; },
-                           std::chrono::milliseconds(500), 10));
+    EXPECT(evict_wait_loop<FakeClock>([&] { return true; }, [&] { waits++; }, [&](int) { sleeps++; },
+                                      std::chrono::milliseconds(500), 10));
     EXPECT(waits == 0 && sleeps == 0);
 
     // Ready within spin budget: polls on_wait without sleeping
     int polls = 0;
     waits = 0, sleeps = 0;
-    EXPECT(evict_wait_loop([&] { return ++polls > 5; }, [&] { waits++; }, [&](int) { sleeps++; },
-                           std::chrono::milliseconds(500), 10));
+    EXPECT(evict_wait_loop<FakeClock>([&] { return ++polls > 5; }, [&] { waits++; }, [&](int) { sleeps++; },
+                                      std::chrono::milliseconds(500), 10));
     EXPECT(waits == 5 && sleeps == 0);
 
     // Wait exceeding spin_limit transitions smoothly to 100 us sleep backoff
     polls = 0, waits = 0, sleeps = 0;
     int last_sleep_us = 0;
-    EXPECT(evict_wait_loop([&] { return ++polls > 15; }, [&] { waits++; },
-                           [&](int us) {
-                               sleeps++;
-                               last_sleep_us = us;
-                           },
-                           std::chrono::milliseconds(500), 10));
+    EXPECT(evict_wait_loop<FakeClock>([&] { return ++polls > 15; }, [&] { waits++; },
+                                      [&](int us) {
+                                          sleeps++;
+                                          last_sleep_us = us;
+                                          FakeClock::cur_us += us;
+                                      },
+                                      std::chrono::milliseconds(500), 10));
     EXPECT(waits == 15 && sleeps == 5 && last_sleep_us == kEvictSleepUs);
 }
 
 void test_evict_wait_deadline() {
-    // Stalled stream hits bounded safety deadline promptly and returns false without hanging
+    // Deterministic deadline check: 4 spins + 150 sleeps of 100 us = 15 ms, then one final poll hits the deadline
+    FakeClock::cur_us = 0;
     int waits = 0, sleeps = 0;
+    const bool det_ok = evict_wait_loop<FakeClock>([] { return false; }, [&] { waits++; },
+                                                   [&](int us) {
+                                                       sleeps++;
+                                                       FakeClock::cur_us += us;
+                                                   },
+                                                   std::chrono::milliseconds(15), 4);
+    EXPECT(!det_ok && waits == 155 && sleeps == 150);
+
+    // Real steady_clock smoke check: stalled stream hits bounded deadline and returns false without hanging.
+    // Busy CI runners may pause across yield/sleep calls, so allow a generous upper wall-clock ceiling.
+    waits = 0;
     const auto t0 = std::chrono::steady_clock::now();
     const bool ok = evict_wait_loop([] { return false; }, [&] { waits++; },
-                                    [&](int us) {
-                                        sleeps++;
-                                        std::this_thread::sleep_for(std::chrono::microseconds(us));
-                                    },
+                                    [](int us) { std::this_thread::sleep_for(std::chrono::microseconds(us)); },
                                     std::chrono::milliseconds(15), 4);
     const auto elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-    EXPECT(!ok && waits >= 4 && sleeps > 0 && elapsed_ms < 500);
+    EXPECT(!ok && waits >= 1 && elapsed_ms < 5000);
 }
 
 }  // namespace

@@ -60,11 +60,10 @@ inline void evict_cpu_pause() {
 
 // Non-blocking poll loop with progressive spin-to-sleep backoff and a bounded safety deadline.
 // Returns true once `is_ready()` becomes true, or false if `deadline` elapses first.
-template <class ReadyFn, class WaitFn, class SleepFn>
+template <class Clock = std::chrono::steady_clock, class ReadyFn, class WaitFn, class SleepFn>
 bool evict_wait_loop(ReadyFn&& is_ready, WaitFn&& on_wait, SleepFn&& sleep_us,
                      std::chrono::milliseconds deadline = std::chrono::milliseconds(kEvictSyncDeadlineMs),
                      int spin_limit = kEvictSpinLimit) {
-    using Clock = std::chrono::steady_clock;
     const auto t0 = Clock::now();
     for (int spin = 0; !is_ready(); spin++) {
         on_wait();

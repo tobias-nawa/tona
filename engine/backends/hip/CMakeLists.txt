@@ -69,7 +69,7 @@ set(TONA_GPU_CPP_SOURCES
     runtime/arch_registry.cpp)
 
 add_library(tona_gpu STATIC
-    kernels/matvec/matvec.hip kernels/ops.hip
+    kernels/matvec/matvec.hip kernels/ops.hip kernels/ops_recur.hip
     kernels/forward.hip kernels/forward_moe.hip
     models/qwen4exp/kernel.hip models/qwen4exp/kernel_512.hip
     models/qwen35moe/kernel.hip kernels/mega_weight_kernels.hip
@@ -99,10 +99,11 @@ add_library(tona_gpu STATIC
     kernels/prefill_attn.hip kernels/prefill_fattn.hip kernels/prefill_moe.hip
     models/nemotron_h/prefill_route_sig.hip models/qwen4exp/prefill_ple.hip kernels/prefill_head.hip
     models/nemotron_h/prefill_mamba.hip models/nemotron_h/prefill_mamba_ssd.hip
-    models/nemotron_h/prefill_moe_latent.hip models/nemotron_h/kernel.hip
+    models/nemotron_h/prefill_moe_latent.hip models/nemotron_h/kernel.hip models/nemotron_h/kernel_wide.hip
     models/nemotron_h/draft_kernel.hip models/nemotron_h/prefill_kvstore.hip
     models/nemotron_h/lilicorr_gpu_kernels.hip
-    models/kolibri1/kernel.hip models/kolibri1/prefill_kernels.hip models/kolibri1/prefill_attn_wmma.hip
+    models/kolibri1/kernel.hip models/kolibri1/kernel_kolibri.hip
+    models/kolibri1/prefill_kernels.hip models/kolibri1/prefill_attn_wmma.hip
     ${PROJECT_SOURCE_DIR}/core/spec/mtp_scorer.cpp
     ${TONA_GPU_CPP_SOURCES})
 
