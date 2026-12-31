@@ -8,7 +8,7 @@
 
 #include <cstddef>
 
-#include "backends/hip/runtime/mega_cache.h"
+#include "backends/hip/runtime/pin/mega_cache.h"
 #include "models/blocks.h"
 
 namespace tona::gpu {

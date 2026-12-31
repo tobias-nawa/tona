@@ -37,6 +37,8 @@ MegaKernel draft_kernel_ptr(int width_class) {
 
 }  // namespace
 
+void nemotron_h_draft_init_tables() { upload_tables(); }
+
 KernelProbe nemotron_h_draft_probe(int width_class) {
     const void* kernel = reinterpret_cast<const void*>(draft_kernel_ptr(width_class));
     hipFuncAttributes fa{};

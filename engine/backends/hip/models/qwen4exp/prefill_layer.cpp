@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/kernels/prefill_fattn.h"
 #include "backends/hip/kernels/prefill_run.h"
 #include "backends/hip/models/qwen4exp/prefill_step.h"

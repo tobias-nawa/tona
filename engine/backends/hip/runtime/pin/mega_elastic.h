@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-#include "backends/hip/runtime/mega_cache.h"
+#include "backends/hip/runtime/pin/mega_cache.h"
 #include "core/memory/va_ledger.h"
 #include "core/memory/vram_governor.h"
 

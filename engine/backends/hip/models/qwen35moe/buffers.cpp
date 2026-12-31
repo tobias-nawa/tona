@@ -8,8 +8,8 @@
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/models/qwen35moe/kernel_set.h"
 #include "backends/hip/models/qwen35moe/program.h"
-#include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "backends/hip/runtime/pin/expert_parts.h"
 #include "base/env.h"
 
 namespace tona::gpu {

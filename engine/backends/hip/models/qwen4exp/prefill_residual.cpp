@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The Coder's residual in the prefill: four gated streams. Gated residual (norm of the streams, down, up, mix) and the
 // combine of the previous sublayer, which waits until it is known whether a norm follows.
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/models/qwen4exp/prefill_step.h"
 #include "backends/hip/models/qwen4exp/shape_check.h"
 #include "backends/hip/runtime/mega_util.h"

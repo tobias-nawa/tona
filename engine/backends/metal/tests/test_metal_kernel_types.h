@@ -217,7 +217,7 @@ inline void test_vector_cast_alignment_guards(const std::filesystem::path& metal
 
     const std::filesystem::path kernels_dir = metal_dir / "kernels";
     size_t checked_files = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(kernels_dir)) {
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(kernels_dir)) {
         if (!entry.is_regular_file() || entry.path().extension() != ".metal") continue;
         ++checked_files;
         std::istringstream in(read_text_file(entry.path()));
@@ -238,7 +238,7 @@ inline void test_vector_cast_alignment_guards(const std::filesystem::path& metal
     // Confirm fixed sites explicitly use packed_* loads and stores.
     const std::string gemm_load = read_text_file(kernels_dir / "gemm_load.metal");
     const std::string decode = read_text_file(kernels_dir / "decode.metal");
-    const std::string kolibri_attn = read_text_file(kernels_dir / "kolibri_attn.metal");
+    const std::string kolibri_attn = read_text_file(kernels_dir / "models/kolibri_attn.metal");
     EXPECT(gemm_load.contains("(device const packed_uint4*)(blk + 8u + (ib << 4))"));
     EXPECT(gemm_load.contains("(device const packed_uint2*)(blk + 4u + (s << 3))"));
     EXPECT(decode.contains("(device const packed_uint2*)(b + 4 + 8 * s)"));

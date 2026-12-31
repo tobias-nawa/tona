@@ -462,4 +462,4 @@ struct GdRouterPoolParams {
 
 TONA_METAL_END
 
-#include "params_mineru.h"
+#include "models/params_mineru.h"

@@ -6,13 +6,13 @@
 #include <cstdio>
 #include <stdexcept>
 
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/kernels/prefill_check.h"
 #include "backends/hip/kernels/prefill_layer_loader.h"
 #include "backends/hip/kernels/prefill_res.h"
 #include "backends/hip/kernels/prefill_run.h"
-#include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "backends/hip/runtime/pin/expert_parts.h"
 #include "base/env.h"
 
 namespace tona::gpu {

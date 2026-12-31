@@ -34,7 +34,7 @@ MegaKernel kernel_ptr(int width_class, KernelTraits traits) {
 void init_tables(const rope::YarnTable& yarn) {
     upload_tables();
     upload_yarn(yarn);
-    check_yarn(yarn, "gpu/arch/qwen35moe/kernel.hip");
+    check_yarn(yarn, "backends/hip/models/qwen35moe/kernel.hip");
 }
 
 KernelProbe probe(int width_class, KernelTraits traits) {

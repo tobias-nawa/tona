@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-#include "backends/hip/runtime/mega_elastic.h"
+#include "backends/hip/runtime/pin/mega_elastic.h"
 
 #include <algorithm>
 #include <cstdio>

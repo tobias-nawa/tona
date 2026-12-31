@@ -9,7 +9,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "backends/hip/runtime/mega_cache.h"
+#include "backends/hip/runtime/pin/mega_cache.h"
 #include "testing/test_support.h"
 
 using namespace tona::gpu;

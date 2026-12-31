@@ -8,6 +8,7 @@
 
 namespace tona::gpu {
 
+void nemotron_h_draft_init_tables();
 KernelProbe nemotron_h_draft_probe(int width_class);
 void nemotron_h_draft_launch(int width_class, const KernelArgs& a);
 

@@ -3,7 +3,7 @@
 // The Coder's MTP entries of the prompt (QSA head over the four streams) and the input of the LM head for the check.
 #include <algorithm>
 
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/models/qwen4exp/prefill_step.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/omp_guard.h"

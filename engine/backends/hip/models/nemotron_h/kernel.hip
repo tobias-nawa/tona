@@ -31,6 +31,7 @@ MegaKernel kernel_ptr(int width_class) {
 void init_tables(const rope::YarnTable&) {
     upload_tables();
     nemotron_h_wide_init_tables();
+    nemotron_h_draft_init_tables();
 }
 
 KernelProbe probe(int width_class, KernelTraits traits) {

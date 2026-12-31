@@ -3,14 +3,15 @@
 #pragma once
 #include <hip/hip_runtime.h>
 
+#include "backends/hip/kernels/hip_arch.h"
+
 namespace tona::gpu {
 
 using wmma_half8 = _Float16 __attribute__((ext_vector_type(8)));
 using wmma_half16 = _Float16 __attribute__((ext_vector_type(16)));
 using wmma_float8 = float __attribute__((ext_vector_type(8)));
 
-#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
-#define TONA_HIP_RDNA3 1
+#ifdef TONA_HIP_RDNA3
 
 __device__ __forceinline__ int wmma_xor16_i32(int v) {
     return __builtin_amdgcn_permlanex16(0, v, 0x76543210u, 0xfedcba98u, false, false);

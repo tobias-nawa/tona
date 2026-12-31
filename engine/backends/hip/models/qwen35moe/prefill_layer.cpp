@@ -10,7 +10,7 @@
 #include <stdexcept>
 
 #include "backends/hip/kernels/gemm/gemm.h"
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/kernels/prefill_fattn.h"
 #include "backends/hip/kernels/prefill_kv_split.h"
 #include "backends/hip/kernels/prefill_res.h"

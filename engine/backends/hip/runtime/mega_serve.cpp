@@ -8,11 +8,11 @@
 
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/platform/mega_poll.h"
-#include "backends/hip/runtime/evict_counter.h"
 #include "backends/hip/runtime/lilicorr_gpu.h"
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/runtime/mega_tap.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "backends/hip/runtime/pin/evict_counter.h"
 #include "base/env.h"
 #include "base/nan_guard.h"
 #include "core/host_trace.h"

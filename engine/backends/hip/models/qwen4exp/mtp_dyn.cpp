@@ -9,7 +9,7 @@
 #include <cstring>
 #include <string>
 
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/models/qwen4exp/program.h"
 #include "backends/hip/runtime/mega_util.h"

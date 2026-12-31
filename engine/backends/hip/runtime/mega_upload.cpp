@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/runtime/mega_dump.h"

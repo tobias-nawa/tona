@@ -15,11 +15,11 @@
 #include <vector>
 
 #include "backends/hip/runtime/kernel_set.h"
-#include "backends/hip/runtime/mega_elastic.h"
 #include "backends/hip/runtime/mega_mtp_dyn.h"
-#include "backends/hip/runtime/mega_pinned.h"
-#include "backends/hip/runtime/mega_prefill_types.h"
 #include "backends/hip/runtime/mega_types.h"
+#include "backends/hip/runtime/pin/mega_elastic.h"
+#include "backends/hip/runtime/pin/mega_pinned.h"
+#include "backends/hip/runtime/prefill/mega_prefill_types.h"
 #include "core/backend_types.h"
 #include "core/experts/expert_layout.h"
 #include "core/scratch_loan.h"

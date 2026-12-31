@@ -9,6 +9,7 @@
 
 #include "backends/hip/kernels/gemm/gemm_deq_dev.h"
 #include "backends/hip/kernels/gemm/gemm_dev.h"
+#include "backends/hip/kernels/hip_arch.h"
 
 namespace tona::gpu {
 
@@ -217,7 +218,7 @@ __global__ void __launch_bounds__(256)
     if (threadIdx.x == 0) scale[r] = sc;
     uint32_t* dst = reinterpret_cast<uint32_t*>(out + r * in);
     for (int i = threadIdx.x; i < in / 4; i += 256) {
-#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+#ifdef TONA_HIP_RDNA3
         int p = 0;
         (void)inv;
 #else
@@ -256,7 +257,7 @@ __global__ void __launch_bounds__(256)
         deq_sub_in<T>(rptr, in, s, o);
 #pragma unroll
         for (int j = 0; j < 8; j++) {
-#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+#ifdef TONA_HIP_RDNA3
             int p = 0;
             (void)inv;
 #else

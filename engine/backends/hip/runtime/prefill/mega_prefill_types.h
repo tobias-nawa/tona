@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "backends/hip/runtime/mega_cache.h"
+#include "backends/hip/runtime/pin/mega_cache.h"
 
 namespace tona::gpu {
 

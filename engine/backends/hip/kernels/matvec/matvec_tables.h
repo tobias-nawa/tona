@@ -9,13 +9,11 @@
 #include <cstdint>
 #include <stdexcept>
 
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "gguf/quant_tables.h"
 
 namespace tona::gpu {
 namespace {
-
-constexpr int WAVE = 32;
-constexpr int ROWS_PER_BLOCK = 8;  // 8 waves = 256 threads
 
 // Small enough to stay in cache. Every translation unit has its own copies and uploads them itself.
 __device__ __attribute__((aligned(16))) uint64_t d_iq2s_grid[1024];
@@ -67,38 +65,6 @@ __device__ __forceinline__ void scale_min_k4(int j, const uint8_t* q, int& d, in
 __device__ __forceinline__ float wave_sum(float s) {
     for (int off = WAVE / 2; off > 0; off /= 2) s += __shfl_xor(s, off, WAVE);
     return s;
-}
-
-// Elements and bytes per block of a format; the sub-blocks of 32 values live inside (see dot_sub). F32, F16 and BF16
-// are listed with the block of 32 that dot_sub reads; their rows are sized by row_bytes_of directly.
-struct BlockFmt {
-    uint32_t type;
-    int elems, bytes;
-};
-constexpr BlockFmt kBlockFmts[] = {
-    {0, 32, 128},   {1, 32, 64},    {30, 32, 64},     {8, 32, 34},   {20, 32, 18},  {42, 64, 18},   {12, 256, 144},
-    {13, 256, 176}, {14, 256, 210}, {1019, 256, 210}, {22, 256, 82}, {18, 256, 98}, {21, 256, 110}, {23, 256, 136},
-    {16, 256, 66},  {40, 64, 36},   {17, 256, 74},    {19, 256, 50}, {29, 256, 56},
-};
-constexpr BlockFmt block_fmt(uint32_t type) {
-    for (const BlockFmt& f : kBlockFmts)
-        if (f.type == type) return f;
-    return {type, 0, 0};
-}
-template <uint32_t T>
-constexpr int blk_bytes() {
-    return block_fmt(T).bytes;
-}
-template <uint32_t T>
-constexpr int blk_elems() {
-    return block_fmt(T).elems ? block_fmt(T).elems : 256;
-}
-
-int64_t row_bytes_of(uint32_t type, int64_t in) {
-    if (type == 0) return in * 4;
-    if (type == 1 || type == 30) return in * 2;
-    const BlockFmt f = block_fmt(type);
-    return f.elems ? in / f.elems * f.bytes : -1;
 }
 
 // Byte masks (0xFF per set bit) of the IQ sign table, as the unpacking of the int8 path applies them.

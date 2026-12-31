@@ -13,8 +13,6 @@
 
 namespace tona::gpu::ministral3 {
 
-constexpr int kM3AttnSplits = 32;
-
 struct RopeKvArgs {
     float* q;                // [nt][nh][hd]
     float* k;                // [nt][nkv][hd]

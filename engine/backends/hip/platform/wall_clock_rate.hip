@@ -1,7 +1,5 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-#include "backends/hip/platform/wall_clock_rate.h"
-
 #include <hip/hip_runtime.h>
 
 #include <algorithm>
@@ -10,6 +8,7 @@
 #include <mutex>
 #include <thread>
 
+#include "backends/hip/platform/wall_clock_rate.h"
 #include "base/env.h"
 
 namespace tona::gpu {

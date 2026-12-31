@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <thread>
 
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/kernels/prefill_run.h"
 #include "backends/hip/runtime/mega_extra.h"
 #include "backends/hip/runtime/mega_tap.h"

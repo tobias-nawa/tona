@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/kernels/prefill_order.h"
 #include "backends/hip/runtime/alloc_trace.h"
 #include "backends/hip/runtime/arch_registry.h"

@@ -14,10 +14,10 @@
 #include "backends/hip/platform/clock_hold.h"
 #include "backends/hip/platform/kfd_smi.h"
 #include "backends/hip/platform/pcie_link.h"
-#include "backends/hip/runtime/evict_counter.h"
-#include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_build.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "backends/hip/runtime/pin/evict_counter.h"
+#include "backends/hip/runtime/pin/expert_parts.h"
 #include "base/env.h"
 #include "cpu/experts/experts.h"
 

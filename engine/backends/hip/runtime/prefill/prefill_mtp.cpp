@@ -6,7 +6,7 @@
 #include <chrono>
 #include <cmath>
 
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/kernels/prefill_check.h"
 #include "backends/hip/kernels/prefill_run.h"
 #include "backends/hip/runtime/mega_util.h"

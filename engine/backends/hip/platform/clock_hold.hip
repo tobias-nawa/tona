@@ -1,7 +1,5 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-#include "backends/hip/platform/clock_hold.h"
-
 #include <hip/hip_runtime.h>
 
 #include <chrono>
@@ -10,6 +8,7 @@
 #include <mutex>
 #include <thread>
 
+#include "backends/hip/platform/clock_hold.h"
 #include "backends/hip/platform/wall_clock_rate.h"
 #include "backends/hip/runtime/mega.h"
 

@@ -11,9 +11,9 @@
 
 #include "backends/hip/platform/gtt.h"
 #include "backends/hip/platform/gtt_budget.h"
-#include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "backends/hip/runtime/pin/expert_parts.h"
 #include "base/env.h"
 #include "base/omp_guard.h"
 #include "base/progress.h"
