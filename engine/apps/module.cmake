@@ -94,8 +94,9 @@ if(TARGET tona-check)
         --build $<TARGET_FILE_DIR:tona-check> --models ${CMAKE_BINARY_DIR}/mini-models --only coder,ornith --steps 2
         --prompt "f(x)")
     # it also writes the mini models that bench_mini reads. PROCESSORS: its team of 4 threads spins while it waits, which
-    # slows neighbors on the same cores. The prompt has four tokens: every token is computed several times, at -O0 too
-    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 1500 PROCESSORS 4 FIXTURES_SETUP mini_models)
+    # slows neighbors on the same cores. The prompt has four tokens: every token is computed several times; at -O0 with
+    # gcov (plus the MTP prompt-switch check) it exceeds 1500 s on CI runners.
+    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 3000 PROCESSORS 4 FIXTURES_SETUP mini_models)
 endif()
 
 # tona-bench's prompt and picks stay inside the tokenizer's tokens; then the bench itself on the mini Coder, on the cpu
