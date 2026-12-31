@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // How long may a command buffer wait on an MTLSharedEvent before macOS aborts it, and does the GPU accept work after
 // the abort? Waits rise step by step and the tool stops at the first abort (at most one provoked timeout per run).
 // Plan and evaluation: research/measurements/2026-11-11-mac-timeout.md

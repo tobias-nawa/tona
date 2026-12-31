@@ -146,7 +146,7 @@ OPTIONAL_BACKENDS = {
 # build, a model): a database configured without it does not list them, so they are linted where it does.
 OPTIONAL_TESTS = {
     "engine/gguf/tests/test_inkling_tokens.cpp": "the Inkling-2-Mini model file (TONA_INKLING_MODEL)",
-    "engine/backends/hip/tests/test_gpu_inkling_forward.cpp": "HIP and the Inkling model (TONA_INKLING_MODEL)",
+    "engine/backends/hip/tests/inkling/test_gpu_inkling_forward.cpp": "HIP and the Inkling model (TONA_INKLING_MODEL)",
 }
 
 

@@ -11,6 +11,7 @@
 
 #include "base/json_safe.h"
 #include "server/schema/json_schema.h"
+#include "server/schema/json_schema_compile.h"
 
 namespace {
 

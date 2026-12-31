@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU memory bandwidth while the SSD streams expert-sized blocks (O1), and GPU kernel time after idle gaps (O2).
 // Plan and evaluation: research/measurements/2026-11-11-mac-overlap.md
 // Build: swiftc -O bench/mac/overlap.swift -o work/build/mac/overlap
