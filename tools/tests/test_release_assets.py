@@ -52,9 +52,9 @@ def test_every_macos_macho_asset_is_signed_and_notarized() -> None:
     for forbidden in ("macos-arm64-libomp.dylib", "macos-arm64-libtranscribe.dylib", "macos-arm64-libggml.dylib"):
         assert forbidden not in built_macho
 
-    macos_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-macos")
+    macos_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-macos-metal")
     notary_match = re.search(r"^\s*for bin in ([^;]+);\s*do$", macos_job, re.MULTILINE)
-    assert notary_match, "notarization binary loop not found in build-macos"
+    assert notary_match, "notarization binary loop not found in build-macos-metal"
     notarized = set(notary_match.group(1).split())
     assert notarized == built_macho, (
         f"macOS notarization list drift: missing={sorted(built_macho - notarized)}, "
@@ -79,18 +79,24 @@ def test_windows_exe_count_and_dry_run_match_release_build_windows() -> None:
     assert "windows-x86_64-cuda-tona-parse.exe" in built_exes
     assert "windows-x86_64-hip-tona-parse.exe" in built_exes
 
-    cpu_cuda_exes = {exe for exe in built_exes if not exe.startswith("windows-x86_64-hip-")}
+    cpu_exes = {
+        exe
+        for exe in built_exes
+        if not exe.startswith("windows-x86_64-cuda-") and not exe.startswith("windows-x86_64-hip-")
+    }
+    cuda_exes = {exe for exe in built_exes if exe.startswith("windows-x86_64-cuda-")}
     hip_exes = {exe for exe in built_exes if exe.startswith("windows-x86_64-hip-")}
 
-    windows_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-windows")
-    count_match = re.search(r"\$bins\.Count\s+-ne\s+(\d+)", windows_job)
-    assert count_match, "Windows binary count assertion not found in build-windows"
-    # 10 .exe binaries + 2 pdfium.dll (CPU + CUDA)
-    assert int(count_match.group(1)) == len(cpu_cuda_exes) + 2, (
-        f"release.yml build-windows expects {count_match.group(1)} binaries, "
-        f"but release-build-windows.sh builds {len(cpu_cuda_exes)} .exe + 2 pdfium.dll"
-    )
-    assert "files-folder-filter: exe,dll" in windows_job
+    for job_name, exes in (("build-windows-cpu", cpu_exes), ("build-windows-cuda", cuda_exes)):
+        win_job = _extract_job_block(ROOT / ".github/workflows/release.yml", job_name)
+        count_match = re.search(r"\$bins\.Count\s+-ne\s+(\d+)", win_job)
+        assert count_match, f"Windows binary count assertion not found in {job_name}"
+        # 5 .exe binaries + 1 pdfium.dll
+        assert int(count_match.group(1)) == len(exes) + 1, (
+            f"release.yml {job_name} expects {count_match.group(1)} binaries, "
+            f"but release-build-windows.sh builds {len(exes)} .exe + 1 pdfium.dll"
+        )
+        assert "files-folder-filter: exe,dll" in win_job
 
     hip_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-windows-hip")
     hip_count = re.search(r"\$bins\.Count\s+-ne\s+(\d+)", hip_job)
@@ -100,14 +106,19 @@ def test_windows_exe_count_and_dry_run_match_release_build_windows() -> None:
     assert "files-folder-filter: exe,dll" in hip_job
 
     manifest_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "manifest")
-    assert "release-assets-windows-hip" in manifest_job
-    assert "parts/windows-hip" in manifest_job
+    for art, part in (
+        ("release-assets-windows-cpu", "parts/windows-cpu"),
+        ("release-assets-windows-cuda", "parts/windows-cuda"),
+        ("release-assets-windows-hip", "parts/windows-hip"),
+    ):
+        assert art in manifest_job
+        assert part in manifest_job
 
     dry_run_job = _extract_job_block(ROOT / ".github/workflows/tests.yml", "release-build-windows")
     for_match = re.search(r"^\s*for f in ([^;]+);\s*do$", dry_run_job, re.MULTILINE)
     assert for_match, "asset loop not found in tests.yml release-build-windows"
     checked_assets = set(for_match.group(1).split())
-    missing = cpu_cuda_exes - checked_assets
+    missing = (cpu_exes | cuda_exes) - checked_assets
     assert not missing, f"tests.yml release-build-windows dry run is missing Windows .exe assets: {sorted(missing)}"
 
 
@@ -168,7 +179,7 @@ def test_linux_release_builds_link_static_openssl_and_check_needed_libs() -> Non
         assert 'release_needed.py" --runpath-only "$out/$p-tona"' not in script
     cuda_script = (ROOT / "scripts/release-build-linux-cuda.sh").read_text(encoding="utf-8")
     assert "libgomp.so.1" not in cuda_script
-    for job_name in ("build", "build-linux-cuda"):
+    for job_name in ("build-linux-hip", "build-linux-cuda"):
         job = _extract_job_block(ROOT / ".github/workflows/release.yml", job_name)
         assert "scripts/ci-openssl-linux.sh" in job
         assert "libssl-dev" not in job
@@ -191,9 +202,9 @@ def test_linux_bootstrap_tona_emitted_only_by_reproducible_release_build() -> No
     assert f'add_program "$engine_build/tona" {bootstrap_asset}' not in cuda_script
     assert f'"$out/{bootstrap_asset}"' not in cuda_script
 
-    build_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build")
+    build_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-linux-hip")
     container_match = re.search(r"^\s*container:\s*(\S+)$", build_job, re.MULTILINE)
-    assert container_match, "pinned container not found in release.yml build job"
+    assert container_match, "pinned container not found in release.yml build-linux-hip job"
     verify_script = (ROOT / "scripts/release-verify-build.sh").read_text(encoding="utf-8")
     assert f'RELEASE_CONTAINER="{container_match.group(1)}"' in verify_script
     assert "release-build.sh" in verify_script
@@ -286,7 +297,7 @@ def test_linux_openssl_is_reproducible_across_ci_and_verify_build() -> None:
     assert "export ZERO_AR_DATE=1" in openssl_script
 
     expected_args = "ci-openssl-linux.sh /var/tmp/tona-openssl /var/tmp/tona-openssl-build"
-    for job_name in ("build", "build-linux-cuda"):
+    for job_name in ("build-linux-hip", "build-linux-cuda"):
         job = _extract_job_block(ROOT / ".github/workflows/release.yml", job_name)
         assert "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" in job
         assert "export SOURCE_DATE_EPOCH" in job
@@ -306,9 +317,19 @@ def test_linux_openssl_is_reproducible_across_ci_and_verify_build() -> None:
 
 def test_all_release_build_jobs_need_hw_preflight() -> None:
     workflow = ROOT / ".github/workflows/release.yml"
-    for job_name in ("build", "build-linux-cuda", "build-macos", "build-windows", "build-windows-hip"):
+    for job_name in (
+        "build-linux-hip",
+        "build-linux-cuda",
+        "build-macos-metal",
+        "build-windows-cpu",
+        "build-windows-cuda",
+        "build-windows-hip",
+    ):
         job = _extract_job_block(workflow, job_name)
         assert "    needs: hw-preflight\n" in job, f"release.yml job {job_name!r} is missing needs: hw-preflight"
+        assert "    environment: release\n" in job, f"release.yml job {job_name!r} is missing environment: release"
+        if job_name.startswith("build-linux-"):
+            assert "secrets." not in job, f"release.yml Linux job {job_name!r} must not reference secrets"
 
 
 def test_desktop_release_workflow_is_decoupled_from_mobile() -> None:

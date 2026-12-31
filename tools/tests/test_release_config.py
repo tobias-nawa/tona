@@ -31,8 +31,8 @@ MACOS_RELEASE_BINARIES = (
 
 def _build_macos_block() -> str:
     text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    m = re.search(r"^  build-macos:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text, re.MULTILINE | re.DOTALL)
-    assert m, "build-macos job not found in .github/workflows/release.yml"
+    m = re.search(r"^  build-macos-metal:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text, re.MULTILINE | re.DOTALL)
+    assert m, "build-macos-metal job not found in .github/workflows/release.yml"
     return m.group(1)
 
 
@@ -67,8 +67,8 @@ def test_release_workflow_requires_macos_signing_and_notarization() -> None:
     assert "skipping notarization" not in block
     assert 'TONA_REQUIRE_SIGNING: "1"' in block
     for secret in MACOS_SIGNING_SECRETS:
-        assert f"secrets.{secret}" in block, f"missing secret reference {secret} in build-macos"
-        assert f'"${secret}"' in block, f"missing non-empty check for {secret} in build-macos"
+        assert f"secrets.{secret}" in block, f"missing secret reference {secret} in build-macos-metal"
+        assert f'"${secret}"' in block, f"missing non-empty check for {secret} in build-macos-metal"
     for binary in MACOS_RELEASE_BINARIES:
         assert binary in block, f"missing expected binary {binary} in notarization step"
     assert "--output-format json" in block

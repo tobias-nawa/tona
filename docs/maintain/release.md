@@ -3,7 +3,7 @@
 How a release is built, checked, signed and published, and how the signing keys are kept.
 
 A tag `vX.Y.Z` starts `.github/workflows/release.yml`: it builds Linux ROCm assets in the pinned Ubuntu 24.04 container (`glibc 2.39`, `g++-14`), Linux CUDA assets on Ubuntu 24.04 (`glibc 2.39`), macOS
-assets on a macOS runner, and Windows assets on Windows runners (`build`, `build-linux-cuda`, `build-macos`, `build-windows`, `build-windows-hip`), joins the manifests (`manifest`, `scripts/release-merge.sh`), generates the SPDX 2.3 SBOM, attests
+assets on a macOS runner, and Windows assets on Windows runners (`build-linux-hip`, `build-linux-cuda`, `build-macos-metal`, `build-windows-cpu`, `build-windows-cuda`, `build-windows-hip`), joins the manifests (`manifest`, `scripts/release-merge.sh`), generates the SPDX 2.3 SBOM, attests
 every asset and creates a **draft** release. Mobile companion releases (iOS TestFlight, Google Play `.aab`, and Android sideload `.apk`) run separately on `mobile-vX.Y.Z` tags via `.github/workflows/release-mobile.yml` ([mobile-stores.md](mobile-stores.md)). The desktop workflow requires the six `APPLE_*` secrets for macOS Developer ID signing and notarization (failing closed if any is missing) and holds no minisign or publish secrets; it cannot sign the manifest or publish. The maintainer
 checks the draft locally, signs `manifest.json` with minisign and publishes (`scripts/release-sign.sh`); `tona` trusts
 that signature, the attestation is the second proof.
@@ -90,7 +90,7 @@ there; `TONA_RELEASE` still makes the PE files deterministic (`/Brepro`, `/pathm
 
 ### macOS Developer ID signing and notarization (required)
 
-The `build-macos` job in `.github/workflows/release.yml` runs in the protected `release` environment, signs
+The `build-macos-metal` job in `.github/workflows/release.yml` runs in the protected `release` environment, signs
 (`TONA_REQUIRE_SIGNING=1`) and notarizes all six macOS release binaries (`macos-arm64-tona`,
 `macos-arm64-tona-server`, `macos-arm64-tona-app`, `macos-arm64-tona-agent`,
 `macos-arm64-tona-parse`, `macos-arm64-libpdfium.dylib`), and fails closed
@@ -108,7 +108,7 @@ if any of the six environment secrets below is missing. Local dry-runs of `scrip
 
 ### Protecting release signing secrets
 
-`build-macos`, `build-windows`, and `build-windows-hip` are bound to the protected GitHub Actions `release` environment (`environment: release`), restricted to `v*` tags. All six `APPLE_*` secrets and the three Azure OIDC identifiers (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`) live in that environment rather than as global repository secrets, so no non-tag workflow or pull request can use them. Mobile signing and store upload secrets (`APPLE_DEVELOPMENT_TEAM`, `ASC_*`, `ANDROID_KEYSTORE_*`, `GCP_*`) live in the separate protected `mobile-release` environment used by `.github/workflows/release-mobile.yml` ([mobile-stores.md](mobile-stores.md)). Minisign keys never enter GitHub Actions and stay offline on the maintainer's machine. See [CODE_SIGNING_POLICY.md](../../CODE_SIGNING_POLICY.md).
+All six desktop build jobs (`build-linux-hip`, `build-linux-cuda`, `build-macos-metal`, `build-windows-cpu`, `build-windows-cuda`, and `build-windows-hip`) are bound to the protected GitHub Actions `release` environment (`environment: release`), restricted to `v*` tags. All six `APPLE_*` secrets and the three Azure OIDC identifiers (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`) live in that environment rather than as global repository secrets, so no non-tag workflow or pull request can use them; the Linux jobs reference none of those secrets. Mobile signing and store upload secrets (`APPLE_DEVELOPMENT_TEAM`, `ASC_*`, `ANDROID_KEYSTORE_*`, `GCP_*`) live in the separate protected `mobile-release` environment used by `.github/workflows/release-mobile.yml` ([mobile-stores.md](mobile-stores.md)). Minisign keys never enter GitHub Actions and stay offline on the maintainer's machine. See [CODE_SIGNING_POLICY.md](../../CODE_SIGNING_POLICY.md).
 
 ### Mobile releases (`mobile-vX.Y.Z`)
 
@@ -116,7 +116,7 @@ iOS/iPadOS and Android companion releases use a separate tag namespace (`mobile-
 
 ### Windows Authenticode signing (Azure Artifact Signing)
 
-`build-windows` and `build-windows-hip` authenticate via GitHub Actions OIDC (`azure/login`, no static Azure secret) to the Azure Artifact Signing account `tobiasnawa-signing` (`https://neu.codesigning.azure.net`, certificate profile `tobiasnawa-public`, `Public Trust`), sign every Windows `.exe` and `.dll` release binary (`windows-x86_64-*`, `windows-x86_64-cuda-*`, `windows-x86_64-hip-*`) with SHA-256 and an RFC 3161 timestamp (`http://timestamp.acs.microsoft.com`), verify every signature with `Get-AuthenticodeSignature` (fail closed), and refresh `manifest.json` and `SHA256SUMS` after signing.
+`build-windows-cpu`, `build-windows-cuda`, and `build-windows-hip` authenticate via GitHub Actions OIDC (`azure/login`, no static Azure secret) to the Azure Artifact Signing account `tobiasnawa-signing` (`https://neu.codesigning.azure.net`, certificate profile `tobiasnawa-public`, `Public Trust`), sign every Windows `.exe` and `.dll` release binary (`windows-x86_64-*`, `windows-x86_64-cuda-*`, `windows-x86_64-hip-*`) with SHA-256 and an RFC 3161 timestamp (`http://timestamp.acs.microsoft.com`), verify every signature with `Get-AuthenticodeSignature` (fail closed), and refresh `manifest.json` and `SHA256SUMS` after signing.
 
 ### Windows runtime files
 
@@ -392,7 +392,7 @@ since the theft as suspect (`research/27-updates-signing.md`, "Decision").
 
 ## When something goes wrong
 
-- **`build-windows` fails on `release_imports`:** a program imports a DLL that does not ship; link it statically or clear its license and use the hook above.
+- **`build-windows-cuda` fails on `release_imports`:** a program imports a DLL that does not ship; link it statically or clear its license and use the hook above.
 - **Workflow fails on disk space:** the runner needs about 20 GB ("Free disk space" prints `df`).
 - **`release-verify-build.sh` differs:** do not sign; build twice locally with two `--work` directories; if those differ,
   a path or time slipped into `engine/CMakeLists.txt`.
