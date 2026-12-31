@@ -17,9 +17,9 @@
 #include "core/catalog.h"
 #include "core/config.h"
 #include "core/context_plan.h"
-#include "core/pkgs.h"
-#include "core/port.h"
 #include "core/preflight.h"
+#include "core/release/pkgs.h"
+#include "core/service/port.h"
 #include "ftxui/screen/terminal.hpp"
 #include "tui_widgets.h"
 

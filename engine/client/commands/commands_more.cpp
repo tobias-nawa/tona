@@ -18,7 +18,7 @@
 #include "client/views/ui.h"
 #include "core/catalog.h"
 #include "core/flow.h"
-#include "core/port.h"
+#include "core/service/port.h"
 
 namespace tona::client {
 

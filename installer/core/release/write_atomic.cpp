@@ -8,7 +8,7 @@
 #include <string>
 
 #include "core/config.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "core/win/owner_only.h"
 
 #ifndef _WIN32

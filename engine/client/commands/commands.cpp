@@ -17,14 +17,14 @@
 #include "client/commands/licence_app.h"
 #include "client/commands/update_notice.h"
 #include "client/detect_cmd.h"
-#include "client/reach.h"
+#include "client/reach_http.h"
 #include "client/server_log.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
 #include "core/flow.h"
-#include "core/licence.h"
 #include "core/policy/use_policy.h"
+#include "core/release/licence.h"
 
 namespace tona::client {
 
@@ -83,6 +83,10 @@ ServerView fetch_server_view_waiting(const std::string& url, const std::string& 
                 "the server accepts connections but does not answer yet (busy or loading); waiting up to {} s", max_s));
         said = true;
     }
+}
+
+int exit_for_no_answer(const httplib::Result& res, int port) {
+    return reach_of(res, port) == Reach::Silent ? kExitFailed : kExitServerDown;
 }
 
 std::span<const char* const> command_words() {

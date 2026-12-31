@@ -267,7 +267,7 @@ bool has_embed(std::string_view name) {
     return std::any_of(vec.begin(), vec.end(), [&](const EmbedEntry& e) { return e.matches_name(name); });
 }
 
-const EmbedEntry& pick_embed(std::string_view name) {
+EmbedEntry pick_embed(std::string_view name) {
     std::lock_guard lk(modality_mu());
     return pick_modality(embed_list(), "embedding", name, /*cpu_fallback=*/true);
 }
@@ -367,7 +367,7 @@ bool has_audio(std::string_view name) {
     return std::any_of(vec.begin(), vec.end(), [&](const AudioEntry& e) { return e.matches_name(name); });
 }
 
-const AudioEntry& pick_audio(std::string_view name) {
+AudioEntry pick_audio(std::string_view name) {
     std::lock_guard lk(modality_mu());
     return pick_modality(audio_list(), "audio", name, /*cpu_fallback=*/true);
 }

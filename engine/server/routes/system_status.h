@@ -1,0 +1,30 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// GPU and RAM numbers for /status and scheduler co-residency planning.
+#pragma once
+
+#include <cstdint>
+
+#include "models/chat/chat.h"
+
+namespace tona::server {
+
+struct GpuStatus {
+    double vram_used = -1.0;
+    double vram_total = -1.0;
+    double busy = -1.0;
+    double power_w = -1e-6;
+    double power_cap_w = -1e-6;
+    double sclk_mhz = -1e-6;
+    double temp_c = -1e-3;
+    double temp_junction_c = -1e-3;
+    bool unified = false;
+};
+
+// Formats GPU and RAM telemetry into the /status and /tona/v1/capabilities JSON payload.
+json format_system_status(const GpuStatus& gpu, uint64_t ram_total, uint64_t ram_avail);
+
+// Queries the primary GPU (AMD sysfs or NVIDIA NVML on Linux, DXGI + PDH on Windows, unified on macOS) and host RAM.
+json system_status();
+
+}  // namespace tona::server

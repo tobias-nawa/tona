@@ -14,7 +14,7 @@
 #include "core/catalog.h"
 #include "core/context_plan.h"
 #include "core/describe.h"
-#include "core/port.h"
+#include "core/service/port.h"
 #include "tui.h"
 #include "tui_widgets.h"
 
@@ -328,8 +328,6 @@ std::string ram_help(bool custom, double planned_gb, const Settings& s) {
         "room choice on the options page resets it.",
         base, s.priority, planned_gb);
 }
-
-bool is_hip_backend(const std::string& backend) { return backend == "hip" || backend == "hip-gfx1200"; }
 
 std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom, bool& drafter_custom,
                                 double planned_ram_gb, int recommended_agents) {

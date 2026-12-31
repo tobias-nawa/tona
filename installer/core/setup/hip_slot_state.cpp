@@ -4,6 +4,7 @@
 
 #include "backends/hip/kernels/mega_invariants.h"
 #include "core/backend_types.h"
+#include "core/module.h"
 #include "core/setup/kolibri_files.h"
 #include "core/setup/ornith_geometry.h"
 #include "core/setup/q4_rule.h"
@@ -41,7 +42,7 @@ tona::Kolibri1Hparams kolibri_hparams(const KolibriFile& f) {
 }  // namespace
 
 double hip_slot_vram_gb(const Settings& s, double fallback) {
-    if (s.backend != "hip") return fallback;
+    if (!is_hip_backend(s.backend)) return fallback;
     const bool mtp = s.drafter == "mtp";
     if (s.model == "ornith-1.5-35b-a3b")
         return static_cast<double>(tona::qwen35moe::hip_slot_state_bytes(ornith_hparams(), tona::backend::BMAX, mtp)) /

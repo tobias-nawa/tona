@@ -16,9 +16,9 @@
 #include "client/commands/help.h"
 #include "client/server_log.h"
 #include "client/views/term.h"
-#include "core/autostart.h"
 #include "core/catalog.h"
 #include "core/policy/use_policy.h"
+#include "core/service/autostart.h"
 #include "core/sys.h"
 
 namespace fs = std::filesystem;

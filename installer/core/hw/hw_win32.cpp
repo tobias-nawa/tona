@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "base/host_mem.h"
 #include "base/vram_win32.h"
 #include "core/hw.h"
 #include "core/hw/hw_amd.h"
@@ -87,11 +88,8 @@ void detect_cpu_win32(Hardware& h) {
 }
 
 void detect_memory_win32(Hardware& h) {
-    MEMORYSTATUSEX ms{};
-    ms.dwLength = sizeof ms;
-    if (!GlobalMemoryStatusEx(&ms)) return;
-    h.ram_total = static_cast<int64_t>(ms.ullTotalPhys);
-    h.ram_avail = static_cast<int64_t>(ms.ullAvailPhys);
+    h.ram_total = static_cast<int64_t>(tona::base::total_ram_bytes());
+    h.ram_avail = static_cast<int64_t>(tona::base::available_ram_bytes());
 }
 
 // Detect discrete AMD GPUs via DXGI (dynamically loaded from System32 so no extra import lib or DLL hijack risk).

@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-#include "core/shell_path.h"
+#include "core/service/shell_path.h"
 #include "core/sys.h"
 
 namespace tona::install {

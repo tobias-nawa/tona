@@ -10,7 +10,7 @@
 #include <stdexcept>
 
 #include "server/api_internal.h"
-#include "server/schema/json_schema.h"
+#include "server/schema/json_schema_compile.h"
 
 namespace tona::server {
 

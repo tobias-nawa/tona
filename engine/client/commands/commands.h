@@ -19,6 +19,10 @@
 #include "client/views/server_view.h"
 #include "core/flow.h"
 
+namespace httplib {
+class Result;
+}  // namespace httplib
+
 namespace tona::client {
 
 // Exit codes, documented in docs/use/client.md
@@ -92,9 +96,7 @@ ServerView fetch_server_view_waiting(const std::string& url, const std::string& 
 
 // Exit code of a request without an answer: a server that accepts and stays silent is busy (failed), nothing listening
 // is down (kExitServerDown)
-inline int exit_for_no_answer(const httplib::Result& res, int port = 0) {
-    return reach_of(res, port) == Reach::Silent ? kExitFailed : kExitServerDown;
-}
+int exit_for_no_answer(const httplib::Result& res, int port = 0);
 
 // The usage text
 std::string usage_text();

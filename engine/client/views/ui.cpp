@@ -9,6 +9,7 @@
 #include "client/views/text.h"
 #include "core/catalog.h"
 #include "core/flow.h"
+#include "core/module.h"
 #include "core/sys.h"
 #include "offer/offer.h"
 
@@ -163,7 +164,7 @@ bool nothing_installed(const UiState& s) {
                         [](const install::ModelInfo& m) { return m.kind == "model" && m.present; });
 }
 
-bool is_hip_backend(const std::string& backend) { return backend == "hip" || backend == "hip-gfx1200"; }
+bool is_hip_backend(const std::string& backend) { return install::is_hip_backend(backend); }
 
 std::vector<SettingsRow> settings_rows(const SettingsForm& f, bool show_clock_hold) {
     std::vector<SettingsRow> rows = {SettingsRow::RoomWork, SettingsRow::RoomBalanced, SettingsRow::RoomTona,

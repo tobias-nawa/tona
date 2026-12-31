@@ -3,13 +3,19 @@
 # Backend-neutral runtime (core/): the registry (tona_backend), suffix speculation (tona_spec) and the tests of the
 # memory, expert and speculation logic
 # Backend selection (core/registry.h): every program that creates a backend links this and registers its backends
-add_library(tona_backend ${CMAKE_CURRENT_LIST_DIR}/registry.cpp ${CMAKE_CURRENT_LIST_DIR}/option_probs.cpp ${CMAKE_CURRENT_LIST_DIR}/memory/vram_reserve.cpp)
+add_library(tona_core_mem STATIC ${CMAKE_CURRENT_LIST_DIR}/fresh_pages.cpp ${CMAKE_CURRENT_LIST_DIR}/memory/budget.cpp)
+target_include_directories(tona_core_mem PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona_core_mem PUBLIC tona_base_host_mem ${TONA_THREAD_LIB})
+target_link_libraries(tona_model PUBLIC tona_core_mem)
+
+add_library(tona_backend ${CMAKE_CURRENT_LIST_DIR}/registry.cpp ${CMAKE_CURRENT_LIST_DIR}/option_probs.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/vram_reserve.cpp)
 target_include_directories(tona_backend PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_backend PUBLIC tona_model)
+target_link_libraries(tona_backend PUBLIC tona_model tona_core_mem tona_base_host_mem)
 tona_unit_test(backend_registry SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_backend_registry.cpp
     LIBS tona_backend tona_audio_models)
 tona_unit_test(backend_facets SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_backend_facets.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/tests/test_backend_types_standalone.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/tests/test_backend_types_standalone.cpp LIBS tona_backend)
 
 add_library(tona_spec ${CMAKE_CURRENT_LIST_DIR}/spec/suffix.cpp)
 target_include_directories(tona_spec PUBLIC ${PROJECT_SOURCE_DIR})
@@ -60,7 +66,7 @@ tona_unit_test(vram_reserve SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_vram_re
 tona_unit_test(kv_fit SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_fit.cpp LIBS tona_backend)
 tona_unit_test(memory_refusal SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_refusal.cpp LIBS tona_backend)
 tona_unit_test(vram_monitor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_vram_monitor.cpp LIBS tona_backend)
-tona_unit_test(env_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_env_budget.cpp ARGS limited)
+tona_unit_test(env_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_env_budget.cpp LIBS tona_backend ARGS limited)
 add_test(NAME env_budget_unlimited COMMAND test_env_budget unlimited)
 tona_unit_test(ram_governor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_ram_governor.cpp)
 tona_unit_test(pin_pieces SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_pin_pieces.cpp)

@@ -25,15 +25,15 @@
 #include "core/module.h"
 #include "core/parse.h"
 #include "core/pcie_rate.h"
-#include "core/pkgs.h"
-#include "core/release_steps.h"
+#include "core/release/pkgs.h"
+#include "core/release/release_steps.h"
 #include "core/report.h"
-#include "core/shell_path.h"
+#include "core/service/shell_path.h"
 #include "core/sys.h"
 #include "core/win/user_path.h"
-#include "nlohmann/json.hpp"
 #include "offer/offer.h"
 #include "testing/test_support.h"
+#include "third_party/nlohmann/json.hpp"
 
 namespace fs = std::filesystem;
 namespace in = tona::install;

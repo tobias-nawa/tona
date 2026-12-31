@@ -13,7 +13,7 @@
 #include <map>
 
 #include "context/compactor.h"
-#include "context/session.h"
+#include "context/session/session.h"
 #include "context/tools/compact_replay/replay_io.h"
 #if __has_include("context/compact_notes.h")
 #include "context/compact_notes.h"

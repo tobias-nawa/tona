@@ -11,7 +11,7 @@
 #include "context/chat_tag.h"
 #include "context/memory/memory_filters.h"
 #include "server/context/context_hook.h"
-#include "server/http_util.h"
+#include "server/routes/http_util.h"
 
 namespace tona::server {
 

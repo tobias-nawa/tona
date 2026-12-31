@@ -139,6 +139,7 @@ public:
     uint32_t drafter_taps() const override { return hp_.n_visits() + 1; }
     void fingerprint(Hasher& h) const override;
     std::string describe() const override;
+    std::string_view default_task() const override { return "coding"; }
 
 private:
     Inkling2Hparams hp_;

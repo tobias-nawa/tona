@@ -4,7 +4,8 @@
 #include <cstring>
 #include <format>
 
-#include "server/http_util.h"
+#include "models/qwen3_embed/service.h"
+#include "server/routes/http_util.h"
 #include "server/server_context.h"
 
 namespace tona::server {

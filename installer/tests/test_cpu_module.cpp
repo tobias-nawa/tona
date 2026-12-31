@@ -6,7 +6,7 @@
 #include <string>
 
 #include "core/module.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "testing/test_support.h"
 
 namespace fs = std::filesystem;

@@ -21,7 +21,7 @@
 #include <string_view>
 
 #include "core/desktop/icons.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "core/sys.h"
 
 namespace fs = std::filesystem;

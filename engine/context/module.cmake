@@ -5,25 +5,25 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/text.cpp
     ${CMAKE_CURRENT_LIST_DIR}/words.cpp
     ${CMAKE_CURRENT_LIST_DIR}/section.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/ledger.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/ledger_diff.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/ledger_privacy.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/secrets.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger/ledger.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger/ledger_diff.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger/ledger_privacy.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger/secrets.cpp
     ${CMAKE_CURRENT_LIST_DIR}/extractor.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agent_text.cpp
     ${CMAKE_CURRENT_LIST_DIR}/summary.cpp
     ${CMAKE_CURRENT_LIST_DIR}/features.cpp
     ${CMAKE_CURRENT_LIST_DIR}/rank.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/persist.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/session_budget.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/session.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/session_locate.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/session_archive.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/session_partial.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session/persist.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session/session_budget.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session/session.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session/session_locate.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session/session_archive.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session/session_partial.cpp
     ${CMAKE_CURRENT_LIST_DIR}/client_compact.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/ledger_guard.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/ledger_budget.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/ledger_dup.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger/ledger_guard.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger/ledger_budget.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger/ledger_dup.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compact_notes.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compact_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tool_digest.cpp
@@ -33,7 +33,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/compact_head.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compact_passage.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compactor.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/private_file.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session/private_file.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_types.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_filters.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_words.cpp
@@ -50,7 +50,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_nomem.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/project_memory.cpp)
 target_include_directories(tona_context PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_context PUBLIC tona_base_project_key)
+target_link_libraries(tona_context PUBLIC tona_base_project_key tona_base_host_mem)
 
 tona_unit_test(context_v2
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_v2.cpp

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/context_plan.h"
@@ -60,6 +61,9 @@ public:
     // steps before the build (fetch and verify the toolchain)
     virtual std::vector<Step> toolchain(const std::string& repo) const = 0;
 };
+
+// Matches canonical "hip" and legacy/qualified HIP backend names (e.g. "hip-gfx1200").
+inline bool is_hip_backend(std::string_view backend) { return backend == "hip" || backend.starts_with("hip-"); }
 
 const Module& hip_gfx1200_module();  // modules/hip_gfx1200.cpp
 const Module& metal_apple_module();  // modules/metal_apple.cpp

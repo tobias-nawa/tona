@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "gguf/gguf.h"
@@ -126,6 +127,8 @@ public:
     virtual void fingerprint(Hasher& h) const = 0;
     // One line for /status
     virtual std::string describe() const = 0;
+    // Default task label when neither catalog metadata nor GGUF tona.task overrides it
+    virtual std::string_view default_task() const { return "chat"; }
 
 protected:
     ModelBase(ArchId arch, const std::string& path) : arch_(arch), gguf_(path) {}

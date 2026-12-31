@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// JSON Schema compilation and incremental byte-level token masking for OpenAI response_format.
+// JSON Schema IR and incremental byte-level token masking for OpenAI response_format.
+// For compile_json_schema(const json&), include server/schema/json_schema_compile.h.
 #pragma once
 
 #include <array>
@@ -10,18 +11,13 @@
 #include <string_view>
 #include <vector>
 
-#include "base/json_safe.h"
 #include "gguf/tokenizer.h"
-#include "third_party/nlohmann/json.hpp"
 
 namespace tona::server::schema {
 
-// Ordered: the keys of a schema stay in the order the request declares them, and so do the keys of the answer
-using json = nlohmann::ordered_json;
-
 inline constexpr int kMaxDepth = 16;
 inline constexpr int kMaxCompileDepth = 32;
-inline constexpr int kMaxJsonNestingDepth = tona::kMaxJsonNestingDepth;
+inline constexpr int kMaxJsonNestingDepth = 64;  // matches tona::kMaxJsonNestingDepth in base/json_safe.h
 inline constexpr int kMaxStack = 24;
 inline constexpr uint8_t kMaxWs = 16;
 inline constexpr uint16_t kNoNode = 0xFFFF;
@@ -65,9 +61,6 @@ struct CompiledSchema {
 // Iterative O(N) check that raw JSON text does not nest objects/arrays deeper than max_depth (ignores braces inside
 // string literals). Run before nlohmann::json::parse to prevent stack overflow on small thread stacks (e.g. Windows).
 bool check_json_depth(std::string_view text, int max_depth = kMaxJsonNestingDepth);
-
-// Compiles and validates a JSON Schema object. Throws std::invalid_argument on malformed or unsupported schemas.
-std::shared_ptr<const CompiledSchema> compile_json_schema(const json& schema);
 
 // Compiles a permissive RFC 8259 JSON object schema (response_format: {type: "json_object"}).
 std::shared_ptr<const CompiledSchema> compile_json_object();

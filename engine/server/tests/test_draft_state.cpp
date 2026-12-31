@@ -11,10 +11,10 @@
 #include "models/chat/chat_format.h"
 #include "models/model_registry.h"
 #include "models/nemotron_h/dflash.h"
+#include "server/cache/warm_up.h"
 #include "server/generator.h"
 #include "server/scheduler/prefill_interleave.h"
-#include "server/tests/preempt_fixture.h"
-#include "server/warm_up.h"
+#include "server/tests/scheduler/preempt_fixture.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 

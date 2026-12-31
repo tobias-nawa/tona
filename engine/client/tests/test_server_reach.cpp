@@ -16,6 +16,7 @@
 #include "base/io/httplib_include.h"
 #include "client/agents/agent_server.h"
 #include "client/commands/commands.h"
+#include "client/reach_http.h"
 #include "client/tests/client_testkit.h"
 #include "testing/free_port.h"
 #include "update/switch.h"

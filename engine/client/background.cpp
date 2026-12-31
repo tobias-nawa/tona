@@ -10,8 +10,8 @@
 
 #include "client/commands/service_cmd.h"
 #include "client/server_log.h"
-#include "core/port.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
+#include "core/service/port.h"
 #include "core/sys.h"
 
 namespace fs = std::filesystem;

@@ -20,7 +20,7 @@
 #include <sstream>
 
 #include "core/catalog.h"
-#include "core/model_fetch.h"
+#include "core/release/model_fetch.h"
 
 namespace fs = std::filesystem;
 

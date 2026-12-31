@@ -6,7 +6,7 @@
 #include <string>
 
 #include "server/drafter_options.h"
-#include "server/tests/preempt_fixture.h"
+#include "server/tests/scheduler/preempt_fixture.h"
 
 namespace {
 

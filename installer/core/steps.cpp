@@ -11,7 +11,7 @@
 #include "core/config.h"
 #include "core/flow.h"
 #include "core/module.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "core/sys.h"
 
 namespace fs = std::filesystem;

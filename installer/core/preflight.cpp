@@ -89,7 +89,7 @@ SupportNotice hardware_support(const Hardware& h, const Module* module, const Hw
     const std::string& name = module->name();
     const bool pc_mem_ok = match.budget.vram_gb >= 7.5 && match.budget.ram_gb >= 15.0;
     const bool mac_mem_ok = match.budget.ram_gb >= 15.0;
-    if (name == "hip-gfx1200") return hip_support(h, pc_mem_ok);
+    if (is_hip_backend(name)) return hip_support(h, pc_mem_ok);
     if (name == "metal") {
         if (mac_mem_ok) return {SupportLevel::Supported, "supported", "Apple silicon."};
         return {SupportLevel::Untested, "untested", "Apple silicon with less than 16 GB memory."};

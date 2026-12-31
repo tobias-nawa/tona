@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "base/stop_event.h"
-#include "core/autostart.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
+#include "core/service/autostart.h"
 #include "core/sys.h"
 #include "testing/test_support.h"
 

@@ -14,7 +14,7 @@
 #include "base/stop_event.h"
 #include "core/catalog.h"
 #include "core/config.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "core/sys.h"
 #include "testing/test_support.h"
 #include "update/activate.h"

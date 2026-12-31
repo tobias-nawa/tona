@@ -11,11 +11,11 @@
 #include "core/exit_codes.h"
 #include "core/flow.h"
 #include "core/module.h"
-#include "core/release_steps.h"
-#include "core/start.h"
+#include "core/release/release_steps.h"
+#include "core/service/start.h"
 #include "core/steps.h"
 #include "offer/offer.h"
-#include "tests/tui_driver.h"
+#include "tests/tui/tui_driver.h"
 
 using namespace tona::test;
 using namespace tona::test::tui;

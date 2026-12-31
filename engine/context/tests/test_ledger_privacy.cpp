@@ -13,9 +13,9 @@
 #include <vector>
 
 #include "context/extractor.h"
-#include "context/ledger.h"
-#include "context/persist.h"
-#include "context/session.h"
+#include "context/ledger/ledger.h"
+#include "context/session/persist.h"
+#include "context/session/session.h"
 #include "context/summary.h"
 
 namespace {

@@ -6,7 +6,7 @@
 #include <cmath>
 #include <format>
 
-#include "core/licence.h"
+#include "core/release/licence.h"
 #include "core/speed.h"
 
 namespace tona::install {

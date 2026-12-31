@@ -19,7 +19,7 @@
 #include "context/memory/memory_overlap.h"
 #include "context/memory/memory_store_io.h"
 #include "context/memory/memory_thresholds.h"
-#include "context/private_file.h"
+#include "context/session/private_file.h"
 #include "context/text.h"
 
 namespace tona::context {

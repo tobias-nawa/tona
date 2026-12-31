@@ -14,11 +14,11 @@
 
 #include "core/config.h"
 #include "core/preflight.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/recommend.h"
 #include "ftxui/screen/string.hpp"
-#include "tests/tui_driver.h"
+#include "tests/tui/tui_driver.h"
 
 using namespace tona::test;
 using namespace tona::test::tui;

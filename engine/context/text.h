@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-#include "models/chat/chat_format.h"
+#include "models/chat/chat.h"
 
 namespace tona::context {
 

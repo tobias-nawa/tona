@@ -27,8 +27,8 @@
 #include "models/model_registry.h"
 #include "server/cache/chat_tags.h"
 #include "server/engine.h"
-#include "server/tests/preempt_fixture.h"
 #include "server/tests/prompt_cache/pieces_fixture.h"
+#include "server/tests/scheduler/preempt_fixture.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 

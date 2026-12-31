@@ -8,7 +8,7 @@
 
 #include "core/desktop/icons.h"
 #include "core/desktop/launcher.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "core/sys.h"
 #include "testing/test_support.h"
 

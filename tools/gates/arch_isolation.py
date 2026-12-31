@@ -43,12 +43,24 @@ MAPPING_FILE = re.compile(
     r"^engine/models/(model_registry|arch)\.[^/]+$|^engine/core/registry\.[^/]+$|/[^/]*factory[^/]*$"
 )
 # Headers of the model layer that belong to one architecture (or to the architecture mechanism itself)
-ARCH_MODEL_HEADERS = {"arch.h", "model_base.h", "qwen4exp.h", "qwen35moe.h", "nemotron_h_moe.h"}
+ARCH_MODEL_HEADERS = {
+    "arch.h",
+    "model_base.h",
+    "qwen4exp.h",
+    "qwen35moe.h",
+    "nemotron_h_moe.h",
+    "inkling2_loop.h",
+    "kolibri1.h",
+    "ministral3.h",
+    "granite_docling.h",
+}
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)
 SWITCH_HEAD = re.compile(r"\bswitch\s*\(")
 SWITCH_OVER_ARCH = re.compile(r"\barch\b|ArchId")
 CASE_ARCH = re.compile(r"\bcase\s+(?:\w+::)*ArchId::")
+ARCH_COMPARE = re.compile(r"(?:[!=]=\s*(?:\w+::)*ArchId::\w+|\b(?:\w+::)*ArchId::\w+\s*[!=]=)")
+SHARED_ARCH_SCOPE = re.compile(r"^engine/(?:core|server|apps|client)/")
 ARCH_ID = re.compile(r"\bArchId\b")
 # An include of a model module: models/<arch>/ or backends/<b>/models/<arch>/ (chat/ and ref/ are shared, not a model)
 ARCH_MODULE = re.compile(r"(?:^|/)models/(?!chat/|ref/)[^/]+/")
@@ -115,6 +127,15 @@ def switch_problems(f: str, code: str) -> list[str]:
     return problems
 
 
+def compare_problems(f: str, code: str) -> list[str]:
+    if not SHARED_ARCH_SCOPE.match(f) or "/tests/" in f:
+        return []
+    return [
+        f"{f}:{line_of(code, m.start())}: ArchId comparison outside the mapping files"
+        for m in ARCH_COMPARE.finditer(code)
+    ]
+
+
 def file_problems(f: str, text: str) -> list[str]:
     code = strip_comments(text)
     problems = []
@@ -122,6 +143,7 @@ def file_problems(f: str, text: str) -> list[str]:
         problems += kernel_header_problems(f, code)
     if not MAPPING_FILE.search(f):
         problems += switch_problems(f, code)
+        problems += compare_problems(f, code)
     return problems
 
 

@@ -7,8 +7,8 @@
 #include <string>
 
 #include "core/policy/use_policy.h"
-#include "nlohmann/json.hpp"
 #include "testing/test_support.h"
+#include "third_party/nlohmann/json.hpp"
 #include "update/tests/update_testkit.h"
 
 namespace fs = std::filesystem;

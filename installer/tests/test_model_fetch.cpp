@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "core/catalog.h"
-#include "core/model_fetch.h"
+#include "core/release/model_fetch.h"
 #include "sized_file.h"
 #include "testing/test_support.h"
 #include "update/tests/update_testkit.h"

@@ -11,7 +11,7 @@
 #include "client/commands/commands.h"
 #include "client/commands/service_cmd.h"
 #include "client/tests/client_testkit.h"
-#include "core/port.h"
+#include "core/service/port.h"
 
 namespace tona::test {
 

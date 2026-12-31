@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
+#include "server/cache/disk_writer.h"
 #include "server/cache/prefix_store.h"
 #include "server/checkpoint_file.h"
-#include "server/disk_writer.h"
 #include "testing/test_support.h"
 
 using tona::backend::HostSnap;

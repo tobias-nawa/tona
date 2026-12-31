@@ -23,7 +23,7 @@
 #include "client/commands/ocr_markdown.h"
 #include "client/commands/ocr_parse_proc.h"
 #include "client/commands/ocr_table_join.h"
-#include "client/reach.h"
+#include "client/reach_http.h"
 #include "client/views/term.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"

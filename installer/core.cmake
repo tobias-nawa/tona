@@ -33,8 +33,8 @@ add_custom_command(OUTPUT ${DESKTOP_ICONS_DATA}
 # Core without a UI: detection, packages, recommendation, estimate, steps, the flow of the pages and the plan on the
 # command line, backend modules
 set(TONA_CORE_SOURCES)
-foreach(f sys hw speed disk pkgs plan config steps report catalog model_fetch licence policy/use_policy unit release_steps
-         autostart desktop/launcher flow flow_settings space room describe step_text cli_args cli_plan start port progress shell_path preflight)
+foreach(f sys hw speed disk plan config steps report policy/use_policy
+         desktop/launcher flow flow_settings space room describe step_text cli_args cli_plan preflight)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/${f}.cpp)
 endforeach()
 foreach(f chips score recommend ranking)
@@ -42,13 +42,16 @@ foreach(f chips score recommend ranking)
 endforeach()
 include(${CMAKE_CURRENT_LIST_DIR}/kv_plan_sources.cmake)  # kv_plan, kv_head, unified_room, context_plan
 list(APPEND TONA_CORE_SOURCES ${TONA_KV_PLAN_SOURCES})
-foreach(f release_base write_atomic)
+foreach(f release_base write_atomic catalog licence model_fetch pkgs release_steps)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/release/${f}.cpp)
+endforeach()
+foreach(f autostart port shell_path start unit)
+    list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/service/${f}.cpp)
 endforeach()
 foreach(f owner_only user_path git_bash win_proc)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/win/${f}.cpp)
 endforeach()
-foreach(f theme model_list model_list_view)
+foreach(f theme model_list model_list_view progress)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/ui/${f}.cpp)
 endforeach()
 foreach(f hw_nvidia hw_rocm hw_ram hw_macos)
@@ -65,8 +68,11 @@ endif()
 foreach(f registry hip_gfx1200 metal_apple cuda_nvidia cpu)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/modules/${f}.cpp)
 endforeach()
-# The engine's reserve function (startup_vram_reserve_bytes): the setup counts the card as the engine does
-list(APPEND TONA_CORE_SOURCES ${TONA_REPO_DIR}/engine/core/memory/vram_reserve.cpp)
+# Shared engine host memory and reserve helpers: setup counts RAM and VRAM as the engine does
+list(APPEND TONA_CORE_SOURCES
+    ${TONA_REPO_DIR}/engine/base/host_mem.cpp
+    ${TONA_REPO_DIR}/engine/core/memory/budget.cpp
+    ${TONA_REPO_DIR}/engine/core/memory/vram_reserve.cpp)
 add_library(tona_install_core STATIC ${TONA_CORE_SOURCES} ${CATALOG_DATA} ${DESKTOP_ICONS_DATA})
 target_include_directories(tona_install_core PUBLIC ${TONA_INSTALLER_DIR})
 target_include_directories(tona_install_core SYSTEM PUBLIC ${TONA_REPO_DIR}/engine/third_party)

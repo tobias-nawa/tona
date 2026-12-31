@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "core/sys.h"
 #include "core/win/user_path.h"
 #include "testing/test_support.h"

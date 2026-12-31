@@ -15,7 +15,7 @@
 #include "client/commands/help.h"
 #include "gguf/gguf.h"
 #include "gguf/tokenizer.h"
-#include "nlohmann/json.hpp"
+#include "third_party/nlohmann/json.hpp"
 #include "watermark/detect.h"
 
 namespace tona::client {

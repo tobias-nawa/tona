@@ -9,8 +9,8 @@
 #include "base/progress.h"
 #include "core/memory/priority.h"
 #include "server/cache/image_tags.h"
-#include "server/http_util.h"
-#include "server/request_options.h"
+#include "server/routes/http_util.h"
+#include "server/routes/request_options.h"
 #include "server/scheduler/stop_match.h"
 
 namespace tona::server {

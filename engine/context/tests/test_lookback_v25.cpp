@@ -12,8 +12,8 @@
 #include <vector>
 
 #include "context/compactor.h"
-#include "context/persist.h"
-#include "context/session.h"
+#include "context/session/persist.h"
+#include "context/session/session.h"
 #include "context/tool_digest.h"
 
 namespace {

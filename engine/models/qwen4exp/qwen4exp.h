@@ -155,6 +155,7 @@ public:
     DrafterSupport drafters() const override { return {true, true, true}; }
     void fingerprint(Hasher& h) const override;
     std::string describe() const override;
+    std::string_view default_task() const override { return "coding"; }
 
 private:
     T table() const override { return ple_embd_; }

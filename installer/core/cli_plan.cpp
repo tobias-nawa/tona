@@ -7,13 +7,13 @@
 #include "core/catalog.h"
 #include "core/describe.h"
 #include "core/exit_codes.h"
-#include "core/licence.h"
 #include "core/preflight.h"
+#include "core/release/licence.h"
 #include "core/report.h"
 #include "core/room.h"
 #include "core/speed.h"
 #include "core/sys.h"
-#include "nlohmann/json.hpp"
+#include "third_party/nlohmann/json.hpp"
 
 namespace tona::install {
 

@@ -8,7 +8,7 @@
 #include <memory>
 #include <string>
 
-#include "server/request_options.h"
+#include "server/routes/request_options.h"
 #include "testing/test_support.h"
 
 using tona::server::Job;

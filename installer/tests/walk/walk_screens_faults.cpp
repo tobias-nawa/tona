@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // What goes wrong: the release page and the model hub misbehave, a download breaks and goes on, an old config, an
 // install that was there before, a developer build. Each ends on a screen that names what failed and one next action.
-#include "core/port.h"
+#include "core/service/port.h"
 #include "tests/port_guard.h"
 #include "tests/walk/walk_screens.h"
 
