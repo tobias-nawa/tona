@@ -30,7 +30,11 @@ find_package(OpenMP REQUIRED COMPONENTS CXX)
 include(${PROJECT_SOURCE_DIR}/openmp_pragmas.cmake)  # tona_openmp_for_pragmas(): -fopenmp for HIP sources with a pragma
 
 # Fedora's /usr/include/hip (7.1) must never be picked up; SHELL: keeps -isystem paired with its path against CMake deduplication
-set(TONA_HIP_ISYSTEM "SHELL:-isystem \"$ENV{ROCM_PATH}/include\"")
+set(_tona_rocm_path "$ENV{ROCM_PATH}")
+if(WIN32)
+    file(TO_CMAKE_PATH "${_tona_rocm_path}" _tona_rocm_path)
+endif()
+set(TONA_HIP_ISYSTEM "SHELL:-isystem \"${_tona_rocm_path}/include\"")
 
 set(TONA_GPU_CPP_SOURCES
     runtime/mega_dump.cpp runtime/mega_launch.cpp

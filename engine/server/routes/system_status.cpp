@@ -37,11 +37,11 @@ double read_num(const std::string& path) {
     return end == text.c_str() ? -1.0 : v;
 }
 
-std::string amd_gpu_device() {
+std::string amd_gpu_device(const std::filesystem::path& drm_root) {
     std::string best;
     double most = 0.0;
     for (int i = 0; i < 8; i++) {
-        const std::string d = std::format("/sys/class/drm/card{}/device", i);
+        const std::string d = (drm_root / std::format("card{}", i) / "device").string();
         if (const double v = read_num(d + "/mem_info_vram_total"); v > most) {
             most = v;
             best = d;
@@ -57,9 +57,7 @@ std::string hwmon_dir(const std::string& dev) {
     return {};
 }
 
-bool read_amd_sysfs(GpuStatus& out) {
-    static const std::string dev = amd_gpu_device();
-    static const std::string hw = hwmon_dir(dev);
+bool read_amd_sysfs_dev(const std::string& dev, const std::string& hw, GpuStatus& out) {
     if (dev.empty()) return false;
     out.vram_used = read_num(dev + "/mem_info_vram_used");
     out.vram_total = read_num(dev + "/mem_info_vram_total");
@@ -72,6 +70,12 @@ bool read_amd_sysfs(GpuStatus& out) {
         out.temp_junction_c = read_num(hw + "/temp2_input") / 1e3;
     }
     return out.vram_total > 0.0;
+}
+
+bool read_amd_sysfs(GpuStatus& out) {
+    static const std::string dev = amd_gpu_device("/sys/class/drm");
+    static const std::string hw = hwmon_dir(dev);
+    return read_amd_sysfs_dev(dev, hw, out);
 }
 
 // Lightweight runtime NVML probe via dlopen (zero hard link dependency on libnvidia-ml).
@@ -215,6 +219,13 @@ GpuStatus probe_gpu_status() {
 }
 
 }  // namespace
+
+#if defined(__linux__)
+bool read_amd_sysfs_from(const std::filesystem::path& drm_root, GpuStatus& out) {
+    const std::string dev = amd_gpu_device(drm_root);
+    return read_amd_sysfs_dev(dev, hwmon_dir(dev), out);
+}
+#endif
 
 GpuStatus pick_primary_gpu(const GpuStatus& a, bool has_a, const GpuStatus& b, bool has_b) {
     if (has_a && has_b) return b.vram_total > a.vram_total ? b : a;

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 
 #include "models/chat/chat.h"
 
@@ -20,6 +21,11 @@ struct GpuStatus {
     double temp_junction_c = -1e-3;
     bool unified = false;
 };
+
+#if defined(__linux__)
+// Reads AMD DRM sysfs GPU metrics under drm_root (e.g. /sys/class/drm); returns true when VRAM > 0 is found.
+bool read_amd_sysfs_from(const std::filesystem::path& drm_root, GpuStatus& out);
+#endif
 
 // Picks the primary GPU between two probes (larger reported VRAM wins; falls back to whichever succeeded).
 GpuStatus pick_primary_gpu(const GpuStatus& a, bool has_a, const GpuStatus& b, bool has_b);

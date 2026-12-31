@@ -224,6 +224,9 @@ def toolchain(system: str, root: Path) -> Toolchain:
     )
 
 
+FORCED_INCLUDES = ("engine/backends/hip/platform/hip_host_prefix.h",)  # compiler -include shims; no #include edge
+
+
 def lintable(names: list[str]) -> list[str]:
     root = repo_root()
     files = [
@@ -232,6 +235,7 @@ def lintable(names: list[str]) -> list[str]:
         if n.endswith(TIDY_SUFFIXES)
         and n.startswith(tuple(DATABASES))
         and not n.startswith(EXCLUDED_PREFIXES)
+        and n not in FORCED_INCLUDES
         and (root / n).is_file()
     ]
     other = [n for n in files if n.startswith(OTHER_PLATFORM)]

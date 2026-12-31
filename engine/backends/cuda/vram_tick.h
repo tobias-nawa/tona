@@ -11,7 +11,7 @@
 #include "core/memory/priority.h"
 #include "core/memory/vram_monitor.h"
 
-#if defined(__CUDACC__) || defined(TONA_HAVE_CUDA)
+#if defined(__CUDACC__) || defined(TONA_CUDA_BACKEND_TU)
 #include "backends/cuda/device.h"
 #endif
 
@@ -23,7 +23,7 @@ inline backend::VramPressureMonitor make_cuda_vram_monitor(size_t total_vram, bo
                                                      prio);
 }
 
-#if defined(__CUDACC__) || defined(TONA_HAVE_CUDA)
+#if defined(__CUDACC__) || defined(TONA_CUDA_BACKEND_TU)
 // Thin CUDA runtime wrapper polling cudaMemGetInfo when idle (never blocks an active stream).
 class CudaVramTicker {
 public:

@@ -67,8 +67,8 @@ void expand_file(const std::filesystem::path& root, const std::filesystem::path&
     if (!visited.insert(norm).second) return;
     std::istringstream in(slurp(norm));
     std::string line;
-    static const std::regex inc(R"(\s*#\s*include\s+"([^"]+)"\s*(?://.*)?)");
-    static const std::regex pragma_once(R"(\s*#\s*pragma\s+once\s*(?://.*)?)");
+    static const std::regex inc(R"re(\s*#\s*include\s+"([^"]+)"\s*(?://.*)?)re");
+    static const std::regex pragma_once(R"re(\s*#\s*pragma\s+once\s*(?://.*)?)re");
     std::smatch m;
     while (std::getline(in, line)) {
         if (std::regex_match(line, pragma_once)) continue;

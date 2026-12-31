@@ -361,7 +361,16 @@ public actor OfflineDemoClient: TonaClientProtocol {
                 hits.append(SearchHit(kind: "chat", src: chat.id, title: chat.title, snippet: "\(chat.messages.count) messages"))
             }
         }
-        return Array(hits.prefix(max(1, limit * 3)))
+        for todo in todos where !todo.isDeleted && !todo.isLocalScope {
+            let matchesTitle = todo.title.lowercased().contains(needle)
+            let matchesList = (todo.listName ?? "").lowercased().contains(needle)
+            let matchesStep = todo.subtasks.contains { $0.text.lowercased().contains(needle) }
+            if matchesTitle || matchesList || matchesStep {
+                let parts = [todo.listName ?? "", todo.effectiveDueText].filter { !$0.isEmpty }
+                hits.append(SearchHit(kind: "todo", src: todo.id, title: todo.title, snippet: parts.joined(separator: " \u{00B7} ")))
+            }
+        }
+        return Array(hits.prefix(max(1, limit * 4)))
     }
 
     public func transcribeAudio(wavData: Data, filename: String, language: String?) async throws -> AudioTranscript {

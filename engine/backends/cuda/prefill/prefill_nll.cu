@@ -8,6 +8,7 @@
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/prefill/prefill.h"
 #include "core/host_logits.h"
+#include "core/image_rows.h"
 
 namespace tona::cuda {
 
@@ -48,8 +49,10 @@ void PrefillEngine::compute_chunk_nll(int n_tok, int global_off, int total_n, co
                    "pf d2h nll");
         cuda_check(cudaStreamSynchronize(st), "pf sync nll");
         for (int b = 0; b < nt && global_off + t0 + b + 1 < total_n; ++b) {
-            nll[global_off + t0 + b] = static_cast<float>(backend::neg_log_p(
-                h_lg.data() + static_cast<size_t>(b) * vocab, vocab, all_toks[global_off + t0 + b + 1]));
+            const int32_t target = all_toks[global_off + t0 + b + 1];
+            if (backend::is_virtual_token(target)) continue;  // an image row is no token to predict
+            nll[global_off + t0 + b] =
+                static_cast<float>(backend::neg_log_p(h_lg.data() + static_cast<size_t>(b) * vocab, vocab, target));
         }
     }
 }

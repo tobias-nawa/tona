@@ -70,8 +70,10 @@ struct StderrCapture {
     explicit StderrCapture(std::string p) : path(std::move(p)) {
         fflush(stderr);
         FILE* f = fopen(path.c_str(), "w");
-        fd_dup2(file_fd(f), 2);
-        fclose(f);
+        if (f != nullptr) {
+            fd_dup2(file_fd(f), 2);
+            fclose(f);
+        }
     }
     std::string finish() const {
         fflush(stderr);

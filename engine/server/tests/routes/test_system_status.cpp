@@ -1,7 +1,11 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Unit tests for cross-platform host RAM queries (base/host_mem.h) and /status GPU + RAM formatting (system_status).
+#include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
 
 #include "base/host_mem.h"
 #include "server/routes/system_status.h"
@@ -103,6 +107,48 @@ void test_live_system_status() {
     EXPECT(out["ram"]["available"].get<double>() > 0.0);
 }
 
+#if defined(__linux__)
+void write_file(const std::filesystem::path& path, const std::string& content) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream out(path);
+    out << content;
+}
+
+void test_read_amd_sysfs_from() {
+    const auto root = std::filesystem::temp_directory_path() / ("tona_sysfs_test_" + std::to_string(tona::test::pid()));
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+    std::filesystem::create_directories(root, ec);
+    GpuStatus empty;
+    EXPECT(!read_amd_sysfs_from(root, empty));
+
+    // card0: smaller iGPU with invalid/missing entries; card1: larger discrete GPU with hwmon.
+    write_file(root / "card0/device/mem_info_vram_total", "536870912\n");
+    write_file(root / "card0/device/mem_info_vram_used", "not-a-number\n");
+    write_file(root / "card1/device/mem_info_vram_total", "17179869184\n");
+    write_file(root / "card1/device/mem_info_vram_used", "2147483648\n");
+    write_file(root / "card1/device/gpu_busy_percent", "37\n");
+    write_file(root / "card1/device/hwmon/hwmon0/power1_average", "85000000\n");
+    write_file(root / "card1/device/hwmon/hwmon0/power1_cap", "160000000\n");
+    write_file(root / "card1/device/hwmon/hwmon0/freq1_input", "2400000000\n");
+    write_file(root / "card1/device/hwmon/hwmon0/temp1_input", "52000\n");
+    write_file(root / "card1/device/hwmon/hwmon0/temp2_input", "64000\n");
+
+    GpuStatus got;
+    EXPECT(read_amd_sysfs_from(root, got));
+    EXPECT(std::abs(got.vram_total - 17179869184.0) < 1.0);
+    EXPECT(std::abs(got.vram_used - 2147483648.0) < 1.0);
+    EXPECT(std::abs(got.busy - 37.0) < 0.01);
+    EXPECT(std::abs(got.power_w - 85.0) < 0.01);
+    EXPECT(std::abs(got.power_cap_w - 160.0) < 0.01);
+    EXPECT(std::abs(got.sclk_mhz - 2400.0) < 0.01);
+    EXPECT(std::abs(got.temp_c - 52.0) < 0.01);
+    EXPECT(std::abs(got.temp_junction_c - 64.0) < 0.01);
+
+    std::filesystem::remove_all(root, ec);
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -112,5 +158,8 @@ int main() {
         test_format_unified_gpu();
         test_pick_primary_gpu();
         test_live_system_status();
+#if defined(__linux__)
+        test_read_amd_sysfs_from();
+#endif
     });
 }

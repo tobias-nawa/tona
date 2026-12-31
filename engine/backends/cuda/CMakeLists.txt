@@ -155,7 +155,7 @@ else()
 endif()
 target_link_libraries(tona_backend_cuda PUBLIC tona_backend tona_model tona_cpu tona_qwen3_embed tona_vision
                       tona_mineru_models ${TONA_CUDART})
-target_compile_definitions(tona_backend_cuda PUBLIC TONA_HAVE_CUDA=1)
+target_compile_definitions(tona_backend_cuda PRIVATE TONA_CUDA_BACKEND_TU=1)
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::cuda)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_cuda)
 set_target_properties(tona_backend_cuda PROPERTIES
