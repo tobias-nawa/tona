@@ -8,13 +8,15 @@
 #include <stdexcept>
 
 #include "backends/cuda/attn_calib.h"
+#include "backends/cuda/diag/route_trace.h"
 #include "backends/cuda/kernels/attn.h"
+#include "backends/cuda/kv_realloc.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/models/qwen4exp/q4_ple.h"
 #include "backends/cuda/models/qwen4exp/q4_seq.h"
 #include "backends/cuda/offload_split.h"
-#include "backends/cuda/route_trace.h"
 #include "base/env.h"
+#include "core/memory/kv_dynamic.h"
 #include "core/memory/snap_layout.h"
 #include "gguf/quant.h"
 #include "models/qwen4exp/ple.h"
@@ -169,7 +171,8 @@ Q4Scratch alloc_q4_scratch(const Hparams& h, const Q4ScratchCfg& cfg, cudaStream
     return sc;
 }
 
-Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, cudaStream_t st) {
+Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, cudaStream_t st, KvPages* pages,
+                       size_t slot) {
     Q4SeqState s;
     s.live = alloc_q4_recurrent(l);
     s.backup = alloc_q4_recurrent(l);
@@ -177,16 +180,64 @@ Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, 
     s.kv_k.resize(l.n_qsa);
     s.kv_v.resize(l.n_qsa);
     s.idx_pool.resize(l.n_qsa);
-    const size_t kv_bytes = static_cast<size_t>(max_ctx) * l.kv_half_one;
+    s.kv_hot = std::max<int64_t>(0, l.kv_hot);
+    s.kv_row8 = l.kv_row8;
+    s.kv_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    const size_t cells = static_cast<size_t>(std::min(s.kv_cap, s.kv_hot));
     const size_t pool_bytes =
         static_cast<size_t>(max_ctx / std::max<uint32_t>(1, h.idx_block) + 1) * h.idx_dim * sizeof(float);
+    const bool use_pages = pages != nullptr && l.n_qsa > 0 && s.kv_hot > 0;
+    if (use_pages && !q4_kv_pages_make(s, l, max_ctx, pages, slot)) {
+        std::fprintf(stderr, "CUDA qwen4exp: VMM page pool cannot map initial KV cache for slot %zu\n", slot);
+        throw std::runtime_error("CUDA qwen4exp: VMM page pool cannot map initial KV cache");
+    }
     for (uint32_t i = 0; i < l.n_qsa; ++i) {
-        s.kv_k[i].alloc(kv_bytes);
-        s.kv_v[i].alloc(kv_bytes);
+        if (!use_pages) {
+            s.kv_k[i].alloc(cells * l.kv_k_one());
+            s.kv_v[i].alloc(cells * l.kv_v_one());
+        }
         s.idx_pool[i].alloc(pool_bytes);
+    }
+    if (s.kv_hot < max_ctx) {
+        alloc_kv_cold_layers(s.kv_k_cold, s.kv_v_cold, std::vector<size_t>(l.n_qsa, l.kv_k_one()),
+                             std::vector<size_t>(l.n_qsa, l.kv_v_one()), max_ctx - s.kv_hot);
     }
     clear_q4_seq(s, st);
     return s;
+}
+
+bool ensure_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st) {
+    if (needed_pos <= s.kv_cap || l.n_qsa == 0) return false;
+    const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
+    if (new_cap <= s.kv_cap) return false;
+    if (s.kv_pages != nullptr) return q4_kv_pages_grow(s, l, new_cap);
+    const int64_t live_pos = std::min(s.kv_cap, backend::live_kv_pos({s.pos, s.snap_pos, s.has_saved}));
+    const size_t cells = static_cast<size_t>(std::min(new_cap, s.kv_hot));
+    const size_t live = static_cast<size_t>(std::clamp<int64_t>(live_pos, 0, s.kv_hot));
+    const KvGrowSpec spec{
+        l.n_qsa, new_cap, cells * l.kv_k_one(), live * l.kv_k_one(), cells * l.kv_v_one(), live * l.kv_v_one()};
+    const bool vram_grows = !s.kv_k.empty() && s.kv_k[0].bytes() < spec.new_bytes;
+    grow_kv_layers(
+        s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); },
+        [st](DevBuf& dst, const DevBuf& src, size_t bytes, bool is_k) {
+            cuda_check(cudaMemcpyAsync(dst.raw(), src.raw(), bytes, cudaMemcpyDeviceToDevice, st),
+                       is_k ? "grow q4 kv_k" : "grow q4 kv_v");
+            cuda_check(cudaStreamSynchronize(st), "grow q4 kv sync");
+        });
+    return vram_grows;
+}
+
+// Only reset() may call this: it has cleared the saved point, the pass and the tokens, so no cell is live.
+bool shrink_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t max_ctx) {
+    if (l.n_qsa == 0) return false;
+    const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    if (s.kv_pages != nullptr) {
+        if (s.kv_cap == init_cap) return false;
+        return q4_kv_pages_shrink(s, l, init_cap);
+    }
+    const size_t cells = static_cast<size_t>(std::min(init_cap, s.kv_hot));
+    const KvShrinkSpec spec{init_cap, cells * l.kv_k_one(), cells * l.kv_v_one()};
+    return shrink_kv_layers(s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); });
 }
 
 void clear_q4_seq(Q4SeqState& s, cudaStream_t st) {
@@ -198,6 +249,8 @@ void clear_q4_seq(Q4SeqState& s, cudaStream_t st) {
     s.has_saved = false;
     s.snap_pos = 0;
     s.snap_tokens.clear();
+    s.rope_delta = s.snap_rope_delta = 0;
+    s.has_image = s.snap_has_image = false;
     s.pending_nb = 0;
 }
 
@@ -205,83 +258,6 @@ void copy_q4_recurrent(const Q4Recurrent& from, Q4Recurrent& to, cudaStream_t st
     if (from.blob.bytes() == 0) return;
     cuda_check(cudaMemcpyAsync(to.blob.raw(), from.blob.raw(), from.blob.bytes(), cudaMemcpyDeviceToDevice, st),
                "q4 copy_recurrent");
-}
-
-void stash_q4_seq(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, backend::HostSnap& out,
-                  cudaStream_t st) {
-    if (!s.has_saved) throw std::runtime_error("CUDA q4 stash: no save_state() active");
-    out.pos = s.snap_pos;
-    out.tokens = s.snap_tokens;
-    out.commit = 0;
-    out.parity = 0;
-    out.dring.clear();
-    out.state.resize(l.recurrent);
-    if (l.recurrent > 0) {
-        cuda_check(cudaMemcpyAsync(out.state.data(), s.saved.blob.raw(), l.recurrent, cudaMemcpyDeviceToHost, st),
-                   "q4 stash state");
-    }
-    const size_t kv_one = static_cast<size_t>(s.snap_pos) * l.kv_half_one;
-    out.kv.resize(static_cast<size_t>(l.n_qsa) * 2 * kv_one);
-    uint8_t* kv_dst = out.kv.data();
-    const size_t pool_one = backend::snap_pool_bytes(s.snap_pos, h.idx_block, h.idx_dim);
-    out.pool.resize(static_cast<size_t>(l.n_qsa) * pool_one);
-    uint8_t* p_dst = out.pool.data();
-    for (uint32_t i = 0; i < l.n_qsa; ++i) {
-        if (kv_one > 0) {
-            cuda_check(cudaMemcpyAsync(kv_dst, s.kv_k[i].raw(), kv_one, cudaMemcpyDeviceToHost, st), "q4 stash k");
-            kv_dst += kv_one;
-            cuda_check(cudaMemcpyAsync(kv_dst, s.kv_v[i].raw(), kv_one, cudaMemcpyDeviceToHost, st), "q4 stash v");
-            kv_dst += kv_one;
-        }
-        if (pool_one > 0) {
-            cuda_check(cudaMemcpyAsync(p_dst, s.idx_pool[i].raw(), pool_one, cudaMemcpyDeviceToHost, st),
-                       "q4 stash pool");
-            p_dst += pool_one;
-        }
-    }
-    cuda_check(cudaStreamSynchronize(st), "q4 stash sync");
-}
-
-bool snap_fits_q4_seq(const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx) {
-    if (!backend::snap_pos_ok(in, max_ctx)) return false;
-    if (in.state.size() != l.recurrent) return false;
-    const size_t kv_tot = static_cast<size_t>(in.pos) * l.kv_row();
-    const size_t pool_tot = static_cast<size_t>(l.n_qsa) * backend::snap_pool_bytes(in.pos, h.idx_block, h.idx_dim);
-    return backend::snap_kv_pool_ok(in, kv_tot, pool_tot) && in.dring.empty();
-}
-
-void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
-                    cudaStream_t st) {
-    if (!snap_fits_q4_seq(h, l, in, max_ctx)) throw std::runtime_error("CUDA q4 unstash: snapshot mismatch");
-    if (l.recurrent > 0) {
-        cuda_check(cudaMemcpyAsync(s.saved.blob.raw(), in.state.data(), l.recurrent, cudaMemcpyHostToDevice, st),
-                   "q4 unstash state");
-        copy_q4_recurrent(s.saved, s.live, st);
-    }
-    const size_t kv_one = static_cast<size_t>(in.pos) * l.kv_half_one;
-    const uint8_t* kv_src = in.kv.data();
-    const size_t pool_one = backend::snap_pool_bytes(in.pos, h.idx_block, h.idx_dim);
-    const uint8_t* p_src = in.pool.data();
-    for (uint32_t i = 0; i < l.n_qsa; ++i) {
-        if (kv_one > 0) {
-            cuda_check(cudaMemcpyAsync(s.kv_k[i].raw(), kv_src, kv_one, cudaMemcpyHostToDevice, st), "q4 unstash k");
-            kv_src += kv_one;
-            cuda_check(cudaMemcpyAsync(s.kv_v[i].raw(), kv_src, kv_one, cudaMemcpyHostToDevice, st), "q4 unstash v");
-            kv_src += kv_one;
-        }
-        if (pool_one > 0) {
-            cuda_check(cudaMemcpyAsync(s.idx_pool[i].raw(), p_src, pool_one, cudaMemcpyHostToDevice, st),
-                       "q4 unstash pool");
-            p_src += pool_one;
-        }
-    }
-    cuda_check(cudaStreamSynchronize(st), "q4 unstash sync");
-    s.pos = in.pos;
-    s.tokens = in.tokens;
-    s.has_saved = true;
-    s.snap_pos = in.pos;
-    s.snap_tokens = in.tokens;
-    s.pending_nb = 0;
 }
 
 void fill_ple_host(const Qwen4ExpModel& m, const std::vector<int32_t>& prefix, const int32_t* tokens, int n,
@@ -301,7 +277,8 @@ Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), 
     ev_fill_done_.resize(h_.n_layer);
     caches_.reserve(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_per_layer());
+        caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_of(l));
+        w_.expert_seed().seed_cache(caches_.back(), l);
     }
     const size_t B = backend::BMAX;
     work_cap_ = B * h_.n_expert_used;
@@ -312,7 +289,7 @@ Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), 
     h_work_.alloc(3 * work_cap_ * sizeof(int));
     h_cpu_fix_.alloc(B * h_.d * sizeof(int64_t));
     la_.init(B, h_.n_expert);
-    pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", kPrefetchCoder));
+    pf_max_ = static_cast<int>(env::integer("TONA_PREFETCH", kPrefetchCoder));
     if (env::integer("TONA_CUDA_PREFETCH_GATE", 1) == 0) pf_gate_.disable();
     pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
     pf_mask_.assign(h_.n_expert, 0);
@@ -447,14 +424,14 @@ void Q4OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan
         const int e = plan.fill_exps[i];
         const int slot = plan.fill_slots[i];
         cuda_check(
-            cudaMemcpyAsync(dm.gate_exps.mut_ptr() + static_cast<int64_t>(slot) * he.gate_eb,
+            cudaMemcpyAsync(dm.gate_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.gate_exps.exp_bytes,
                             he.gate + static_cast<int64_t>(e) * he.gate_eb, he.gate_eb, cudaMemcpyHostToDevice, cst),
             "q4 fill g");
-        cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * he.up_eb,
+        cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.up_exps.exp_bytes,
                                    he.up + static_cast<int64_t>(e) * he.up_eb, he.up_eb, cudaMemcpyHostToDevice, cst),
                    "q4 fill u");
         cuda_check(
-            cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * he.down_eb,
+            cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.down_exps.exp_bytes,
                             he.down + static_cast<int64_t>(e) * he.down_eb, he.down_eb, cudaMemcpyHostToDevice, cst),
             "q4 fill d");
         caches_[l].install(slot, e);
@@ -466,11 +443,15 @@ void Q4OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan
 
 void Q4OffloadEngine::sync_copies() { copy_stream_.sync(); }
 
-void Q4OffloadEngine::evict_tail_layers(int n_tail) {
+void Q4OffloadEngine::evict_layers(int first, int count) {
     sync_copies();
     const int nl = static_cast<int>(caches_.size());
-    const int first = std::max(0, nl - n_tail);
-    for (int l = first; l < nl; ++l) caches_[l].invalidate_all();
+    for (int l = std::max(0, first); l < std::min(nl, first + count); ++l) caches_[l].invalidate_all();
+}
+
+void Q4OffloadEngine::evict_tail_layers(int n_tail) {
+    const int nl = static_cast<int>(caches_.size());
+    evict_layers(std::max(0, nl - n_tail), n_tail);
 }
 
 }  // namespace tona::cuda

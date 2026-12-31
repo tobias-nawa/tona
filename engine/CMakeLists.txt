@@ -67,9 +67,6 @@ set(TONA_E2E_MODELS "" CACHE FILEPATH "Model catalog (models.toml format) for th
 if((TONA_E2E_PUBLIC_KEY OR TONA_E2E_MODELS) AND TONA_RELEASE)
     message(FATAL_ERROR "TONA_E2E_PUBLIC_KEY and TONA_E2E_MODELS are for the end-to-end test builds, never for TONA_RELEASE")
 endif()
-if(TONA_E2E_PUBLIC_KEY)
-    add_compile_definitions(TONA_E2E_PUBLIC_KEY="${TONA_E2E_PUBLIC_KEY}")
-endif()
 if(TONA_RELEASE)
     add_compile_definitions(TONA_RELEASE_BUILD=1)  # engine/update/keys.cpp stops the compilation if the test key is in it
 endif()
@@ -122,16 +119,19 @@ if(TONA_RELEASE OR TONA_HARDEN)
     include(cmake/hardening.cmake)
 endif()
 
-# Test builds (never the reference build): sanitizers, and line coverage at -O0 (gcov is only reliable unoptimized)
+# Test builds (never the reference build): sanitizers, and line coverage at -Og (gcov tracks lines accurately at -Og
+# while running 4-10x faster than -O0)
 option(TONA_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
-option(TONA_COVERAGE "Build with gcov instrumentation at -O0" OFF)
+option(TONA_COVERAGE "Build with gcov instrumentation at -Og" OFF)
 if(TONA_SANITIZE)
-    add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
-    add_link_options(-fsanitize=address,undefined)
+    # GCC leaves float-cast-overflow out of `undefined` (GCC manual, Instrumentation Options)
+    add_compile_options(-fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=undefined,float-cast-overflow -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined,float-cast-overflow)
 endif()
 if(TONA_COVERAGE)
     # atomic counter updates: threads in the tests otherwise corrupt gcov counters (negative hits stop gcovr, GCC bug 68080)
-    add_compile_options(-O0 --coverage -fprofile-update=atomic)
+    add_compile_definitions(TONA_COVERAGE=1)
+    add_compile_options(-Og --coverage -fprofile-update=atomic)
     add_link_options(--coverage)
 endif()
 
@@ -182,6 +182,15 @@ include(backends/module.cmake)
 include(apps/module.cmake)
 include(update/module.cmake)
 include(client/module.cmake)
+if(TONA_E2E_PUBLIC_KEY)
+    # Scope to the four translation units that inspect TONA_E2E_PUBLIC_KEY so end-to-end runs do not miss ccache on 300+ files.
+    set_source_files_properties(
+        ${PROJECT_SOURCE_DIR}/update/install.cpp
+        ${PROJECT_SOURCE_DIR}/update/keys.cpp
+        ${PROJECT_SOURCE_DIR}/update/tests/test_update_minisig.cpp
+        ${PROJECT_SOURCE_DIR}/../installer/core/model_fetch.cpp
+        PROPERTIES COMPILE_DEFINITIONS "TONA_E2E_PUBLIC_KEY=\"${TONA_E2E_PUBLIC_KEY}\"")
+endif()
 
 # Standard POSIX/GNU installation variables (CMAKE_INSTALL_PREFIX, CMAKE_INSTALL_BINDIR, DESTDIR)
 include(GNUInstallDirs)

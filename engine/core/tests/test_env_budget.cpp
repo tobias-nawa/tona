@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "base/env.h"
@@ -98,10 +99,20 @@ void test_idx_share() {
     tona::test::unset_env("TONA_IDX_SHARE");
 }
 
+// Since Linux 6.2 /proc/self/status sums the RSS counters from per-CPU batches (lib/percpu_counter.c: batch =
+// max(32, 2 * CPUs) pages per CPU), so a reading can be off by CPUs * batch pages and a small process can read 0.
+// The touched block is therefore a multiple of that worst case, and the first reading is only required to be sane.
+long long rss_read_error_bytes() {
+    const long long cpus = std::max(1u, std::thread::hardware_concurrency());
+    return cpus * std::max(32LL, 2 * cpus) * 4096;
+}
+
 void test_ram_held() {
+    const long long error = rss_read_error_bytes();
+    const long long block = std::max(64LL << 20, 4 * error);
     const long long before = tona::backend::ram_held_bytes();
-    EXPECT(before > 0);
-    std::vector<char> big(64 << 20, 1);  // touched, so the pages count
+    EXPECT(before >= 0);
+    std::vector<char> big(static_cast<size_t>(block), 1);  // touched, so the pages count
 #ifdef _MSC_VER
     _ReadWriteBarrier();
     const volatile char* sink = big.data();
@@ -116,9 +127,9 @@ void test_ram_held() {
 #else
     asm volatile("" : : "r"(big.data()) : "memory");
 #endif
-    if (after < before + (48 << 20))  // the one failure seen was not reproducible; print what the kernel reported
-        std::fprintf(stderr, "ram_held: before %lld after %lld\n", before, after);
-    EXPECT(after >= before + (48 << 20));
+    // Both readings can be off by the error in opposite directions: half the block still clears 2 * error.
+    if (after < before + block / 2) std::fprintf(stderr, "ram_held: before %lld after %lld\n", before, after);
+    EXPECT(after >= before + block / 2);
 }
 
 void test_limited() {
@@ -257,6 +268,33 @@ void test_stat_and_cgroup() {
     EXPECT(tona::backend::free_ram_bytes() > 0);
 }
 
+// The four cases of the RAM cap: no limit, the setting only, a cgroup only, both (different either way), and the
+// cgroups of a nested path: the smallest memory.max of the chain counts; a v1 hierarchy and "max" are no limit
+void test_ram_cap_cases() {
+    namespace fs = std::filesystem;
+    using tona::backend::cgroup_limit_bytes;
+    using tona::backend::ram_cap_gb_of;
+    const fs::path root = fs::temp_directory_path() / ("tona-test-cap-" + std::to_string(tona::test::pid()));
+    fs::create_directories(root / "a" / "b" / "c");
+    std::ofstream(root / "a" / "memory.max") << "32000000000\n";
+    std::ofstream(root / "a" / "b" / "memory.max") << "max\n";
+    std::ofstream(root / "a" / "b" / "c" / "memory.max") << "50000000000\n";  // a leaf above the limit of its parent
+    const std::string nested = "0::/a/b/c\n";
+    EXPECT(cgroup_limit_bytes(root.string(), nested) == 32e9);  // the smallest of the chain
+    EXPECT(cgroup_limit_bytes(root.string(), "0::/a/b\n") == 32e9);
+    EXPECT(cgroup_limit_bytes(root.string(), "0::/\n") < 0);                     // the root: no limit
+    EXPECT(cgroup_limit_bytes(root.string(), "0::malformed\n") < 0);             // missing slash: must not throw
+    EXPECT(cgroup_limit_bytes(root.string(), "12:memory:/a\n11:cpu:/a\n") < 0);  // v1: not read
+    EXPECT(cgroup_limit_bytes(root.string(), "") < 0);
+    fs::remove_all(root);
+    EXPECT(ram_cap_gb_of(-1, -1) < 0 &&
+           ram_cap_gb_of(-1, 32e9) < 0);    // no limit; a cgroup only: no cap (free RAM shows it)
+    EXPECT(ram_cap_gb_of(40, -1) == 40);    // the setting only
+    EXPECT(ram_cap_gb_of(40, 32e9) == 32);  // the cgroup is smaller: the kernel kills at 32
+    EXPECT(ram_cap_gb_of(20, 32e9) == 20);  // the setting is smaller
+    EXPECT(ram_cap_gb_of(19, 19e9) == 19);  // the installed service: MemoryMax = setting
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -275,6 +313,7 @@ int main(int argc, char** argv) {
         test_priority(limited);
         test_hang_case();
         test_stat_and_cgroup();
+        test_ram_cap_cases();
         limited ? test_limited() : test_unlimited();
     });
 }

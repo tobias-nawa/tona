@@ -14,7 +14,7 @@ Options (defaults pre-selected, Esc to return)
 
 How much memory tona may take (now 40 GB of 64 GB RAM). work first leaves most
 to your programs, tona first takes most.
-Press e for more engine tuning (RAM, VRAM, drafter, effort).
+Press e for more engine tuning (parallel agents, RAM, VRAM, drafter, effort).
 
 
 

@@ -22,6 +22,7 @@ import { Scheduled } from "./scheduled.js";
 import { Search } from "./search.js";
 import { showSignedOut, signIn, waitForApp } from "./signin.js";
 import { SettingsPanels } from "./settings.js";
+import { createProjectMemory } from "./memory-nav.js";
 import { ShellChrome } from "./shell.js";
 import { Sources } from "./sources.js";
 import { announce, wireTabSync } from "./tab-sync.js";
@@ -35,7 +36,7 @@ import { UrlRoute } from "./url-route.js";
 const $ = (id) => document.getElementById(id);
 const KIND_TO_SECTION = { note: "notes", chat: "chats", document: "documents", source: "sources", todo: "todos" };
 const PAIRED_HIDDEN_NAV = [
-  "scheduled-open", "knowledge-open", "scheduled-open-phone",
+  "scheduled-open", "knowledge-open", "memory-open", "scheduled-open-phone",
   "scheduled-open-notes", "scheduled-open-documents", "scheduled-open-sources",
 ];
 
@@ -120,6 +121,7 @@ const knowledge = new KnowledgeGraph({
   onBack: () => router.pickTab("chats"),
   onOpenSourceItem: (src) => openKindTarget(src?.target_kind || src?.source_kind, src?.source_id),
 });
+createProjectMemory({ router, activate: activateOverlay });
 const engine = new EngineControl(() => emit("engine:ready"));
 const thinking = new ThinkingControl();
 const view = new ChatView({
@@ -419,8 +421,7 @@ function newChat() {
 
 function wireNavigationChrome() {
   $("app").hidden = false;
-  $("search-open").hidden = false;
-  $("settings-open").hidden = false;
+  for (const id of ["search-open", "settings-open"]) $(id).hidden = false;
   if (pairedDevice) {
     for (const id of PAIRED_HIDDEN_NAV) {
       const node = $(id);
@@ -428,10 +429,10 @@ function wireNavigationChrome() {
     }
     return;
   }
-  $("scheduled-open").hidden = false;
-  $("knowledge-open").hidden = false;
-  $("scheduled-open").addEventListener("click", () => nav({ section: "scheduled" }));
-  $("knowledge-open").addEventListener("click", () => nav({ section: "knowledge" }));
+  for (const name of ["scheduled", "knowledge", "memory"]) {
+    $(`${name}-open`).hidden = false;
+    $(`${name}-open`).addEventListener("click", () => nav({ section: name }));
+  }
 }
 
 async function start() {

@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "base/vram_win32.h"
 #include "core/hw.h"
 #include "core/hw/hw_amd.h"
 #include "core/hw/hw_nvidia.h"
@@ -116,6 +117,14 @@ void detect_amd_win32(Hardware& h) {
                 g.name = trim(name);
                 g.vram_total = static_cast<int64_t>(desc.DedicatedVideoMemory);
                 g.integrated = g.vram_total < (4LL << 30);
+                // DXGI gives the size only; what the other programs hold comes from the adapter counter (by LUID)
+                base::AdapterId id;
+                id.has_luid = true;
+                id.luid_high = static_cast<uint32_t>(desc.AdapterLuid.HighPart);
+                id.luid_low = desc.AdapterLuid.LowPart;
+                const auto used = base::dedicated_vram_in_use(id);
+                g.vram_used = used.value_or(0);
+                g.vram_used_unknown = !used;
                 h.gpus.push_back(std::move(g));
             }
             adapter->Release();

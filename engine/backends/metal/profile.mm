@@ -11,7 +11,7 @@ id<MTLComputeCommandEncoder> Profiler::next(const std::string& name) {
     if (enc_) {
         [enc_ endEncoding];
         [cb_ commit];
-        open_.push_back({name_, cb_});
+        open_.emplace_back(name_, cb_);
     }
     // A queue hands out a limited number of command buffers (64 by default); creating more blocks until the system
     // recycles one, which took ~25 s per decode pass (sampled: semaphore wait in commandBuffer)
@@ -26,7 +26,7 @@ void Profiler::end() {
     if (enc_) {
         [enc_ endEncoding];
         [cb_ commit];
-        open_.push_back({name_, cb_});
+        open_.emplace_back(name_, cb_);
     }
     enc_ = nil, cb_ = nil;
     collect();

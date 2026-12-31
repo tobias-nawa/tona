@@ -284,3 +284,24 @@ def test_accepted_problems_checks_all_refs_in_multi_issue_title(monkeypatch):
     seen.clear()
     assert accepted("feat(engine): add feature (#10) (#20) (#10)") == ([], [])
     assert [u.rsplit("/", 1)[-1] for u in seen] == ["10", "20"]
+
+
+MODEL_WORK = (
+    "Model work: #1700\nCloses points: gpu-cross-check/cuda-linux, tool-calls/cuda-linux\n"
+    "Open points: gpu-cross-check/metal (needs a Mac)\n"
+)
+
+
+def test_the_template_carries_a_one_line_model_work_entry():
+    visible = pr_text.COMMENT.sub("", TEMPLATE.read_text(encoding="utf-8"))
+    assert [line for line in visible.splitlines() if line.startswith("Model work:")] == ["Model work: n/a "]
+
+
+def test_model_work_lines_and_the_old_template_both_pass():
+    old = text("AI use: none")  # a pull request written before the Model work line
+    assert pr_text.check(old) == []
+    filled = TEMPLATE.read_text(encoding="utf-8").replace("\nAI use:\n", "\nAI use: none\n")
+    filled = filled.replace("\n| | | |\n", "\n| qwen3-8b | Q4_K_M | decode |\n")
+    assert pr_text.check(filled.replace("Model work: n/a ", MODEL_WORK + "<!--", 1)) == []
+    row = "| Model | File | Measured |\n|---|---|---|\n| m | q | decode |"
+    assert pr_text.check(old.replace("n/a\n\n## AI use", f"{row}\n\n{MODEL_WORK}\n## AI use")) == []

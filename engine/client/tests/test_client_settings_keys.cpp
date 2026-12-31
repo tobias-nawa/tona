@@ -62,13 +62,20 @@ void test_page_has_three_questions_and_a_closed_advanced_block() {
         EXPECT(has(closed, text));
     EXPECT(!has(closed, "Memory limit") && !has(closed, "Port"));
     for (const char* gone : {"Parallel agents", "Share experts", "Drafter", "Chat states"}) EXPECT(!has(closed, gone));
+    s.config.s.backend = "hip";
     s.height = 50;
-    s.settings.row = settings_rows(s.settings).size() - 1;  // the Advanced header
+    s.settings.row = settings_rows(s.settings, true).size() - 1;  // the Advanced header
     handle_key(s, {KeyCode::Enter, 0});
     const std::string open = plain(render(s));
     for (const char* text : {"Memory limit", "Graphics memory", "Longest chat", "Thinking", "Saved chats", "Port",
                              "Keep the graphics card awake", "z: all back to automatic"})
         EXPECT(has(open, text));
+    // Non-HIP backends hide the HIP-only clock-hold row
+    s.config.s.backend = "cuda";
+    EXPECT(!has(plain(render(s)), "Keep the graphics card awake"));
+    EXPECT(settings_rows(s.settings, false).size() + 1 == settings_rows(s.settings, true).size());
+    s.config.s.backend = "metal";
+    EXPECT(!has(plain(render(s)), "Keep the graphics card awake"));
 }
 
 // Room for Tona sets use and priority together; a pair set by hand is shown as the closest answer with a note

@@ -72,24 +72,76 @@ def test_an_outer_holder_runs_the_command_directly(tmp_path, monkeypatch):
     assert not (tmp_path / "gpu.lock.queue").exists()
 
 
+SCRIPT = str(ROOT / "scripts" / "gpu_queue.py")
+
+
+def _wait_path(path: Path, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not path.exists():
+        assert time.monotonic() < deadline, f"timed out waiting for {path}"
+        time.sleep(0.01)
+
+
+def _wait_ticket(qdir: Path, pid: int, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not list(qdir.glob(f"*-{pid}.ticket")):
+        assert time.monotonic() < deadline, f"timed out waiting for ticket of pid {pid}"
+        time.sleep(0.01)
+
+
+def _cleanup_procs(*procs: subprocess.Popen) -> None:
+    for p in procs:
+        if p.poll() is None:
+            p.kill()
+            p.wait(5)
+
+
+def _start(env, log, name, kind="exclusive", gate=None):
+    """Spawn a queued job writing `name` (and `name.lower()` when `kind != 'exclusive_short'`).
+    `gate` is an optional `(started_path, release_path)` pair for deterministic coordination."""
+    start_mark, end_mark = name if isinstance(name, tuple) else (name, name.lower())
+    lines = ["import pathlib, time", f"open({str(log)!r}, 'a').write({start_mark!r})"]
+    if gate is not None:
+        started, release = gate
+        if started is not None:
+            lines.append(f"pathlib.Path({str(started)!r}).write_text('1')")
+        if release is not None:
+            lines.append("deadline = time.monotonic() + 10.0")
+            lines.append(
+                f"while not pathlib.Path({str(release)!r}).exists() and time.monotonic() < deadline: time.sleep(0.01)"
+            )
+    if end_mark:
+        lines.append(f"open({str(log)!r}, 'a').write({end_mark!r})")
+    return subprocess.Popen(
+        [sys.executable, SCRIPT, "--kind", kind, "--", sys.executable, "-c", "\n".join(lines)],
+        env=env,
+    )
+
+
 def test_two_callers_run_in_arrival_order(tmp_path):
     lock = tmp_path / "gpu.lock"
+    qdir = gpu_queue.queue_dir(lock)
     log = tmp_path / "log"
     env = {k: v for k, v in os.environ.items() if k != "TONA_GPU_LOCK_HELD"}
     env["TONA_GPU_LOCK"] = str(lock)
-    script = str(ROOT / "scripts" / "gpu_queue.py")
-
-    def start(name, sleep):
-        cmd = f"import time; open({str(log)!r}, 'a').write('{name}'); time.sleep({sleep})"
-        return subprocess.Popen([sys.executable, script, "--", sys.executable, "-c", cmd], env=env)
-
-    first = start("A", 0.5)
-    time.sleep(0.2)
-    second = start("B", 0)
-    time.sleep(0.1)
-    third = start("C", 0)
-    for p in (first, second, third):
-        assert p.wait(10) == 0
+    a_started, a_release = tmp_path / "a.started", tmp_path / "a.release"
+    procs: list[subprocess.Popen] = []
+    try:
+        first = _start(env, log, ("A", ""), gate=(a_started, a_release))
+        procs.append(first)
+        _wait_path(a_started)
+        second = _start(env, log, ("B", ""))
+        procs.append(second)
+        _wait_ticket(qdir, second.pid)
+        third = _start(env, log, ("C", ""))
+        procs.append(third)
+        _wait_ticket(qdir, third.pid)
+        a_release.write_text("1")
+        for p in procs:
+            assert p.wait(10) == 0
+    finally:
+        a_release.touch()
+        _cleanup_procs(*procs)
     assert log.read_text() == "ABC"
 
 
@@ -120,24 +172,40 @@ def test_old_tickets_without_kind_count_as_exclusive(tmp_path):
     assert gpu_queue.ticket_kind(t) == "exclusive"
 
 
-def _start(script, env, log, name, kind, sleep):
-    write = f"open({str(log)!r}, 'a').write"
-    cmd = f"import time; {write}('{name}'); time.sleep({sleep}); {write}('{name.lower()}')"
-    return subprocess.Popen([sys.executable, script, "--kind", kind, "--", sys.executable, "-c", cmd], env=env)
+def test_draw_sanitizes_multiline_label(tmp_path):
+    q = tmp_path / "gpu.lock.queue"
+    t = gpu_queue.draw(q, "line1\nline2\nline3", kind="cpu")
+    assert gpu_queue.ticket_kind(t) == "cpu"
+    assert t.read_text().splitlines()[0] == "line1 line2 line3"
 
 
 def test_a_gpu_job_and_a_cpu_job_overlap_but_exclusive_waits(tmp_path):
+    lock = tmp_path / "gpu.lock"
+    qdir = gpu_queue.queue_dir(lock)
     log = tmp_path / "log"
     env = {k: v for k, v in os.environ.items() if k not in ("TONA_GPU_LOCK_HELD", "TONA_CPU_LOCK_HELD")}
-    env["TONA_GPU_LOCK"] = str(tmp_path / "gpu.lock")
-    script = str(ROOT / "scripts" / "gpu_queue.py")
-    g = _start(script, env, log, "G", "gpu", 0.6)
-    time.sleep(0.2)
-    c = _start(script, env, log, "C", "cpu", 0.6)
-    time.sleep(0.2)
-    x = _start(script, env, log, "X", "exclusive", 0)
-    for p in (g, c, x):
-        assert p.wait(10) == 0
+    env["TONA_GPU_LOCK"] = str(lock)
+    g_started, g_release = tmp_path / "g.started", tmp_path / "g.release"
+    c_started, c_release = tmp_path / "c.started", tmp_path / "c.release"
+    procs: list[subprocess.Popen] = []
+    try:
+        g = _start(env, log, "G", "gpu", gate=(g_started, g_release))
+        procs.append(g)
+        _wait_path(g_started)
+        c = _start(env, log, "C", "cpu", gate=(c_started, c_release))
+        procs.append(c)
+        _wait_path(c_started)
+        x = _start(env, log, "X", "exclusive")
+        procs.append(x)
+        _wait_ticket(qdir, x.pid)
+        g_release.write_text("1")
+        c_release.write_text("1")
+        for p in procs:
+            assert p.wait(10) == 0
+    finally:
+        g_release.touch()
+        c_release.touch()
+        _cleanup_procs(*procs)
     out = log.read_text()
     assert out.index("C") < out.index("g")  # the cpu job started while the gpu job ran
     assert out.index("X") > max(out.index("g"), out.index("c"))  # exclusive waited for both
@@ -311,22 +379,38 @@ def test_blocked_by_counts_cpu_slots():
 
 
 def test_two_cpu_jobs_overlap_and_exclusive_waits_for_both(tmp_path, monkeypatch):
+    lock = tmp_path / "gpu.lock"
+    qdir = gpu_queue.queue_dir(lock)
     log = tmp_path / "log"
     env = {k: v for k, v in os.environ.items() if k not in ("TONA_GPU_LOCK_HELD", "TONA_CPU_LOCK_HELD")}
-    env["TONA_GPU_LOCK"] = str(tmp_path / "gpu.lock")
+    env["TONA_GPU_LOCK"] = str(lock)
     env["TONA_QUEUE_CPU_SLOTS"] = "2"
     env["TONA_GPU_FREE_CHECK"] = "0"
     env["TONA_DESKTOP_GUARD"] = "off"
-    script = str(ROOT / "scripts" / "gpu_queue.py")
-    a = _start(script, env, log, "A", "cpu", 0.8)
-    time.sleep(0.2)
-    b = _start(script, env, log, "B", "cpu", 0.8)
-    time.sleep(0.2)
-    c = _start(script, env, log, "C", "cpu", 0.1)  # a third cpu job: no slot left
-    time.sleep(0.1)
-    x = _start(script, env, log, "X", "exclusive", 0)
-    for p in (a, b, c, x):
-        assert p.wait(15) == 0
+    a_started, a_release = tmp_path / "a.started", tmp_path / "a.release"
+    b_started, b_release = tmp_path / "b.started", tmp_path / "b.release"
+    procs: list[subprocess.Popen] = []
+    try:
+        a = _start(env, log, "A", "cpu", gate=(a_started, a_release))
+        procs.append(a)
+        _wait_path(a_started)
+        b = _start(env, log, "B", "cpu", gate=(b_started, b_release))
+        procs.append(b)
+        _wait_path(b_started)
+        c = _start(env, log, "C", "cpu")  # a third cpu job: no slot left
+        procs.append(c)
+        _wait_ticket(qdir, c.pid)
+        x = _start(env, log, "X", "exclusive")
+        procs.append(x)
+        _wait_ticket(qdir, x.pid)
+        a_release.write_text("1")
+        b_release.write_text("1")
+        for p in procs:
+            assert p.wait(15) == 0
+    finally:
+        a_release.touch()
+        b_release.touch()
+        _cleanup_procs(*procs)
     out = log.read_text()
     assert out.index("B") < out.index("a")  # B started while A still ran
     assert out.index("C") > min(out.index("a"), out.index("b"))  # C waited for a slot
@@ -346,23 +430,30 @@ def test_a_cpu_job_gets_its_share_of_the_cores(tmp_path, monkeypatch):
 def test_a_zombie_is_not_alive(tmp_path):
     # a child that ended and was not reaped (what a container without a reaping PID 1 leaves behind)
     proc = subprocess.Popen(["true"], start_new_session=True)
-    deadline = time.time() + 5
-    while time.time() < deadline and Path(f"/proc/{proc.pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z":
-        time.sleep(0.02)
-    assert not gpu_queue.alive(proc.pid)
-    assert not gpu_queue.desktop_guard.group_alive(proc.pid)
-    proc.wait()
+    try:
+        deadline = time.time() + 5
+        while (
+            time.time() < deadline and Path(f"/proc/{proc.pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
+        ):
+            time.sleep(0.02)
+        assert not gpu_queue.alive(proc.pid)
+        assert not gpu_queue.desktop_guard.group_alive(proc.pid)
+    finally:
+        proc.wait(5)
     assert gpu_queue.alive(os.getpid()) and not gpu_queue.alive(2**22 + 12345)
 
 
 def test_stop_leftovers_stops_a_running_group(tmp_path, capsys):
     proc = subprocess.Popen(["sleep", "60"], start_new_session=True)
-    assert gpu_queue.desktop_guard.group_alive(proc.pid)
-    gpu_queue.stop_leftovers(proc.pid)
-    proc.wait(5)
-    assert "stopping group" in capsys.readouterr().err
-    gpu_queue.stop_leftovers(proc.pid)  # nothing left: silent
-    assert capsys.readouterr().err == ""
+    try:
+        assert gpu_queue.desktop_guard.group_alive(proc.pid)
+        gpu_queue.stop_leftovers(proc.pid)
+        proc.wait(5)
+        assert "stopping group" in capsys.readouterr().err
+        gpu_queue.stop_leftovers(proc.pid)  # nothing left: silent
+        assert capsys.readouterr().err == ""
+    finally:
+        _cleanup_procs(proc)
 
 
 def test_a_bad_slot_count_falls_back_and_zero_means_one(monkeypatch):

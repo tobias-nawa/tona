@@ -8,8 +8,9 @@
 #include <vector>
 
 #include "cpu/team_pool.h"
+#include "cpu/x86_isa.h"
 
-#if (defined(__x86_64__) || defined(_M_X64)) && defined(__AVX2__) && defined(__FMA__)
+#ifdef TONA_X86_AVX2_FMA
 #include <immintrin.h>
 #define TONA_AUDIO_ATTN_AVX2 1
 #endif

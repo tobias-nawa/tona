@@ -67,9 +67,11 @@ void Q4Runner::exec_layer_hit(uint32_t l, int nb) {
     });
 }
 
-Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpModel& m, int64_t max_ctx, int seqs,
-                   bool enable_mtp)
-    : dev_(dev), w_(w), model_(m), h_(m.hp()), layout_(compute_q4_seq_layout(h_)), max_ctx_(max_ctx) {
+Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpModel& m, const Q4RunnerLimits& lim)
+    : dev_(dev), w_(w), model_(m), h_(m.hp()), layout_(compute_q4_seq_layout(h_, lim.kv_int8)), max_ctx_(lim.max_ctx) {
+    const int seqs = lim.seqs;
+    const bool enable_mtp = lim.enable_mtp;
+    layout_.kv_hot = lim.kv_hot;
     const uint32_t mtp_exp = w_.has_mtp_weights() ? w_.mtp().n_expert : 0u;
     const uint32_t mtp_used = w_.has_mtp_weights() ? w_.mtp().n_used : 0u;
     q4_check_runner_shapes(h_, w_.has_mtp_weights(), mtp_exp, mtp_used);
@@ -94,8 +96,10 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
     const int max_used = static_cast<int>(std::max(h_.n_expert_used, w_.has_mtp_weights() ? w_.mtp().n_used : 0u));
     sc_ = alloc_q4_scratch(h_, {max_exp, max_used, max_ctx_, sizeof(kern::StepParams), sizeof(kern::Q8Meta)},
                            stream_.get());
-    slots_.reserve(seqs);
-    for (int s = 0; s < seqs; ++s) slots_.push_back(make_q4_seq(h_, layout_, max_ctx_, stream_.get()));
+    life_.init(seqs);
+    slots_.resize(seqs);
+    init_kv_pages();
+    slots_[0] = make_q4_seq(h_, layout_, max_ctx_, stream_.get(), kv_pages_.get(), 0);
     if (w_.resident()) {
         graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX);
     } else {
@@ -111,7 +115,8 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
     fw_pos_.assign(seqs, 0);
     fw_nb_.assign(seqs, 0);
     if (enable_mtp && w_.has_mtp_weights()) {
-        mtp_ = std::make_unique<Q4MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_}, stream_.get());
+        mtp_ = std::make_unique<Q4MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_, layout_.kv_row8 > 0},
+                                             stream_.get());
         trunk_h_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.n_hc * h_.d * sizeof(float));
     }
     const size_t ch = 2 * static_cast<size_t>(h_.dn_k_dim()) + h_.dn_v_dim();
@@ -124,11 +129,9 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
         pend_idx_k_.alloc(static_cast<size_t>(seqs) * layout_.n_qsa * backend::BMAX * h_.idx_dim * sizeof(float));
     }
     graphs_replay_.resize(static_cast<size_t>(seqs) * (backend::BMAX - 1));
-    alloc_bytes_ =
-        sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) + (mtp_ ? mtp_->allocated_bytes() : 0) +
-        trunk_h_.bytes() + pend_ple_.bytes() + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() + pend_idx_k_.bytes() +
-        static_cast<size_t>(seqs) * (3 * layout_.recurrent + static_cast<size_t>(max_ctx_) * layout_.kv_row() +
-                                     layout_.idx_pool_bytes(max_ctx_, h_.idx_block, h_.idx_dim));
+    alloc_bytes_ = sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) + trunk_h_.bytes() +
+                   pend_ple_.bytes() + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() + pend_idx_k_.bytes();
+    life_.set_base_bytes(slot_bytes(0) + (mtp_ ? mtp_->allocated_bytes() : 0));
     stream_.sync();
 }
 
@@ -214,13 +217,6 @@ void Q4Runner::commit(int m) {
     if (mtp_) mtp_->on_target_commit(cur_slot_, old_pos, tok0);
 }
 
-void Q4Runner::reset() {
-    clear_q4_seq(slots_[cur_slot_], stream_.get());
-    fw_nb_[cur_slot_] = 0;
-    if (mtp_) mtp_->on_reset(cur_slot_, stream_.get());
-    stream_.sync();
-}
-
 void Q4Runner::recover() {
     (void)cudaGetLastError();
     if (offload_) offload_->sync_copies();
@@ -236,12 +232,12 @@ void Q4Runner::recover() {
 void Q4Runner::save_state() {
     Q4SeqState& s = slots_[cur_slot_];
     if (s.pending_nb != 0) throw std::logic_error("CUDA qwen4exp: save_state with uncommitted pass");
+    if (mtp_) mtp_->ensure_kv(cur_slot_, s.pos, stream_.get());
     copy_q4_recurrent(s.live, s.saved, stream_.get());
     if (mtp_) mtp_->on_save(cur_slot_, stream_.get());
     stream_.sync();
     s.has_saved = true;
-    s.snap_pos = s.pos;
-    s.snap_tokens = s.tokens;
+    s.take_snapshot();
 }
 
 void Q4Runner::load_state() {
@@ -250,34 +246,14 @@ void Q4Runner::load_state() {
     copy_q4_recurrent(s.saved, s.live, stream_.get());
     if (mtp_) mtp_->on_load(cur_slot_, s.snap_pos, stream_.get());
     stream_.sync();
-    s.pos = s.snap_pos;
-    s.tokens = s.snap_tokens;
+    s.restore_snapshot();
     s.pending_nb = 0;
     fw_nb_[cur_slot_] = 0;
 }
 
-void Q4Runner::stash(backend::HostSnap& out) const { stash_q4_seq(slots_[cur_slot_], h_, layout_, out, stream_.get()); }
-
-size_t Q4Runner::stash_bytes() const {
-    const Q4SeqState& s = slots_[cur_slot_];
-    if (!s.has_saved) return 0;
-    return layout_.recurrent + static_cast<size_t>(s.snap_pos) * layout_.kv_row() +
-           static_cast<size_t>(layout_.n_qsa) * backend::snap_pool_bytes(s.snap_pos, h_.idx_block, h_.idx_dim);
-}
-
-void Q4Runner::unstash(const backend::HostSnap& in) {
-    unstash_q4_seq(slots_[cur_slot_], h_, layout_, in, max_ctx_, stream_.get());
-    fw_nb_[cur_slot_] = 0;
-    if (mtp_) {
-        mtp_->on_unstash(cur_slot_, stream_.get());
-        stream_.sync();
-    }
-}
-
-bool Q4Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_q4_seq(h_, layout_, in, max_ctx_); }
-
 void Q4Runner::use_slot(int s) {
     if (s < 0 || s >= seqs()) throw std::logic_error("CUDA qwen4exp: slot out of range");
+    life_.ensure(s, [&](int k) { return alloc_slot_storage(k); });
     cur_slot_ = s;
 }
 
@@ -330,6 +306,7 @@ void Q4Runner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host
     kern::upload_quant_tables();
     Q4SeqState& s = slots_[slot_idx];
     if (s.pos + nb > max_ctx_) throw std::runtime_error("CUDA qwen4exp: context length exceeded");
+    ensure_kv_capacity(slot_idx, s.pos + nb);
     for (int i = 0; i < nb; ++i) {
         if (tokens[i] < 0 || tokens[i] >= static_cast<int32_t>(h_.vocab)) {
             throw std::runtime_error("CUDA qwen4exp: token outside vocabulary");
@@ -347,10 +324,8 @@ void Q4Runner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host
                                    static_cast<size_t>(nb) * h_.d * sizeof(float), cudaMemcpyHostToDevice, st),
                    "q4 upload ple");
     }
-    kern::StepParams sp{};
+    kern::StepParams sp{{}, static_cast<int32_t>(s.pos), nb, static_cast<int32_t>(s.rope_delta)};
     for (int i = 0; i < nb; ++i) sp.tokens[i] = tokens[i];
-    sp.pos = static_cast<int32_t>(s.pos);
-    sp.nb = nb;
     cuda_check(cudaMemcpyAsync(sc_.step.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "q4 upload step");
     if (w_.resident()) {
         exec_resident(slot_idx, nb);
@@ -381,6 +356,7 @@ const float* Q4Runner::forward(const int* slots, const int* n, int k, const int3
     if (k < 1 || k > seqs()) throw std::logic_error("CUDA qwen4exp: invalid slot count");
     for (int i = 0; i < k; ++i) {
         if (slots[i] < 0 || slots[i] >= seqs()) throw std::logic_error("CUDA qwen4exp: slot out of range");
+        if (!life_.active(slots[i])) throw std::logic_error("CUDA qwen4exp: forward on a slot without storage");
         if (slots_[slots[i]].pending_nb != 0) throw std::logic_error("CUDA qwen4exp: forward without commit");
         if (n[i] < 1 || n[i] > backend::BMAX) throw std::logic_error("CUDA qwen4exp: width outside 1..8");
     }

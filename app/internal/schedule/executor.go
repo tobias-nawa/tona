@@ -231,7 +231,7 @@ func (r *jobRunState) allowedTools() []engine.Tool {
 			Function: engine.ToolDef{
 				Name:        "query_documents",
 				Description: "Query the user's documents (invoices, deadlines, totals).",
-				Parameters:  documents.BuildQueryPlanJSONSchema(),
+				Parameters:  documents.BuildQueryToolSchema(),
 			},
 		})
 	}

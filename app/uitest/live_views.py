@@ -19,6 +19,7 @@ def _no_hscroll(page, view: str) -> None:
 def test_live_status_and_prefill(env) -> None:
     """Sidebar footer stays quiet when Idle, shows Running while streaming and Stopped when down."""
     env.fx.engine("slow")
+    env.fx.slow_hold(prefill=True, tail=True)
     page = env.open()
     if not env.phone:
         wait_until(lambda: page.get_attribute("#rail-status", "data-state") == "idle", "rail status starts Idle")
@@ -32,7 +33,8 @@ def test_live_status_and_prefill(env) -> None:
         expect(page.get_attribute("#rail-status", "data-state") == "running", "rail status turns Running")
         expect(page.inner_text("#rail-status-text") == "Running", "label reads Running")
 
-    # Once the first delta arrives, prefill dots clear and streaming Markdown renders with aria-busy cursor.
+    # Release prefill; once the first delta arrives, prefill dots clear and streaming Markdown renders with aria-busy.
+    env.fx.slow_release("prefill")
     wait_until(
         lambda: (
             page.locator("li.msg.assistant[aria-busy='true'] .stream-text").count() == 1
@@ -41,6 +43,7 @@ def test_live_status_and_prefill(env) -> None:
         ),
         "prefill clears on first delta while streaming",
     )
+    env.fx.slow_release("tail")
     _wait_text(page, "#messages", "Western Australia")
     wait_until(lambda: page.locator("li.msg.assistant[aria-busy='true']").count() == 0, "busy clears after stream")
     if not env.phone:
@@ -59,6 +62,7 @@ def test_live_status_and_prefill(env) -> None:
 def test_message_queue_and_send_now(env) -> None:
     """User can type while streaming, queue with Enter, auto-drain sequentially, cancel with X, and Send now."""
     env.fx.engine("slow")
+    env.fx.slow_hold(prefill=False, tail=True)
     page = env.open()
     page.fill("#input", "First slow question")
     page.click("#send")
@@ -80,10 +84,12 @@ def test_message_queue_and_send_now(env) -> None:
     page.wait_for_selector("#queue-bar:not([hidden])", timeout=15000)
 
     # First turn finishes, then the queued turn automatically drains and answers.
+    env.fx.slow_release("tail")
     _wait_text(page, "#messages", "from the queued follow-up turn.")
     expect(page.locator("#queue-bar").is_hidden(), "queue bar clears once drained")
 
     # Send now aborts the active stream and immediately sends the queued message.
+    env.fx.slow_hold(prefill=False, tail=True)
     page.fill("#input", "Another slow prompt")
     page.press("#input", "Enter")
     page.wait_for_selector("li.msg.assistant[aria-busy='true']", timeout=15000)

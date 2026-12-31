@@ -43,6 +43,10 @@ struct State {
 #endif
     float8 acc[HD / 16];
     float m, l;
+    // RDNA 3, rows of several tokens in the tile (nt > 1) or the V columns past a row's cells (nt >= 1): cells the
+    // first token of the tile sees in the step about to be accumulated (may be <= 0), the log2 of the heads per token
+    // and the tokens of the tile. nt = 0 leaves the plain accumulation (see accumulate)
+    int cells0 = 0, g_sh = 0, nt = 0;
 };
 
 // Q of the row of this lane (null: a row past the tokens, zeros), all HD dimensions, as f16 with the scale
@@ -165,10 +169,60 @@ __device__ __forceinline__ half8 softmax(float8 v, int valid, float& m, float& l
     return pb;
 }
 
+// RDNA 3 repair of accumulate (see accumulate_rdna3), two calls per kernel. mask_tokens once: the tile holds `tokens`
+// consecutive tokens of `heads` heads each (a power of two). mask_step before each accumulate: pos_first = position of
+// the first token of the tile, cb = first cell of the step. Other cards ignore both.
+template <int HD>
+__device__ __forceinline__ void mask_tokens(State<HD>& s, int tokens, int heads) {
+    s.nt = tokens, s.g_sh = __builtin_ctz(heads);
+}
+template <int HD>
+__device__ __forceinline__ void mask_step(State<HD>& s, int64_t pos_first, int64_t cb) {
+    s.cells0 = (int)std::clamp<int64_t>(pos_first - cb + 1, -16, 16);
+}
+
+#ifdef TONA_HIP_RDNA3
+// The product of accumulate on RDNA 3 with the repair described there
+template <int HD, int CCB>
+__device__ __forceinline__ void accumulate_rdna3(State<HD>& s, const _Float16* Vt, int sub, half8 pb, int r16) {
+    using G = Geo<HD, CCB>;
+    const tona::gpu::wmma_half16 pb16 = tona::gpu::wmma_half8_to_16(pb);
+    // A token whose cells end inside the step, or that does not see it, must get the bits of a run that stages zeros
+    // (or nothing) past its cells: its P is 0 there, but on gfx1101 a zero-weight column holding real V still changes
+    // the last bit (test_gpu_fattn_stages; cause not documented). Extra product per token with the V columns past its
+    // cells zeroed; the rows of the token take their result from it. Only the steps where the last token of the tile
+    // does not see all 16 cells (wave-uniform).
+    const bool repair = s.nt > 0 && s.cells0 + s.nt - 1 < 16;
+    const int tok = r16 >> s.g_sh;
+#pragma unroll
+    for (int d = 0; d < HD / 16; d++) {
+        const tona::gpu::wmma_half16 va =
+            *reinterpret_cast<const tona::gpu::wmma_half16*>(&Vt[(d * 16 + r16) * G::VS + sub * 16]);
+        const float8 base = s.acc[d];
+        s.acc[d] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(va, pb16, base);
+        for (int t = 0; repair && t < s.nt; t++) {
+            const int cells = s.cells0 + t;
+            if (cells >= 16) continue;  // sees the whole step: the product above is its result
+            float8 own = base;          // sees none of it: its accumulator stays as it was
+            if (cells > 0) {
+                tona::gpu::wmma_half16 vm = va;
+#pragma unroll
+                for (int i = 0; i < 16; i++) vm[i] = i < cells ? va[i] : (_Float16)0.0f;
+                own = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(vm, pb16, base);
+            }
+#pragma unroll
+            for (int e = 0; e < 8; e++) s.acc[d][e] = tok == t ? own[e] : s.acc[d][e];
+        }
+    }
+}
+#endif
+
 // O^T += V^T P^T over the 16 cells at sub, after the rescale
 template <int HD, int CCB>
 __device__ __forceinline__ void accumulate(State<HD>& s, const _Float16* Vt, int sub, half8 pb, float al, int lane) {
+#ifndef TONA_HIP_RDNA3
     using G = Geo<HD, CCB>;
+#endif
     const int r16 = lane & 15, kh = (lane >> 4) * 8;
     // x * 1.0f == x exactly: a step in which no row's maximum moved skips the multiplies (wave-uniform branch)
     if (__any(al != 1.0f)) {
@@ -178,14 +232,8 @@ __device__ __forceinline__ void accumulate(State<HD>& s, const _Float16* Vt, int
             for (int e = 0; e < 8; e++) s.acc[d][e] *= al;
     }
 #ifdef TONA_HIP_RDNA3
+    accumulate_rdna3<HD, CCB>(s, Vt, sub, pb, r16);
     (void)kh;
-    const tona::gpu::wmma_half16 pb16 = tona::gpu::wmma_half8_to_16(pb);
-#pragma unroll
-    for (int d = 0; d < HD / 16; d++) {
-        const tona::gpu::wmma_half16 va =
-            *reinterpret_cast<const tona::gpu::wmma_half16*>(&Vt[(d * 16 + r16) * G::VS + sub * 16]);
-        s.acc[d] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(va, pb16, s.acc[d]);
-    }
 #else
 #pragma unroll
     for (int d = 0; d < HD / 16; d++) {

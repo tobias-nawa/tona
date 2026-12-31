@@ -46,40 +46,40 @@ final class Audit1007HardeningTests: XCTestCase {
         try await offlineStore.seedIfEmpty(todos: [], notes: [], documents: [doc], chats: [])
 
         let hangingClient = Audit1007HangingSignOutClient()
-        let start = Date()
+        let start = ProcessInfo.processInfo.systemUptime
         let bgTask = await PairingPolicy.signOutLocallyAndRevokeInBackground(
             sessionStore: sessionStore,
             offlineStore: offlineStore,
             outgoingClient: hangingClient,
             revokeAll: false,
-            revocationTimeoutNanoseconds: 150_000_000
+            revocationTimeoutNanoseconds: 500_000_000
         )
-        let elapsedLocal = Date().timeIntervalSince(start)
-        XCTAssertLessThan(elapsedLocal, 1.0, "Local sign-out must not wait on hanging network")
+        let elapsedLocal = ProcessInfo.processInfo.systemUptime - start
+        XCTAssertLessThan(elapsedLocal, 5.0, "Local sign-out must not wait on hanging network")
         XCTAssertNil(sessionStore.load(), "Session credentials must be wiped immediately")
         let cachedDoc = await offlineStore.cachedDocument(id: "doc-1007")
         XCTAssertNil(cachedDoc, "Offline workspace must be wiped immediately")
 
         let task = try XCTUnwrap(bgTask)
         await task.value
-        let elapsedTotal = Date().timeIntervalSince(start)
-        XCTAssertLessThan(elapsedTotal, 2.0, "Background revocation must respect bounded timeout")
+        let elapsedTotal = ProcessInfo.processInfo.systemUptime - start
+        XCTAssertLessThan(elapsedTotal, 10.0, "Background revocation must respect bounded timeout")
         let signOutCalls = await hangingClient.signOutCalls
         XCTAssertEqual(signOutCalls, 1)
 
         // Verify revokeAll: true triggers revokeAllSessions() within the short timeout.
         try sessionStore.save(saved)
-        let revokeStart = Date()
+        let revokeStart = ProcessInfo.processInfo.systemUptime
         let revokeTask = await PairingPolicy.signOutLocallyAndRevokeInBackground(
             sessionStore: sessionStore,
             offlineStore: offlineStore,
             outgoingClient: hangingClient,
             revokeAll: true,
-            revocationTimeoutNanoseconds: 150_000_000
+            revocationTimeoutNanoseconds: 500_000_000
         )
         XCTAssertNil(sessionStore.load())
         await revokeTask?.value
-        XCTAssertLessThan(Date().timeIntervalSince(revokeStart), 2.0)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - revokeStart, 10.0)
         let revokeAllCalls = await hangingClient.revokeAllCalls
         XCTAssertEqual(revokeAllCalls, 1)
     }

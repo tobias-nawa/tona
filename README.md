@@ -87,7 +87,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona config` / `licence` / `accept` | settings and model licenses |
 | `tona transcribe <file>` | transcribe audio to text locally (`--format`, `--language`, `--diarize`, `--out`) |
 | `tona ocr <file>` | read an image or PDF with the document reader (`--format markdown\|text\|json`, `--language`, `--out`) |
-| `tona cache clear` / `status` | inspect or clear Lookback's local session summary cache |
+| `tona cache clear` / `status` | inspect or clear what is stored about conversations (Lookback summaries, prompt cache files) |
 | `tona claude` / `opencode` / `junie` / `pi` | launch a coding agent against the local server in the current folder |
 | `tona update` | check for a release, install it, restart, or roll back |
 | `tona autostart on` / `off` / `status` | start the server at login |
@@ -185,7 +185,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 - [Contributing](CONTRIBUTING.md), [governance](GOVERNANCE.md), [roadmap](docs/roadmap.md), [security](SECURITY.md), [security audits](docs/security/audits/README.md), [privacy](PRIVACY.md), [code signing policy](CODE_SIGNING_POLICY.md)
 - [Full index](docs/README.md)
 
-Tona never sends prompts to external servers. It downloads only the models you choose and checks for updates only if enabled ([PRIVACY.md](PRIVACY.md), [docs/use/update.md](docs/use/update.md)).
+Tona never sends prompts to external servers. It downloads only the models you choose and checks for updates only if enabled ([PRIVACY.md](PRIVACY.md), [docs/use/update.md](docs/use/update.md)). What the prompt cache stores on disk and how to delete it: [prompt-cache.md](docs/use/prompt-cache.md#what-is-stored-on-disk).
 
 ## Support
 

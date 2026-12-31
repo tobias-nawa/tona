@@ -1,0 +1,34 @@
+{
+  "cells": {
+    "measured-speed": {
+      "state": "done",
+      "evidence": [
+        "research/measurements/2026-12-07-final-sweep-m1max.md"
+      ]
+    },
+    "expert-placement": {
+      "state": "done",
+      "evidence": [
+        "toolchain/profiles/ornith-1.5-35b-a3b.bin"
+      ]
+    },
+    "prompt-cache": {
+      "state": "unproven"
+    },
+    "drafting": {
+      "state": "unproven"
+    },
+    "warm-up": {
+      "state": "missing",
+      "ref": "#1638"
+    },
+    "kv-context": {
+      "state": "missing",
+      "ref": "#1638"
+    },
+    "images": {
+      "state": "missing",
+      "ref": "#1638"
+    }
+  }
+}

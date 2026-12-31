@@ -319,7 +319,7 @@ func TestDebouncedReplaceAndImmediateRemove(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	r.ix.mu.Lock()
-	r.ix.purgeDelay = 120 * time.Millisecond
+	r.ix.purgeDelay = 500 * time.Millisecond
 	r.ix.mu.Unlock()
 
 	before := r.ix.purges()

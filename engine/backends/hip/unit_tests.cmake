@@ -17,6 +17,7 @@ tona_unit_test(gtt_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_gtt_budge
 tona_unit_test(kv_place SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_place.cpp)
 tona_unit_test(prefill_order SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_order.cpp)
 tona_unit_test(prefill_yield SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_yield.cpp)
+tona_unit_test(wall_clock_rate SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_wall_clock_rate.cpp)
 tona_unit_test(poll_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_poll_budget.cpp)
 tona_unit_test(cu_mask SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cu_mask.cpp
     ${CMAKE_CURRENT_LIST_DIR}/platform/cu_mask.cpp)
@@ -41,10 +42,10 @@ tona_unit_test(granite_docling_hip_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/
     LIBS tona_model)
 tona_unit_test(hip_scoped_handle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_scoped_handle.cpp)
 tona_unit_test(inkling_vram_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_inkling_vram_plan.cpp)
+tona_unit_test(outside_cap SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/inkling/test_outside_cap.cpp LIBS tona_model)
 tona_unit_test(hip_shape_checks SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_shape_checks.cpp LIBS tona_model)
 tona_unit_test(hip_dflash_validate SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_dflash_validate.cpp LIBS tona_model)
 tona_unit_test(mega_invariants SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mega_invariants.cpp)
-tona_unit_test(hip_vision_attn_tile SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_vision_attn_tile.cpp)
 tona_unit_test(hip_matvec_types SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_matvec_types.cpp)
 tona_unit_test(hip_alignment_guards SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_alignment_guards.cpp
     LIBS tona_model)

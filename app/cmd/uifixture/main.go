@@ -8,7 +8,7 @@
 //
 // Pass 0 for any port to let the OS bind an ephemeral loopback port, or give explicit ports. It prints
 // "ready <sign-in link> control=<port> engine=<port>" once all three listeners are bound. POST
-// /engine?state=down|loading|up on the control port switches the fake engine. Nothing reaches the network, port 8662 is
+// /engine?state=down|loading|busy|up on the control port switches the fake engine. Nothing reaches the network, port 8662 is
 // refused.
 package main
 
@@ -54,6 +54,8 @@ type fakeEngine struct {
 	mu          sync.Mutex
 	state       string
 	lastChartID string
+	mem         memFixture
+	slow        slowGate
 	srv         *http.Server
 }
 
@@ -64,6 +66,7 @@ func (e *fakeEngine) set(state string) error {
 		_ = e.srv.Close()
 		e.srv = nil
 	}
+	e.slow.reset()
 	e.state = state
 	if state == "down" {
 		return nil
@@ -77,12 +80,14 @@ func (e *fakeEngine) set(state string) error {
 		e.addr = fmt.Sprintf("127.0.0.1:%d", e.port)
 	}
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if state == "loading" {
+		if state == "busy" {
+			<-r.Context().Done() // accepts the connection and never answers, like an engine that computes
+		} else if state == "loading" {
 			http.Error(w, `{"status":"loading"}`, http.StatusServiceUnavailable)
 		} else if e.handleRoute(w, r, state) {
 			return
 		} else if state == "slow" {
-			streamSlow(w, r)
+			e.streamSlow(w, r)
 		} else if state == "overflow" || state == "overflow-hard" {
 			streamOverflow(w, r, state == "overflow-hard")
 		} else if handleNoVisionChat(w, r) {
@@ -107,48 +112,6 @@ func (e *fakeEngine) set(state string) error {
 	e.srv = srv
 	go func() { _ = srv.Serve(ln) }()
 	return nil
-}
-
-func waitCtx(ctx context.Context, d time.Duration) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
-	}
-}
-
-func streamSlow(w http.ResponseWriter, r *http.Request) {
-	raw, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10))
-	body := string(raw)
-	reply := "on islands off Western Australia."
-	if strings.Contains(body, "Urgent now") {
-		reply = "immediately after Send now."
-	} else if strings.Contains(body, "Queued follow-up") {
-		reply = "from the queued follow-up turn."
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.WriteHeader(http.StatusOK)
-	rc := http.NewResponseController(w)
-	_ = rc.Flush()
-	if !waitCtx(r.Context(), 450*time.Millisecond) {
-		return
-	}
-	_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Answer \"}}]}\n\n"))
-	_ = rc.Flush()
-	tailWait := 700 * time.Millisecond
-	if strings.Contains(body, "Another slow prompt") {
-		tailWait = 5 * time.Second // aborted by Send now; avoids CI timing flake
-	} else if strings.Contains(body, "First slow question") {
-		tailWait = 1200 * time.Millisecond
-	}
-	if !waitCtx(r.Context(), tailWait) {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\ndata: [DONE]\n\n", reply)
-	_ = rc.Flush()
 }
 
 func streamOverflow(w http.ResponseWriter, r *http.Request, alwaysOverflow bool) {
@@ -179,6 +142,7 @@ func main() {
 	lanTest := flag.Bool("lan-test", false, "expose LAN pairing UI on loopback for browser tests")
 	fresh := flag.Bool("fresh", false, "start with an empty workspace (no seeded chats/notes/docs) for first-run onboarding tests")
 	tmpDir := flag.String("tmp-dir", "", "folder that holds the fixture's data folder (default: the system temp folder)")
+	stdinEOF := flag.Bool("exit-on-stdin-eof", false, "exit and remove the data folder when standard input closes (the caller was killed)")
 	flag.Parse()
 	port, err := parsePort(*portFlag)
 	if err != nil {
@@ -192,11 +156,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	os.Exit(runMain(*tmpDir, port, ctlPort, enginePort, *lanTest, *fresh))
+	os.Exit(runMain(*tmpDir, port, ctlPort, enginePort, fixtureOpts{lanTest: *lanTest, fresh: *fresh, stdinEOF: *stdinEOF}))
 }
 
 // runMain returns instead of exiting so the data folder is removed on every path, including a signal.
-func runMain(tmpDir string, port, ctlPort, enginePort int, lanTest, fresh bool) int {
+func runMain(tmpDir string, port, ctlPort, enginePort int, opts fixtureOpts) int {
 	if tmpDir != "" {
 		if err := os.MkdirAll(tmpDir, 0o700); err != nil {
 			log.Print(err)
@@ -215,23 +179,30 @@ func runMain(tmpDir string, port, ctlPort, enginePort int, lanTest, fresh bool) 
 		log.Print(err)
 		return 1
 	}
-	if err := run(dir, port, ctlPort, enginePort, lanTest, fresh); err != nil {
+	if err := run(dir, port, ctlPort, enginePort, opts); err != nil {
 		log.Print(err)
 		return 1
 	}
 	return 0
 }
 
-func run(dir string, port, ctlPort, enginePort int, lanTest, fresh bool) error {
+func run(dir string, port, ctlPort, enginePort int, opts fixtureOpts) error {
 	// A test run that is cancelled or times out sends SIGTERM; without it the data folder stays behind. The handler is
 	// in place before the ready line, because a caller may signal as soon as it has read that line.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	fx, err := startFixtureOpts(dir, port, ctlPort, enginePort, fixtureOpts{lanTest: lanTest, fresh: fresh})
+	fx, err := startFixtureOpts(dir, port, ctlPort, enginePort, opts)
 	if err != nil {
 		return err
 	}
 	defer fx.close()
+	if opts.stdinEOF {
+		// A caller that is killed cannot send SIGTERM; its pipe closes instead.
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			sig <- syscall.SIGTERM
+		}()
+	}
 	fmt.Println(fx.readyLine())
 	<-sig
 	return nil
@@ -248,6 +219,14 @@ func controlServer(o controlOpts) *http.Server {
 			if err := o.app(r.URL.Query().Get("state")); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
+			return
+		}
+		if r.URL.Path == "/memory" {
+			memoryControl(o.eng, w, r)
+			return
+		}
+		if r.URL.Path == "/slow" {
+			o.eng.slowControl(w, r)
 			return
 		}
 		if r.URL.Path == "/batch-folder" {

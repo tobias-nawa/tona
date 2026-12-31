@@ -53,12 +53,6 @@ std::vector<int> context_options(const Settings& s, const Limits& l) {
     return o;
 }
 
-std::vector<std::string> agent_labels(int max) {
-    std::vector<std::string> out;
-    for (int i = 1; i <= max; i++) out.push_back(std::to_string(i));
-    return out;
-}
-
 std::string context_label(int ctx) { return ctx == 0 ? "auto" : context_text(ctx); }
 
 std::vector<std::string> context_labels(const std::vector<int>& options) {
@@ -105,16 +99,13 @@ void Wizard::options_changed() {
 }
 
 // Options in display order behind `o`
-enum class OptRow { Agents, Context, Room, Directory, Login, IdleUnload, Access, Port, ApiKey };
+enum class OptRow { Context, Room, Directory, Login, IdleUnload, Access, Port, ApiKey };
 
 namespace {
 
-// The agents row only where the model runs more than one conversation: a row with one choice does nothing
-std::vector<OptRow> option_rows_order(const Limits& lim) {
-    std::vector<OptRow> rows = {OptRow::Agents,     OptRow::Context, OptRow::Room, OptRow::Directory, OptRow::Login,
-                                OptRow::IdleUnload, OptRow::Access,  OptRow::Port, OptRow::ApiKey};
-    if (lim.max_agents < 2) rows.erase(rows.begin());
-    return rows;
+std::vector<OptRow> option_rows_order() {
+    return {OptRow::Context,    OptRow::Room,   OptRow::Directory, OptRow::Login,
+            OptRow::IdleUnload, OptRow::Access, OptRow::Port,      OptRow::ApiKey};
 }
 
 // What the help of a row needs to know about the machine and the choices
@@ -128,10 +119,8 @@ struct HelpContext {
 
 std::string option_help(OptRow row, const HelpContext& c) {
     switch (row) {
-        case OptRow::Agents:
-            return "Each agent gets its own context; idle sessions park in RAM or SSD automatically.";
         case OptRow::Context:
-            return "auto picks the largest context that keeps experts pinned in RAM.";
+            return std::string("auto picks the largest context that keeps experts pinned in RAM. ") + kContextNowText;
         case OptRow::Room:
             return std::format(
                 "How much memory tona may take (now {} of {} RAM). work first leaves most to your programs, tona "
@@ -172,11 +161,11 @@ PortState cached_port_state(int port) {
 Element port_value_el(int port, bool here) {
     const PortState state = cached_port_state(port);
     const std::string num = std::format("{}  ", port);
-    const std::string status = state == PortState::Busy   ? std::format("in use → {}", next_free_port(port + 1))
+    const std::string status = port_taken(state)          ? std::format("in use → {}", next_free_port(port + 1))
                                : state == PortState::Ours ? "yours (running)"
                                                           : "free";
     if (here) return ui::plain(num + status);
-    return hbox({ui::plain(num), state == PortState::Busy ? ui::warn(status) : ui::good(status)});
+    return hbox({ui::plain(num), port_taken(state) ? ui::warn(status) : ui::good(status)});
 }
 
 bool port_key(const Event& e, bool& editing, std::string& edit, int& port) {
@@ -194,9 +183,9 @@ bool port_key(const Event& e, bool& editing, std::string& edit, int& port) {
 
 }  // namespace
 
-// The cursor of the Options page is on the models folder: its place depends on whether the agents row is shown
+// The cursor of the Options page is on the models folder
 bool Wizard::options_on_folder() const {
-    const std::vector<OptRow> rows = option_rows_order(limits_now());
+    const std::vector<OptRow> rows = option_rows_order();
     return models_dir_editable() && cursor_ >= 0 && cursor_ < static_cast<int>(rows.size()) &&
            rows[static_cast<size_t>(cursor_)] == OptRow::Directory;
 }
@@ -204,7 +193,7 @@ bool Wizard::options_on_folder() const {
 Element Wizard::options_body() {
     const Limits lim = limits_now();
     const std::vector<int> ctx = context_options(s(), lim);
-    const std::vector<OptRow> rows = option_rows_order(lim);
+    const std::vector<OptRow> rows = option_rows_order();
     const auto is_at = [&](OptRow id) { return rows[static_cast<size_t>(cursor_)] == id; };
     const auto row_el = [&](OptRow id, const std::string& label, Element val) {
         const bool here = is_at(id);
@@ -215,9 +204,7 @@ Element Wizard::options_body() {
         return is_at(id) ? ui::plain(head + note) : hbox({ui::plain(head), ui::dim(note)});
     };
     Elements l = {ui::title("Options (defaults pre-selected, Esc to return)"), ui::blank()};
-    if (lim.max_agents > 1)
-        l.push_back(row_el(OptRow::Agents, "Parallel agents",
-                           ui::plain(ui::radios(agent_labels(lim.max_agents), s().seqs - 1))));
+    if (lim.max_agents < 2) l.push_back(ui::dim("One chat answers at a time; more chats take turns and wait in RAM."));
     l.push_back(row_el(OptRow::Context, "Context per agent",
                        ui::plain(ui::radios(context_labels(ctx), context_choice(s(), ctx)))));
     l.push_back(row_el(OptRow::Room, "Room",
@@ -246,7 +233,7 @@ Element Wizard::options_body() {
     help.key = key, help.network = s().network, help.release = target_.release, help.one_memory = one_memory;
     help.ram_gb = s().ram_gb, help.ram_total_gb = nominal_ram_gb(st_.h);
     for (Element& e : ui::wrap(option_help(rows[static_cast<size_t>(cursor_)], help), 80)) l.push_back(std::move(e));
-    l.push_back(ui::dim("Press e for more engine tuning (RAM, VRAM, drafter, effort)."));
+    l.push_back(ui::dim("Press e for more engine tuning (parallel agents, RAM, VRAM, drafter, effort)."));
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
 }
@@ -254,10 +241,7 @@ Element Wizard::options_body() {
 void Wizard::change_option_row(int dir) {
     message_.clear();
     const Limits lim = limits_now();
-    switch (option_rows_order(lim)[static_cast<size_t>(cursor_)]) {
-        case OptRow::Agents:
-            s().seqs = (s().seqs - 1 + dir + lim.max_agents) % lim.max_agents + 1;
-            break;
+    switch (option_rows_order()[static_cast<size_t>(cursor_)]) {
         case OptRow::Context:
             change_context(s(), lim, dir);
             break;
@@ -296,7 +280,7 @@ void Wizard::change_option_row(int dir) {
 }
 
 bool Wizard::key_options(const Event& e) {
-    const std::vector<OptRow> rows = option_rows_order(limits_now());
+    const std::vector<OptRow> rows = option_rows_order();
     const OptRow here = rows[static_cast<size_t>(cursor_)];
     // the two rows with a text field answer first
     const bool typed = here == OptRow::Directory ? key_models_dir(e)
@@ -336,8 +320,8 @@ std::string drafter_label(const std::string& drafter, const std::string& model) 
 // Why the RAM limit is not what the room choice would give: the file from an earlier setup (or an edit) sets it
 std::string ram_help(bool custom, double planned_gb, const Settings& s) {
     constexpr const char* base =
-        "How much memory the engine may use, page cache included. From 31.6 GB all experts are pinned in RAM; more "
-        "gains nothing.";
+        "How much memory the engine may use, page cache included. Extra memory beyond what keeps the model and its "
+        "experts in RAM gives no extra speed.";
     if (!custom) return base;
     return std::format(
         "{} Set by you or an earlier setup; the room choice ({}) would give {:.0f} GB. Changing the "
@@ -345,33 +329,28 @@ std::string ram_help(bool custom, double planned_gb, const Settings& s) {
         base, s.priority, planned_gb);
 }
 
+bool is_hip_backend(const std::string& backend) { return backend == "hip" || backend == "hip-gfx1200"; }
+
 std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom, bool& drafter_custom,
-                                double planned_ram_gb) {
+                                double planned_ram_gb, int recommended_agents) {
     static const std::vector<std::string> efforts = {"low", "medium", "high"};
     const std::vector<std::string> drafters = drafter_choices(s.model);
     const bool has_drafter = drafters.size() > 1;
-    const std::vector<int> ctx = context_options(s, lim);
     std::vector<AdvRow> rows = {
         {"Parallel agents",
-         lim.max_agents == 1 ? "This backend is measured with one agent."
-                             : "Every agent has its own context; idle agents park in RAM/SSD automatically.",
-         ui::radios(agent_labels(lim.max_agents), s.seqs - 1),
-         [&s, max = lim.max_agents](int d) { s.seqs = (s.seqs - 1 + d + max) % max + 1; },
-         {}},
-        {"Context per agent",
-         lim.auto_context ? "auto: the largest context that keeps all experts in RAM (full speed)."
-                          : "The size this backend is measured with.",
-         ui::radios(context_labels(ctx), context_choice(s, ctx)),
-         [&s, &lim](int d) { change_context(s, lim, d); },
+         "Automatic: one chat gets the full context and a second chat starts when asked, if memory allows. A number is "
+         "your upper limit. Idle agents park in RAM/SSD.",
+         ui::radios(agent_labels(lim.max_agents), agent_index(s)),
+         [&s, max = lim.max_agents, rec = recommended_agents](int d) { step_agents(s, d, max, rec); },
          {}},
         {"RAM limit of the engine", ram_help(ram_custom, planned_ram_gb, s),
          gb_text(s.ram_gb) + (ram_custom ? std::format(" ({} would give {:.0f} GB)", s.priority, planned_ram_gb) : ""),
          [&s, &ram_custom](int d) { s.ram_gb = std::max(8.0, s.ram_gb + d), ram_custom = true; },
          [&s, &ram_custom](double v) { s.ram_gb = std::max(8.0, v), ram_custom = true; }},
-        {"VRAM limit of the engine",
-         "How much video memory the engine may take. The screen needs its share on the same card.", gb_text(s.vram_gb),
-         [&s](int d) { s.vram_gb = std::max(5.5, s.vram_gb + d * 0.5); },
-         [&s](double v) { s.vram_gb = std::max(5.5, v); }},
+        {"VRAM limit of the engine", "Untouched, the engine takes the free video memory at its start.",
+         s.vram_limit ? gb_text(s.vram_gb) : "none (free memory, decided at the start)",
+         [&s](int d) { s.vram_gb = std::max(5.5, s.vram_gb + d * 0.5), s.vram_limit = true; },
+         [&s](double v) { s.vram_gb = std::max(5.5, v), s.vram_limit = true; }},
         {"Drafter",
          has_drafter ? "Proposes several tokens at once; the model verifies them in one pass."
                      : "This model runs without a separate drafter file.",
@@ -381,9 +360,8 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom
              if (opts.size() > 1) cycle(s.drafter, opts, d), drafter_custom = true;
          },
          {}},
-        {"Default thinking effort",
-         "medium solved 21 of 23 tasks in 8 min, high 20 of 23 in 38 min "
-         "(research/measurements/2026-10-26-effort.md).",
+        {"Agent thinking effort",
+         "Default thinking effort passed to coding-agent launchers (tona claude, tona opencode, tona junie, tona pi).",
          s.effort,
          [&s](int d) { cycle(s.effort, efforts, d); },
          {}},
@@ -396,46 +374,39 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom
 
 std::vector<AdvRow> option_rows(Settings& s, bool windows) {
     const auto toggle = [](bool& b) { return [&b](int) { b = !b; }; };
-    return {
-        {"Shared experts (OEA)",
-         "Parallel conversations reuse the expert weights they have in common: +4–8% speed with two conversations, "
-         "quality within noise. Off only if every output must be independent.",
-         on_off(s.oea),
-         toggle(s.oea),
-         {}},
-        {"Subagents think briefly",
-         "Subagents answer faster (subagent=low). What that costs in quality is not measured.",
-         on_off(!s.role_effort.empty()),
-         [&s](int) { s.role_effort = s.role_effort.empty() ? "subagent=low" : ""; },
-         {}},
-        {"Keep the GPU clock up",
-         "After half a second of pause the GPU clock drops, the next answer starts about 0.1 s later. On costs "
-         "about +27 W (40 instead of 13 W idle). Separate from Unload when idle, which frees the model.",
-         on_off(s.clock_hold),
-         toggle(s.clock_hold),
-         {}},
-        {"Port", "Where the server listens (Anthropic and OpenAI API).", std::to_string(s.port),
-         [&s](int d) { s.port = std::max(1024, s.port + d); },
-         [&s](double v) { s.port = std::clamp(static_cast<int>(v), 1024, 65535); }},
-        {"API key",
-         s.network ? "Required while network (LAN) access is enabled."
-                   : "Without a key every process on the machine can use the engine. tona and the service pass it on "
-                     "themselves.",
-         on_off(s.api_key),
-         [&s](int) {
-             if (!s.network || !s.api_key) s.api_key = !s.api_key;
-         },
-         {}},
-        {"Checkpoints on the SSD",
-         "Conversations that no longer fit in RAM go to the SSD and are back at once after a restart.",
-         gb_text(s.prompt_cache_gb), [&s](int d) { s.prompt_cache_gb = std::max(1.0, s.prompt_cache_gb + d * 2); },
-         [&s](double v) { s.prompt_cache_gb = std::max(1.0, v); }},
+    std::vector<AdvRow> rows;
+    if (is_hip_backend(s.backend))
+        rows.push_back({"Shared experts",
+                        "Parallel conversations reuse the expert weights they have in common: +4–8% speed with two "
+                        "conversations, quality within noise. Off only if every output must be independent.",
+                        on_off(s.oea),
+                        toggle(s.oea),
+                        {}});
+    rows.push_back({"Subagents think briefly",
+                    "Subagents answer faster (subagent=low). What that costs in quality is not measured.",
+                    on_off(!s.role_effort.empty()),
+                    [&s](int) { s.role_effort = s.role_effort.empty() ? "subagent=low" : ""; },
+                    {}});
+    if (is_hip_backend(s.backend))
+        rows.push_back({"Keep the GPU clock up",
+                        "After half a second of pause the GPU clock drops, the next answer starts about 0.1 s later. "
+                        "On costs about +27 W (40 instead of 13 W idle). Separate from Unload when idle, which frees "
+                        "the model.",
+                        on_off(s.clock_hold),
+                        toggle(s.clock_hold),
+                        {}});
+    rows.push_back({"Checkpoints on the SSD",
+                    "Conversations that no longer fit in RAM go to the SSD and are back at once after a restart.",
+                    gb_text(s.prompt_cache_gb),
+                    [&s](int d) { s.prompt_cache_gb = std::max(1.0, s.prompt_cache_gb + d * 2); },
+                    [&s](double v) { s.prompt_cache_gb = std::max(1.0, v); }});
+    rows.push_back(
         {"Command tona",
          windows ? R"(Adds %LOCALAPPDATA%\tona\current\bin to PATH.)" : "Links the command tona into ~/.local/bin.",
          on_off(s.shell),
          toggle(s.shell),
-         {}},
-    };
+         {}});
+    return rows;
 }
 
 bool edit_key(const Event& e, bool& editing, std::string& edit, const AdvRow& row) {
@@ -461,11 +432,17 @@ bool row_key(const Event& e, const AdvRow& row, bool& editing, std::string& edit
 
 }  // namespace
 
-int Wizard::advanced_rows() const { return 13; }
+int Wizard::advanced_rows() const {
+    const Limits lim = limits_now();
+    Settings copy = st_.settings;
+    bool ram = ram_custom_, drafter = drafter_custom_;
+    return static_cast<int>(engine_rows(copy, lim, ram, drafter, planned_ram(), st_.recommended.seqs).size() +
+                            option_rows(copy, target_.windows).size());
+}
 
 Element Wizard::advanced_body() {
     const Limits lim = limits_now();
-    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram());
+    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram(), st_.recommended.seqs);
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     Elements l = {ui::title("Advanced")};
     for (size_t i = 0; i < rows.size(); i++) {
@@ -487,7 +464,7 @@ bool Wizard::key_advanced(const Event& e) {
 
 bool Wizard::key_advanced_row(const Event& e) {
     const Limits lim = limits_now();
-    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram());
+    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram(), st_.recommended.seqs);
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     if (editing_) return edit_key(e, editing_, edit_, rows[adv_cursor_]);
     if (ui::is_down(e) && adv_cursor_ + 1 < static_cast<int>(rows.size())) return ++adv_cursor_, true;

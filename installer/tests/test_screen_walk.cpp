@@ -27,6 +27,7 @@ int main(int argc, char** argv) {
         const char* only = std::getenv("TONA_WALK_ONLY");
         tona::test::set_env("TZ", "UTC");
         tona::test::unset_env("TONA_UPDATE_BASE");
+        constexpr double kNoticeableMs = 100;  // the wait from which a user notices a screen
         const auto t0 = std::chrono::steady_clock::now();
         World world(argv[1]);
         const std::vector<Screen> screens = all_screens();
@@ -38,7 +39,11 @@ int main(int argc, char** argv) {
             if (!screen.small_only) known.push_back(screen.path + ".txt");
             if (only && screen.path != only) continue;
             Reached r;
+            const auto s0 = std::chrono::steady_clock::now();
             const sc::Findings f = walk_screen(screen, world, snapshots, update, r);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
+            // a wait over 100 ms is noticeable; the walk of a screen shows it in every state it reaches
+            if (ms > kNoticeableMs) std::cout << "slow walk: " << screen.path << " " << static_cast<int>(ms) << " ms\n";
             findings.insert(findings.end(), f.begin(), f.end());
             const sc::Findings k = screen.probe_keys ? check_keys(screen, world) : sc::Findings{};
             findings.insert(findings.end(), k.begin(), k.end());

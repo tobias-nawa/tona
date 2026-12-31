@@ -96,7 +96,8 @@ void DSpark::load_weights(const Gguf& g) {
         L.down = w_.mat(b.need(p + "ffn_down.weight", {FF, D}));
         L.is_swa = (l != 1);
         L.ring = L.is_swa ? (uint32_t)(swa_ + kMaxBlock) : 0u;
-        const uint64_t cells = L.is_swa ? (uint64_t)L.ring : (uint64_t)max_ctx_;
+        if (!L.is_swa) kv_cap_ = kv_first_step(max_ctx_);
+        const uint64_t cells = L.is_swa ? (uint64_t)L.ring : (uint64_t)kv_cap_;
         const uint64_t kv_floats = ceil_div(cells * KVD, 2);  // halfs -> floats
         L.K_cache = dev_.floats(kv_floats);
         L.V_cache = dev_.floats(kv_floats);
@@ -189,6 +190,15 @@ void DSpark::export_kv(uint8_t* host, int64_t n_pos) const {
     }
 }
 
+void DSpark::kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) const {
+    const size_t row = (size_t)(nkv_ * hd_) * sizeof(uint16_t);
+    for (int l = 0; l < kLayers; l++) {
+        if (layers_[l].is_swa) continue;
+        out.emplace_back(static_cast<const uint8_t*>(layers_[l].K_cache.b.contents), row);
+        out.emplace_back(static_cast<const uint8_t*>(layers_[l].V_cache.b.contents), row);
+    }
+}
+
 void DSpark::import_kv(const uint8_t* host, int64_t n_pos) {
     if (n_pos <= 0) return;
     const size_t nb = (size_t)n_pos * (size_t)(nkv_ * hd_) * sizeof(uint16_t);
@@ -224,7 +234,7 @@ void DSpark::inject(const Buf& feats, int n, int feat_stride, int64_t pos0) {
         Dispatch d{enc, dev_};
         const DsparkMixParams mp{(uint32_t)n, (uint32_t)feat_stride, (uint32_t)d_, eps_};
         d.run("dspark_ctx_mix", {feats, markov_ctx_mix_, markov_ctx_norm_, ctx_tmp_}, mp, n1(n), n1(256));
-        d.run("inkling_copy", {ctx_tmp_.at((uint64_t)(n - 1) * (uint64_t)d_ * 4), f_rnn_}, (uint32_t)d_,
+        d.run("inkling_copy", {ctx_tmp_.at((uint64_t)(n - 1) * (uint64_t)d_ * 4), f_rnn_}, u32((uint32_t)d_),
               n1(ceil_div((uint64_t)d_, 256)), n1(256));
         for (int l = 0; l < kLayers; l++) {
             Layer& L = layers_[l];
@@ -280,13 +290,13 @@ void DSpark::run_layer(Dispatch& d, int l, int nb, int64_t pos) {
               n1(32ull * (uint64_t)(nh_ / nkv_)));
     }
     metal::mv(d, mvc_, L.o, o_, xn_, nb);
-    d.run("inkling_add", {x_, xn_, x_}, unb * ud, n1(ceil_div((uint64_t)unb * ud, 256)), n1(256));
+    d.run("inkling_add", {x_, xn_, x_}, u32(unb * ud), n1(ceil_div((uint64_t)unb * ud, 256)), n1(256));
     d.run("rms_rows", {x_, xn_, L.ffn_norm}, np, n1(nb), n1(256));
     metal::mv(d, mvc_, L.gate, xn_, g_, nb);
     metal::mv(d, mvc_, L.up, xn_, u_, nb);
-    d.run("swiglu", {g_, u_}, unb * uff, n1(ceil_div((uint64_t)unb * uff, 256)), n1(256));
+    d.run("swiglu", {g_, u_}, u32(unb * uff), n1(ceil_div((uint64_t)unb * uff, 256)), n1(256));
     metal::mv(d, mvc_, L.down, g_, xn_, nb);
-    d.run("inkling_add", {x_, xn_, x_}, unb * ud, n1(ceil_div((uint64_t)unb * ud, 256)), n1(256));
+    d.run("inkling_add", {x_, xn_, x_}, u32(unb * ud), n1(ceil_div((uint64_t)unb * ud, 256)), n1(256));
 }
 
 void DSpark::draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, std::vector<float>& out_probs) {
@@ -321,7 +331,8 @@ void DSpark::draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, 
             d.run("dspark_markov_in", {state_, h_out_.at((uint64_t)i * ud * 4), f_rnn_, markov_w1_.w, prev, joint_in_},
                   mip, n1(ceil_div(2ull * ur + 2ull * ud, 256)), n1(256));
             metal::mv(d, mvc_, joint_proj_, joint_in_, joint_out_, 1);
-            d.run("dspark_gru_update", {joint_out_, joint_bias_, state_, markov_}, ur, n1(ceil_div(ur, 256)), n1(256));
+            d.run("dspark_gru_update", {joint_out_, joint_bias_, state_, markov_}, u32(ur), n1(ceil_div(ur, 256)),
+                  n1(256));
             if (fused_w2) {
                 d.run("dspark_markov_pick_s1",
                       {markov_w2_.w, markov_, base_lg_.at((uint64_t)i * v_pad * 4), w2_bias_, blk_max_, blk_sum_,
@@ -333,8 +344,9 @@ void DSpark::draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, 
                       {base_lg_.at((uint64_t)i * v_pad * 4), m_lg_, w2_bias_, blk_max_, blk_sum_, blk_idx_}, pp,
                       n1(DSPARK_PICK_BLOCKS), n1(256));
             }
+            // the kernel takes no constant; the 4 bytes at the next index are never read
             d.run("dspark_pick_stage2",
-                  {blk_max_, blk_sum_, blk_idx_, out_tok_.at((uint64_t)i * 4), out_prob_.at((uint64_t)i * 4)}, 0u,
+                  {blk_max_, blk_sum_, blk_idx_, out_tok_.at((uint64_t)i * 4), out_prob_.at((uint64_t)i * 4)}, u32(0u),
                   n1(1), n1(256));
         }
         enc_guard.end();

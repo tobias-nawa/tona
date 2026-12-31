@@ -27,7 +27,7 @@ constexpr int64_t kMiB = 1024ll * 1024ll;
 constexpr int64_t kGiB = 1024ll * kMiB;
 
 // Inkling-2-Mini IQ3_S geometry: ~1.5 GiB dense, ~9.5 GiB routed experts (128/layer), ~900 MiB state+work,
-// 640 MiB DSpark, 24 KiB/pos global KV.
+// 640 MiB DSpark, 18 KiB/pos global KV (8 global visits, int8 rows).
 tona::cuda::IkVramBudget inkling_budget(double free_gib, double reserve_mib, int64_t wanted_ctx, bool dspark) {
     tona::cuda::IkVramBudget b{};
     b.free_vram = (int64_t)(free_gib * (double)kGiB);
@@ -36,7 +36,7 @@ tona::cuda::IkVramBudget inkling_budget(double free_gib, double reserve_mib, int
     b.expert_weights = (int64_t)(9.50 * (double)kGiB);
     b.state_and_work = 900 * kMiB;
     b.drafter_vram = dspark ? 640 * kMiB : 0;
-    b.kv_per_pos = int64_t(24) * 1024;
+    b.kv_per_pos = int64_t(18) * 1024;  // int8 rows: 8 global visits x 2,304 B (kv_int8.h)
     b.wanted_ctx = wanted_ctx;
     b.native_ctx = 131072;
     b.n_expert = 128;
@@ -166,7 +166,8 @@ void test_loop_core_first_placement() {
     const int64_t room_m =
         bm.free_vram - bm.reserve - bm.dense_weights - bm.state_and_work - bm.drafter_vram - pm.max_ctx * bm.kv_per_pos;
     expect(pm.vram_expert_bytes <= room_m, "mixed-bpw core-first placement never exceeds VRAM expert room");
-    expect(pm.vram_experts_by_layer[6] > 90 && pm.vram_experts_by_layer[0] == 0,
+    // bytes left after the core (less than one core expert) may buy one lighter outer expert; no more than that
+    expect(pm.vram_experts_by_layer[6] > 90 && pm.vram_experts_by_layer[0] <= 1,
            "mixed-bpw 8 GB fills heavier core layers first while staying inside budget");
 }
 

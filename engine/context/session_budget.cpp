@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 
 #include "base/host_mem.h"
@@ -127,6 +128,46 @@ SessionKey parse_session_key(std::string_view raw) {
     return k;
 }
 
+// Removes the lines of a text that contain `needle`
+bool scrub_lines(std::string& text, const std::string& needle) {
+    if (needle.empty() || !text.contains(needle)) return false;
+    std::string out;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t nl = text.find('\n', pos);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string_view line = std::string_view(text).substr(pos, nl - pos);
+        if (!line.contains(needle)) {
+            out.append(line);
+            if (nl < text.size()) out.push_back('\n');
+        }
+        pos = nl + 1;
+    }
+    text = std::move(out);
+    return true;
+}
+
+// A search word that sits inside the erased text goes too (they only serve the search, so dropping one is safe)
+void scrub_search_words(std::vector<std::string>& words, const std::string& needle) {
+    if (needle.empty()) return;
+    std::string low = needle;
+    std::transform(low.begin(), low.end(), low.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::erase_if(words, [&](const std::string& w) {
+        std::string lw = w;
+        std::transform(lw.begin(), lw.end(), lw.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return low.contains(lw);
+    });
+}
+
+void scrub_summaries(std::unordered_map<uint64_t, SectionSummary>& summaries, const std::string& needle) {
+    for (auto& [key, sm] : summaries) {
+        scrub_lines(sm.text, needle);
+        scrub_search_words(sm.search_words, needle);
+    }
+}
+
 MutateResult apply_ledger_action(Ledger& ledger, const std::string& item_id, LedgerAction action) {
     MutateResult res;
     res.session_found = true;
@@ -137,6 +178,7 @@ MutateResult apply_ledger_action(Ledger& ledger, const std::string& item_id, Led
     } else if (action == LedgerAction::Unpin) {
         res.ok = ledger.set_pinned(item_id, false);
     } else {
+        if (const LedgerItem* it = ledger.find(item_id)) res.erased = it->text;
         res.ok = ledger.forget_by_id(item_id);
     }
     if (const LedgerItem* updated = ledger.find(item_id)) res.item = *updated;
@@ -150,6 +192,7 @@ MutateResult mutate_persisted_ledger(const PersistStore& persist, uint64_t fp, c
     uint64_t stored_tenant = 0;
     if (!persist.load(fp, summaries, ledger, expected_tenant, &stored_tenant)) return {};
     const MutateResult res = apply_ledger_action(ledger, item_id, action);
+    if (res.ok) scrub_summaries(summaries, res.erased);
     if (res.ok) (void)persist.save(fp, summaries, ledger, session_epoch_now_s(), stored_tenant);
     return res;
 }
@@ -170,6 +213,38 @@ std::vector<LedgerSessionSnapshot> SessionStore::ledger_sessions(std::optional<u
     return out;
 }
 
+// The first chunk of an unfinished summary that holds the sentence (as written, or escaped in the model's JSON) is
+// dropped with every later one, which keeps the order; the idle job summarizes them again.
+void SessionStore::scrub_partials(Session& s, const std::string& needle) {
+    if (needle.empty()) return;
+    std::string escaped = json(needle).dump();
+    escaped = escaped.substr(1, escaped.size() - 2);
+    for (auto& [key, part] : s.partial) {
+        for (size_t i = 0; i < part.raws.size(); i++) {
+            if (part.raws[i].contains(needle) || part.raws[i].contains(escaped)) {
+                part.raws.resize(i);
+                break;
+            }
+        }
+    }
+}
+
+// The archived original chat keeps what the client sent; the forgotten sentence is replaced there too, so recall
+// cannot bring it back. What the client keeps in its own history is outside Lookback.
+void SessionStore::scrub_archive(Session& s, const std::string& needle) {
+    if (needle.empty() || !s.archive) return;
+    auto copy = std::make_shared<std::vector<ArchiveEntry>>(*s.archive);
+    for (auto& e : *copy) {
+        scrub_lines(e.summary, needle);
+        for (auto& m : e.msgs) {
+            for (size_t at = m.content.find(needle); at != std::string::npos; at = m.content.find(needle, at)) {
+                m.content.replace(at, needle.size(), "[forgotten]");
+            }
+        }
+    }
+    s.archive = std::move(copy);
+}
+
 MutateResult SessionStore::mutate_ledger_item(std::string_view session_id, const std::string& item_id,
                                               LedgerAction action, std::optional<uint64_t> expected_tenant) {
     const SessionKey key = parse_session_key(session_id);
@@ -181,6 +256,9 @@ MutateResult SessionStore::mutate_ledger_item(std::string_view session_id, const
         if (expected_tenant.has_value() && s.tenant_hash != *expected_tenant) return {};
         const MutateResult res = apply_ledger_action(s.ledger, item_id, action);
         if (res.ok) {
+            scrub_summaries(s.summaries, res.erased);
+            scrub_archive(s, res.erased);
+            scrub_partials(s, res.erased);
             s.frozen = Frozen{};
             s.recalled = Recalled{};
             s.updated_epoch_s = session_epoch_now_s();

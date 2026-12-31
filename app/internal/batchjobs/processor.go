@@ -480,6 +480,12 @@ func audioMime(name string) string {
 		return "audio/mpeg"
 	case ".m4a":
 		return "audio/mp4"
+	case ".aac":
+		return "audio/aac"
+	case ".aiff", ".aif":
+		return "audio/aiff"
+	case ".caf":
+		return "audio/x-caf"
 	case ".flac":
 		return "audio/flac"
 	case ".ogg":

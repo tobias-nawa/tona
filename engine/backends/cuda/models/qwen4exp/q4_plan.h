@@ -9,9 +9,16 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "backends/cuda/kernels/q4_idx_ring.h"
+#include "backends/cuda/kv_plane_widths.h"
+#include "backends/cuda/kv_realloc.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/prefill/kv_cold_stage.h"
+#include "core/memory/kv_dynamic.h"
+#include "core/memory/kv_rows.h"
+#include "models/kv_int8.h"
 #include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::cuda {
@@ -90,21 +97,26 @@ inline void q4_check_runner_shapes(const Hparams& h, bool has_mtp = false, uint3
 struct Q4SeqLayout {
     uint32_t n_dn = 0;
     uint32_t n_qsa = 0;
-    size_t dn_state_one = 0;    // [dn_v_heads, S, S] f32
-    size_t dn_conv_one = 0;     // [dn_conv - 1, ch] f32
-    size_t ple_hist_bytes = 0;  // [(ple_conv - 1) * ple_ngram, n_hc * d] f32
-    size_t idx_raw_one = 0;     // [idx_block, idx_dim] f32
-    size_t recurrent = 0;       // contiguous live/backup/saved blob
-    size_t kv_half_one = 0;     // one pos of K (or V) in one QSA layer (F16)
-    size_t idx_pool_one = 0;    // [max_blocks, idx_dim] f32 per QSA layer (computed per max_ctx)
-    size_t kv_row() const { return static_cast<size_t>(n_qsa) * 2 * kv_half_one; }
+    size_t dn_state_one = 0;     // [dn_v_heads, S, S] f32
+    size_t dn_conv_one = 0;      // [dn_conv - 1, ch] f32
+    size_t ple_hist_bytes = 0;   // [(ple_conv - 1) * ple_ngram, n_hc * d] f32
+    size_t idx_raw_one = 0;      // [idx_block, idx_dim] f32
+    size_t recurrent = 0;        // contiguous live/backup/saved blob
+    size_t kv_half_one = 0;      // one pos of K (or V) in one QSA layer (F16)
+    int64_t kv_hot = INT64_MAX;  // cells of every QSA layer in VRAM, the rest in pinned RAM (kv_plan.h)
+    size_t idx_pool_one = 0;     // [max_blocks, idx_dim] f32 per QSA layer (computed per max_ctx)
+    int kv_row8 = 0;             // bytes of one int8 row (models/kv_int8.h) of one layer; 0: F16 tensors
+    // Bytes of one position in the K and in the V tensor of one layer (int8: K holds the whole row, V nothing)
+    size_t kv_k_one() const { return kv_row8 > 0 ? static_cast<size_t>(kv_row8) : kv_half_one; }
+    size_t kv_v_one() const { return kv_row8 > 0 ? 0 : kv_half_one; }
+    size_t kv_row() const { return static_cast<size_t>(n_qsa) * (kv_k_one() + kv_v_one()); }
     size_t idx_pool_bytes(int64_t max_ctx, uint32_t idx_block, uint32_t idx_dim) const {
-        const size_t n_blk = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, idx_block) + 1);
-        return static_cast<size_t>(n_qsa) * n_blk * idx_dim * sizeof(float);
+        return static_cast<size_t>(n_qsa) * static_cast<size_t>(tona::kvrows::indexer_pool_total(
+                                                max_ctx, static_cast<int>(idx_block), static_cast<int>(idx_dim)));
     }
 };
 
-inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h) {
+inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h, bool kv_int8 = false) {
     Q4SeqLayout l;
     for (uint32_t i = 0; i < h.n_layer; ++i) {
         if (h.is_qsa(i)) {
@@ -122,20 +134,81 @@ inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h) {
     l.recurrent = static_cast<size_t>(l.n_dn) * (l.dn_state_one + l.dn_conv_one) + l.ple_hist_bytes +
                   static_cast<size_t>(l.n_qsa) * l.idx_raw_one;
     l.kv_half_one = static_cast<size_t>(h.n_head_kv) * h.head_dim * sizeof(uint16_t);
+    if (kv_int8 && h.head_dim % tona::kv8::kGroup == 0)
+        l.kv_row8 = static_cast<int>(tona::kv8::row_bytes(static_cast<int>(h.n_head_kv), static_cast<int>(h.head_dim)));
     return l;
 }
 
+inline constexpr size_t kQ4StepParamsBytes = 11 * sizeof(int32_t);  // kernels/ops.h StepParams
+inline constexpr size_t kQ4Q8MetaBytes = 8;                         // kernels/dequant_q8.h Q8Meta
+inline constexpr size_t kQ4Q8Group = 32;                            // kernels/dequant_q8.h Q8_0 block size
+inline constexpr size_t kQ4AttnSplitsDefault = 128;                 // kernels/attn.h kAttnSplitsDefault (up to 256)
+inline constexpr size_t kQ4LookaheadK = 24;                         // lookahead.h Lookahead::kK
+inline constexpr int kQ4PickBlocks = 64;  // 2-phase argmax reduction blocks across MTP vocab rows (q4_mtp.cu)
+// Sub-allocation slack for small runner/MTP cudaMallocs; CUDA graph memory is driver-opaque (kVramReserveBytes).
+inline constexpr size_t kQ4RunnerAlignCushion = 8ull << 20;
+inline constexpr size_t kQ4MtpAlignCushion = 4ull << 20;
+
+inline size_t q4_pend_bytes(const Hparams& h, const Q4SeqLayout& sl) {
+    const size_t B = backend::BMAX;
+    const size_t hcd = static_cast<size_t>(h.n_hc) * h.d;
+    const size_t ch = 2 * static_cast<size_t>(h.dn_k_dim()) + h.dn_v_dim();
+    return B *
+           (hcd + sl.n_dn * (ch + 2 * static_cast<size_t>(h.dn_v_heads)) + sl.n_qsa * static_cast<size_t>(h.idx_dim)) *
+           sizeof(float);
+}
+
+inline size_t estimate_q4_runner_scratch_bytes(const Hparams& h, const Q4SeqLayout& sl, int64_t max_ctx, size_t n_seq) {
+    const size_t B = backend::BMAX, d = h.d, hcd = static_cast<size_t>(h.n_hc) * d;
+    const size_t kd = h.dn_k_dim(), vd = h.dn_v_dim();
+    const size_t aq = static_cast<size_t>(h.n_head) * h.head_dim, akv = static_cast<size_t>(h.n_head_kv) * h.head_dim;
+    const size_t nu = h.n_expert_used, eff = h.expert_ff, sff = h.shexp_ff;
+    const size_t max_q = std::max({B * hcd, B * vd, B * aq, B * nu * eff, B * sff, B * h.hc_rank});
+    constexpr size_t G = kQ4Q8Group;
+    const size_t q8 = (std::max(G, max_q) + std::max(G, B * nu * eff) + std::max(G, B * sff)) +
+                      (std::max<size_t>(1, max_q / G) + std::max<size_t>(1, (B * nu * eff) / G) +
+                       std::max<size_t>(1, (B * sff) / G)) *
+                          kQ4Q8MetaBytes;
+    const size_t stride = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h.idx_block) + 1);
+    const size_t max_cells = static_cast<size_t>(h.idx_top_k) + h.idx_block;
+    const size_t dvh = h.dn_v_heads, nh = h.n_head, ih = h.idx_heads, id = h.idx_dim;
+    const size_t f32 = B *
+                       ((6 + nu) * d + 6 * hcd + h.hc_rank + h.n_hc + 6 * kd + 5 * vd + 2 * dvh +
+                        (5 + kQ4AttnSplitsDefault) * aq + 2 * akv + 2 * nh * kQ4AttnSplitsDefault + (1 + ih) * id +
+                        stride + max_cells + 1 + h.n_expert + 2 * nu + 3 * nu * eff + 3 * sff + h.vocab) *
+                       sizeof(float);
+    const size_t offload = 3 * B * nu * sizeof(int) + B * d * sizeof(int64_t) +
+                           B * (kQ4LookaheadK * (sizeof(int) + sizeof(float)) + h.n_expert * sizeof(float));
+    return kQ4StepParamsBytes + sizeof(int) + f32 + q8 + offload + n_seq * q4_pend_bytes(h, sl) + kQ4RunnerAlignCushion;
+}
+
+inline size_t estimate_q4_mtp_scratch_bytes(const Hparams& h, size_t n_seq, size_t vocab_rows) {
+    const size_t B = backend::BMAX, hcd = static_cast<size_t>(h.n_hc) * h.d;
+    const size_t engine = 2 * kQ4StepParamsBytes + B * (sizeof(int32_t) + sizeof(uint8_t)) +
+                          4 * B * hcd * sizeof(float) + B * 2 * hcd + B * (2 * hcd / kQ4Q8Group) * kQ4Q8MetaBytes +
+                          (static_cast<size_t>(kQ4PickBlocks) * 3 + 3) * sizeof(float) +
+                          vocab_rows * (sizeof(int32_t) + sizeof(float));
+    const size_t per_slot = 2 * kern::q4_mtp_idx_raw_bytes(static_cast<int>(h.idx_block), backend::BMAX, h.idx_dim) +
+                            (3 + B) * hcd * sizeof(float);  // includes Q4Runner trunk_h_
+    return engine + n_seq * per_slot + kQ4MtpAlignCushion;
+}
+
 inline size_t estimate_q4_mtp_vram(size_t mtp_weights_bytes, const WeightPlan& wp, const Hparams& h,
-                                   const Q4SeqLayout& sl, int seqs, int64_t max_ctx) {
+                                   const Q4SeqLayout& sl, backend::SeqCount seqs, const OffloadLimits& lim) {
+    const int64_t max_ctx = lim.max_ctx;
     if (mtp_weights_bytes == 0) return 0;
     constexpr size_t kTruncRows = 41500 + 8192;
-    const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
-    const size_t trunc_head = std::min(static_cast<size_t>(h.vocab), kTruncRows) * head_rb;
-    const size_t n_seq = static_cast<size_t>(std::max(1, seqs));
-    const size_t mtp_kv = n_seq * static_cast<size_t>(std::max<int64_t>(1, max_ctx)) * 2 * sl.kv_half_one;
-    const size_t n_blk = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h.idx_block) + 1);
-    const size_t mtp_pool = n_seq * (n_blk + h.idx_block) * h.idx_dim * sizeof(float);
-    return mtp_weights_bytes + trunc_head + mtp_kv + mtp_pool + (32ull * 1024 * 1024);
+    const size_t trunc_rows = std::min(static_cast<size_t>(h.vocab), kTruncRows);
+    const size_t trunc_head = trunc_rows * (h.vocab > 0 ? wp.dense_lm_head / h.vocab : 0);
+    const size_t n_seq = 1 + static_cast<size_t>(seqs.extra());
+    const int64_t cells = std::max<int64_t>(1, backend::counted_cells(seqs, max_ctx));
+    const size_t mtp_kv = static_cast<size_t>(cells) * (sl.kv_k_one() + sl.kv_v_one());
+    const size_t mtp_pool = n_seq * static_cast<size_t>(tona::kvrows::indexer_pool_total(
+                                        max_ctx, static_cast<int>(h.idx_block), static_cast<int>(h.idx_dim)));
+    const size_t growth_peak =
+        kv_head_growth_peak_bytes(max_ctx, sl.kv_k_one(), lim.env.kv_step_init);  // plane by plane, see grow_kv_pair
+    return mtp_weights_bytes + trunc_head + mtp_kv + growth_peak + mtp_pool +
+           estimate_q4_mtp_scratch_bytes(h, n_seq, trunc_rows);
 }
 
 // The staging buffers of the host experts that miss the ring. With sweeps they sit outside the phase memory: the
@@ -270,6 +343,27 @@ inline void try_plan_q4_borrow(const Hparams& h, size_t expert_bytes, int slots,
     }
 }
 
+// The prefill's scratch for the cold KV cells of one layer (kv_cold_stage.h) is one more term of the pool the loan of
+// the tail layers holds. Where the loan cannot hold the pool with it, the staging stays off and the prefill reads the
+// cold cells over PCIe as before (the start logs why); the plan of the experts does not change either way.
+inline void plan_q4_stage_and_borrow(const Hparams& h, size_t expert_bytes, const Q4SeqLayout& sl,
+                                     const OffloadLimits& lim, int slots, OffloadPlan& p) {
+    const int64_t cells = cold_stage_cells(lim.max_ctx, lim.kv_hot);
+    const size_t bytes = static_cast<size_t>(cells) * (sl.kv_k_one() + sl.kv_v_one());
+    if (sl.n_qsa == 0 || bytes == 0 || p.prefill_pool_bytes == 0) {
+        try_plan_q4_borrow(h, expert_bytes, slots, p);
+        return;
+    }
+    p.prefill_pool_bytes += bytes;
+    p.stage_cells = cells;
+    try_plan_q4_borrow(h, expert_bytes, slots, p);
+    if (p.borrow_prefill_scratch) return;
+    p.prefill_pool_bytes -= bytes;
+    p.stage_cells = 0;
+    p.stage_wanted_bytes = bytes;
+    try_plan_q4_borrow(h, expert_bytes, slots, p);
+}
+
 // The ring holds the experts outside the slots of a layer (plus a margin: layers differ), inside the prefill pool.
 // In auto mode (lim.ring_depth < 0) skip the ring when it costs more than one full layer of resident experts: batch-
 // major moe_tail already shares host-expert copies across sweep chunks inside the ~56 MiB double-buffered stage.
@@ -285,59 +379,95 @@ inline void plan_q4_ring(const WeightPlan& wp, const OffloadLimits& lim, int slo
     p.prefill_pool_bytes += ring_bytes;
 }
 
+// The first conversation decides alone whether the MTP head fits; the bytes of the others (their cache and, with the
+// head, its cache) are reserved after it, as far as they fit (core/memory/seq_kv_terms.h). Returns the fixed bytes
+// without the head.
+inline size_t reserve_with_first_mtp(OffloadPlan& p, size_t first_fixed, size_t mtp_first, size_t extra_kv,
+                                     size_t extra_mtp, size_t usable) {
+    p.mtp_enabled = mtp_first > 0 && first_fixed + mtp_first <= usable;
+    p.mtp_vram_bytes = p.mtp_enabled ? mtp_first : 0;
+    const size_t others = extra_kv + (p.mtp_enabled ? extra_mtp : 0);
+    return first_fixed + backend::reserved_extra(first_fixed + p.mtp_vram_bytes, others, usable);
+}
+
+// What the conversations after the first add to the cache: their state, the first KV step and the index pool of it
+// (core/memory/seq_kv_terms.h)
+inline size_t q4_extra_kv_bytes(const Hparams& h, const Q4SeqLayout& sl, const OffloadLimits& lim, int64_t vram_cells) {
+    const int64_t cells = std::max<int64_t>(1, vram_cells);
+    const size_t others = static_cast<size_t>(lim.count().extra());
+    const size_t step = static_cast<size_t>(backend::counted_cells(lim.count(), cells) - cells) * sl.kv_row();
+    const size_t pool = others * sl.idx_pool_bytes(lim.max_ctx, h.idx_block, h.idx_dim);
+    return others * (3 * sl.recurrent + q4_pend_bytes(h, sl)) + step + pool;
+}
+
+inline int finalize_q4_static_pf(const WeightPlan& wp, const OffloadLimits& lim, size_t base_fixed, size_t static_pf,
+                                 size_t per_slot, OffloadPlan& p) {
+    const size_t usable = p.usable_vram_bytes;
+    p.fixed_vram_bytes = base_fixed + static_pf + p.mtp_vram_bytes;
+    p.dense_fits = p.fixed_vram_bytes <= usable;
+    if (!p.dense_fits) return 0;
+    int slots = compute_vram_slots(usable, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
+    for (;;) {  // Re-evaluate ring at lowered slots so pool bytes and ring_experts match.
+        p.prefill_pool_bytes = static_pf, p.ring_depth = p.ring_experts = 0;
+        plan_q4_ring(wp, lim, slots, p);
+        const size_t fx = base_fixed + p.prefill_pool_bytes + p.mtp_vram_bytes;
+        const int s2 = fx <= usable ? compute_vram_slots(usable, fx, per_slot, p.n_expert, lim.forced_slots) : -1;
+        if (s2 >= slots) break;
+        if (s2 < 0) {
+            p.prefill_pool_bytes = static_pf, p.ring_depth = p.ring_experts = 0;
+            break;
+        }
+        slots = s2;
+    }
+    p.prefill_scratch_bytes = p.prefill_pool_bytes;
+    p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes + p.mtp_vram_bytes;
+    return compute_vram_slots(usable, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
+}
+
 inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, const Q4SeqLayout& sl,
                                         const OffloadLimits& lim, size_t mtp_weights_bytes) {
     OffloadPlan p;
     p.n_expert = static_cast<int>(h.n_expert);
-    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
-    const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row() +
-                 sl.idx_pool_bytes(lim.max_ctx, h.idx_block, h.idx_dim));
+    const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);  // the cells beyond kv_hot are in pinned RAM
+    p.kv_hot = lim.kv_hot, p.max_ctx = lim.max_ctx;
+    const size_t state_first = 3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row() +
+                               sl.idx_pool_bytes(lim.max_ctx, h.idx_block, h.idx_dim);
+    const size_t extra_kv = q4_extra_kv_bytes(h, sl, lim, vram_cells);
+    const size_t state_kv = state_first + extra_kv;
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
-
     p.prefill_chunk = choose_q4_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     const size_t pf_res =
         (p.prefill_chunk > 0) ? estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes, 1) : 0;
-    const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.seqs, lim.max_ctx) : 0;
-    // Resident prefill never copies experts over PCIe, so sweep = 1 avoids dead multi-chunk lane/stage VRAM.
-    if (try_plan_resident(wp, state_kv, pf_res, mtp_b, lim, p)) {
-        p.sweep_chunks = 1;
-        p.prefill_pool_bytes = pf_res;
+    const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.count(), lim) : 0;
+    // extra_kv already counts q4_pend_bytes for extra seqs, so runner_first gives exact total scratch for n_seq.
+    const size_t runner_first = estimate_q4_runner_scratch_bytes(h, sl, lim.max_ctx, 1);
+    const size_t res_extra = runner_first > kDecodeScratchBytes ? (runner_first - kDecodeScratchBytes) : 0;
+    if (try_plan_resident(wp, state_kv + res_extra, pf_res, mtp_b, lim, p)) {
+        p.sweep_chunks = 1, p.prefill_pool_bytes = pf_res;
         return p;
     }
-
     p.sweep_chunks = choose_q4_sweep(h, p.prefill_chunk, usable, lim.max_ctx, lim.sweep_override);
     p.prefill_pool_bytes =
         estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes, p.sweep_chunks);
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
-
-    plan_host_tier(wp, lim, p);
-    const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
-    const size_t base_fixed = emb_vram + wp.dense + state_kv + (128ull * 1024 * 1024);
-    if (mtp_b > 0 && base_fixed + mtp_b <= usable) {
-        p.mtp_enabled = true;
-        p.mtp_vram_bytes = mtp_b;
-    }
-    p.prefill_scratch_bytes = 0;
-    p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;
+    plan_host_tier(wp, lim, p, true);
+    const size_t first_fixed = (p.host_embd ? 0 : wp.embedding) + wp.dense + state_first + runner_first;
+    const size_t mtp_first = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, {1}, lim) : 0;
+    const size_t base_fixed = reserve_with_first_mtp(p, first_fixed, mtp_first, extra_kv, mtp_b - mtp_first, usable);
+    p.prefill_scratch_bytes = 0, p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;
     p.dense_fits = p.fixed_vram_bytes <= usable;
     if (!p.dense_fits) return p;
-
     const size_t per_slot = static_cast<size_t>(h.n_layer) * wp.expert_bytes;
     int slots = compute_vram_slots(usable, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
     plan_q4_ring(wp, lim, slots, p);
-    try_plan_q4_borrow(h, wp.expert_bytes, slots, p);
+    plan_q4_stage_and_borrow(h, wp.expert_bytes, sl, lim, slots, p);
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
-        p.prefill_scratch_bytes = static_pf;
-        p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes + p.mtp_vram_bytes;
-        p.dense_fits = p.fixed_vram_bytes <= usable;
+        slots = finalize_q4_static_pf(wp, lim, base_fixed, static_pf, per_slot, p);
         if (!p.dense_fits) return p;
-        slots = compute_vram_slots(usable, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
     }
-    p.slots_per_layer = slots;
-    p.expert_vram_bytes = static_cast<size_t>(slots) * per_slot;
+    p.slots_per_layer = slots, p.expert_vram_bytes = static_cast<size_t>(slots) * per_slot;
     p.resident = (slots >= p.n_expert);
     return p;
 }
@@ -350,22 +480,19 @@ inline backend::PassCosts cuda_pass_costs_qwen4exp(bool resident = false, double
     if (resident) {
         const double scale = std::clamp(1008.0 / std::max(100.0, bw_gbps), 0.5, 4.0);
         const double p[backend::BMAX + 1] = {0.0, 6.2, 7.1, 7.9, 8.7, 9.6, 10.5, 11.4, 12.3};
-        for (int i = 0; i <= backend::BMAX; ++i) {
-            c.pass[i] = p[i] * scale;
-            c.multi[i] = p[i] * scale;
-        }
-        c.fill = 0.9 * scale;
-        c.step = 0.7 * scale;
+        for (int i = 0; i <= backend::BMAX; ++i) c.pass[i] = c.multi[i] = p[i] * scale;
+        c.fill = 0.9 * scale, c.step = 0.7 * scale;
         return c;
     }
     const double p[backend::BMAX + 1] = {0.0, 34.0, 41.2, 47.2, 58.0, 65.0, 70.0, 81.0, 90.8};
-    for (int i = 0; i <= backend::BMAX; ++i) {
-        c.pass[i] = p[i];
-        c.multi[i] = p[i];
-    }
-    c.fill = 2.0;
-    c.step = 1.5;
+    for (int i = 0; i <= backend::BMAX; ++i) c.pass[i] = c.multi[i] = p[i];
+    c.fill = 2.0, c.step = 1.5;
     return c;
+}
+
+// The planes of the saved KV rows: K then V of every QSA layer (see kv_plane_widths.h)
+inline std::vector<size_t> kv_widths(const Q4SeqLayout& l) {
+    return kv_layer_widths(l.n_qsa, [&](size_t) { return l.kv_k_one(); }, [&](size_t) { return l.kv_v_one(); });
 }
 
 }  // namespace tona::cuda

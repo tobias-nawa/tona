@@ -68,6 +68,7 @@ def test_ux_ocr_status_and_lookback_label(env) -> None:
 def test_ux_escape_menu_thinking_bound_and_source_search(env) -> None:
     """Escape closes open model menu without aborting stream; thinking is bounded; Search opens source hits."""
     env.fx.engine("slow")
+    env.fx.slow_hold(prefill=False, tail=True)
     page = env.open()
     if env.phone:
         expect(page.locator("#more").is_hidden(), "disabled #more hides on empty phone chat")
@@ -84,6 +85,7 @@ def test_ux_escape_menu_thinking_bound_and_source_search(env) -> None:
     wait_until(lambda: page.locator("#model-menu").is_hidden(), "Escape closed model menu")
     expect(page.locator("li.msg.assistant[aria-busy='true']").count() == 1, "Escape did not abort active stream")
 
+    env.fx.slow_release("tail")
     wait_until(lambda: "Western Australia" in page.inner_text("#messages"), "stream finished after Escape on menu")
     wait_until(lambda: page.locator("li.msg.assistant[aria-busy='true']").count() == 0, "busy cleared")
 

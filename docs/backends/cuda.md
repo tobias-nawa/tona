@@ -1,7 +1,7 @@
 # CUDA backend (NVIDIA)
 
 Supported backend (`engine/backends/cuda/`, `-DTONA_BACKEND_CUDA=ON`) for NVIDIA RTX 30 / 40 / 50 series GPUs
-(Ampere `sm_80` / `sm_86`, Ada `sm_89`, Blackwell `sm_120`; 8–32 GB VRAM and 16 GB+ RAM) on Linux and Windows.
+(Ampere `sm_80` / `sm_86`, Ada `sm_89`, Blackwell `sm_120`; 8-32 GB VRAM and 16 GB+ RAM) on Linux and Windows.
 Signed releases are built for both platforms (`linux-x86_64-cuda` and `windows-x86_64-cuda`, [install.md](../install.md#linux-nvidia)).
 Runs all seven supported models (Coder, Ornith 1.5, Qwen4 35B-A3B, Nemotron 3.5 Bolt, Inkling 2 Mini + DSpark, Ministral 3 14B, and
 Bienenelfe 1.1); every matrix runs in our own CUDA GEMM kernels (no `cuBLASLt` dependency). Default fatbinary:
@@ -59,11 +59,11 @@ compute peaks.
 
 | Variable | Default | Effect |
 |---|---|---|
-| `TONA_CUDA_PREFETCH` | per engine (Ornith 2, Bolt 4, Coder 3) | Experts of layer l + 1 that are copied while layer l runs, chosen by the router of l + 1 applied to the input of l; `0` switches it off. Placement only, tokens are bit-identical. Off by itself when a CPU expert call is cheap (all misses run on the CPU) and while the copy of one expert costs more than 0.3 times the time of a layer (measured per pass width) or more than half of the CPU price of the same expert (both from the start-up calibration) |
+| `TONA_PREFETCH` | per engine (Ornith 2, Bolt 4, Coder 3) | Experts of layer l + 1 that are copied while layer l runs, chosen by the router of l + 1 applied to the input of l; `0` switches it off. Placement only, tokens are bit-identical. Off by itself when a CPU expert call is cheap (all misses run on the CPU) and while the copy of one expert costs more than 0.3 times the time of a layer (measured per pass width) or more than half of the CPU price of the same expert (both from the start-up calibration) |
 | `TONA_CUDA_PREFETCH_GATE` | 1 | `0` lets the prefetch run where the rule above pauses it (for A/B runs) |
 | `TONA_CUDA_PREFETCH_RANK` | 8 | Only candidates of rank below this value (per token) are copied |
 | `TONA_LA_STATS` | off | `1` prints how many misses the candidates cover (diagnostic) |
-| `TONA_ROUTE_TRACE` | off | File that gets one line per layer pass: routed experts with hit or miss, then the candidates (diagnostic, set `TONA_CUDA_PREFETCH=0` and `TONA_CUDA_LOOKAHEAD=1` to see the unhidden misses) |
+| `TONA_ROUTE_TRACE` | off | File that gets one line per layer pass: routed experts with hit or miss, then the candidates (diagnostic, set `TONA_PREFETCH=0` and `TONA_CUDA_LOOKAHEAD=1` to see the unhidden misses) |
 | `TONA_ROUTE_WAIT` | off | `1` prints the host wait on the route event of a layer (microseconds per layer plan, every 4000 plans; diagnostic) |
 | `TONA_CUDA_LOOKAHEAD` | off | `1` computes the candidates without copying (for the two diagnostics above) |
 | `TONA_CUDA_FP8` | `1` on `sm_89+` | Ada/Blackwell FP8 E4M3 tensor-core dense prefill (`m16n8k32`, FP32 accum) on Ministral 3, Nemotron Bolt 74B, and Inkling 2 Mini; `0` forces FP16-F32 for Rule 3 NLL checks |
@@ -73,15 +73,93 @@ The split of the misses between CPU and copies follows the load of the CPU while
 
 Measurements: `research/measurements/2026-11-30-cuda-expert-cache-4090.md`.
 
+## KV split (Ornith, Bolt, Coder)
+
+The cache holds int8 rows, the row of HIP (`engine/models/kv_int8.h`): K and V of every head as int8 with one F32 scale
+per 32 values, 1,152 bytes per layer for Ornith and the Coder, 576 for Bolt (F16 needs 2,048 and 1,024). The attention
+kernels dequantize on the load; the write kernels quantize with the same functions as the CPU oracle. The MTP head's cache
+follows the format of the trunk (one layer of 1,152 bytes per position at int8 instead of 2,048), and the head's rows go
+into the stash with the chat, so a switch between chats recomputes nothing.
+
+When the whole cache does not fit next to the weights, the first cells of every attention layer stay in VRAM and the rest
+sit in mapped pinned RAM, which the kernels read in place over PCIe (`kernels/kv_split.h`, plan in `kv_plan.h`). The cold
+cells hold the same rows, so int8 also cuts the link traffic by 1.78. The context is no longer cut by VRAM; free RAM limits
+it (the pinned bytes are counted before the experts are pinned). Contexts that fit run unsplit. Positions below the split
+are as fast as before; beyond it, decode pays the link rate for the cold cells. `/status` and `/v1/models` report the
+cells that stay in VRAM as `kv_fast_ctx` next to `n_ctx`. A stored conversation of the other row format is refused (the
+prompt-cache fingerprint contains the row size). Inkling, Ministral 3 and Bienenelfe have no split.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `TONA_KV_SPLIT` | `auto` | `0` never splits, `1` splits by the HIP policy at every context, `auto` splits only when the cache does not fit |
+| `TONA_KV_VRAM_GB` | off | VRAM for the cache in GB (sets the split point; for tests) |
+| `TONA_KV_FORMAT` | `int8` | `f16` keeps F16 K and V tensors (bit-exact with the CPU F16 path, 1.78 times the bytes) |
+
+Plan and numbers: `research/measurements/2026-12-22-cuda-kv-split.md`; check: `scripts/cuda-kv-split-check.sh`.
+
+The cache rule (`cache_rule.h`) chooses how many cells stay in VRAM by what a chat of an agent's usual length costs
+(`kAgentPromptTokens`, 20,000 tokens), so a head that holds that chat costs no cold reads and the last slots must gain
+more than the cold reads they cause; the loss limit still compares a chat at the base context. Cold cells are priced at
+1.7 times the bytes-over-link time (`kQwen4ExpColdReadFactor`), measured at 100,000 tokens on a 16 GB card with
+Qwen4-35B-A3B (the numbers are in `engine/models/qwen4exp/model_data.h`).
+
+With the head as a variant (`core/memory/cache_choice.h`) both variants are measured against one base: the faster whole
+start at the base context. The chosen start is never more than 10% slower than that base (`test_moe_cache_models`,
+"head promise", 6 to 32 GB, 1 to 3 agents). A head that fits makes the base faster and can lower the context of the plain
+start: Ornith on an 8 GB card (1 agent) has a base of 11.96 ms with the head (the plain start 15.33 ms, which also
+sets the limit for the plain candidate, 13.29 ms), reaches 131,072 cells at a 14.0 ms short chat, while the plain start
+reached 137,216 cells before the head's cache moved to int8 rows (1,152 instead of 2,048 bytes per cell) and the head did
+not fit. The loss is 4.5% of the context against about 20% more speed.
+
+## Moving-page VMM pool (Ornith, Coder, Bolt)
+
+Expert slots and KV cache can share one pool of physical CUDA device pages (`engine/backends/cuda/vmm/`,
+`engine/core/memory/page_pool.h`) instead of sitting in fixed separate allocations:
+
+- **Shared physical pages:** `CudaPagePool` (`vmm/page_pool.h`) queries
+  `CU_DEVICE_ATTRIBUTE_VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED` and the card's minimum allocation granule
+  (`cuMemGetAllocationGranularity` with `CU_MEM_ALLOC_GRANULARITY_MINIMUM`), loading the driver entry points through the
+  CUDA runtime so nothing links `libcuda`. It allocates one `cuMemCreate` handle per granule at load time and reserves
+  virtual address ranges once with `cuMemAddressReserve`, so base pointers never change.
+- **No free or create during decode:** Between two passes (after synchronizing compute and copy streams), `KvPages`
+  (`vmm/kv_pages.h`) grows a conversation's KV ranges by moving existing page handles from the free list first and then
+  from the expert slots of the last layers first (`core/memory/page_take.h`, down to each layer's minimum slot count),
+  unmapping from one range and mapping the same handle into another (`cuMemUnmap`, `cuMemMap`, `cuMemSetAccess`) with
+  rollback on failure. Shrinking a chat returns tail pages to the free list and regrows expert slots from the first
+  layer first (`regrow()`).
+- **Packed slot records:** `SlotPool` (`vmm/slot_pool.h`) reserves one range per MoE layer for 16-byte-aligned expert
+  slot records (`core/memory/slot_record.h`). Uniform models distribute pages across layers with
+  `core/memory/page_split.h`; uneven MoE models use `SlotPool::init_uneven`.
+- **Sizing:** `grow_plan` and `grow_choose` (`core/memory/grow_plan.h`, `apply_grow_choice` in
+  `cache_rule/cache_choice.h`) pick the largest context whose full cache (with page rounding via `paged_model`) still
+  leaves the minimum expert slots per layer, while starting expert slots take what the first KV step (`kv_step_init`)
+  leaves free.
+- **Models covered:**
+  - Ornith (`qwen35moe`): `vmm/weights_pool.cu`, `models/qwen35moe/backend.cu` (`ornith_apply_grow`), 3-part records
+    (`gate`, `up`, `down`). Falls back if layer record strides differ.
+  - Coder / Qwen4 (`qwen4exp`): `models/qwen4exp/q4_weights_pool.cu`, `q4_seq_pages.cu`, `q4_backend.cu`
+    (`q4_apply_grow`), 3-part records (`gate`, `up`, `down`). Falls back if layer record strides differ.
+  - Bolt (`nemotron_h`): `models/nemotron_h/nh_weights_pool.cu`, `nh_seq_pages.cu`, `nh_backend.cu` (`nh_apply_grow`),
+    2-part records (`up`, `down`) with uneven per-layer specs (`SlotPool::init_uneven`).
+- **Controls and fallback:** `TONA_NO_PAGE_POOL=1` disables the pool and falls back to fixed-split arenas and
+  `ornith_apply` / `q4_apply` / `nh_apply`. Windows (`kPagesMoveOnWindows = false` in `backends/cuda/vmm/pool_support.h`) and
+  drivers without `VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED` use the fallback automatically.
+- **Status:** Compile-verified only on Linux CUDA until the 12 GB card run (`V1`-`V6`) records measured numbers.
+
 ## Inkling-2-Mini
 
-`inkling2_loop` runs 100% VRAM resident on 16+ GB GPUs (`ik_vram_plan.h`; 11.4 GB for the IQ3_S file, with remaining
-VRAM used for context, about 40K tokens on 16 GB) and uses zero-copy mapped host-RAM expert spill on 8/12 GB GPUs
+`inkling2_loop` keeps the K and V of its global visits as int8 rows with one f32 scale per 32 values (18,432 bytes per
+position over the 8 global visits, F16 would be 32,768; `models/kv_int8.h`; the rings of the local visits and the
+drafter keep F16; `TONA_KV_FORMAT=f16|int8|int4` selects the format on every backend; the 4-bit rows are written by the even lane of two
+neighbors with one byte store and read with a bit-field extract, PTX `bfe`). CUDA starts with int4 (`kKvDefaultCuda` in `models/inkling/kv_platform.h`; `TONA_KV_FORMAT=int8` selects the 8-bit rows). The plan (`ik_vram_plan.h`) is the planner of
+HIP (`models/inkling/vram_plan.h`): all experts in VRAM when they fit with the wanted context, else the offload when it
+holds more context. The drafter's own KV (4,096 bytes per position) is counted per position. The kernels are not
+yet compiled or measured on NVIDIA. `inkling2_loop` uses zero-copy mapped host-RAM expert spill on 8/12 GB GPUs
 (prioritizing looped core layers in VRAM). One sequence, with the optional 3-layer DSpark speculative drafter
 (`ik_draft.h`), disabled by default on `<= 12 GB` CUDA cards (and skipped automatically when drafter VRAM would evict
-looped core experts; `TONA_CUDA_FORCE_DRAFTER=1` overrides); a token is one replayed CUDA graph. Passes of 2 to 8 tokens
+looped core experts; `TONA_CUDA_FORCE_DRAFTER=1` overrides; then `config.drafter` of `/tona/v1/status` is `none` and `config.drafter_skipped` gives the reason); a token is one replayed CUDA graph. Passes of 2 to 8 tokens
 (verification) run the same kernels with a token axis and are bit-identical to single steps. Wider passes (prefill,
-chunks of 512, 1,024 or 2,048 tokens by the context that fits, one replayed graph per chunk size; `TONA_IK_PREFILL_CHUNK` forces one) take another path: the dense matrices and the experts run as
+chunks of 512, 1,024 or 2,048 tokens by the context that fits, one replayed graph per chunk size; `TONA_PREFILL_CHUNK` forces one) take another path: the dense matrices and the experts run as
 F16 tensor-core GEMMs (`kernels/ik_gemm.h`; weights decoded with the matvec decoders, activations F16, sums F32, experts
 grouped so that each is read once per chunk), the controllers and the convolutions have tiled variants, and the attention runs on tensor cores (`k_ik_attn_tc`, FlashAttention-2 style with the rank-16 bias as a second small GEMM, the 3 query heads of a KV head in one block, K and V tiles copied asynchronously; `TONA_IK_ATTN_SIMT=1` selects the SIMT kernel; `TONA_IK_BM` sets the rows of an expert tile).
 The activations of a wide pass are F16 instead of int8 per 32 values, so its numbers differ from the narrow passes in
@@ -128,13 +206,29 @@ ctest --test-dir work/build/cuda -R cuda --output-on-failure
 - **Contiguous VRAM arenas (`DevBuf::bind`):** NVIDIA rounds small `cudaMalloc` allocations to 2 MiB slabs (~725 MiB
   lost across ~850 tensors on 48-layer `qwen4exp`). Pack layer weights into contiguous `weight_arena_` and tail-layer
   borrowable experts into `borrow_arena_`, binding non-owning `DevBuf` views into them.
+- **Memory lent to the page reader and the image encoder (`Backend::lend_scratch`):** Ornith, Coder and Bolt lend the
+  expert slots of their last layers (`cache_rule/lend_block.h`), as does Bienenelfe when its experts are offloaded. A
+  loan only costs the misses that refill the evicted layers. Ministral and Inkling lend their KV cache: one block holds
+  the cache (Inkling: the global layers only), the rows of every resident conversation go to host RAM and come back to
+  the same addresses (`core/memory/state_block.h`, every part of the block has a save rule, and a block with an
+  unlisted byte stops the start). Inkling's cache covers the 1.35 GB streamed reader from about 128K positions; with
+  less memory to lend the reader runs fewer sequences at once, then on the CPU, and logs the bytes it needed and the
+  bytes that could be lent. Without room in host RAM nothing is lent.
 - **Compile-time quant LUTs (`kernels/dequant_elem.h`, `kernels/dequant_q8.h`):** Keep quant LUTs as
   `__device__ constexpr DevTbl<T, N>`, never `static __device__` mutable arrays in shared headers
   (`CUDA_SEPARABLE_COMPILATION OFF` causes `__cudaRegisterVar` symbol collisions).
 - **Dynamic KV and decode splits:** Sequence state uses Stepped Dynamic `KvPool` (`engine/core/memory/kv_pool.h`).
   Decode GQA picks one split count per kernel family at startup (`split_pick.h`, `attn_calib.cu`; `TONA_CUDA_ATTN_SPLITS`
   and `TONA_CUDA_QSA_SPLITS` override; `TONA_DETERMINISTIC=1` skips calibration) so output widths stay bit-identical.
+- **Context that does not fit:** The KV cache of Ornith, Qwen4, the Coder and Bolt sits in VRAM next to the weights, per
+  conversation. When the dense weights and the cache for the requested context do not fit, the start lowers the context
+  to the largest one that does (`ctx_fit.h`, steps of 256 positions, at least 2,048), prints `context lowered from X to Y`
+  and the server reports the gap in `/status`; below 2,048 the start fails with `dense weights + KV require ...`. The
+  setup plans the context and the agents from the same rows (`engine/core/memory/kv_rows.h`, `installer/core/setup/kv_plan.cpp`)
+  and writes the context the card holds, not a step; for Inkling it calls the engine's planners
+  (`models/inkling/vram_plan.h`, `ik_vram_plan.h`) and shows the context the engine will give. One agent comes first; a
+  second only if both keep 65,536 positions.
 - **Embedded MTP (`mtp.cu`, `kernels/mtp_ops.h`):** Enabled automatically when the model carries an MTP layer
-  (`TONA_CUDA_MTP=0` disables), using `backend::MtpVocabMap` (`MtpList::Wide` 41,500 static rows + `TONA_MTP_DYN=8192`
+  (`TONA_NO_MTP=1` disables), using `backend::MtpVocabMap` (`MtpList::Wide` 41,500 static rows + `TONA_MTP_DYN=8192`
   dynamic ring, or `TONA_MTP_VOCAB=full`) and calibrated `pass_costs()`.
 - Current decode and prefill rates per model and GPU live in [BENCHMARKS.md](../../BENCHMARKS.md).

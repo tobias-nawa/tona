@@ -86,7 +86,8 @@ func (s *api) prepareChatPrompt(r *http.Request, c chats.Chat, req sendMessageRe
 	promptLocal := turnLocal || (!paired && chatLocal)
 	reqCtx := engine.WithForceContext(r.Context(), req.force)
 	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)
-	reqCtx = engine.WithScopedSessionID(reqCtx, "tona-chat-"+c.ID, sessionLocal)
+	reqCtx = engine.WithScopedSessionID(reqCtx, engine.ChatSessionName(c.ID), sessionLocal)
+	reqCtx = engine.WithChatID(reqCtx, c.ID)
 	reqCtx = websearch.WithLocalScope(reqCtx, promptLocal)
 	if paired {
 		reqCtx = agent.WithPairedDevice(reqCtx)
@@ -153,6 +154,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer.Time = now()
+	s.addContextWindow(r, &answer)
 	if promptLocal || answer.IsLocal() {
 		answer.Scope = chats.ScopeLocal
 	}
@@ -319,6 +321,12 @@ func (s *api) streamPlain(ctx context.Context, msgs []engine.Message, emit func(
 		}
 	}
 	answer := chats.Message{Role: "assistant", Content: text.String(), Reasoning: reasoning.String(), Stopped: stopped}
+	if !stopped {
+		answer.Ended = stream.Ended()
+		if u := stream.Usage(); u != nil {
+			answer.Usage = &chats.Usage{Prompt: u.Prompt, Completion: u.Completion, PerSecond: u.PerSecond}
+		}
+	}
 	chats.ClipMessageToBudget(&answer, chats.MaxContent)
 	return answer, nil
 }
@@ -378,6 +386,9 @@ func engineError(w http.ResponseWriter, err error) {
 	case errors.Is(err, engine.ErrNotRunning):
 		writeError(w, http.StatusServiceUnavailable, "engine_down",
 			"The Tona engine is not running. Start it with: tona start")
+	case errors.Is(err, engine.ErrBusy):
+		writeError(w, http.StatusServiceUnavailable, "engine_busy",
+			"The engine accepts connections but does not answer yet: it is busy or loading. Send again in a minute.")
 	case errors.As(err, &he) && he.Loading():
 		writeError(w, http.StatusServiceUnavailable, "engine_loading",
 			"The engine is still loading its model. Send again in a minute.")
@@ -393,3 +404,10 @@ func engineError(w http.ResponseWriter, err error) {
 }
 
 func now() time.Time { return time.Now().UTC() }
+
+// addContextWindow adds the size of the model's context window to the numbers shown under the answer.
+func (s *api) addContextWindow(r *http.Request, answer *chats.Message) {
+	if answer.Usage != nil {
+		answer.Usage.Ctx = s.cfg.Engine.StatusInfo(r.Context()).Context
+	}
+}

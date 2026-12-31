@@ -148,9 +148,15 @@ void NhRunner::encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb) {
     kern::launch_matvec(at.k.type, nh_dense_mv(at.k, sc_, xn, sc_.k.as<float>(), nb), st);
     kern::launch_matvec(at.v.type, nh_dense_mv(at.v, sc_, xn, sc_.v.as<float>(), nb), st);
 
-    kern::k_kv_store_plain<<<dim3(nkv, nb), 128, 0, st>>>(
-        {sc_.k.as<float>(), sc_.v.as<float>(), slots_[slot_idx].kv_k[a_idx].as<__half>(),
-         slots_[slot_idx].kv_v[a_idx].as<__half>(), sc_.step.as<kern::StepParams>(), nkv, hd});
+    kern::KvStorePlainArgs ka{sc_.k.as<float>(),
+                              sc_.v.as<float>(),
+                              slots_[slot_idx].kv_k[a_idx].as<__half>(),
+                              slots_[slot_idx].kv_v[a_idx].as<__half>(),
+                              sc_.step.as<kern::StepParams>(),
+                              nkv,
+                              hd};
+    bind_kv_cold(slots_[slot_idx], a_idx, ka);
+    kern::k_kv_store_plain<<<dim3(nkv, nb), 128, 0, st>>>(ka);
 
     kern::AttnDecodeArgs da{sc_.q.as<float>(),
                             slots_[slot_idx].kv_k[a_idx].as<__half>(),
@@ -163,6 +169,7 @@ void NhRunner::encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb) {
                             nkv,
                             hd,
                             nb};
+    bind_kv_cold(slots_[slot_idx], a_idx, da);
     if (hd == 128 && (nh / nkv) <= 32) {
         kern::k_gqa_split_128<16><<<dim3(da.splits, nkv, nb), (nh / nkv) * 32, 0, st>>>(da);
         kern::k_gqa_combine_128<<<dim3(nh, nb), 128, 0, st>>>(da);

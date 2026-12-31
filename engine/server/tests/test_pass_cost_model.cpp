@@ -329,7 +329,7 @@ public:
 
     int32_t next_tok(int slot, int64_t pos) const { return 3 + static_cast<int32_t>((int64_t{slot} * 2 + pos) % 7); }
 
-    backend::Info info() const override { return {"timed-null-prior", 0, 0, 0, false, 0}; }
+    backend::Info info() const override { return {.name = "timed-null-prior"}; }
     const backend::Stats& stats() const override { return stats_; }
     const backend::PassCosts* pass_costs() const override { return nullptr; }
     const float* forward(const int32_t* tokens, int nb) override { return forward_multi(&slot_, &nb, 1, tokens); }

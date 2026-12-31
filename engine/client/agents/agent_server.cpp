@@ -10,6 +10,7 @@
 
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
+#include "client/reach.h"
 #include "client/views/term.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"
@@ -45,11 +46,14 @@ int64_t json_i64(const json& obj, const char* key) {
 }
 
 // True and the body for a 2xx answer
-bool get(int port, const char* path, const httplib::Headers& headers, int timeout_s, std::string& body) {
+bool get(int port, const char* path, const httplib::Headers& headers, int timeout_s, std::string& body,
+         Reach* reach = nullptr) {
     httplib::Client c("http://127.0.0.1:" + std::to_string(port));
-    c.set_connection_timeout(timeout_s, 0);
+    fast_refusal(c);
+    c.set_connection_timeout(std::chrono::milliseconds(std::max(timeout_s * 1000, kConnectTimeoutMs)));
     c.set_read_timeout(timeout_s, 0);
     const auto res = c.Get(path, headers);
+    if (reach) *reach = reach_of(res, port);
     if (!res || res->status < 200 || res->status > 299) return false;
     body = res->body;
     return true;
@@ -138,6 +142,7 @@ struct LoadTrigger {
         requested = true;
         worker = std::thread([this, port, headers, timeout_s] {
             httplib::Client c("http://127.0.0.1:" + std::to_string(port));
+            fast_refusal(c);
             c.set_connection_timeout(2, 0);
             c.set_read_timeout(std::max(1, timeout_s), 0);
             const auto res = c.Post("/tona/v1/models/load", headers, "{}", "application/json");
@@ -171,6 +176,41 @@ void wake_or_progress(const json& status, int port, const httplib::Headers& head
 bool server_answers(int port, const std::string& key) {
     std::string body;
     return get(port, "/status", auth_headers(key), 1, body);
+}
+
+std::optional<bool> server_up_or_busy(int port, const std::string& key, std::ostream& out, std::ostream& err) {
+    const Reach reach = server_reach(port, key);
+    if (reach == Reach::Answered) return true;
+    if (reach != Reach::Silent) return std::nullopt;
+    // A second server beside one that only computes would fail on the port or double the memory
+    if (wait_while_busy(port, key, kLauncherBusyWaitS, out)) return true;
+    err << "tona: tona-server accepts connections but did not answer in " << kLauncherBusyWaitS
+        << " s: it is busy or loading a model, not stopped. Try again in a moment (tona status).\n";
+    return false;
+}
+
+Reach server_reach(int port, const std::string& key, int timeout_s) {
+    std::string body;
+    Reach reach = Reach::Failed;
+    // A non-2xx answer (a key the server refuses) is still an answer: the server is there
+    get(port, "/status", auth_headers(key), timeout_s, body, &reach);
+    return reach;
+}
+
+bool wait_while_busy(int port, const std::string& key, int max_s, std::ostream& out) {
+    const auto t0 = std::chrono::steady_clock::now();
+    bool said = false;
+    for (;;) {
+        const Reach r = server_reach(port, key, said ? kBusyWindowS : 1);  // the line comes after the first second
+        if (r == Reach::Answered) return true;
+        if (r != Reach::Silent) return false;
+        if (std::chrono::steady_clock::now() - t0 + std::chrono::seconds(kBusyWindowS) > std::chrono::seconds(max_s))
+            return false;
+        if (!said)
+            out << "tona-server accepts connections but does not answer yet (busy or loading); waiting up to " << max_s
+                << " s\n";
+        said = true;
+    }
 }
 
 std::string server_engine_state(int port, const std::string& key) {
@@ -223,13 +263,21 @@ bool wait_until_ready(int port, int wait_s, std::ostream& out, std::ostream& err
     const auto t0 = std::chrono::steady_clock::now();
     LoadTrigger load;
     for (;;) {
-        const json status = get_json(port, "/status", headers);
+        std::string status_body;
+        Reach reach = Reach::Failed;
+        const json status = get(port, "/status", headers, kBusyWindowS, status_body, &reach)
+                                ? tona::safe_json_parse(status_body)
+                                : json();
         const auto waited = std::chrono::steady_clock::now() - t0;
         const bool timed_out = waited > std::chrono::seconds(wait_s);
         if (json_bool(status, "ready")) return out << "\r\033[K" << std::flush, true;
         if (const std::string fail = load.failure(); !fail.empty())
             return err << "\r\033[KError while loading: " << fail << "\n", false;
         if (!status.is_object()) {
+            if (reach == Reach::Silent && timed_out)
+                return err << "\r\033[Ktona-server accepts connections but did not answer within " << wait_s
+                           << " s: it is busy or loading a model, try again later.\n",
+                       false;
             if (service_failed() || timed_out) return print_journal(err), false;
         } else if (const std::string e = top::sanitize_terminal_text(json_str(status, "error")); !e.empty()) {
             return err << "\r\033[KError while loading: " << e << "\n", false;

@@ -11,6 +11,7 @@
 
 #include "backends/hip/runtime/arch_program.h"
 #include "backends/hip/runtime/mega_build.h"
+#include "core/memory/kv_rows.h"
 #include "models/kolibri1/kolibri1.h"
 
 namespace tona::gpu {
@@ -21,6 +22,8 @@ void kolibri1_check_shapes(const Kolibri1Model& m, const backend::ExpertLayout& 
 
 class Kolibri1Program final : public ArchProgram {
 public:
+    // The row of core/memory/kv_rows.h, so the table and this program name the same number
+    int max_agents() const override { return kvrows::engine_slots("bienenelfe-1.1-iq2_xs", kvrows::Backend::Hip); }
     explicit Kolibri1Program(ProgramBuilder& pb);
     void alloc_buffers() override;
     void build_target() override;

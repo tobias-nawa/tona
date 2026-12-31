@@ -1,11 +1,15 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Structured JSON diff schema and parser for Lookback v2 Ledger (#74, #278).
+#include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <unordered_set>
 
 #include "base/json_safe.h"
+#include "context/json_get.h"
 #include "context/ledger.h"
+#include "context/secrets.h"
 
 namespace tona::context {
 
@@ -84,25 +88,28 @@ bool has_resolve_evidence(const LedgerItem& item, std::string_view section_low) 
 
 }  // namespace
 
+// The keys are declared in alphabetical order on purpose: the answer is written in the declared order, and the
+// summaries of Lookback were measured with this order.
 json ledger_diff_json_schema() {
+    const json strings = {{"type", "array"}, {"items", {{"type", "string"}}}};
     const json item_schema = {
         {"type", "object"},
         {"properties",
-         {{"kind", {{"type", "string"}, {"enum", {"goal", "rule", "decision", "fact", "open_task", "file_state"}}}},
+         {{"anchors", strings},
+          {"kind", {{"type", "string"}, {"enum", {"goal", "rule", "decision", "fact", "open_task", "file_state"}}}},
+          {"scope", {{"type", "string"}}},
           {"subject", {{"type", "string"}}},
-          {"text", {{"type", "string"}}},
-          {"anchors", {{"type", "array"}, {"items", {{"type", "string"}}}}},
-          {"scope", {{"type", "string"}}}}},
+          {"text", {{"type", "string"}}}}},
         {"required", {"kind", "text"}},
         {"additionalProperties", false}};
     const json supersede_schema = {{"type", "object"},
                                    {"properties",
-                                    {{"id", {{"type", "string"}}},
+                                    {{"anchors", strings},
                                      {"by", {{"type", "string"}}},
+                                     {"id", {{"type", "string"}}},
                                      {"new_text", {{"type", "string"}}},
-                                     {"subject", {{"type", "string"}}},
-                                     {"anchors", {{"type", "array"}, {"items", {{"type", "string"}}}}},
-                                     {"reason", {{"type", "string"}}}}},
+                                     {"reason", {{"type", "string"}}},
+                                     {"subject", {{"type", "string"}}}}},
                                    {"required", {"id"}},
                                    {"additionalProperties", false}};
     const json resolve_schema = {{"type", "object"},
@@ -112,11 +119,75 @@ json ledger_diff_json_schema() {
     return {{"type", "object"},
             {"properties",
              {{"add", {{"type", "array"}, {"items", item_schema}}},
-              {"supersede", {{"type", "array"}, {"items", supersede_schema}}},
               {"resolve", {{"type", "array"}, {"items", resolve_schema}}},
-              {"section_summary", {{"type", "string"}}}}},
+              {"search_words", strings},
+              {"section_summary", {{"type", "string"}}},
+              {"supersede", {{"type", "array"}, {"items", supersede_schema}}}}},
             {"required", {"add", "supersede", "resolve", "section_summary"}},
             {"additionalProperties", false}};
+}
+
+// The answer of the words call; the grammar needs both lists, so that the model writes them
+json words_json_schema() {
+    const json list = {{"type", "array"}, {"items", {{"type", "string"}}}};
+    return {{"type", "object"},
+            {"properties", {{kWordsEn, list}, {kWordsUser, list}}},
+            {"required", {kWordsEn, kWordsUser}},
+            {"additionalProperties", false}};
+}
+
+json summary_only_json_schema() {
+    return {{"type", "object"},
+            {"properties", {{"section_summary", {{"type", "string"}}}}},
+            {"required", {"section_summary"}},
+            {"additionalProperties", false}};
+}
+
+std::string with_words(const std::string& summary_answer, const std::string& words_answer) {
+    json doc = json::parse(summary_answer, nullptr, false);
+    const json words = json::parse(words_answer, nullptr, false);
+    if (!doc.is_object() || !words.is_object()) return summary_answer;
+    for (const char* key : {kWordsUser, kWordsEn}) {
+        if (words.contains(key) && words[key].is_array()) doc[key] = words[key];
+    }
+    return doc.dump();
+}
+
+// The word lists of an answer (the summary answer has none; the words call of the hook adds them): at most
+// kMaxDiffWordsPerList short words in each of "words_user" and "words_en", and the old optional "search_words", none
+// that looks like a secret, the user's list first, no word twice
+std::vector<std::string> parse_search_words(const json& doc) {
+    std::vector<std::string> out;
+    for (const char* key : {kWordsUser, kWordsEn, "search_words"}) {
+        if (!doc.contains(key) || !doc[key].is_array()) continue;
+        std::vector<std::string> list;
+        for (const auto& w : doc[key]) {
+            if (!w.is_string() || list.size() >= kMaxDiffWordsPerList) continue;
+            const std::string word = trim(w.get<std::string>());
+            if (word.empty() || word.size() > kMaxSearchWordBytes || word.contains('\n') || contains_secret(word))
+                continue;
+            list.push_back(word);
+        }
+        merge_search_words(out, list);
+    }
+    return out;
+}
+
+void merge_search_words(std::vector<std::string>& into, const std::vector<std::string>& more) {
+    const auto lower = [](std::string w) {
+        std::transform(w.begin(), w.end(), w.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return w;
+    };
+    for (const auto& w : more) {
+        if (into.size() >= kMaxSummarySearchWords) break;
+        const std::string lw = lower(w);
+        const bool seen = std::any_of(into.begin(), into.end(), [&](const std::string& o) { return lower(o) == lw; });
+        if (!seen) into.push_back(w);
+    }
+    std::string joined;
+    for (const auto& w : into) joined += (joined.empty() ? "" : " ") + w;
+    if (contains_secret(joined)) into.clear();
 }
 
 void Ledger::apply_json_adds(const json& doc, int section_id, const std::string& scope, DiffResult& out) {
@@ -126,15 +197,15 @@ void Ledger::apply_json_adds(const json& doc, int section_id, const std::string&
         if (taken >= kMaxModelAdds) break;
         if (!entry.is_object()) continue;
         LedgerKind kind = LedgerKind::Fact;
-        if (!parse_ledger_kind(entry.value("kind", ""), kind)) continue;
-        const std::string raw_text = entry.value("text", "");
+        if (!parse_ledger_kind(json_str(entry, "kind"), kind)) continue;
+        const std::string raw_text = json_str(entry, "text");
         if (looks_like_monologue(raw_text) || is_routine_model_worklog(raw_text)) continue;
         AddSpec spec;
         spec.kind = kind;
-        spec.subject = entry.value("subject", "");
+        spec.subject = json_str(entry, "subject");
         spec.text = clip_word_boundary(raw_text, kMaxModelTextChars);
         spec.anchors = read_string_array(entry, "anchors");
-        spec.scope = entry.value("scope", "");
+        spec.scope = json_str(entry, "scope");
         if (spec.scope.empty()) spec.scope = scope;
         spec.section_id = section_id;
         spec.model_added = true;
@@ -149,22 +220,22 @@ void Ledger::apply_json_supersedes(const json& doc, int section_id, const std::s
     if (!doc.contains("supersede") || !doc["supersede"].is_array()) return;
     for (const auto& entry : doc["supersede"]) {
         if (!entry.is_object()) continue;
-        const std::string old_id = trim(entry.value("id", ""));
+        const std::string old_id = trim(json_str(entry, "id"));
         if (old_id.empty()) continue;
-        const std::string reason = entry.value("reason", "");
-        const std::string new_text = trim(entry.value("new_text", ""));
+        const std::string reason = json_str(entry, "reason");
+        const std::string new_text = trim(json_str(entry, "new_text"));
         if (!new_text.empty()) {
             const LedgerItem* old = find(old_id);
             AddSpec spec;
             spec.kind = old ? old->kind : LedgerKind::Decision;
-            spec.subject = entry.value("subject", "");
+            spec.subject = json_str(entry, "subject");
             spec.text = new_text;
             spec.anchors = read_string_array(entry, "anchors");
             spec.scope = scope;
             spec.section_id = section_id;
             if (!supersede_with_new(old_id, spec, reason).empty()) out.superseded++;
         } else {
-            const std::string by_id = trim(entry.value("by", ""));
+            const std::string by_id = trim(json_str(entry, "by"));
             if (supersede_by_id(old_id, by_id, reason, section_id)) out.superseded++;
         }
     }
@@ -175,12 +246,12 @@ void Ledger::apply_json_resolves(const json& doc, int section_id, std::string_vi
     const std::string section_low = to_lower(section_text);
     for (const auto& entry : doc["resolve"]) {
         if (!entry.is_object()) continue;
-        const std::string id = trim(entry.value("id", ""));
+        const std::string id = trim(json_str(entry, "id"));
         if (id.empty()) continue;
         const LedgerItem* target = find(id);
         if (!target || target->status != LedgerStatus::Active || target->pinned) continue;
         if (!has_resolve_evidence(*target, section_low)) continue;
-        if (resolve_by_id(id, entry.value("note", ""), section_id)) out.resolved++;
+        if (resolve_by_id(id, json_str(entry, "note"), section_id)) out.resolved++;
     }
 }
 
@@ -223,6 +294,7 @@ DiffResult Ledger::apply_json_diff(const std::string& raw, int section_id, const
             if (doc.contains("section_summary") && doc["section_summary"].is_string()) {
                 out.section_summary = trim(doc["section_summary"].get<std::string>());
             }
+            out.search_words = parse_search_words(doc);
             apply_json_adds(doc, section_id, default_scope, out);
             apply_json_supersedes(doc, section_id, default_scope, out);
             apply_json_resolves(doc, section_id, section_text, out);
@@ -252,7 +324,12 @@ json Ledger::to_json() const {
     }
     json cnt = json::object();
     for (const auto& [k, v] : counters_) cnt[std::to_string(k)] = v;
-    return {{"items", std::move(items_arr)}, {"counters", std::move(cnt)}};
+    json out = {{"items", std::move(items_arr)}, {"counters", std::move(cnt)}};
+    if (salt_ != 0) {
+        out["salt"] = std::to_string(salt_);
+        out["forgotten"] = json(std::vector<std::string>(forgotten_.begin(), forgotten_.end()));
+    }
+    return out;
 }
 
 namespace {
@@ -260,24 +337,24 @@ namespace {
 bool parse_ledger_item(const json& e, LedgerItem& item) {
     if (!e.is_object()) return false;
     LedgerKind kind = LedgerKind::Fact;
-    if (!parse_ledger_kind(e.value("kind", ""), kind)) return false;
-    item.id = e.value("id", "");
+    if (!parse_ledger_kind(json_str(e, "kind"), kind)) return false;
+    item.id = json_str(e, "id");
     if (item.id.empty()) return false;
     item.kind = kind;
-    item.subject = e.value("subject", "");
-    item.text = e.value("text", "");
+    item.subject = json_str(e, "subject");
+    item.text = json_str(e, "text");
     item.anchors = read_string_array(e, "anchors");
-    item.scope = e.value("scope", "");
-    const std::string st = e.value("status", "active");
+    item.scope = json_str(e, "scope");
+    const std::string st = json_str(e, "status", "active");
     item.status = st == "superseded" ? LedgerStatus::Superseded
                   : st == "resolved" ? LedgerStatus::Resolved
                                      : LedgerStatus::Active;
-    item.section_id = e.value("section_id", 0);
-    item.t_invalid = e.value("t_invalid", 0);
-    item.superseded_by = e.value("superseded_by", "");
-    item.reason = e.value("reason", "");
-    item.pinned = e.value("pinned", false);
-    item.model_added = e.value("model_added", false);
+    item.section_id = json_int<int>(e, "section_id", 0);
+    item.t_invalid = json_int<int>(e, "t_invalid", 0);
+    item.superseded_by = json_str(e, "superseded_by");
+    item.reason = json_str(e, "reason");
+    item.pinned = json_bool(e, "pinned", false);
+    item.model_added = json_bool(e, "model_added", false);
     return true;
 }
 
@@ -294,6 +371,11 @@ Ledger Ledger::from_json(const json& doc) {
                 out.counters_[key] = v.get<int>();
             }
         }
+    }
+    if (doc.contains("salt") && doc["salt"].is_string()) {
+        const std::string s = doc["salt"].get<std::string>();
+        std::from_chars(s.data(), s.data() + s.size(), out.salt_);
+        for (const auto& h : read_string_array(doc, "forgotten")) out.forgotten_.insert(h);
     }
     if (!doc.contains("items") || !doc["items"].is_array()) return out;
     for (const auto& e : doc["items"]) {

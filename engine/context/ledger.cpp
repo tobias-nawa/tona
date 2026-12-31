@@ -7,6 +7,8 @@
 #include <cctype>
 #include <set>
 
+#include "context/ledger_dup.h"
+
 namespace tona::context {
 
 namespace {
@@ -27,61 +29,6 @@ std::string normalize_key(std::string_view s) {
     }
     while (!out.empty() && out.back() == '_') out.pop_back();
     return out;
-}
-
-double trigram_sim(std::string_view a, std::string_view b) {
-    const auto grams = [](std::string_view t) {
-        std::set<std::string> g;
-        std::string low;
-        for (const unsigned char c : t) low += std::isalnum(c) != 0 ? static_cast<char>(std::tolower(c)) : ' ';
-        for (size_t i = 0; i + 3 <= low.size(); i++) g.insert(low.substr(i, 3));
-        return g;
-    };
-    const auto x = grams(a);
-    const auto y = grams(b);
-    if (x.empty() || y.empty()) return 0.0;
-    size_t common = 0;
-    for (const auto& t : x) common += y.count(t);
-    return static_cast<double>(common) / static_cast<double>(x.size() + y.size() - common);
-}
-
-int verbatim_eviction_rank(LedgerKind kind) {
-    switch (kind) {
-        case LedgerKind::OpenTask:
-        case LedgerKind::Fact:
-        case LedgerKind::FileState:
-            return 12;
-        case LedgerKind::Decision:
-            return 13;
-        case LedgerKind::Rule:
-            return 14;
-        case LedgerKind::Goal:
-            return 15;
-    }
-    return 12;
-}
-
-int model_eviction_rank(LedgerKind kind) {
-    switch (kind) {
-        case LedgerKind::OpenTask:
-            return 0;
-        case LedgerKind::Fact:
-            return 1;
-        case LedgerKind::FileState:
-            return 2;
-        case LedgerKind::Decision:
-            return 3;
-        case LedgerKind::Rule:
-            return 4;
-        case LedgerKind::Goal:
-            return 5;
-    }
-    return 0;
-}
-
-int eviction_rank(const LedgerItem& item) {
-    if (item.pinned) return 100;
-    return item.model_added ? model_eviction_rank(item.kind) : verbatim_eviction_rank(item.kind);
 }
 
 bool item_has_anchor(const LedgerItem& item, std::string_view needle) {
@@ -209,14 +156,22 @@ void append_unique_anchors(std::vector<std::string>& dst, const std::vector<std:
     }
 }
 
-LedgerItem* find_duplicate_item(std::vector<LedgerItem>& items, LedgerKind kind, const std::string& scope,
-                                const std::string& text) {
+// The active item of this kind and scope whose text says the same as the new one, and how the two relate
+struct DuplicateHit {
+    LedgerItem* item = nullptr;
+    TextOverlap overlap = TextOverlap::None;
+};
+
+DuplicateHit find_duplicate_item(std::vector<LedgerItem>& items, LedgerKind kind, const std::string& scope,
+                                 const std::string& text) {
+    WordSet mine;
     for (auto& existing : items) {
         if (existing.status != LedgerStatus::Active || existing.kind != kind) continue;
         if (!same_scope(existing.scope, scope)) continue;
-        if (trigram_sim(existing.text, text) >= 0.85) return &existing;
+        if (!words_nested(words_of(existing.text, existing.dup_words), words_of(text, mine))) continue;
+        if (const TextOverlap o = text_overlap(existing.text, text); o != TextOverlap::None) return {&existing, o};
     }
-    return nullptr;
+    return {};
 }
 
 bool has_any_anchor(const std::string& text, const std::vector<std::string>& item_anchors, const std::string& needle) {
@@ -245,17 +200,30 @@ bool is_stale_resurrection(const std::vector<LedgerItem>& items, const std::stri
 
 std::string Ledger::add_or_update(const AddSpec& spec) {
     const std::string text = clip(trim(spec.text), kMaxItemText);
-    if (text.empty() || is_work_log_noise(spec.kind, text)) return "";
+    if (text.empty() || is_work_log_noise(spec.kind, text) || refuses(text)) return "";
     const std::string norm_subj = normalize_key(spec.subject);
     const std::string scope = trim(spec.scope);
     std::vector<std::string> item_anchors = merge_anchors(spec.anchors, text);
 
     if (is_stale_resurrection(items_, text, item_anchors, spec.section_id)) return "";
 
-    if (LedgerItem* dup = find_duplicate_item(items_, spec.kind, scope, text)) {
-        if (spec.pinned) dup->pinned = true;
-        if (!spec.model_added) dup->model_added = false;
+    if (const auto [dup, overlap] = find_duplicate_item(items_, spec.kind, scope, text); dup) {
+        bool changed = false;
+        if (overlap == TextOverlap::SecondCoversFirst) {
+            dup->text = text;  // the longer text is kept
+            changed = true;
+        }
+        if (spec.pinned && !dup->pinned) {
+            dup->pinned = true;
+            changed = true;
+        }
+        if (!spec.model_added && dup->model_added) {
+            dup->model_added = false;
+            changed = true;
+        }
+        const size_t before = dup->anchors.size();
         append_unique_anchors(dup->anchors, item_anchors);
+        if (changed || dup->anchors.size() != before) ++mutations_;
         return dup->id;
     }
 
@@ -276,6 +244,7 @@ std::string Ledger::add_or_update(const AddSpec& spec) {
     item.pinned = spec.pinned;
     item.model_added = spec.model_added;
     items_.push_back(std::move(item));
+    ++mutations_;
     return id;
 }
 
@@ -287,6 +256,7 @@ bool Ledger::supersede_by_id(const std::string& old_id, const std::string& by_id
     old->t_invalid = section_id;
     old->superseded_by = by_id;
     old->reason = clip(trim(reason), 120);
+    ++mutations_;
     return true;
 }
 
@@ -315,6 +285,7 @@ int Ledger::supersede_by_anchor(const std::string& old_anchor, const std::string
         item.reason = clip(trim(reason), 120);
         count++;
     }
+    if (count > 0) ++mutations_;
     return count;
 }
 
@@ -333,6 +304,7 @@ int Ledger::supersede_by_subject(LedgerKind kind, const std::string& scope, cons
         item.reason = clip(trim(reason), 120);
         count++;
     }
+    if (count > 0) ++mutations_;
     return count;
 }
 
@@ -342,6 +314,7 @@ bool Ledger::resolve_by_id(const std::string& id, const std::string& note, int s
     item->status = LedgerStatus::Resolved;
     item->t_invalid = section_id;
     item->reason = clip(trim(note), 120);
+    ++mutations_;
     return true;
 }
 
@@ -354,6 +327,7 @@ int Ledger::resolve_by_anchor(const std::string& anchor, const std::string& note
         item.reason = clip(trim(note), 120);
         count++;
     }
+    if (count > 0) ++mutations_;
     return count;
 }
 
@@ -371,74 +345,33 @@ bool Ledger::reparent_by_anchor(const std::string& anchor, const std::string& ne
         }
         moved = true;
     }
+    if (moved) ++mutations_;
     return moved;
+}
+
+std::string Ledger::listing_line(const LedgerItem& item) {
+    std::string out = item.id + " [" + ledger_kind_name(item.kind) + "]";
+    if (!item.scope.empty()) out += " (" + item.scope + ")";
+    if (!item.subject.empty()) out += " <" + item.subject + ">";
+    return out + " " + item.text + "\n";
 }
 
 std::string Ledger::listing() const {
     std::string out;
     for (const auto& item : items_) {
-        if (item.status != LedgerStatus::Active) continue;
-        out += item.id + " [" + ledger_kind_name(item.kind) + "]";
-        if (!item.scope.empty()) out += " (" + item.scope + ")";
-        if (!item.subject.empty()) out += " <" + item.subject + ">";
-        out += " " + item.text + "\n";
+        if (item.status == LedgerStatus::Active) out += listing_line(item);
     }
     return out;
-}
-
-std::string Ledger::render(size_t max_chars) const {
-    static constexpr std::array<std::pair<LedgerKind, const char*>, 6> kGroups = {{
-        {LedgerKind::Goal, "Goal"},
-        {LedgerKind::Rule, "Rules"},
-        {LedgerKind::OpenTask, "Open tasks"},
-        {LedgerKind::Fact, "Key facts"},
-        {LedgerKind::FileState, "File state"},
-        {LedgerKind::Decision, "Decisions"},
-    }};
-    std::string out;
-    for (const auto& [kind, title] : kGroups) {
-        std::string block;
-        for (const auto& item : items_) {
-            if (item.status != LedgerStatus::Active || item.kind != kind) continue;
-            std::string line = "- [" + item.id + "]";
-            if (!item.scope.empty()) line += " (" + item.scope + ")";
-            line += " " + item.text + "\n";
-            if (max_chars > 0 && !item.pinned && out.size() + block.size() + line.size() + 24 > max_chars) continue;
-            block += line;
-        }
-        if (!block.empty()) out += "### " + std::string(title) + "\n" + block;
-    }
-    return out;
-}
-
-void Ledger::enforce_budget(size_t max_chars) {
-    if (max_chars == 0) return;
-    while (render().size() > max_chars) {
-        size_t victim = items_.size();
-        for (size_t i = 0; i < items_.size(); i++) {
-            if (items_[i].status != LedgerStatus::Active || items_[i].pinned) continue;
-            if (victim == items_.size() || eviction_rank(items_[i]) < eviction_rank(items_[victim])) victim = i;
-        }
-        if (victim == items_.size()) break;
-        items_[victim].status = LedgerStatus::Resolved;
-        items_[victim].reason = "evicted for ledger budget";
-    }
 }
 
 bool Ledger::set_pinned(const std::string& id, bool pinned) {
     LedgerItem* item = find_mut(id);
     if (!item) return false;
     if (pinned && item->status != LedgerStatus::Active) return false;
-    item->pinned = pinned;
-    return true;
-}
-
-bool Ledger::forget_by_id(const std::string& id, const std::string& reason) {
-    LedgerItem* item = find_mut(id);
-    if (!item) return false;
-    item->status = LedgerStatus::Resolved;
-    item->pinned = false;
-    item->reason = reason.empty() ? "forgotten by user" : reason;
+    if (item->pinned != pinned) {
+        item->pinned = pinned;
+        ++mutations_;
+    }
     return true;
 }
 

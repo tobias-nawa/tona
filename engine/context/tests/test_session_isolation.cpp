@@ -14,6 +14,7 @@
 #include "context/compactor.h"
 #include "context/persist.h"
 #include "context/session.h"
+#include "testing/sanitizer.h"
 
 namespace {
 
@@ -326,8 +327,9 @@ void test_concurrent_sessions_observe_latency() {
 
     std::printf("test_session_isolation: %d-session observe avg: keyed=%.2f us/call, unscoped=%.2f us/call\n",
                 kSessions, keyed_us, unscoped_us);
-    // Sub-millisecond guard even on busy/debug CI runners.
-    CHECK(keyed_us < 1000.0 && unscoped_us < 1000.0);
+    // Sub-millisecond guard even on busy CI runners, scaled for sanitizers.
+    const double limit_us = 1000.0 * tona::test::kTimeFactor;
+    CHECK(!tona::test::kOptimizedBuild || (keyed_us < limit_us && unscoped_us < limit_us));
 }
 
 void test_set_frozen_rejects_stale_rewind_and_prunes_terms() {

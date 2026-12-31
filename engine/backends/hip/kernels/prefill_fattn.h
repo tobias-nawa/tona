@@ -26,6 +26,10 @@ struct FattnPrefillArgs {
     // A cache split by position (kv_place.h): the cells from kv_hot on are in kv_cold (null: kv holds all of them)
     const uint8_t* kv_cold = nullptr;
     int64_t kv_hot = INT64_MAX;
+    // RDNA 3 only: the wave kernel gives each token the bits of a run that stages nothing past the token's own cells
+    // (whatever lies beyond a pass boundary or in the tile rows of other tokens); false: the plain accumulation, for
+    // the comparison test
+    bool zero_masked_v = true;
 };
 
 // The kernels; all give the same bits. automatic: the wave kernel (fattn_wave.h), or the one TONA_FATTN_PF_OLD=1

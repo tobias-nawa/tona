@@ -6,12 +6,14 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <string>
 
 #include "backends/metal/guards.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/models/inkling2/shape_check.h"
 #include "base/env.h"
+#include "models/inkling/kv_format.h"
 
 namespace tona::metal::ink {
 
@@ -20,6 +22,17 @@ namespace {
 MTLSize n1(uint64_t x) { return MTLSizeMake(x, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 
+// Bits per value of the global visits' quantized rows (8 or 4), 0 for F16. inkling_kv_commit8 takes one scale per 32
+// values as the simd_max of one simdgroup, so it needs simdgroups of 32 lanes; another width is refused, never written
+// with wrong scales.
+uint32_t quant_kv_bits(Device& dev, const Inkling2Hparams& h) {
+    const inkling::KvFormat f = inkling::kv_format_for(h);
+    if (!tona::kv8::is_quantized(f)) return 0u;
+    if (dev.pipe("inkling_kv_commit8").threadExecutionWidth != 32)
+        throw std::runtime_error(std::string("TONA_KV_FORMAT=") + tona::kv8::state_name(f) +
+                                 " needs SIMD groups of 32 lanes on this GPU; use f16");
+    return (uint32_t)tona::kv8::row_format_of(f).k_bits;
+}
 }  // namespace
 
 Pass::Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx, int cap)
@@ -42,6 +55,7 @@ Pass::Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx,
     mvc_.n_used = h_.n_used;
     moe_group_fast_ = env::integer("TONA_METAL_MOE_GROUP_FAST", 1) != 0;
     attn_splitk_ = env::integer("TONA_METAL_INK_SPLITK", 1) != 0;
+    kv_bits_ = quant_kv_bits(dev, h_);
 
     const uint64_t d = h_.d, nq = (uint64_t)h_.n_head * h_.head_dim, nkv = (uint64_t)h_.n_head_kv * h_.head_dim;
     const uint64_t used = h_.n_used;
@@ -70,8 +84,9 @@ Pass::Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx,
 State Pass::make_state() {
     State s;
     const uint64_t kv_dim = (uint64_t)h_.n_head_kv * h_.head_dim;
-    const uint64_t loc_f = (uint64_t)rcap_ * kv_dim;      // 2 * kv_dim halfs == kv_dim floats
-    const uint64_t glob_f = (uint64_t)max_ctx_ * kv_dim;  // 2 * kv_dim halfs == kv_dim floats
+    const uint64_t loc_f = (uint64_t)rcap_ * kv_dim;  // 2 * kv_dim halfs == kv_dim floats
+    s.kv_cap = kv_first_step(max_ctx_);
+    const uint64_t glob_f = (kv_visit_bytes(s.kv_cap) + 3) / 4;
     const uint64_t hkv_f = (uint64_t)hcap_ * kv_dim, hd_f = (uint64_t)hcap_ * h_.d;
     const uint32_t nv = (uint32_t)sched_.size();
     s.live.hist_k.resize(nv), s.live.hist_v.resize(nv), s.live.hist_o.resize(nv), s.live.hist_f.resize(nv);
@@ -133,11 +148,11 @@ MvConfig Pass::mv_config() const {
 void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) { metal::mv(d, mv_config(), w, x, y, nb); }
 
 void Pass::copy(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
-    d.run("inkling_copy", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+    d.run("inkling_copy", {src, dst}, u32(n), n1(ceil_div(n, 256)), n1(256));
 }
 
 void Pass::add(Dispatch& d, const Buf& a, const Buf& b, const Buf& dst, uint32_t n) {
-    d.run("inkling_add", {a, b, dst}, n, n1(ceil_div(n, 256)), n1(256));
+    d.run("inkling_add", {a, b, dst}, u32(n), n1(ceil_div(n, 256)), n1(256));
 }
 
 void Pass::depth_mix(Dispatch& d, const DepthOp& op) {
@@ -147,7 +162,7 @@ void Pass::depth_mix(Dispatch& d, const DepthOp& op) {
 }
 
 void Pass::controller(Dispatch& d, const Inkling2Loop& lp, int c, const Buf& cur, const Buf& msg, int nb) {
-    d.run("inkling_ctrl_in", {cur, msg, ctrl_in_}, h_.d, n1(nb), n1(256));
+    d.run("inkling_ctrl_in", {cur, msg, ctrl_in_}, u32(h_.d), n1(nb), n1(256));
     bar(d);
     mv(d, w_.mat(lp.down[c]), ctrl_in_, ctrl_gate_, nb);
     bar(d);
@@ -155,7 +170,7 @@ void Pass::controller(Dispatch& d, const Inkling2Loop& lp, int c, const Buf& cur
     mv(d, w_.mat(lp.forget[c]), ctrl_gate_, ctrl_forget_, nb);
     bar(d);
     const uint32_t n = h_.d * (uint32_t)nb;
-    d.run("inkling_ctrl_apply", {cur, msg, ctrl_gain_, ctrl_forget_}, n, n1(ceil_div(n, 256)), n1(256));
+    d.run("inkling_ctrl_apply", {cur, msg, ctrl_gain_, ctrl_forget_}, u32(n), n1(ceil_div(n, 256)), n1(256));
     bar(d);
 }
 
@@ -217,50 +232,62 @@ void run_ink_attend_kernel(Dispatch& d, std::initializer_list<Buf> bufs, const I
               n1(32ull * (nh / nkv)));
     }
 }
+struct AttnCache {
+    bool local;
+    uint32_t kv_bits;  // 0: F16 cells
+    uint32_t cells;    // positions of the cache buffer: the ring or the context
+};
+
+InklingAttnParams ink_attn_params(const Inkling2Hparams& h, AttnCache c, int64_t pos, int nb) {
+    return {h.n_head,     h.n_head_kv,       h.head_dim,     h.rel,
+            h.rel_extent, h.window,          c.cells,        (uint32_t)pos,
+            (uint32_t)nb, c.local ? 1u : 0u, INK_ATTN_PARTS, 1.0f / std::sqrt((float)h.head_dim),
+            c.kv_bits};
+}
 }  // namespace
 
-void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, uint32_t slot) {
+void Pass::attend_slice(Dispatch& d, const Inkling2Layer& L, int kvi, const Buf& rb, bool tiled_pf, const Slice& s) {
     const uint32_t nh = h_.n_head, nkv = h_.n_head_kv, hd = h_.head_dim;
+    const Buf qb = q_.at((uint64_t)s.row0 * nh * hd * 4), ob = o_.at((uint64_t)s.row0 * nh * hd * 4);
+    const Buf kb = k_.at((uint64_t)s.row0 * nkv * hd * 4), vb = v_.at((uint64_t)s.row0 * nkv * hd * 4);
+    const Buf r_b = r_.at((uint64_t)s.row0 * nh * h_.rel * 4), sb = sink_.at((uint64_t)s.row0 * nh * 4);
+    const Buf& kvb = L.local ? s.st->live.local_kv[kvi] : s.st->global_kv[kvi];
+    const uint32_t kv_bits = L.local ? 0u : kv_bits_;
+    const bool kv8 = kv_bits != 0u;
+    const InklingAttnParams p =
+        ink_attn_params(h_, {L.local, kv_bits, L.local ? rcap_ : (uint32_t)max_ctx_}, s.pos, s.nb);
+    if (kv8) {  // every position of the pass goes into the cache first, the attention then reads only the cache
+        d.run("inkling_kv_commit8", {kb, vb, kvb}, p, MTLSizeMake(s.nb, nkv, 2), n1(32));
+        bar(d);
+    }
+    if (attn_splitk_ && !gemm_ && s.nb <= BMAX && hd == 128u) {
+        const uint32_t max_parts = ink_attn_max_parts((uint32_t)s.pos, (uint32_t)s.nb, h_.window, L.local ? 1u : 0u);
+        const MTLSize grid = MTLSizeMake(max_parts, nkv, s.nb);
+        if (kv8)  // the quantized rows a tile at a time (kernels/inkling_attend_q.metal), the same bits
+            d.run("inkling_attend_part_q", {qb, r_b, sb, rb, kvb, attn_part_}, p, grid, n1(32ull * (nh / nkv)));
+        else
+            d.run("inkling_attend_part", {qb, r_b, sb, rb, kvb, kb, vb, attn_part_}, p, grid, n1(32ull * (nh / nkv)));
+        bar(d);
+        d.run("inkling_attend_join", {attn_part_, ob}, p, MTLSizeMake(nh, s.nb, 1), n1(128));
+    } else {
+        run_ink_attend_kernel(d, {qb, r_b, sb, rb, kvb, kb, vb, ob}, p, tiled_pf);
+        bar(d);
+    }
+    if (kv8) return;
+    const uint32_t nw = L.local ? std::min<uint32_t>((uint32_t)s.nb, rcap_) : (uint32_t)s.nb;
+    d.run("inkling_kv_commit", {kb, vb, kvb}, p, n1(ceil_div((uint64_t)nw * nkv * hd, 256)), n1(256));
+}
+
+void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, uint32_t slot) {
     const int kvi = kv_idx_[slot];
     const Buf rb = w_.vec(L.rel_bias);
     const bool tiled_pf = use_ink_tiled_prefill(gemm_, h_, mvc_.mma);
-    auto run_one = [&](const Slice& s) {
-        const Buf qb = q_.at((uint64_t)s.row0 * nh * hd * 4), ob = o_.at((uint64_t)s.row0 * nh * hd * 4);
-        const Buf kb = k_.at((uint64_t)s.row0 * nkv * hd * 4), vb = v_.at((uint64_t)s.row0 * nkv * hd * 4);
-        const Buf r_b = r_.at((uint64_t)s.row0 * nh * h_.rel * 4), sb = sink_.at((uint64_t)s.row0 * nh * 4);
-        const Buf& kvb = L.local ? s.st->live.local_kv[kvi] : s.st->global_kv[kvi];
-        const InklingAttnParams p{nh,
-                                  nkv,
-                                  hd,
-                                  h_.rel,
-                                  h_.rel_extent,
-                                  h_.window,
-                                  L.local ? rcap_ : (uint32_t)max_ctx_,
-                                  (uint32_t)s.pos,
-                                  (uint32_t)s.nb,
-                                  L.local ? 1u : 0u,
-                                  INK_ATTN_PARTS,
-                                  1.0f / std::sqrt((float)hd)};
-        if (attn_splitk_ && !gemm_ && s.nb <= BMAX && hd == 128u) {
-            const uint32_t max_parts =
-                ink_attn_max_parts((uint32_t)s.pos, (uint32_t)s.nb, h_.window, L.local ? 1u : 0u);
-            d.run("inkling_attend_part", {qb, r_b, sb, rb, kvb, kb, vb, attn_part_}, p,
-                  MTLSizeMake(max_parts, nkv, s.nb), n1(32ull * (nh / nkv)));
-            bar(d);
-            d.run("inkling_attend_join", {attn_part_, ob}, p, MTLSizeMake(nh, s.nb, 1), n1(128));
-        } else {
-            run_ink_attend_kernel(d, {qb, r_b, sb, rb, kvb, kb, vb, ob}, p, tiled_pf);
-            bar(d);
-        }
-        const uint32_t nw = L.local ? std::min<uint32_t>((uint32_t)s.nb, rcap_) : (uint32_t)s.nb;
-        d.run("inkling_kv_commit", {kb, vb, kvb}, p, n1(ceil_div((uint64_t)nw * nkv * hd, 256)), n1(256));
-    };
     if (in.n_batch == 0) {
-        run_one({&st, in.pos, in.nb, 0});
+        attend_slice(d, L, kvi, rb, tiled_pf, {&st, in.pos, in.nb, 0});
     } else {
         for (int j = 0; j < in.n_batch; j++) {
             if (j > 0) bar(d);
-            run_one({in.batch[j].st, in.batch[j].pos, in.batch[j].nb, in.batch[j].row0});
+            attend_slice(d, L, kvi, rb, tiled_pf, {in.batch[j].st, in.batch[j].pos, in.batch[j].nb, in.batch[j].row0});
         }
     }
 }
@@ -303,12 +330,14 @@ void Pass::attn_inputs(Dispatch& d, const Inkling2Layer& L, const Inkling2Visit&
         depth_mix(d, {blocks_, cur_, ain_, L.attn_res_query, n_blocks_, L.local ? 1u : 3u, nb});
         if (L.local && v.messages) {
             bar(d);
-            d.run("inkling_copy2", {in0, in1, in2}, d_dim * unb, n1(ceil_div(d_dim * unb, 256)), n1(256));
+            d.run("inkling_copy2", {in0, in1, in2}, u32(d_dim * unb), n1(ceil_div(uint64_t{d_dim} * unb, 256)),
+                  n1(256));
         }
     } else {
         copy(d, cur_, in0, d_dim * unb);
         if (!L.local || v.messages)
-            d.run("inkling_copy2", {cur_, in1, in2}, d_dim * unb, n1(ceil_div(d_dim * unb, 256)), n1(256));
+            d.run("inkling_copy2", {cur_, in1, in2}, u32(d_dim * unb), n1(ceil_div(uint64_t{d_dim} * unb, 256)),
+                  n1(256));
     }
     bar(d);
     if (v.messages) {
@@ -367,7 +396,7 @@ void Pass::attn_step(Dispatch& d, State& st, const PassIn& in, const Inkling2Lay
     attend_all(d, st, in, L, v.slot);
     bar(d);
     const uint32_t nqo = nh * hd * nb;
-    d.run("inkling_mul_sigmoid", {o_, gate_}, nqo, n1(ceil_div(nqo, 256)), n1(256));
+    d.run("inkling_mul_sigmoid", {o_, gate_}, u32(nqo), n1(ceil_div(nqo, 256)), n1(256));
     bar(d);
     mv(d, w_.mat(L.o), o_, attn_raw_, in.nb);
     bar(d);

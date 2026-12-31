@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from harness import expect, wait_until
 
 WAIT = 15000
@@ -134,4 +136,46 @@ def test_coding_active_switch_guard(env) -> None:
     wait_until(lambda: "Coder" in page.inner_text("#model-name"), "model switches to Coder after confirmation")
 
 
-AUDIO = [test_audio_dictation_and_transcript, test_coding_active_switch_guard]
+def _browser_reads_aac(page) -> bool:
+    return page.evaluate(
+        """async () => typeof AudioDecoder !== 'undefined' && (await AudioDecoder.isConfigSupported(
+            {codec: 'mp4a.40.2', sampleRate: 22050, numberOfChannels: 1,
+             description: new Uint8Array([0x13, 0x88])})).supported"""
+    )
+
+
+def test_audio_aac_decoded_in_the_browser(env) -> None:
+    """An engine that refuses AAC (Linux, no system library): the page decodes the M4A and sends a 16 kHz WAV."""
+    page = env.open()
+    page.wait_for_selector("#attach-input", state="attached", timeout=WAIT)
+    if not _browser_reads_aac(page):
+        print("SKIP  audio AAC in the browser: this browser build has no AAC decoder (set TONA_UITEST_CHROMIUM to one)")
+        return
+    seed = Path(__file__).resolve().parents[2] / "engine" / "testing" / "fuzz" / "seeds" / "audio"
+    page.set_input_files(
+        "#attach-input",
+        [{"name": "voice.m4a", "mimeType": "audio/mp4", "buffer": (seed / "sine_440hz.m4a").read_bytes()}],
+    )
+    page.wait_for_selector("#audio-card:not([hidden])", timeout=WAIT)
+    seen = []
+    page.on("request", lambda req: seen.append(req) if "/api/audio/transcriptions" in req.url else None)
+    page.click("#audio-transcribe")
+    page.wait_for_selector("#audio-result:not([hidden])", timeout=WAIT)
+    expect("quarterly forecast" in page.inner_text("#audio-segments"), "transcript shown after the browser conversion")
+    expect(len(seen) == 2, f"first the original, then the converted file: {len(seen)} uploads")
+    # The fixture engine reads only a 16 kHz mono 16-bit WAV, so the transcript proves the second upload was one.
+    _no_hscroll(page, "audio-aac-browser")
+
+    # A file the browser cannot read either: one plain sentence, no stuck spinner.
+    page.click("#audio-close")
+    page.set_input_files(
+        "#attach-input",
+        [{"name": "broken.aac", "mimeType": "audio/aac", "buffer": b"\xff\xf1\x50\x80\x01\x1f\xfc" + b"\x00" * 64}],
+    )
+    page.wait_for_selector("#audio-card:not([hidden])", timeout=WAIT)
+    page.click("#audio-transcribe")
+    wait_until(lambda: "browser" in page.inner_text("#notice").lower(), "plain sentence names the browser")
+    expect(page.locator("#audio-progress").is_hidden(), "no spinner after the failure")
+
+
+AUDIO = [test_audio_dictation_and_transcript, test_audio_aac_decoded_in_the_browser, test_coding_active_switch_guard]

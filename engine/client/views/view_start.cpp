@@ -174,7 +174,9 @@ Lines view_start(const UiState& s, int rows) {
     if (s.server.loading())
         loading_rows(s, out);
     else if (!s.server.error.empty()) {
-        out.push_back(" " + paint_bad(fill(tr("load_failed"), s.server.error)));
+        // Wrapped, not cut: the end of a refusal says what helps
+        for (const std::string& l : wrap_lines(fill(tr("load_failed"), s.server.error), std::max(s.width - 3, 20)))
+            out.push_back(" " + paint_bad(l));
         // Not in the log, which it points at. A smaller model helps only against too little memory.
         if (!s.show_log)
             out.push_back(" " + tr(is_memory_error(s.server.error) ? "load_failed_next" : "load_failed_log"));

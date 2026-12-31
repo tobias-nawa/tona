@@ -121,8 +121,8 @@ Step key_step(const Settings& s) {
 
 Step unit_step(const Settings& s, const Target& t) {
     const std::string file = t.unit_dir + "/" + kUnitName + ".service";
-    const std::string title =
-        s.service ? "Install the background service (starts now and at every login)" : "Install the background service";
+    const std::string title = s.service ? "Install the background service (starts now and at every login)"
+                                        : "Install the background service (does not start at login)";
     return {title, "(" + file + ", then systemctl --user daemon-reload" + (s.service ? ", enable --now)" : ")"), false,
             [s = s, t = t](const LineFn& out) { return install_systemd_unit(t.root, t.unit_dir, s.service, out); }};
 }
@@ -130,8 +130,9 @@ Step unit_step(const Settings& s, const Target& t) {
 // Windows: no service manager. With "At login" a value of the Run key starts `tona start` at every login
 // (autostart.h); without it an entry of an earlier installation is removed. Both start tona-agent at every login.
 Step run_key_step(const Settings& s, const Target& t) {
-    const std::string title =
-        s.service ? "Start the server at every login (and now)" : "Start reminders at every login (tona-agent)";
+    const std::string title = s.service
+                                  ? "Start the server at every login (and now)"
+                                  : "Start the background helper at every login (schedules, reminders, and phone app)";
     return {title, "(HKCU Run key Tona)", false, [s = s, t = t](const LineFn& out) {
                 return install_login_autostart(false, t.root, s.service, s.service, out);
             }};
@@ -140,8 +141,9 @@ Step run_key_step(const Settings& s, const Target& t) {
 // macOS: no systemd. With "At login" a LaunchAgent runs `tona start --foreground` at every login (autostart.h);
 // without it an agent of an earlier installation is removed. Both start tona-agent at every login.
 Step login_agent_step(const Settings& s, const Target& t) {
-    const std::string title =
-        s.service ? "Start the server at every login (and now)" : "Start reminders at every login (tona-agent)";
+    const std::string title = s.service
+                                  ? "Start the server at every login (and now)"
+                                  : "Start the background helper at every login (schedules, reminders, and phone app)";
     return {title, "(" + launch_agent_path() + ")", false,
             [s = s, t = t](const LineFn& out) { return install_login_autostart(true, t.root, s.service, true, out); }};
 }
@@ -169,15 +171,15 @@ Step desktop_launcher_step(const Target& t, const PathEnv& env) {
             }};
 }
 
-// Linux: the phone app helper has its own choice. Without the tick it is not enabled, and one an earlier setup
+// Linux: the background helper has its own choice. Without the tick it is not enabled, and one an earlier setup
 // enabled is switched off
 Step phone_login_step(const Settings& s, const Target& t) {
     const bool on = s.phone_login;
-    return {on ? "Start the phone app helper at every login (and now)" : "No phone app helper at login",
+    return {on ? "Start the background helper at every login (and now)" : "No background helper at login",
             "(systemctl --user " + std::string(on ? "enable --now " : "disable --now ") + kAgentUnitName + ")", false,
             [on = on, root = t.root](const LineFn& out) {
                 if (!update::systemd_user_available()) {
-                    if (out) out("warning: systemd --user is not available; the phone app helper is not set up");
+                    if (out) out("warning: systemd --user is not available; the background helper is not set up");
                     return 0;
                 }
                 const std::string err = set_agent_autostart(false, root, on, true, out);
@@ -266,9 +268,9 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
     u.api_key_file = key ? key_path() : "";
     // other PCs only with a key: a server open to the network without one would answer anyone
     if (s.network && key) u.host = "0.0.0.0";
-    u.port = s.port, u.ctx = s.ctx, u.seqs = s.seqs;
+    u.port = s.port, u.ctx = s.ctx, u.seqs = engine_picks_agents(s) ? 0 : s.seqs;
     u.idle_unload_s = s.idle_unload ? kDefaultIdleUnloadS : 0;
-    u.ram_gb = s.ram_gb, u.vram_gb = s.vram_gb, u.prompt_cache_gb = s.prompt_cache_gb;
+    u.ram_gb = s.ram_gb, u.vram_gb = s.vram_limit ? s.vram_gb : 0, u.prompt_cache_gb = s.prompt_cache_gb;
     u.oea = s.oea, u.role_effort = s.role_effort, u.clock_hold = s.clock_hold;
     u.priority = s.priority;
     u.backend = s.backend;
@@ -285,6 +287,17 @@ std::string write_unit_file(const std::string& root, const std::string& unit_dir
     return write_atomic(fs::path(unit_dir) / (std::string(kAgentUnitName) + ".service"), render_agent_unit(root), 0644);
 }
 
+namespace {
+
+std::string agents_release_lines(const Settings& s) {
+    std::string out;
+    if (!engine_picks_agents(s)) out += std::format("TONA_SEQS={}\n", s.seqs);
+    out += std::format("TONA_SEQS_AUTO={}\n", s.agents_auto ? 1 : 0);
+    return out;
+}
+
+}  // namespace
+
 std::string render_release_conf(const Settings& s) {
     // The whole of Settings: the command tona reads the port, effort and key file, and `tona start` starts the server
     // from the rest
@@ -293,14 +306,13 @@ std::string render_release_conf(const Settings& s) {
     return std::format(
         "# written by tona setup; the one file of the settings: tona start reads it and starts the server with them.\n"
         "TONA_PORT={}\nTONA_EFFORT={}\nTONA_API_KEY_FILE={}\nTONA_NETWORK={}\nTONA_IDLE_UNLOAD_S={}\n"
-        "TONA_MODEL_ID={}\nTONA_DRAFTER={}\nTONA_CTX={}\nTONA_CTX_AUTO={}\nTONA_SEQS={}\nTONA_RAM_GB={:g}\nTONA_VRAM_"
-        "GB={:g}\n"
+        "TONA_MODEL_ID={}\nTONA_DRAFTER={}\nTONA_CTX={}\nTONA_CTX_AUTO={}\n{}TONA_RAM_GB={:g}\n{}"
         "TONA_OEA_K0={}\nTONA_CLOCK_HOLD={}\nTONA_PROMPT_CACHE_GB={:g}\nTONA_MODELS={}\nTONA_LANGS={}\n"
         "TONA_DOCUMENTS={}\nTONA_USE={}\nTONA_PRIORITY={}\n{}",
         s.port, s.effort, key ? key_path() : "none", s.network ? 1 : 0, s.idle_unload ? kDefaultIdleUnloadS : 0,
-        primary, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs, s.ram_gb, s.vram_gb, s.oea ? 7 : 0, s.clock_hold ? 1 : 0,
-        s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages), documents_chosen(s) ? "on" : "off", s.use,
-        s.priority,
+        primary, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, agents_release_lines(s), s.ram_gb, vram_limit_line(s, false),
+        s.oea ? 7 : 0, s.clock_hold ? 1 : 0, s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages),
+        documents_chosen(s) ? "on" : "off", s.use, s.priority,
         (s.knowledge_languages.empty() ? "" : "TONA_KNOWLEDGE_LANGS=" + join_list(s.knowledge_languages) + "\n") +
             (s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n") +
             (s.backend.empty() ? "" : "TONA_BACKEND=" + s.backend + "\n") +

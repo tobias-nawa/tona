@@ -80,6 +80,7 @@ private:
     void swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n);
     void write_positions(int64_t pos, int nb, int row0 = 0);
     void fill_embeddings(Dispatch& d, const PassIn& in);
+    void fill_mixed_embeddings(const PassIn& in);
     void rope_and_kv(Dispatch& d, uint32_t l, State& st, const PassIn& in);
     void attend_decode_one(Dispatch& d, uint32_t l, const AttnSlice& s);
     void attend_decode(Dispatch& d, uint32_t l, State& st, const PassIn& in);

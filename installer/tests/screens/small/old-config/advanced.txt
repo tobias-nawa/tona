@@ -1,20 +1,20 @@
 Set up tona                                                    tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────
 Advanced
-▸ Context per agent           (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
-  RAM limit of the engine     62 GB (balanced would give 40 GB)
-  VRAM limit of the engine    14.9 GB
+▸ Parallel agents             ( ) automatic  (•) 1  ( ) 2
+  RAM limit of the engine     60 GB (balanced would give 40 GB)
+  VRAM limit of the engine    none (free memory, decided at the start)
   Drafter                     small helper model for Inkling 2 Mini
-  Default thinking effort     medium
-  Shared experts (OEA)        [x] on
+  Agent thinking effort       medium
+  Shared experts              [x] on
   Subagents think briefly     [ ] off
   Keep the GPU clock up       [ ] off
-  Port                        8662
-  API key                     [x] on
   Checkpoints on the SSD      16 GB
   Command tona                [x] on
 
-auto: the largest context that keeps all experts in RAM (full speed).
+Automatic: one chat gets the full context and a second chat starts when asked,
+if memory allows. A number is your upper limit. Idle agents park in RAM/SSD.
+
 
 
 

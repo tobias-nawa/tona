@@ -43,6 +43,8 @@ func fake(kind string, extra []string) int {
 		return 0
 	case mode == "exit3":
 		return exitSandbox
+	case mode == "dllinit":
+		return -1073741502 // 0xC0000142 as Windows reports it
 	case mode == "env":
 		n := 0
 		for _, kv := range os.Environ() {
@@ -194,5 +196,35 @@ func TestChildSeesNoEnvironment(t *testing.T) {
 	res, err := clientFor(t, "env").Parse(context.Background(), CSV, nil)
 	if err != nil || len(res.Warnings) != 1 || res.Warnings[0] != "0" {
 		t.Fatalf("%v %+v", err, res)
+	}
+}
+
+type codeError int
+
+func (c codeError) Error() string { return "exit status" }
+func (c codeError) ExitCode() int { return int(c) }
+
+func TestSilentExitNamesTheCode(t *testing.T) {
+	got := runError(codeError(int32(-1073741502)), "").Error()
+	for _, want := range []string{"0xC0000142", "signed-in desktop session"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("message %q lacks %q", got, want)
+		}
+	}
+	if got := runError(codeError(7), "").Error(); !strings.Contains(got, "exit code 7") {
+		t.Fatalf("message %q lacks the code", got)
+	}
+	if got := runError(codeError(7), "boom").Error(); strings.Contains(got, "exit code") || !strings.Contains(got, "boom") {
+		t.Fatalf("stderr text must stand alone: %q", got)
+	}
+}
+
+func TestProgramEndingWithDllInitFailedSaysWhatToDo(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("exit codes above 255 exist only on Windows")
+	}
+	_, err := clientFor(t, "dllinit").Parse(context.Background(), PDF, []byte("%PDF-"))
+	if err == nil || !strings.Contains(err.Error(), "signed-in desktop session") {
+		t.Fatalf("error %v does not say what to do", err)
 	}
 }

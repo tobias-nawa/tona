@@ -205,4 +205,12 @@ void KolibriOffload::reset_caches() {
     for (auto& c : caches_) c.invalidate_all();
 }
 
+void KolibriOffload::evict_layers(int first, int count) {
+    (void)cudaStreamSynchronize(copy_stream_.get());
+    for (int l = first; l < first + count && l < static_cast<int>(w_.layers().size()); ++l) {
+        const int ord = w_.layers()[static_cast<size_t>(l)].moe_ord;
+        if (ord >= 0) caches_[static_cast<size_t>(ord)].invalidate_all();
+    }
+}
+
 }  // namespace tona::cuda::kolibri

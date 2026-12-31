@@ -17,13 +17,19 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <thread>
 
 #include "backends/builtin.h"
 #include "base/env.h"
+#ifndef _WIN32
+#include "base/parent_watch.h"
+#endif
 #include "base/progress.h"
 #include "base/runtime_env.h"
+#include "base/unknown_env.h"
 #include "core/registry.h"
+#include "media/image/gpu/tower_memory.h"
 #include "media/image/image_encoder.h"
 #include "models/model_registry.h"
 #include "models/qwen3_embed/model.h"
@@ -31,6 +37,7 @@
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/http_util.h"
+#include "server/ocr/mineru_reader.h"
 #include "server/ocr/ocr_service.h"
 #include "server/ocr/routes_ocr.h"
 #include "server/request_guard.h"
@@ -75,6 +82,9 @@ void load_tower(const ServerOptions& opt, const ModelSlotSpec& spec, ModelSlot& 
             throw std::runtime_error("the model has no <|vision_start|> and <|vision_end|> tokens");
         c.vision_setup.dims = &tower->dims();
         c.vision_setup.start_id = start, c.vision_setup.end_id = end;
+        // The plan of the backend reserves the workspace for the default budget; a request that asks for more
+        // (detail "high") is scaled down to it instead of running out of memory
+        c.vision_setup.hard_max_tokens = c.vision_setup.budget.max_tokens;
         c.tower = std::move(tower);
         fprintf(stderr, "Vision tower: %s (%.0f MB, patch %d)\n", path.c_str(), c.tower->weight_bytes() / 1e6, d.patch);
     } catch (const std::exception& e) {
@@ -83,16 +93,34 @@ void load_tower(const ServerOptions& opt, const ModelSlotSpec& spec, ModelSlot& 
     }
 }
 
+bool tower_resident() {
+    const char* where = std::getenv("TONA_VISION_TOWER");
+    return where && std::string(where) == "resident";
+}
+
+// VRAM the GPU image encoder takes beside the model: the plan of the backend keeps it free (0 without a tower or
+// without a GPU encoder for this backend). The workspace is counted for the default budget, which is also the cap.
+int64_t vision_vram_bytes(const ModelSlot& c, const std::string& backend_name) {
+    if (!c.tower || !tona::backend::registry::has_vision(backend_name)) return 0;
+    return tona::vision::tower_vram(*c.tower, c.vision_setup.hard_max_tokens, tower_resident()).total();
+}
+
+// What the encoder carves from memory the backend lends per image: the streamed matrices and the workspace
+int64_t vision_lend_bytes(const ModelSlot& c, const std::string& backend_name) {
+    // TONA_VISION_LEND=0: the tower keeps its own memory (the plan before the loan; for A/B runs of the loan)
+    if (const char* e = std::getenv("TONA_VISION_LEND"); e && std::string(e) == "0") return 0;
+    if (!c.tower || !tona::backend::registry::has_vision(backend_name)) return 0;
+    return tona::vision::tower_vram(*c.tower, c.vision_setup.hard_max_tokens, tower_resident()).lent();
+}
+
 // Attaches the backend-registered GPU image encoder (if any). Weights stream layer by layer by default so the text
 // path's VRAM budget stays free between images; TONA_VISION_TOWER=resident keeps the tower in VRAM instead.
 void attach_encoder(ModelSlot& c, const std::string& backend_name) {
     if (!c.tower) return;
     try {
-        const char* where = std::getenv("TONA_VISION_TOWER");
-        const bool resident = where && std::string(where) == "resident";
-        auto enc = tona::backend::registry::create_vision(backend_name, *c.tower, resident);
+        auto enc = tona::backend::registry::create_vision(backend_name, *c.tower, tower_resident());
         if (!enc) return;
-        c.engine->set_image_encoder(std::move(enc), c.tower->dims().proj_dim);
+        c.engine->set_image_encoder(std::move(enc), c.tower->dims().proj_dim, vision_lend_bytes(c, backend_name));
         c.vision_encoder = true;
     } catch (const std::exception& e) {
         fprintf(stderr, "Warning: image encoder off: %s\n", e.what());
@@ -140,16 +168,18 @@ void publish_loaded_config(ServerContext& ctx, const ModelSlot& c, const ModelSl
     const auto& info = c.backend->info();
     // The backend may plan less than the requested context (VRAM); report what it has
     const int64_t have_ctx = c.backend->max_ctx();
-    const std::string drafter = spec.drafter_flag == "--dflash" ? "dflash"
-                                : spec.drafter_flag == "--mtp"  ? "mtp"
-                                                                : "none";
+    const tona::server::DrafterStatus drafter = tona::server::drafter_status(spec.drafter_flag, info);
     {
         std::lock_guard lk(ctx.load_mu);
         ctx.load_error.clear();
         ctx.config["model"] = std::filesystem::path(spec.model_path).filename().string();
-        ctx.config["drafter"] = drafter;
+        ctx.config["drafter"] = drafter.name;
+        ctx.config.erase("drafter_skipped");
+        if (!drafter.skipped.empty()) ctx.config["drafter_skipped"] = drafter.skipped;
         ctx.config["n_ctx"] = have_ctx;
+        ctx.config["kv_fast_ctx"] = info.kv_fast_ctx < 0 ? have_ctx : std::min<int64_t>(info.kv_fast_ctx, have_ctx);
         ctx.config["kv_gb"] = info.kv_bytes / 1e9;
+        ctx.config["kv_format"] = info.kv_format;
         ctx.config["kv_in"] = info.kv_host ? "RAM" : "VRAM";
         ctx.config["vram_gb"] = info.vram_bytes / 1e9;
         ctx.config["pinned_gb"] = info.pinned_bytes / 1e9;
@@ -159,14 +189,23 @@ void publish_loaded_config(ServerContext& ctx, const ModelSlot& c, const ModelSl
         ctx.config["warmup_stashed"] = c.gen->stashed();  // 0: the warm-up leaves nothing in the prompt cache
     }
     fprintf(stderr,
-            "loaded %s in %.1f s: context %lld (KV int8 %.2f GB in %s), VRAM %.2f GB, %d expert slots per layer, "
+            "loaded %s in %.1f s: context %lld (KV%s%s %.2f GB in %s), VRAM %.2f GB, %d expert slots per layer, "
             "%.1f GB pinned\n",
-            ctx.pool.identity_of(c).id.c_str(), load_s, (long long)have_ctx, info.kv_bytes / 1e9,
-            info.kv_host ? "RAM" : "VRAM", info.vram_bytes / 1e9, info.expert_slots, info.pinned_bytes / 1e9);
+            ctx.pool.identity_of(c).id.c_str(), load_s, (long long)have_ctx, info.kv_format.empty() ? "" : " ",
+            info.kv_format.c_str(), info.kv_bytes / 1e9, info.kv_host ? "RAM" : "VRAM", info.vram_bytes / 1e9,
+            info.expert_slots, info.pinned_bytes / 1e9);
+}
+
+// The page reader gives back the memory it holds on its own before a load takes it (card_host.cpp)
+void release_reader_memory(ServerContext& ctx) {
+    for (const auto& s : ctx.pool.all()) {
+        if (s) s->release_card();
+    }
 }
 
 // Loads the model, drafter, backend, generator and engine into slot c, then publishes the numbers for /status
 void load_all(ServerContext& ctx, ModelSlot& c) {
+    release_reader_memory(ctx);
     if (ctx.embedding) return load_embedder(ctx, c);
     const ServerOptions& opt = ctx.opt;
     struct LoadGuard {
@@ -206,14 +245,19 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     bo.feat_layers = c.dfl ? c.dfl->target_layers() : std::vector<int64_t>{};
     bo.drafter = c.dg.get();
     bo.mtp = c.mtp.get();
+    bo.vision_vram_bytes = vision_vram_bytes(c, opt.backend);
+    bo.vision_lend_bytes = vision_lend_bytes(c, opt.backend);
+    bo.reader_lend_bytes = tona::server::reader_lend_bytes(opt.models_dir);
     bo.profile_path = !spec.profile_path.empty() ? spec.profile_path : opt.profile_path;
     c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
     if (c.backend->max_ctx() < slot_ctx)  // the agent suite reads /status for the same gap; the cause is the VRAM plan
         fprintf(stderr, "context: %lld of %lld requested fit in VRAM\n", (long long)c.backend->max_ctx(),
                 (long long)slot_ctx);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.backend, c.dfl.get(), *c.tok, *c.chat);
-    const double warm_s = tona::server::warm_up(
-        *c.gen, *c.tok, c.backend->needs_warm_up());  // before the engine thread: nothing else uses the generator
+    const bool warm = c.backend->needs_warm_up() ||
+                      tona::server::warm_up_backend(tona::backend::registry::pick(opt.backend, c.model->arch()).name);
+    const double warm_s =
+        tona::server::warm_up(*c.gen, *c.tok, warm);  // before the engine thread: nothing else uses the generator
     c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
     if (c.lifecycle) c.engine->set_pressure_unload([lc = c.lifecycle.get()] { lc->schedule_unload(); });
     attach_encoder(c, opt.backend);
@@ -293,6 +337,7 @@ void register_routes(ServerContext& ctx, const std::string& model_path) {
         }
     }
     tona::server::register_audio_routes(ctx);
+    tona::server::register_forget_routes(ctx);
     tona::server::register_ocr_routes(ctx);
 }
 
@@ -373,6 +418,7 @@ static int run(int argc, char** argv) {
     if (const int early = handle_cli_action(argc, argv); early >= 0) return early;
     ServerContext ctx;
     if (const int rc = tona::server::parse_server_options(argc, argv, ctx.opt)) return rc;
+    tona::env::report_unknown(stderr);
     ctx.opt.server_version = tona::server::detect_server_version(argv[0]);
     const ServerOptions& opt = ctx.opt;
     if (opt.model_path.empty()) {
@@ -397,7 +443,17 @@ static int run(int argc, char** argv) {
     }
     int rc = 0;
     {
-        tona::server::SignalStopGuard sig_guard([&ctx] { tona::server::stop_server(ctx); });
+        tona::server::SignalStopGuard sig_guard([&ctx] { tona::server::stop_server(ctx); },
+                                                [&ctx] { ctx.stop_abort.store(true, std::memory_order_release); });
+#ifndef _WIN32
+        // Started by the supervisor of `tona start --foreground`: stop the same way when it ends without a stop request
+        std::optional<tona::base::ParentWatch> parent_watch;
+        if (const int fd = tona::base::parent_pipe_from_env(); fd >= 0)
+            parent_watch.emplace(fd, [&ctx] {
+                fprintf(stderr, "tona: the supervisor of the server ended; stopping\n");
+                tona::server::stop_server(ctx);
+            });
+#endif
         std::thread http([&] { ctx.svr.listen_after_bind(); });
         log_server_banner(ctx);
         if (!ctx.audio_only && !opt.lazy_load) {
@@ -416,6 +472,9 @@ static int run(int argc, char** argv) {
         http.join();
     }
     tona::server::shutdown_server(ctx);
+    // The last line of a stop that ran its teardown; a server that was ended at once never writes it
+    // (tools/e2e_lifecycle.py)
+    fprintf(stderr, "Stopped: the server finished its shutdown\n");
     return rc;
 }
 

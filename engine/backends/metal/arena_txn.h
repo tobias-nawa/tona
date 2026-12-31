@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "core/experts/stamp_lru.h"
+
 namespace tona::metal {
 
 struct StagedExpert {
@@ -67,11 +69,9 @@ struct ArenaLru {
         if (evicted_expert) *evicted_expert = -1;
         if (lru <= 0 || l >= layers) return -1;
         const size_t c0 = (size_t)l * (size_t)lru;
-        int v = -1;
-        for (int k = 0; k < lru; k++) {
-            const size_t idx = c0 + (size_t)k;
-            if (cexp[idx] != -2 && ctick[idx] < tick && (v < 0 || ctick[idx] < ctick[c0 + (size_t)v])) v = k;
-        }
+        const int v = backend::least_recent_slot(
+            lru, [&](int k) { return ctick[c0 + (size_t)k]; },
+            [&](int k) { return cexp[c0 + (size_t)k] != -2 && ctick[c0 + (size_t)k] < tick; });
         if (v < 0) return -1;
         const size_t vidx = c0 + (size_t)v;
         if (cexp[vidx] >= 0) {

@@ -301,8 +301,10 @@ def test_check_that_opens_a_block_covers_that_block_only():
         "    }"
     )
     outside = inside.replace("        }\n    }", "        }\n        searchHits = x\n    }")
+    else_branch = inside.replace("        }\n    }", "        } else {\n            chats = []\n        }\n    }")
     assert run(inside) == []
     assert len(run(outside)) == 1
+    assert len(run(else_branch)) == 1
 
 
 def test_multiline_exit_block_covers_the_rest():

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "core/autostart.h"
 
+#include "base/stop_event.h"
+
 #ifdef _WIN32
 #include <windows.h>
 
@@ -210,6 +212,9 @@ std::string render_launch_agent(const std::string& root) {
            "</string></dict>\n"
            "  <key>RunAtLoad</key><true/>\n"
            "  <key>ProcessType</key><string>Utility</string>\n"
+           "  <key>ExitTimeOut</key><integer>" +
+           std::to_string(base::kServiceStopTimeoutS) +
+           "</integer>\n"
            "  <key>StandardOutPath</key><string>" +
            log +
            "</string>\n"

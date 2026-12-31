@@ -8,9 +8,12 @@
 
 #include "backends/metal/guards.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/kv_q8.h"
 #include "backends/metal/models/nemotron_h/dflash_hparams.h"
 #include "backends/metal/models/nemotron_h/shape_check.h"
+#include "backends/metal/slot_kv.h"
 #include "backends/metal/switches.h"
+#include "models/nemotron_h/slot_state.h"
 
 namespace tona::metal::nh {
 
@@ -46,6 +49,7 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
         const uint64_t kv_rows = kv_fp16_ ? (uint64_t)cap_ : (uint64_t)BMAX;
         k_tmp_ = dev.floats(kv_rows * kv_max * h.head_dim);
         v_tmp_ = dev.floats(kv_rows * kv_max * h.head_dim);
+        kv8_ = kv_q8_from_env(kv_fp16_, "Bolt");
     }
     rlogits_ = per_token(experts), ids_ = per_token(used), ew_ = per_token(used);
     lat_ = per_token(h.latent), u_ = per_token((uint64_t)used * ff_max_), eout_ = per_token((uint64_t)used * h.latent);
@@ -60,9 +64,11 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
     prefill_tiled_ = prefill_tiled_from_env();
     attn_sizer_ = AttnSliceSizer(attn_slice_from_env());
     parts_cap_ = (uint32_t)ceil_div(max_ctx, ATTN_PART);
-    // The old kernel's parts of one token, or ATTN_GPARTS per token of a pass for attend_gpart
-    attn_part_ = dev.floats((uint64_t)h.n_head * std::max<uint64_t>(parts_cap_, (uint64_t)BMAX * ATTN_GPARTS) *
-                            (h.head_dim + 2));
+    // ATTN_GPARTS per token of a pass for attend_gpart, or the old kernel's parts of one token; only the old kernel's
+    // grow with the context, and a size that grows only past a floor would hide from the trial builds of auto_ctx.h
+    const uint64_t parts = attn_group_ || kv_fp16_ ? (uint64_t)BMAX * ATTN_GPARTS
+                                                   : std::max<uint64_t>(parts_cap_, (uint64_t)BMAX * ATTN_GPARTS);
+    attn_part_ = dev.floats((uint64_t)h.n_head * parts * (h.head_dim + 2));
     int n_ssm = 0, n_attn = 0;
     for (const NemotronLayer& L : m.layers())
         slot_of_layer_.push_back(L.kind == BoltBlockKind::Attention ? n_attn++
@@ -80,25 +86,68 @@ void Pass::enable_feat_tap(const std::vector<int64_t>& feat_layers, int max_tap_
     if (feat_.b) std::memset(feat_.b.contents, 0, feat_.b.length);
 }
 
-State Pass::make_state() {
+uint64_t Pass::kv_plane_bytes(uint64_t nkv, int64_t cells) const {
+    const uint64_t n = (uint64_t)std::max<int64_t>(cells, 0);
+    return 4 * (kv8_ ? kv_q8_plane_floats(n, nkv) : kv_fp16_ ? (n * nkv + 1) / 2 : n * nkv);
+}
+
+uint64_t Pass::kv_planes_bytes(int64_t cells) const {
+    uint64_t b = 0;
+    for (const NemotronLayer& L : m_.layers())
+        if (L.kind == BoltBlockKind::Attention) b += 2 * kv_plane_bytes((uint64_t)L.n_kv * h_.head_dim, cells);
+    return b;
+}
+
+State Pass::make_state(int64_t cap) {
     const NemotronHparams& h = h_;
+    const tona::nemotron_h::SlotFloats sf =
+        tona::nemotron_h::slot_floats(h, BMAX);  // what the setup counts for a further conversation
     State s;
+    s.kv_cap = cap;
     for (const NemotronLayer& L : m_.layers()) {
         if (L.kind == BoltBlockKind::Attention) {
-            const uint64_t nkv = (uint64_t)L.n_kv * h.head_dim;
-            const uint64_t elems = kv_fp16_ ? (max_ctx_ * nkv + 1) / 2 : max_ctx_ * nkv;
-            s.kv_k.push_back(dev_.floats(elems));
-            s.kv_v.push_back(dev_.floats(elems));
+            const uint64_t floats = kv_plane_bytes((uint64_t)L.n_kv * h.head_dim, cap) / 4;
+            s.kv_k.push_back(dev_.floats(floats));
+            s.kv_v.push_back(dev_.floats(floats));
             continue;
         }
         if (L.kind != BoltBlockKind::Mamba2) continue;
         for (Recurrent* r : {&s.live, &s.backup, &s.saved}) {
-            r->state.push_back(dev_.floats((uint64_t)h.ssm_inner * h.ssm_state));
-            r->win.push_back(dev_.floats((uint64_t)(h.ssm_conv - 1) * conv_dim_));
+            r->state.push_back(dev_.floats(sf.state));
+            r->win.push_back(dev_.floats(sf.win));
         }
-        s.keep_zx.push_back(dev_.floats((uint64_t)BMAX * in_dim_));
+        s.keep_zx.push_back(dev_.floats(sf.keep_zx));
     }
     return s;
+}
+
+void Pass::grow_kv(State& st, int64_t cap, int64_t live) {
+    if (cap <= st.kv_cap) return;
+    const int64_t keep = std::clamp<int64_t>(live, 0, st.kv_cap);
+    size_t i = 0;
+    for (const NemotronLayer& L : m_.layers()) {
+        if (L.kind != BoltBlockKind::Attention) continue;
+        const uint64_t nkv = (uint64_t)L.n_kv * h_.head_dim;
+        slot_kv_regrow(dev_, st.kv_k[i], kv_plane_bytes(nkv, cap), kv_plane_bytes(nkv, keep));
+        slot_kv_regrow(dev_, st.kv_v[i], kv_plane_bytes(nkv, cap), kv_plane_bytes(nkv, keep));
+        i++;
+    }
+    st.kv_cap = cap;
+}
+
+void Pass::shrink_kv(State& st, int64_t cap) {
+    if (st.kv_cap <= cap) return;
+    size_t i = 0;
+    for (const NemotronLayer& L : m_.layers()) {
+        if (L.kind != BoltBlockKind::Attention) continue;
+        const uint64_t floats = kv_plane_bytes((uint64_t)L.n_kv * h_.head_dim, cap) / 4;
+        for (Buf* b : {&st.kv_k[i], &st.kv_v[i]}) {
+            dev_.release(*b);
+            *b = dev_.floats(floats);
+        }
+        i++;
+    }
+    st.kv_cap = cap;
 }
 
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
@@ -172,9 +221,9 @@ void Pass::scaled(Dispatch& d, T scale, const Buf& y, uint32_t n) {
     if (!scale) return;
     if (n % 4 == 0 && y.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("mul_scalar_v4", {y, w_.vec(scale)}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("mul_scalar_v4", {y, w_.vec(scale)}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("mul_scalar", {y, w_.vec(scale)}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("mul_scalar", {y, w_.vec(scale)}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
@@ -207,13 +256,13 @@ void Pass::flush_add(Dispatch& d, int nb) {
     } else if (p == PendingAdd::AddYSo) {
         const uint32_t n4 = n / 4;
         if (n % 4 == 0)
-            d.run("add2_rows_v4", {R_, y_, so_}, n4, n1(ceil_div(n4, 256)), n1(256));
+            d.run("add2_rows_v4", {R_, y_, so_}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
         else
             add(d, y_, so_, n), add(d, R_, y_, n);
     } else if (p == PendingAdd::AddYScaled) {
         const uint32_t n4 = n / 4;
         if (n % 4 == 0)
-            d.run("add_scaled_rows_v4", {R_, y_, w_.vec(pending_scale_)}, n4, n1(ceil_div(n4, 256)), n1(256));
+            d.run("add_scaled_rows_v4", {R_, y_, w_.vec(pending_scale_)}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
         else
             scaled(d, pending_scale_, y_, n), add(d, R_, y_, n);
     }
@@ -222,27 +271,27 @@ void Pass::flush_add(Dispatch& d, int nb) {
 void Pass::add(Dispatch& d, const Buf& to, const Buf& from, uint32_t n) {
     if (n % 4 == 0 && to.off % 16 == 0 && from.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("add_rows_v4", {to, from}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("add_rows_v4", {to, from}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("add_rows", {to, from}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("add_rows", {to, from}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
 void Pass::relu_sq(Dispatch& d, const Buf& x, uint32_t n) {
     if (n % 4 == 0 && x.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("relu_sq_v4", {x}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("relu_sq_v4", {x}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("relu_sq", {x}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("relu_sq", {x}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
 void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
     if (n % 4 == 0 && src.off % 16 == 0 && dst.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("copy_f32_v4", {src, dst}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("copy_f32_v4", {src, dst}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("copy_f32", {src, dst}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 

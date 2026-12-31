@@ -63,16 +63,23 @@ cleanup() {
     rm -rf "$TMPDIR_IT" || true
   fi
 }
-trap cleanup EXIT
+trap cleanup EXIT INT TERM
 
-find_free_port() {
-  python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'
-}
-
-wait_tcp() {
+wait_http() {
   local host="$1" port="$2" label="$3"
   for _ in $(seq 1 60); do
-    if python3 -c "import socket,sys; s=socket.create_connection(('$host',$port),0.5); s.close()" 2>/dev/null; then
+    if python3 - "$host" "$port" <<'PY' 2>/dev/null
+import http.client, sys
+conn = http.client.HTTPConnection(sys.argv[1], int(sys.argv[2]), timeout=1.0)
+try:
+    conn.request("GET", "/")
+    resp = conn.getresponse()
+    resp.read()
+    sys.exit(0 if 100 <= resp.status < 600 else 1)
+finally:
+    conn.close()
+PY
+    then
       return 0
     fi
     sleep 0.25
@@ -81,9 +88,36 @@ wait_tcp() {
   return 1
 }
 
-S3_PORT="$(find_free_port)"
-DAV_PORT="$(find_free_port)"
-SFTP_PORT="$(find_free_port)"
+wait_sftp() {
+  local host="$1" port="$2" label="$3"
+  for _ in $(seq 1 60); do
+    if python3 - "$host" "$port" <<'PY' 2>/dev/null
+import socket, sys
+with socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=1.0) as s:
+    s.settimeout(1.0)
+    banner = s.recv(64)
+    sys.exit(0 if banner.startswith(b"SSH-2.0-") else 1)
+PY
+    then
+      return 0
+    fi
+    sleep 0.25
+  done
+  echo "error: timed out waiting for $label on $host:$port" >&2
+  return 1
+}
+
+read -r S3_PORT DAV_PORT SFTP_PORT < <(
+  python3 -c '
+import socket
+socks = [socket.socket() for _ in range(3)]
+for s in socks:
+    s.bind(("127.0.0.1", 0))
+print(*(s.getsockname()[1] for s in socks))
+for s in socks:
+    s.close()
+'
+)
 
 rand_hex() {
   python3 -c 'import secrets; print(secrets.token_hex(12))'
@@ -144,9 +178,9 @@ fi
   "$RCLONE_IMAGE" \
   "${SFTP_CMD[@]}" >/dev/null
 
-wait_tcp 127.0.0.1 "$S3_PORT" "VersityGW S3"
-wait_tcp 127.0.0.1 "$DAV_PORT" "rclone WebDAV"
-wait_tcp 127.0.0.1 "$SFTP_PORT" "rclone SFTP"
+wait_http 127.0.0.1 "$S3_PORT" "VersityGW S3"
+wait_http 127.0.0.1 "$DAV_PORT" "rclone WebDAV"
+wait_sftp 127.0.0.1 "$SFTP_PORT" "rclone SFTP"
 
 echo "backup-it: running Go container integration tests ..."
 TONA_TEST_S3_ENDPOINT="http://127.0.0.1:${S3_PORT}" \

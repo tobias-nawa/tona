@@ -55,7 +55,7 @@ platform() {
             on[windows]=true ;;
     esac
     case "$lower" in
-        *macos* | *darwin* | *apple* | *_mac.* | *.mm | engine/base/io/uring_pread.cpp | engine/apps/tona_bench.cpp | engine/apps/tona_width_nll.cpp | engine/cpu/experts/experts_unsupported.cpp)
+        *macos* | *darwin* | *apple* | *_mac.* | *.mm | engine/base/io/uring_pread.cpp | engine/apps/tona_bench.cpp | engine/apps/tona_width_nll.cpp | engine/cpu/experts/experts_unsupported.cpp | engine/cpu/ops/gemm_neon.cpp)
             on[macos]=true ;;
     esac
     case "$f" in CMakeLists.txt | */CMakeLists.txt | *.cmake | CMakePresets.json) on[windows]=true on[macos]=true ;; esac

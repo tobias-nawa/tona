@@ -82,17 +82,21 @@ export function wireDialogs(deps) {
     }
   });
   $("delete").addEventListener("click", () => $("delete-dialog").showModal());
+
   $("delete-cancel").addEventListener("click", () => $("delete-dialog").close());
   $("delete-confirm").addEventListener("click", async () => {
     $("delete-dialog").close();
     const id = getCurrent();
     if (!id) return;
     try {
-      await api.remove(id);
+      const done = await api.remove(id);
       list.drop(id);
       onChatDeleted?.(id);
       if (getCurrent() === id) {
         newChat();
+      }
+      if (done?.notice) {
+        view.notice(done.notice);
       }
     } catch (err) {
       view.notice(err.message);

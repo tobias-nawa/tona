@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "base/stop_event.h"
 #include "update/script_service.h"
 #include "update/switch.h"
 
@@ -72,8 +73,12 @@ bool wait_gone(int pid, int seconds) {
 bool stop_server(const ScriptService& s, std::string& why) {
     const int pid = read_pid(s.pid_file);
     if (const std::string name = process_name(pid); pid > 0 && (name == "tona-server" || name == "tona")) {
-        HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
-        if (h) {
+        // The supervisor of the server first: it lets the server write what it holds. After the grace time, or when the
+        // process is no supervisor (an older version), the process is ended.
+        const bool stopped =
+            base::request_stop(static_cast<unsigned long>(pid)) && wait_gone(pid, base::kAskedStopWaitMs / 1000);
+        if (HANDLE h =
+                stopped ? nullptr : OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(pid))) {
             TerminateProcess(h, 0);
             CloseHandle(h);
         }

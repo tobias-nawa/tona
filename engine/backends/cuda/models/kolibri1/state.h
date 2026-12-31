@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "core/backend_types.h"
 
@@ -30,6 +31,8 @@ struct KolibriSeqState {
 
     int64_t pos = 0;
     int64_t max_ctx = 0;
+    int64_t kv_cap =
+        0;  // positions per layer that kv_buf holds; grows in steps up to max_ctx (core/memory/kv_dynamic.h)
     std::vector<int32_t> tokens;
     std::vector<int32_t> pending;
 
@@ -37,10 +40,17 @@ struct KolibriSeqState {
     int64_t snap_pos = 0;
     std::vector<int32_t> snap_tokens;
 
+    void bind_kv(const Kolibri1Hparams& h, const KolibriSeqLayout& sl);
     size_t alloc(const Kolibri1Hparams& h, const KolibriSeqLayout& sl, int64_t ctx, cudaStream_t st);
     void reset(cudaStream_t st);
+    // kv_buf holds `needed_pos` positions per layer: true when it was reallocated (graphs that hold the pointers are
+    // stale). A failed allocation leaves the old buffer in place.
+    bool ensure_kv(const Kolibri1Hparams& h, const KolibriSeqLayout& sl, int64_t needed_pos, cudaStream_t st);
+    bool shrink_kv(const Kolibri1Hparams& h, const KolibriSeqLayout& sl);  // back to the first step
     void save_state(cudaStream_t st);
     void load_state(cudaStream_t st);
+    std::vector<KvPlane> kv_planes(const KolibriSeqLayout& sl) const;
+    void stash_head(backend::HostSnap& out, cudaStream_t st) const;
     void stash(const KolibriSeqLayout& sl, backend::HostSnap& out, cudaStream_t st) const;
     size_t stash_bytes(const KolibriSeqLayout& sl) const;
     void unstash(const KolibriSeqLayout& sl, const backend::HostSnap& in, cudaStream_t st);

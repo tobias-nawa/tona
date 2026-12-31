@@ -8,7 +8,7 @@
       │ when idle.                                                       │                                              
       │                                                                  │                                              
       │   Memory limit      48 → 24 GB                                   │                                              
-      │   Graphics memory   14 → 14.5 GB                                 │                                              
+      │   Graphics memory   auto                                         │                                              
       │   Longest chat      auto → 64K                                   │                                              
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              

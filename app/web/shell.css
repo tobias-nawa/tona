@@ -79,6 +79,7 @@
 #app[data-section="sources"] #tab-sources,
 #app[data-section="scheduled"] #scheduled-open,
 #app[data-section="knowledge"] #knowledge-open,
+#app[data-section="memory"] #memory-open,
 #app[data-section="settings"] #settings-open {
   background: var(--active);
   border-color: var(--active-border);
@@ -93,6 +94,7 @@
 #app[data-section="sources"] #tab-sources .ic,
 #app[data-section="scheduled"] #scheduled-open .ic,
 #app[data-section="knowledge"] #knowledge-open .ic,
+#app[data-section="memory"] #memory-open .ic,
 #app[data-section="settings"] #settings-open .ic {
   color: var(--petrol);
 }
@@ -156,9 +158,11 @@
 .rail-status[data-state="stopped"] { color: var(--danger); }
 .rail-status[data-state="stopped"] .status-dot { background: var(--danger); }
 .rail-status[data-state="loading"],
+.rail-status[data-state="busy"],
 .rail-status[data-state="running"],
 .rail-status[data-state="coding"] { color: var(--teal); }
 .rail-status[data-state="loading"] .status-dot,
+.rail-status[data-state="busy"] .status-dot,
 .rail-status[data-state="running"] .status-dot,
 .rail-status[data-state="coding"] .status-dot {
   background: var(--teal); animation: tona-pulse 1.4s ease-in-out infinite;
@@ -190,7 +194,8 @@
   .chat,
   .workspace-sheet,
   .sched-main,
-  .kg-main {
+  .kg-main,
+  .mem-main {
     background: var(--sheet-bg);
     border-radius: var(--r-md);
     box-shadow: var(--card-shadow);
@@ -211,6 +216,7 @@
   #app[data-section="sources"] #view-sources { display: flex; }
   #app[data-section="scheduled"] #scheduled-main { display: flex; }
   #app[data-section="knowledge"] #knowledge-main { display: flex; }
+  #app[data-section="memory"] #memory-main { display: flex; }
   #app[data-section="settings"] #view-settings { display: flex; }
 
   /* Desktop Canvas lives in unified shell gutter; first widget card flush at y = 44px */

@@ -439,21 +439,28 @@ void test_granite_docling_shapes() {
 
 void test_metal_use_mma_shape() {
     using tona::metal::metal_use_mma_shape;
-    // K must be a positive multiple of 32 (mvm_* loops over P.k / 32 chunks).
-    EXPECT(!metal_use_mma_shape(0, 512, 256, 32000, 4));
-    EXPECT(!metal_use_mma_shape(16, 512, 256, 32000, 4));
-    EXPECT(!metal_use_mma_shape(24, 512, 256, 32000, 4));
-    EXPECT(metal_use_mma_shape(32, 512, 256, 32000, 4));
-    EXPECT(!metal_use_mma_shape(48, 512, 256, 32000, 4));
-    EXPECT(metal_use_mma_shape(64, 512, 256, 32000, 4));
-
-    // Token threshold, 8-row tiling, positive rows, min_rows, and vocab exclusion.
-    EXPECT(!metal_use_mma_shape(64, 512, 256, 32000, 2));
-    EXPECT(metal_use_mma_shape(64, 512, 256, 32000, 3));
-    EXPECT(!metal_use_mma_shape(64, 0, 0, 32000, 4));
-    EXPECT(!metal_use_mma_shape(64, 248, 256, 32000, 4));
-    EXPECT(!metal_use_mma_shape(64, 260, 256, 32000, 4));
-    EXPECT(!metal_use_mma_shape(64, 32000, 256, 32000, 4));
+    struct Case {
+        uint32_t k, rows, min_rows, vocab;
+        int nb;
+        bool want;
+    };
+    const Case cases[] = {
+        // K must be a positive multiple of 32 (mvm_* loops over P.k / 32 chunks).
+        {0, 512, 256, 32000, 4, false},
+        {16, 512, 256, 32000, 4, false},
+        {24, 512, 256, 32000, 4, false},
+        {32, 512, 256, 32000, 4, true},
+        {48, 512, 256, 32000, 4, false},
+        {64, 512, 256, 32000, 4, true},
+        // Token threshold, 8-row tiling, positive rows, min_rows, and vocab exclusion.
+        {64, 512, 256, 32000, 2, false},
+        {64, 512, 256, 32000, 3, true},
+        {64, 0, 0, 32000, 4, false},
+        {64, 248, 256, 32000, 4, false},
+        {64, 260, 256, 32000, 4, false},
+        {64, 32000, 256, 32000, 4, false},
+    };
+    for (const Case& c : cases) EXPECT(metal_use_mma_shape(c.k, c.rows, c.min_rows, c.vocab, c.nb) == c.want);
 }
 
 }  // namespace

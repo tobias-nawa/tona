@@ -21,7 +21,7 @@ column).
 ## What runs next to the engine
 
 - **The desktop uses the same GPU:** two 4K monitors, ~1.4 GB VRAM permanently. `hipMemGetInfo` does not see it;
-  the VRAM budget comes from `/sys/class/drm/card*/device/mem_info_vram_used`. A GPU reset takes the desktop with it.
+  the VRAM budget comes from `/sys/class/drm/card*/device/mem_info_vram_used` (Windows: the GPU adapter memory counter, by LUID). A GPU reset takes the desktop with it.
 - Several agent sessions and the desktop use RAM; the engine runs under `systemd-run -p MemoryMax=` (`TONA_RAM_GB`).
 - **Transparent huge pages must be `madvise` or `always`** (`/sys/kernel/mm/transparent_hugepage/enabled`; `defrag` the
   same). This test PC has `enabled=madvise`, `defrag=madvise`. The pinned experts that do not fit the GTT (32.5 GB, half of the RAM; about 4 GB at the service default

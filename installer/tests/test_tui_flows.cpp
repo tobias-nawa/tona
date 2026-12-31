@@ -76,11 +76,12 @@ void test_two_step_navigation_and_overlays() {
 
     // `o` options -> `e` advanced -> Esc -> Esc back to Step 2
     s.keys("o");
-    NOT_SEE(s, "Parallel agents");  // Inkling runs one sequence on the AMD backend
+    NOT_SEE(s, "Parallel agents");
     SEE(s, "Context per agent");
     SEE(s, "Room");
     SEE(s, "Directory");
     s.keys("e");
+    SEE(s, "Parallel agents");
     SEE(s, "RAM limit of the engine");
     s.keys("esc");
     SEE(s, "Context per agent");
@@ -160,7 +161,7 @@ void test_options_and_advanced_controls() {
     EXPECT(s.wizard().settings().idle_unload);
     EXPECT(!s.wizard().settings().network);
     EXPECT(s.wizard().settings().api_key);
-    s.keys("down right");  // Room balanced -> tona first (no agents row for Inkling on this backend)
+    s.keys("down right");  // Context -> Room: balanced -> tona first
     EXPECT(s.wizard().settings().priority == "tona");
     s.keys("down down down space");  // Unload when idle -> off
     EXPECT(!s.wizard().settings().idle_unload);
@@ -253,7 +254,10 @@ void test_ctrl_c_during_download_keeps_the_partial_file() {
         return 1;  // what a download returns when the flag is set
     });
     s.keys("enter enter");
-    while (!downloading) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!downloading && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    EXPECT(downloading);
     EXPECT(s.wizard().stop_running_install());
     s.wizard().wait_installed();
     EXPECT(std::filesystem::exists(part));
@@ -345,7 +349,8 @@ void test_advanced_ram_and_drafter_survive_step2_enter() {
     const double default_ram = s.wizard().settings().ram_gb;
     EXPECT(default_ram != 25.0);
 
-    // Open Advanced (`e`), set custom RAM limit (25 GB) and change drafter (dflash -> none), return to Step 2
+    // Open Advanced (`e`; the cursor starts on Parallel agents), set custom RAM limit (25 GB) and change drafter
+    // (dflash -> none), return to Step 2
     s.keys("e down text:25 enter down down right esc");
     EXPECT(s.wizard().settings().ram_gb == 25.0);
     EXPECT(s.wizard().settings().drafter == "none");

@@ -28,6 +28,10 @@ int stop_background(const Env& env, std::ostream& out);
 enum class PidState { Absent, BeingWritten, Alive, Gone };
 PidState server_pid_state(const Env& env, std::chrono::milliseconds max_age);
 
+// True while the supervisor of the background server waits to start a crashed server again (supervisor.h): the
+// process of the pid file is alive, the server is not
+bool server_restarting(const Env& env);
+
 // True when a pid file is left but its process is gone: the background server ended without `tona stop` (a crash, a
 // kill, a reboot). A stop and a start that failed both remove the pid file. The time of the end is not recorded.
 bool server_ended_without_stop(const Env& env);

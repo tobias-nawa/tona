@@ -129,7 +129,6 @@ void test_running_page(const std::string& run, const std::string& plan_page) {
 }
 
 void test_options_page(const std::string& options, const std::string& advanced) {
-    // Inkling runs one sequence on the AMD backend, so there is no agents row
     EXPECT(!options.contains("Parallel agents") && options.contains("Context per agent") && options.contains("Room") &&
            options.contains("Directory"));
     EXPECT(options.contains("Start at login") && options.contains("[ ] off"));
@@ -137,9 +136,12 @@ void test_options_page(const std::string& options, const std::string& advanced) 
     EXPECT(options.contains("Server access") && options.contains("This PC (127.0.0.1)") &&
            options.contains("Network / LAN (0.0.0.0)"));
     EXPECT(options.contains("Port") && options.contains("API key"));
-    EXPECT(!advanced.contains("Parallel agents"));
-    EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) auto") && advanced.contains("256K"));
-    EXPECT(advanced.contains("Default thinking effort") && !advanced.contains("Effort for Claude Code"));
+    EXPECT(options.contains("(•) auto") && options.contains("256K"));
+    EXPECT(advanced.contains("Parallel agents"));
+    EXPECT(!advanced.contains("Context per agent") && !advanced.contains("Port") && !advanced.contains("API key"));
+    EXPECT(advanced.contains("Agent thinking effort") && !advanced.contains("Effort for Claude Code"));
+    EXPECT(advanced.contains("Shared experts") && !advanced.contains("(OEA)"));
+    EXPECT(advanced.contains("Keep the GPU clock up"));
 }
 
 std::unique_ptr<in::Wizard> wizard_on_step2() {
@@ -241,9 +243,13 @@ void test_mac_machine() {
     const std::string options = page(dump, "Options (o)");
     EXPECT(options.contains("Start at login") && options.contains("Unload when idle"));
     const std::string advanced = page(dump, "Options (e)");
-    EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 1"));
-    EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) 32K") && advanced.contains("256K") &&
-           !advanced.contains(") auto"));
+    // Inkling runs one conversation on a Mac while its drafter is on: the row is not offered then (the Options page
+    // says that chats take turns); HIP-only knobs are hidden on Metal
+    EXPECT(!advanced.contains("Parallel agents"));
+    EXPECT(!advanced.contains("Shared experts") && !advanced.contains("Keep the GPU clock up"));
+    EXPECT(options.contains("One chat answers at a time"));
+    EXPECT(options.contains("Context per agent") && options.contains("( ) 256K") &&
+           options.contains("(•) auto"));  // the Mac starts with the planner's context: its KV grows on demand
     const std::string text = in::hardware_text(h, nullptr);
     EXPECT(text.contains("free under /Users/x/.local/share/tona") && !text.contains("(?"));
 }
@@ -258,24 +264,24 @@ void test_room_marks_the_current_context() {
     st.settings = in::apply_selection(st.recommended, st.selection);
     st.settings.ctx_auto = false, st.settings.ctx = 32768;
     in::Wizard w(std::move(st), in::Options{}, in::release_target("/Users/x/.local/share/tona"));
-    const std::string advanced = page(w.dump_all(), "Options (e)");
-    EXPECT(advanced.contains("(•) 32K") && advanced.contains("( ) auto") && advanced.contains("256K"));
-    EXPECT(count(advanced, std::regex("Context per agent[^\n]*\\(•\\)")) == 1);
+    const std::string options = page(w.dump_all(), "Options (o)");
+    EXPECT(options.contains("(•) 32K") && options.contains("( ) auto") && options.contains("256K"));
+    EXPECT(count(options, std::regex("Context per agent[^\n]*\\(•\\)")) == 1);
 }
 
 void test_options_and_advanced_tuning() {
     using ftxui::Event;
     auto w = wizard_on_step2();
-    // Inkling runs one sequence on the AMD backend: the page has no agents row
-    EXPECT(w->settings().seqs == 1 && w->settings().ctx_auto && w->settings().ctx >= 65536);
-    w->press(Event::Character('o'));  // open Options (cursor on Context per agent)
-    EXPECT(!w->screen_text().contains("Parallel agents"));
+    // Inkling runs two conversations on the AMD backend (regions of one cache): Parallel agents sits in Advanced
+    EXPECT(w->settings().seqs == 2 && w->settings().ctx_auto && w->settings().ctx >= 65536);
+    w->press(Event::Character('o'));  // open Options (cursor starts on Context per agent)
+    EXPECT(w->screen_text().contains("Context per agent") && !w->screen_text().contains("Parallel agents"));
     w->press(Event::ArrowRight);  // auto -> 64K
     EXPECT(!w->settings().ctx_auto && w->settings().ctx == 65536);
     w->press(Event::ArrowRight);  // 64K -> 128K
     EXPECT(!w->settings().ctx_auto && w->settings().ctx == 131072);
     w->press(Event::Character('e'));  // open Advanced from Options
-    EXPECT(w->screen_text().contains("RAM limit of the engine"));
+    EXPECT(w->screen_text().contains("Parallel agents") && w->screen_text().contains("RAM limit of the engine"));
     w->press(Event::Escape);  // back to Options
     EXPECT(w->screen_text().contains("Options"));
     w->press(Event::Escape);  // back to Step 2

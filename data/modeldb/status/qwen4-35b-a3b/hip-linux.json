@@ -1,0 +1,31 @@
+{
+  "cells": {
+    "measured-speed": {
+      "state": "done",
+      "evidence": [
+        "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+      ]
+    },
+    "expert-placement": {
+      "state": "done",
+      "evidence": [
+        "toolchain/profiles/qwen4-35b-a3b.bin"
+      ]
+    },
+    "warm-up": {
+      "state": "done",
+      "evidence": [
+        "engine/server/tests/test_warm_up.cpp"
+      ]
+    },
+    "prompt-cache": {
+      "state": "unproven"
+    },
+    "drafting": {
+      "state": "unproven"
+    },
+    "kv-context": {
+      "state": "unproven"
+    }
+  }
+}

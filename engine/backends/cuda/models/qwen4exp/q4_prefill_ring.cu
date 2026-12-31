@@ -89,12 +89,22 @@ void Q4PrefillEngine::ring_begin(const Q4PrefillReq& req) {
     t_run0_ = std::chrono::steady_clock::now();
     pf_diag_ = env::integer("TONA_PF_DIAG", 0) ? std::make_unique<PfDiag>() : nullptr;
     if (!ring_.enabled() || !req.offload || w_.resident() || req.n <= chunk_size_) return;
+    ring_on_ = ring_.begin(ring_lists(req.offload), ring_steps(req));
+}
+
+// The experts of every layer that are outside VRAM now
+std::vector<std::vector<int>> Q4PrefillEngine::ring_lists(const Q4OffloadEngine* offload) const {
     std::vector<std::vector<int>> lists(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l)
         for (int e = 0; e < static_cast<int>(h_.n_expert); ++e)
-            if (req.offload->lookup_slot(l, e) < 0) lists[l].push_back(e);
+            if (offload->lookup_slot(l, e) < 0) lists[l].push_back(e);
+    return lists;
+}
+
+// Layer steps of a prefill: sweeps times layers, the key of the ring
+size_t Q4PrefillEngine::ring_steps(const Q4PrefillReq& req) const {
     const size_t per = sweep_chunks() * static_cast<size_t>(chunk_size_);
-    ring_on_ = ring_.begin(lists, ((static_cast<size_t>(req.n) + per - 1) / per) * h_.n_layer);
+    return ((static_cast<size_t>(req.n) + per - 1) / per) * h_.n_layer;
 }
 
 // At the start of a layer: the copies of the layers ahead (the ring holds them)

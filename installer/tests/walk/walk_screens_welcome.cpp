@@ -34,6 +34,13 @@ in::Hardware pc_small() {
     return h;
 }
 
+// 4 GB of graphics memory: no model keeps 8K of context (core/setup/kv_plan.h), so none is offered
+in::Hardware pc_4gb() {
+    in::Hardware h = pc_small();
+    h.gpus[0].name = "AMD Radeon RX 6500 XT", h.gpus[0].vram_total = int64_t{4} << 30;
+    return h;
+}
+
 in::Hardware pc_old_card() {
     in::Hardware h = tt::amd_pc();
     in::Gpu g;
@@ -79,6 +86,8 @@ std::vector<Screen> welcome_screens() {
         },
         "");
     v.push_back(low_disk);
+    v.push_back(after("hardware/no-model-fits", pc_4gb, ""));
+    v.push_back(after("hardware/no-model-fits-tasks", pc_4gb, "enter"));
     v.push_back(after("no-card/page", pc_old_card, ""));
     v.push_back(after("no-card/report", pc_old_card, "b"));
     v.back().self = {"key b"};  // the report page does not send the reader to the key that opened it

@@ -13,14 +13,24 @@
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"
 #include "core/backend.h"
+#include "core/memory/slot_life.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::cuda {
 
+// What the backend plans for the runner: the context, the sequences, the MTP head, and the cells of the KV cache per
+// attention layer that stay in VRAM (kv_plan.h; more than max_ctx: all of them)
+struct RunnerLimits {
+    int64_t max_ctx = 0;
+    int seqs = 1;
+    bool enable_mtp = false;
+    int64_t kv_hot = INT64_MAX;
+    bool kv_int8 = false;  // int8 rows (models/kv_int8.h) instead of F16 tensors
+};
+
 class Runner {
 public:
-    Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs,
-           bool enable_mtp);
+    Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, const RunnerLimits& lim);
 
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void commit(int m);
@@ -30,7 +40,14 @@ public:
     void save_state();
     void load_state();
     void stash(backend::HostSnap& out) const;
+    void stash_head(backend::HostSnap& out) const;
+    std::vector<size_t> stash_plane_bytes() const;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const;
     size_t stash_bytes() const;
+    backend::HeadStashShape head_shape() const { return mtp_ ? mtp_->stash_shape() : backend::HeadStashShape{}; }
+    // Sizes of a snapshot with the head's part: a file is checked against them when it is read (checkpoint_file.cpp)
+    size_t snap_state_bytes() const { return layout_.recurrent + head_shape().fixed(); }
+    size_t snap_row_bytes() const { return layout_.kv_row() + head_shape().row(); }
     void unstash(const backend::HostSnap& in);
     bool snap_fits(const backend::HostSnap& in) const;
 
@@ -46,23 +63,39 @@ public:
     MtpEngine* mtp_engine() { return mtp_.get(); }
     OffloadEngine* offload_engine() { return offload_.get(); }
     cudaStream_t stream() const { return stream_.get(); }
+    void quiesce_for_pages();
     SeqState& cur_mut() { return slots_[cur_slot_]; }
     void invalidate_pass_window(int slot);
     bool ensure_kv_capacity(int slot_idx, int64_t needed_pos);
-    size_t slot_kv_bytes(int s) const { return static_cast<size_t>(slots_[s].kv_cap) * layout_.kv_row(); }
+    // Between passes: true when the current slot holds `positions` cells, growing it if needed; false (KV as before)
+    // when the memory for the next step is not there
+    bool kv_reserve(int64_t positions);
+    bool kv_fits(int s, int64_t positions) const;  // read-only form of kv_reserve for the slot s
+    size_t slot_kv_bytes(int s) const { return kv_pages_ ? 0 : seq_kv_vram_bytes(slots_[s], layout_); }
+    // Pinned host memory of the cold cells of all sequences
+    size_t kv_cold_bytes() const {
+        size_t n = 0;
+        for (const SeqState& s : slots_) n += kv_cold_total(s.kv_k_cold, s.kv_v_cold);
+        return n;
+    }
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }
+    // use_slot allocates the storage of a slot that holds none yet; deactivate_slot gives it back (slot 0 stays)
     void use_slot(int s);
+    bool slot_active(int s) const { return life_.active(s); }
+    bool deactivate_slot(int s);
     const SeqState& cur() const { return slots_[cur_slot_]; }
     const SeqState& at(int s) const { return slots_[s]; }
     const SeqLayout& layout() const { return layout_; }
-    size_t allocated_bytes() const { return alloc_bytes_; }
+    size_t allocated_bytes() const { return alloc_bytes_ + life_.total_held_bytes(); }
     int64_t router_nans() const { return nan_rows_; }
     bool nan_reported() const { return nan_reported_; }
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
+    std::vector<KvPlane> stash_planes(int64_t rows) const;  // the trunk's planes, then the head's
+    void stash_head_part(backend::HostSnap& out) const;
     void encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb);
     void encode_attn(int slot_idx, uint32_t l, uint32_t attn_idx, int nb);
     void encode_layer_pre(int slot_idx, uint32_t l, int nb, bool resident = false);
@@ -85,6 +118,10 @@ private:
     void exec_layer_hit(uint32_t l, int nb);
     void replay_deltanet(int slot_idx, int m);
     void invalidate_slot_graphs(int slot_idx);
+    size_t alloc_slot_storage(int s);
+    void free_slot_storage(int s);
+    bool any_pending_pass() const;
+    void require_ready_slot(int s) const;
     void check_sync_timeout(cudaError_t err);
 
     DeviceInfo dev_;
@@ -110,6 +147,7 @@ private:
     DevBuf pend_dn_qkv_;                        // [seqs * n_dn, BMAX * ch] f32 saved for commit(m < nb) replay
     DevBuf pend_dn_ba_;                         // [seqs * n_dn, 2 * BMAX * v_heads] f32 saved for replay
     std::unique_ptr<OffloadEngine> offload_;
+    std::unique_ptr<KvPages> kv_pages_;  // the KV of the sequences on pages of the pool; null: allocations
     std::unique_ptr<MtpEngine> mtp_;
     DevBuf trunk_h_;  // [seqs * BMAX, d] f32: trunk hidden states for MTP catch-up
     std::vector<int64_t> fw_pos_;
@@ -119,6 +157,7 @@ private:
     PinnedBuf h_nan_;
     WatchdogTracker watchdog_;
     int cur_slot_ = 0;
+    backend::SlotLife life_;  // slots 1.. hold no storage until a conversation uses them
     size_t alloc_bytes_ = 0;
     int64_t nan_rows_ = 0;
     bool nan_reported_ = false;

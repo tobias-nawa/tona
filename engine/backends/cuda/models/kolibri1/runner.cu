@@ -97,7 +97,8 @@ KolibriRunner::KolibriRunner(const DeviceInfo& dev, const KolibriWeights& w, con
       attn_splits_(pick_kolibri_splits(dev_, h_)) {
     alloc_bytes_ += alloc_scratch();
     k_kolibri_init_inv_freq<<<1, 64, 0, stream_.get()>>>(sc_.inv_freq.as<double>(), h_.rope_base);
-    for (auto& s : slots_) alloc_bytes_ += s.alloc(h_, layout_, max_ctx_, stream_.get());
+    life_.init(static_cast<int>(slots_.size()));
+    life_.set_base_bytes(slots_[0].alloc(h_, layout_, max_ctx_, stream_.get()));
     if (!w_.resident()) {
         offload_ = std::make_unique<KolibriOffload>(w_, h_);
         alloc_bytes_ += offload_->allocated_bytes();
@@ -438,6 +439,7 @@ void KolibriRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float*
     }
     KolibriSeqState& st = slots_[slot_idx];
     if (st.pos + nb > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
+    ensure_kv_capacity(slot_idx, st.pos + nb);
     st.pending.clear();
 
     const cudaStream_t s = stream_.get();
@@ -471,6 +473,7 @@ const float* KolibriRunner::forward(const int* slots, const int* n, int k, const
     for (int i = 0; i < k; ++i) {
         if (slots[i] < 0 || slots[i] >= static_cast<int>(slots_.size()))
             throw std::out_of_range("CUDA kolibri1: slot out of range");
+        if (!life_.active(slots[i])) throw std::logic_error("CUDA kolibri1: forward on a slot without storage");
         if (n[i] < 0 || n[i] > backend::BMAX) throw std::logic_error("CUDA kolibri1: pass width out of range");
         total += n[i];
     }

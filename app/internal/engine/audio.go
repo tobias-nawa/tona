@@ -148,11 +148,21 @@ func cleanAudioName(name string) string {
 }
 
 func transcribeError(resp *http.Response) error {
-	msg := errorMessage(resp.Body)
+	msg, code := errorMessageCode(resp.Body)
 	if resp.StatusCode == http.StatusNotFound ||
 		resp.StatusCode == http.StatusNotImplemented ||
 		resp.StatusCode == http.StatusServiceUnavailable {
 		return fmt.Errorf("%w: %s", ErrAudioUnavailable, msg)
 	}
-	return &HTTPError{Status: resp.StatusCode, Message: msg}
+	return &HTTPError{Status: resp.StatusCode, Message: msg, Code: code}
+}
+
+// UnsupportedAudioCode is the engine's code for a recording whose format it cannot read on this system.
+const UnsupportedAudioCode = "unsupported_audio_format"
+
+// IsUnsupportedAudio reports whether the engine refused the recording because it cannot read its format. The page can
+// then decode the file itself and send a WAV.
+func IsUnsupportedAudio(err error) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && he.Code == UnsupportedAudioCode
 }

@@ -215,7 +215,7 @@ internal class WorkspaceCoordinator(
             return
         }
         val queued = result.getOrNull() ?: return
-        if (isSessionWriteBlocked() || queued.id.isBlank()) return
+        if (isSessionWriteBlocked() || queued.id.isBlank() || syncEngine.currentTransportGeneration() != syncGen) return
         host.state.update {
             it.copy(
                 pendingUploads = syncEngine.snapshot.value.pendingUploads,

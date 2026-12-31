@@ -20,6 +20,7 @@ else()
 endif()
 
 option(TONA_BACKEND_METAL "Metal backend for Apple silicon (engine/backends/metal/AGENTS.md)" OFF)
+tona_unit_test(metal_arena_lru SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_arena_lru.cpp)
 tona_unit_test(metal_arena_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_arena_plan.cpp LIBS tona_model)
 tona_unit_test(metal_granite_docling_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_granite_docling_plan.cpp LIBS tona_model)
 tona_unit_test(metal_guards SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_guards.cpp
@@ -36,13 +37,57 @@ add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/cpu)
 option(TONA_BACKEND_CUDA "CUDA backend for NVIDIA GPUs (engine/backends/cuda/AGENTS.md)" OFF)
 tona_unit_test(cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_plan.cpp LIBS tona_backend tona_model)
 tona_unit_test(inkling_cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_plan.cpp LIBS tona_model)
+tona_unit_test(inkling_cuda_held SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_held.cpp LIBS tona_backend tona_model)
+tona_unit_test(inkling_pass_choice SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_pass_choice.cpp LIBS tona_backend tona_model)
+tona_unit_test(inkling_ring_types SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_ring_types.cpp LIBS tona_backend tona_model)
+tona_unit_test(cuda_ministral3_work SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_ministral3_work.cpp LIBS tona_backend tona_model)
+tona_unit_test(inkling_cuda_kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_kv_plan.cpp LIBS tona_model)
+include(${PROJECT_SOURCE_DIR}/../installer/kv_plan_sources.cmake)
+tona_unit_test(setup_plan_matrix
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_setup_plan_matrix.cpp ${TONA_KV_PLAN_SOURCES}
+    LIBS tona_backend tona_model)
+set_tests_properties(setup_plan_matrix PROPERTIES COST 400)
+target_include_directories(test_setup_plan_matrix PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
+tona_unit_test(kv_cold_stage SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_kv_cold_stage.cpp LIBS tona_backend)
+tona_unit_test(cold_stage_plan
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_cold_stage_plan.cpp ${TONA_KV_PLAN_SOURCES}
+    LIBS tona_backend tona_model)
+target_include_directories(test_cold_stage_plan PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
+tona_unit_test(second_chat_setup
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_second_chat_setup.cpp ${TONA_KV_PLAN_SOURCES}
+    LIBS tona_backend tona_model)
+target_include_directories(test_second_chat_setup PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
+tona_unit_test(setup_head_rule
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_setup_head_rule.cpp ${TONA_KV_PLAN_SOURCES}
+    LIBS tona_backend tona_model)
+target_include_directories(test_setup_head_rule PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
+tona_unit_test(ornith_cache SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_ornith_cache.cpp LIBS tona_backend tona_model
+    ARGS ${CMAKE_CURRENT_LIST_DIR}/../../data/modeldb/models/ornith-1.5-35b-a3b.json)
+target_include_directories(test_ornith_cache PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
+tona_unit_test(moe_cache_models SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_moe_cache_models.cpp LIBS tona_backend tona_model)
+target_include_directories(test_moe_cache_models PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
+tona_unit_test(grow_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_grow_plan.cpp ${TONA_KV_PLAN_SOURCES} LIBS tona_backend tona_model)
+target_include_directories(test_grow_plan PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
+tona_unit_test(setup_grow_rule SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_setup_grow_rule.cpp ${TONA_KV_PLAN_SOURCES} LIBS tona_backend tona_model)
+target_include_directories(test_setup_grow_rule PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
 tona_unit_test(cuda_kolibri_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kolibri_ops.cpp LIBS tona_cpu tona_backend)
+tona_unit_test(host_exps_tier SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_host_exps_tier.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/cuda/pin/host_exps_tier.cpp LIBS tona_backend)
+tona_unit_test(inkling_plan_matrix SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_plan_matrix.cpp
+    LIBS tona_backend tona_model
+    ARGS ${CMAKE_CURRENT_LIST_DIR}/../../data/modeldb/offer.json)
 tona_unit_test(cuda_dll_search SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_dll_search.cpp LIBS tona_model)
+tona_unit_test(cuda_lru_replay SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_lru_replay.cpp)
+tona_unit_test(cuda_lend_block SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_lend_block.cpp)
 tona_unit_test(cuda_prices SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_prices.cpp LIBS tona_model)
 tona_unit_test(cuda_granite_docling_plan
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_granite_docling_plan.cpp LIBS tona_model)
 tona_unit_test(cuda_graph_raii SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_graph_raii.cpp)
+tona_unit_test(cuda_mrope SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_mrope.cpp)
 tona_unit_test(cuda_kv_realloc SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_realloc.cpp)
+tona_unit_test(cuda_kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_plan.cpp LIBS tona_model)
+tona_unit_test(cuda_start_outside SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_start_outside.cpp LIBS tona_backend)
+tona_unit_test(cuda_kv_plane_widths SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_plane_widths.cpp LIBS tona_backend tona_model)
 tona_unit_test(cuda_prefetch_filter
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_prefetch_filter.cpp LIBS tona_backend tona_model)
 tona_unit_test(cuda_shape_bounds
@@ -50,6 +95,16 @@ tona_unit_test(cuda_shape_bounds
 if(TONA_BACKEND_CUDA)
     add_compile_definitions(TONA_HAVE_CUDA=1)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/cuda)
+endif()
+
+# The platform of this build for the defaults that differ per backend (models/inkling/kv_platform.h): the first GPU
+# backend of HIP, CUDA, Metal that this build links; tona_model hands the macro to everything that includes it
+if(TONA_USE_HIP)
+    target_compile_definitions(tona_model PUBLIC TONA_KV_PLATFORM_HIP=1)
+elseif(TONA_BACKEND_CUDA)
+    target_compile_definitions(tona_model PUBLIC TONA_KV_PLATFORM_CUDA=1)
+elseif(APPLE AND TONA_BACKEND_METAL)
+    target_compile_definitions(tona_model PUBLIC TONA_KV_PLATFORM_METAL=1)
 endif()
 
 # register_builtin() of the programs that create a backend (backends/builtin.h): one call per backend this build links,

@@ -135,8 +135,8 @@ sc::Findings walk_screen(const Screen& screen, World& world, const fs::path& sna
         add(sc::check_no_hard_cut(colored, wide));
         add(sc::check_no_lost_bracket(colored, wide));
         const bool large = size.w == kSnapshotSize.w && size.h == kSnapshotSize.h;
-        const bool small = size.w == kSmallSize.w && size.h == kSmallSize.h;
-        if (large || small) {
+        const bool tiny = size.w == kSmallSize.w && size.h == kSmallSize.h;
+        if (large || tiny) {
             const std::string text = snapshot_text(colored, rig->home().string());
             if (large || screen.small_only) reached.page = rig->wizard().page(), reached.view = rig->wizard().view();
             if (large || screen.small_only) reached.text = sc::plain_text(colored);
@@ -144,7 +144,7 @@ sc::Findings walk_screen(const Screen& screen, World& world, const fs::path& sna
                 reached.snapshot = text;
                 add(sc::check_snapshot(snapshots, screen.path + ".txt", text, update));
             }
-            if (small) {
+            if (tiny) {
                 reached.small_snapshot = text;
                 add(sc::check_snapshot(snapshots, small_snapshot_path(screen), text, update));
             }

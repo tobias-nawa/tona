@@ -33,9 +33,15 @@ TABS = ["todos", "notes", "documents", "sources"]
 # First list entry of each panel, opened so the detail pane's controls render too.
 FIRST_ITEM = {
     "todos": "#todo-scroll .todo-row",
-    "notes": "#note-tree button, #note-tree a, #note-tree [role=treeitem]",
+    "notes": "#note-tree button.pgname",
     "documents": "#doc-rows .doc-row",
     "sources": "#src-list .src",
+}
+DETAIL_READY = {
+    "todos": "#todo-detail:not([hidden])",
+    "notes": "#note-body:not([hidden])",
+    "documents": "#doc-detail-body",
+    "sources": "#src-body:not([hidden])",
 }
 # Controls that end the session or the page; clicking them would stop the walk, not find a dead route.
 SKIP_CONTROL = re.compile(r"revoke|signout|sign-out|logout|reload|download|new-window", re.I)
@@ -76,15 +82,17 @@ def _pair(env, lan_fx, size):
     """Redeem a single-use QR pairing URL in a fresh context of the given size; returns (context, pairing URL)."""
     browser = env.ctx.browser
     desk_ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="en-US")
-    desk = desk_ctx.new_page()
-    desk.goto(lan_fx.link)
-    desk.wait_for_selector("#app:not([hidden])", timeout=WAIT)
-    desk.click("#settings-open")
-    desk.wait_for_selector("#view-settings", state="visible", timeout=WAIT)
-    desk.click("#devices-qr-btn")
-    desk.wait_for_selector("#devices-qr-panel:not([hidden])", timeout=WAIT)
-    pair_url = desk.get_attribute("#devices-qr-panel", "data-pair-url") or ""
-    desk_ctx.close()
+    try:
+        desk = desk_ctx.new_page()
+        desk.goto(lan_fx.link)
+        desk.wait_for_selector("#app:not([hidden])", timeout=WAIT)
+        desk.click("#settings-open")
+        desk.wait_for_selector("#view-settings", state="visible", timeout=WAIT)
+        desk.click("#devices-qr-btn")
+        desk.wait_for_selector("#devices-qr-panel:not([hidden])", timeout=WAIT)
+        pair_url = desk.get_attribute("#devices-qr-panel", "data-pair-url") or ""
+    finally:
+        desk_ctx.close()
     ctx = browser.new_context(viewport={"width": size[0], "height": size[1]}, locale="en-US", reduced_motion="reduce")
     return ctx, pair_url
 
@@ -151,7 +159,7 @@ def _sweep_model_note(page, state: dict) -> int:
     _fresh(page)
     page.click("#tab-notes")
     page.locator("#note-tree").get_by_text("Paired model note").first.click(timeout=WAIT)
-    page.wait_for_timeout(400)
+    page.wait_for_selector("#note-body:not([hidden])", state="visible", timeout=WAIT)
     state["label"] = "notes model edit"
     return _sweep(page)
 
@@ -163,19 +171,19 @@ def _walk(page, state: dict, phone: bool = False) -> int:
     clicked += _sweep(page)
     _fresh(page)
     page.locator("#chat-list li").first.click()
-    page.wait_for_timeout(500)
+    page.wait_for_selector("#messages li", state="attached", timeout=WAIT)
     state["label"] = "chat"
     clicked += _sweep(page)
     for tab in TABS:
         _fresh(page)
         page.click(f"#tab-{tab}")
-        page.wait_for_timeout(400)
+        page.locator(FIRST_ITEM[tab]).locator("visible=true").first.wait_for(state="visible", timeout=WAIT)
         state["label"] = tab
         clicked += _sweep(page)
         _fresh(page)
         page.click(f"#tab-{tab}")
         page.locator(FIRST_ITEM[tab]).locator("visible=true").first.click(timeout=WAIT)
-        page.wait_for_timeout(400)
+        page.wait_for_selector(DETAIL_READY[tab], state="visible", timeout=WAIT)
         state["label"] = f"{tab} detail"
         clicked += _sweep(page)
         if tab == "notes":
@@ -183,7 +191,7 @@ def _walk(page, state: dict, phone: bool = False) -> int:
     _fresh(page)
     page.click("#settings-open-phone" if phone else "#settings-open")
     page.wait_for_selector("#view-settings", state="visible", timeout=WAIT)
-    page.wait_for_timeout(400)
+    wait_until(lambda: bool(page.inner_text("#engine-state").strip()), "settings state loaded")
     state["label"] = "settings"
     return clicked + _sweep(page)
 
@@ -200,6 +208,7 @@ def test_paired_browser_calls_no_desktop_only_route(env) -> None:
 
 def _paired_walk(env, routes, label: str, size: tuple[int, int]) -> None:
     lan_fx = Fixture(fixture_binary(), extra_args=["-lan-test"])
+    pair_ctx = None
     try:
         pair_ctx, pair_url = _pair(env, lan_fx, size)
         violations: list[str] = []
@@ -233,8 +242,9 @@ def _paired_walk(env, routes, label: str, size: tuple[int, int]) -> None:
         clicked = _walk(page, state, label == "phone")
         expect(clicked > (10 if label == "phone" else 40), f"the {label} walk clicked only {clicked} controls")
         expect(not violations, f"paired {label} browser hit desktop-only routes: {sorted(set(violations))}")
-        pair_ctx.close()
     finally:
+        if pair_ctx is not None:
+            pair_ctx.close()
         lan_fx.close()
 
 
@@ -244,6 +254,7 @@ def test_paired_device_shows_a_stopped_engine(env) -> None:
         return
     for label, size in SIZES.items():
         lan_fx = Fixture(fixture_binary(), extra_args=["-lan-test"])
+        pair_ctx = None
         try:
             pair_ctx, pair_url = _pair(env, lan_fx, size)
             lan_fx.engine("down")
@@ -265,8 +276,9 @@ def test_paired_device_shows_a_stopped_engine(env) -> None:
             expect(page.input_value("#input") == "hello there", f"{label}: the text stays in the input")
             expect(page.locator("#engine-banner").is_visible(), f"{label}: the banner still says it")
             expect(page.locator("#notice").is_hidden(), f"{label}: no second box")
-            pair_ctx.close()
         finally:
+            if pair_ctx is not None:
+                pair_ctx.close()
             lan_fx.close()
 
 

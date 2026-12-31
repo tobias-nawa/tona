@@ -17,6 +17,9 @@ namespace tona::backend {
 
 constexpr int32_t kVirtualIdBase = 0x40000000;
 constexpr bool is_virtual_token(int32_t id) { return id >= kVirtualIdBase; }
+// The id a table lookup may read for `id`: an image row has no table row, the MTP head embeds row 0 there (the trunk
+// verifies every draft, so only drafts inside an image would suffer, and none is drafted there)
+constexpr int32_t table_id(int32_t id) { return is_virtual_token(id) ? 0 : id; }
 
 // RoPE position of one prompt token on the three M-RoPE axes (time, height, width)
 struct RopePos {

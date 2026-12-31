@@ -6,9 +6,12 @@
 #include "backends/hip/models/qwen4exp/program.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
+#include "models/deltanet_hip_state.h"
 #include "models/qwen4exp/idx_share.h"
 
 namespace tona::gpu {
+
+static_assert(DS == kHipDeltaNetHeadDim, "the setup counts the state with the kernel's head size");
 
 void Qwen4ExpProgram::build_target() {
     res_ = &Qwen4ExpPfRes::reset(g_.pf_arch_, h_.n_layer);
@@ -16,7 +19,8 @@ void Qwen4ExpProgram::build_target() {
     for (uint32_t l = 0; l < h_.n_layer; l++) n_qsa += h_.is_qsa(l);
     idx_full_ = env::idx_full_layers(n_qsa);
     pb_.op(OP_BCAST_NORM,
-           {g_.e_, b_.R[cur_], b_.xn, (void*)g_.upload_f32(*m_.layers()[0].gr_attn.norm), b_.qxn.q, b_.qxn.meta},
+           {g_.e_, b_.R[cur_], b_.xn, (void*)g_.upload_f32(*m_.layers()[0].gr_attn.norm), b_.qxn.q, b_.qxn.meta,
+            b_.qxn2.q, b_.qxn2.meta},
            {dm_.hc, dm_.d}, {dm_.eps});
     layer(0);
     for (uint32_t l = 1; l <= h_.n_layer; l++) {
@@ -33,6 +37,7 @@ void Qwen4ExpProgram::between_layers(uint32_t l) {
         ple_block(l);
     } else {
         combine(b_.y, b_.inject_f, &m_.layers()[l].gr_attn);
+        tap();
         feat(l);
         layer(l);
     }
@@ -40,6 +45,7 @@ void Qwen4ExpProgram::between_layers(uint32_t l) {
 
 void Qwen4ExpProgram::head_block() {
     combine(b_.y, b_.inject_f, &m_.gr_head());
+    tap();
     gr(m_.gr_head(), nullptr, &res_->head);
     pb_.mv_begin();
     g_.head_w_ = g_.upload(*m_.output());
@@ -51,6 +57,7 @@ void Qwen4ExpProgram::head_block() {
 void Qwen4ExpProgram::ple_block(uint32_t l) {
     const Layer& P = m_.layers()[h_.ple_layer];
     combine(b_.y, b_.inject_f, nullptr);
+    tap();
     feat(l);
     g_.pf_ple_nk_ = g_.upload_f32(*P.ple_norm_key), g_.pf_ple_nq_ = g_.upload_f32(*P.ple_norm_query);
     g_.pf_ple_nc_ = g_.upload_f32(*P.ple_norm_conv), g_.pf_ple_conv_ = g_.upload_f32(*P.ple_conv1d);
@@ -64,7 +71,7 @@ void Qwen4ExpProgram::ple_block(uint32_t l) {
     cur_ ^= 1;
     pb_.op(OP_COMBINE_NORM,
            {b_.R[cur_], nullptr, nullptr, nullptr, (void*)g_.upload_f32(*m_.layers()[l].gr_attn.norm), b_.xn, b_.qxn.q,
-            b_.qxn.meta},
+            b_.qxn.meta, b_.qxn2.q, b_.qxn2.meta},
            {dm_.hc, dm_.d}, {dm_.eps});
     layer(l);
 }
@@ -119,11 +126,12 @@ void Qwen4ExpProgram::layer_qsa(const Layer& S, PfLayer& F) {
 
 void Qwen4ExpProgram::layer_deltanet(const Layer& S, PfLayer& F) {
     const Dims& s = dm_;
-    float* state = g_.alloc_state((size_t)s.nv * DS * DS);
-    float* ring = g_.alloc_state((size_t)(h_.dn_conv - 1 + MEGA_BMAX) * s.ch);
-    float* pend_d = g_.alloc_state((size_t)2 * MEGA_BMAX * s.vd);
-    float* pend_a = g_.alloc_state((size_t)2 * MEGA_BMAX * s.nv);
-    float* pend_k = g_.alloc_state((size_t)2 * MEGA_BMAX * s.kd);
+    const HipDeltaNetFloats fl = hip_deltanet_floats(h_.dn_v_heads, h_.dn_conv, s.kd, s.vd, MEGA_BMAX);
+    float* state = g_.alloc_state(fl.state);
+    float* ring = g_.alloc_state(fl.ring);
+    float* pend_d = g_.alloc_state(fl.pend_d);
+    float* pend_a = g_.alloc_state(fl.pend_a);
+    float* pend_k = g_.alloc_state(fl.pend_k);
     F.dn.state = state, F.dn.ring = ring, F.dn.pend_d = pend_d, F.dn.pend_a = pend_a, F.dn.pend_k = pend_k;
     F.dn.qkv = pb_.pw(*S.qkv, g_.upload(*S.qkv));
     F.dn.gate = pb_.pw(*S.gate, g_.upload(*S.gate));

@@ -24,6 +24,7 @@ int expert_bn() {
     static const int bn = (int)env::integer("TONA_IK_BN", 128);
     return bn;
 }
+
 }  // namespace
 
 const IkFp8Mat* IkForward::Impl::fp8_mat(const TensorInfo& t) {

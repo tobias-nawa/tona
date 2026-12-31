@@ -52,6 +52,7 @@ void Kolibri1Program::alloc_attn_buffers() {
 void Kolibri1Program::setup_kv() {
     const Dims& s = dm_;
     g_.kv_row_ = (int64_t)2 * s.nkv * kolibri::kNvfp4HeadBytes;
+    g_.kv_format_ = "NVFP4";
     int n_sparse_own = 0;
     for (uint32_t l = 0; l < h_.n_layer; l++)
         if (!h_.is_window[l] && h_.owns_kv(l)) n_sparse_own++;

@@ -122,12 +122,20 @@ public:
         if (Arena* a = w_.arena()) a->load(dev_, w_.mapped_bytes(), w_.mapped_bytes() + dev_.allocated());
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
+        info_.unified_heap_bytes = dev_.allocated() + w_.arena_bytes();  // the arena is heap, the mapped files are not
         kv_pool_.init(run_.seqs(), backend::priority());
         sync_kv_pool();
         info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent) + kv_pool_.vram_kv_bytes();
+        info_.kv_format = "F32";  // the K and V buffers of the sequence are float (alloc_qsa_bufs in seq.mm)
     }
 
-    backend::Info info() const override { return info_; }
+    // The heap now: the memory governor gives arena blocks back under pressure, the moment the unload rule asks (both
+    // counters are atomic, so the server's thread reads them while the engine and the governor change them)
+    backend::Info info() const override {
+        backend::Info i = info_;
+        i.unified_heap_bytes = dev_.allocated() + w_.arena_bytes();
+        return i;
+    }
     const backend::Stats& stats() const override { return stats_; }
 
     const float* forward(const int32_t* tokens, int nb) override {
@@ -149,6 +157,8 @@ public:
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal qwen4exp prefill");
         if (run_.chunk() > 0) {
             run_.prefill(tokens, n, nll);
+            if (run_.has_mtp())
+                counted({});  // the prompt's MTP entries count in the stats at once, not at the next fill
             sync_kv_pool();
             return;
         }
@@ -163,9 +173,15 @@ public:
         }
     }
     int prefill_chunk() const override { return run_.chunk(); }
+    void set_prefill_abort(std::function<bool()> stop) override { run_.set_abort(std::move(stop)); }
     void reset() override {
         run_.reset();
         sync_kv_pool();
+    }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_.kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
     }
     // A failed pass may have written part of the state: start over (the generator re-sends the prompt)
     void recover() override {
@@ -183,13 +199,32 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_.at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_.stash(s); }
     size_t stash_bytes() const override { return run_.stash_bytes(); }
+    // The file is written through a small buffer: K0, V0, K1, V1, ... of the QSA layers as stash() lays them out; the
+    // pooled index rows are in the head
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override {
+        return std::vector<size_t>(2 * (size_t)run_.layout().n_qsa, run_.layout().kv);
+    }
+    // The planes above and one pool plane per QSA layer: checkpoints of one conversation share their common prefix
+    backend::SnapLayout snap_layout() const override {
+        const SeqLayout& l = run_.layout();
+        backend::SnapLayout out;
+        out.kv_plane_bytes = stash_plane_bytes();
+        if (l.n_qsa > 0 && l.pool > 0 && l.idx_block > 0)
+            out.pool_planes = l.n_qsa, out.pool_row_bytes = l.pool, out.pool_block = l.idx_block;
+        return out;
+    }
+    void stash_head(backend::HostSnap& s) const override { run_.stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t, uint8_t*) const override {
+        return run_.stash_kv_rows(plane, row0);  // shared memory: read where it lies, no copy
+    }
     void unstash(const backend::HostSnap& s) override {
         run_.unstash(s);
         sync_kv_pool();
     }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.layout().recurrent + 4; }
-    size_t dring_bytes() const override { return 0; }
+    size_t dring_bytes() const override { return run_.mtp_part_bytes(); }
     size_t kv_row_bytes() const override { return run_.layout().kv_row(); }
 
     int seqs() const override { return run_.seqs(); }

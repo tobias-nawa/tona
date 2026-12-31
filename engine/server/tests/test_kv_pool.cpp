@@ -256,6 +256,33 @@ void test_park_request_parks_idle_only() {
     EXPECT(!be.park_request);  // a request is taken once
 }
 
+// A slot whose storage cannot be made is not available: the scheduler sees one slot less and the request waits for a
+// free slot (SlotUnavailable) instead of failing; the slot is tried again when the server is idle
+void test_slot_without_memory_is_not_available() {
+    const tona::test::TempDir dir("kv-pool-nomem");
+    const std::string path = tona::test::lc::write_tiny_bolt(dir, "tiny.gguf");
+    const auto model = tona::load_model(path);
+    const tona::Tokenizer tok(model->gguf());
+    const tona::server::ChatFormat& chat = tona::server::chat_format(model->chat_family());
+    tona::test::preempt::PreemptBackend be(2, tona::test::lc::VOCAB, 128, false);
+    tona::server::Generator gen(*model, be, nullptr, tok, chat);
+    be.deactivate_slot(1);
+    be.fail_activate = true;
+    EXPECT(gen.seqs() == 2);
+    bool waits = false;
+    try {
+        gen.select_slot({2, 3, 4, 5}, {0});  // slot 0 runs, slot 1 has no memory
+    } catch (const tona::server::SlotUnavailable&) {
+        waits = true;
+    }
+    EXPECT(waits && gen.seqs() == 1 && !be.slot_active(1));
+    gen.select_slot({6, 7, 8, 9}, {});  // idle server: slot 0 serves, no error
+    EXPECT(be.slot() == 0);
+    be.fail_activate = false;  // memory is back: the idle server tries the slot again
+    gen.select_slot({2, 3, 4, 5}, {0});
+    EXPECT(gen.seqs() == 2 && be.slot() == 1 && be.slot_active(1));
+}
+
 void test_kv_pool_concurrent_access() {
     KvPool pool;
     pool.init(4, Priority::Balanced, 512);
@@ -331,6 +358,7 @@ int main() {
         test_engine_status_exports_kv_pool();
         test_stash_reserve_follows_policy();
         test_park_request_parks_idle_only();
+        test_slot_without_memory_is_not_available();
         test_kv_pool_concurrent_access();
         test_disk_scan_orphans_and_warm_cache();
     });

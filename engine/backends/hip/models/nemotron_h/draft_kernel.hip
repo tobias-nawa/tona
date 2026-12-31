@@ -19,6 +19,7 @@ struct NemotronHDraftProfile {
     static constexpr Q6Layout q6 = Q6Layout::kPlain;
     static constexpr ExtraQuants quants = ExtraQuants::kNvfp4Iq2xxs;
     static constexpr int max_experts = MEGA_MAX_EXPERTS_WIDE;
+    static_assert(mailbox_matches_profile(max_experts, ArchId::NemotronHMoe, 1), "host mailbox width of Nemotron");
 
     template <int NB>
     static __device__ __forceinline__ bool dispatch(const MegaOp& op, const Ctx& c) {

@@ -14,6 +14,7 @@
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/share_model.h"
 #include "backends/cuda/split_pick.h"
+#include "backends/cuda/tests/test_cuda_early_bank.h"
 #include "backends/cuda/tests/test_cuda_lru.h"
 #include "backends/cuda/tests/test_cuda_plan_nh.h"
 #include "backends/cuda/tests/test_cuda_prefill_scratch.h"
@@ -166,10 +167,10 @@ void test_resident_and_offload_plan() {
     EXPECT(op.dense_fits && !op.resident);
     EXPECT(op.slots_per_layer >= 170 && op.slots_per_layer < 256);
     EXPECT(op.pin_experts && op.host_embd && op.pinned_ram_bytes == wp.experts + wp.embedding);
-    EXPECT(op.borrow_prefill_scratch && op.borrow_layers == 1);
+    EXPECT(op.borrow_prefill_scratch && test_early_bank::borrow_ok(op, wp, hp, 2));
 
-    // Tight RAM cap disables pinning cleanly
-    lim.ram_cap_bytes = 12ull * 1024 * 1024 * 1024;
+    // A RAM cap that Tona's own memory (slack, stash, page cache) already fills disables pinning
+    lim.ram_cap_bytes = static_cast<size_t>(tona::backend::host_own_bytes(true));
     const OffloadPlan no_pin = plan_offload_vram(wp, hp, l, lim);
     EXPECT(no_pin.dense_fits && !no_pin.pin_experts && !no_pin.host_embd && no_pin.pinned_ram_bytes == 0);
 
@@ -216,7 +217,7 @@ void test_mtp_and_prefill_plan() {
     wp.expert_bytes = 2039808ull;
     wp.experts = wp.expert_bytes * 40 * 256;
 
-    const size_t mtp_b = estimate_mtp_vram(wp, hp, l, 1, 4096);
+    const size_t mtp_b = estimate_mtp_vram(wp, hp, l, {1}, 4096);
     EXPECT(mtp_b > wp.mtp && mtp_b < 750ull * 1024 * 1024);
 
     OffloadLimits lim;
@@ -226,7 +227,7 @@ void test_mtp_and_prefill_plan() {
     lim.free_ram_bytes = 64ull * 1024 * 1024 * 1024;
     const OffloadPlan op = plan_offload_vram(wp, hp, l, lim);
     EXPECT(op.dense_fits && op.mtp_enabled && op.mtp_vram_bytes == mtp_b);
-    EXPECT(op.prefill_chunk == 2048 && op.borrow_prefill_scratch && op.borrow_layers == 1);
+    EXPECT(op.prefill_chunk == 2048 && op.borrow_prefill_scratch && test_early_bank::borrow_ok(op, wp, hp, 2));
     EXPECT(op.prefill_scratch_bytes == 0);
     EXPECT(op.slots_per_layer >= 155 && op.slots_per_layer < 256);
 
@@ -323,6 +324,8 @@ void test_q4_plan() {
     EXPECT(uma.dense_fits && uma.resident && uma.mtp_enabled);
     EXPECT(uma.slots_per_layer == static_cast<int>(hp.n_expert));
     EXPECT(!uma.pin_experts && !uma.host_embd && !uma.borrow_prefill_scratch);
+
+    test_plan_nh::test_q4_kv_split(hp, wp, sl, mtp_wb);
 }
 
 void test_q4_resident_mtp_plan() {
@@ -448,10 +451,9 @@ void test_cuda_adaptive_startup_reserve() {
     tona::test::unset_env("TONA_VRAM_RESERVE_ADAPTIVE");
     tona::test::unset_env("TONA_DETERMINISTIC");
 
-    // 8 GB display card with 5 GiB desktop use: capped at 50% (4 GiB).
-    EXPECT(cuda_startup_reserve_bytes(3 * GiB, 8 * GiB, true, false) == 4 * GiB);
-    // 32 GB display card with 6 GiB desktop use: grows to 6 GiB + 512 MiB.
-    EXPECT(cuda_startup_reserve_bytes(26 * GiB, 32 * GiB, true, false) == 6 * GiB + 512 * MiB);
+    // Display cards keep the 1 GiB floor free whatever the others hold: the free figure already excludes their use.
+    EXPECT(cuda_startup_reserve_bytes(3 * GiB, 8 * GiB, true, false) == 1024 * MiB);
+    EXPECT(cuda_startup_reserve_bytes(26 * GiB, 32 * GiB, true, false) == 1024 * MiB);
     // Quiet headless card: keeps 768 MiB floor.
     EXPECT(cuda_startup_reserve_bytes(16 * GiB, 16 * GiB, false, false) == 768 * MiB);
     // Integrated Unified Memory (GB10): passes through at floor even when free << total.

@@ -27,6 +27,7 @@ type SchedulerStatus struct {
 type Status struct {
 	Running         bool             `json:"running"`
 	Loading         bool             `json:"loading"`
+	Busy            bool             `json:"busy,omitempty"` // accepts connections, does not answer in time
 	Context         int              `json:"n_ctx,omitempty"`
 	Model           string           `json:"model,omitempty"`
 	CodingActive    bool             `json:"coding_active,omitempty"`
@@ -141,6 +142,8 @@ func statusOf(err error) Status {
 		return Status{Running: true, Error: he.Error()}
 	case errors.Is(err, ErrNotRunning):
 		return Status{}
+	case errors.Is(err, ErrBusy):
+		return Status{Running: true, Busy: true}
 	default:
 		return Status{Error: err.Error()}
 	}

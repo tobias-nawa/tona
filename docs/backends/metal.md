@@ -67,5 +67,28 @@ layer stops.
   (own counts beat mapped Coder router profiles on held-out prompts: 85.2% vs 75.6% in the top 104 of 164,
   `research/measurements/2026-11-16-mac-dmt-profile.md`).
 - **Attention and KV switches:** `TONA_METAL_ATTN_LAZY=1` (default on, `BK=4` blocked softmax with `fast::exp2`),
-  `TONA_METAL_KV_FP16` (IEEE FP16 `half4` KV cache, default on in `models/ministral3/`, opt-in for `qwen35moe` and
-  `nemotron_h`; verify bit-identity with `tests/test_metal_fp16_audit.mm`).
+  `TONA_METAL_KV_FP16` (IEEE FP16 `half4` KV cache, default on for every model; `=0` keeps f32 in `qwen35moe`,
+  `nemotron_h` and `qwen4exp`; verify bit-identity with `tests/test_metal_fp16_audit.mm`). Ornith and Bolt keep int8 planes on that path
+  (`kv_q8.h`, one f32 scale per 32 values, 78% more context in the same memory, 1.8% slower decode at 4K and 8.7% at
+  64K, the threadgroup dequantizes a tile of cells once for all its Q heads (`attend_group_q8.metal`); `research/measurements/2026-12-24-mac-ornith-kv8.md`); `TONA_KV_FORMAT=f16` brings F16 back. Ministral's int8 rows and Inkling's int8 and int4 visits share that tile
+  (`kernels/kv_tile.metal`): decode +3.7% and +2.7% at 4K, +23% and +15% at 64K
+  (`research/measurements/2026-12-24-mac-kv-tile.md`). Qwen4 (`qwen4exp`) also
+  keeps only the last `idx_block + BMAX` raw indexer keys per QSA layer in a ring (as HIP does); the MTP head's layer
+  keeps all of them. A prompt-cache file written with the other KV format is not read: the KV row size is part of its
+  fingerprint.
+- **Page reader (`models/mineru/`, `TONA_READER_GPU=0` turns it off):** the MinerU tower and text model run on the
+  GPU on a device of their own, in memory taken only from what is free when the reader loads (`reader.mm`: the
+  working set minus what all programs hold and the desktop's reserve), else the CPU reads. The tower takes F32 rows
+  through the prefill GEMMs and the attention of each image on the 8x8 matrix units (`kernels/mineru_tower.metal`),
+  one command buffer per layer; resident or streamed as the plan decides; `TONA_READER_TOWER_GPU=0` keeps it on the
+  CPU. Text prompt passes take the GEMMs, decode passes the chat models' mat-vecs. Check: `tona-reader-metal`
+  compares one page with the CPU path (`research/measurements/2026-12-24-mac-reader-tower.md`).
+- **Conversations (`TONA_SEQS`):** Ornith and Bolt make a further conversation's storage on its first use and give
+  it back when the server parks it (`core/memory/slot_life.h`); its K and V grow in steps from 16,384 positions
+  (`slot_kv.h`) and every step is checked against the working set before it is made, because an allocation over
+  it does not fail but slows every pass. The setup and the auto context plan one conversation at the full context and
+  every further one at its first step, chosen by the shared rule (`core/memory/second_chat.h`: 16,384 cells,
+  else 8,192, else none and the chats take turns, while a lone chat keeps 90% of its context; Ornith on 32 GB: 8,192). A stash carries the MTP head's rows, its computed entries and the target's
+  saved h in `HostSnap::dring` (`mtp_stash.h`, Ornith and the Coder), so a conversation switched back to drafts on
+  without computing the head again; Bolt's DFlash ring and Inkling's DSpark state were in the stash already. Tests:
+  `tests/test_slots_metal.cpp`, `tests/test_mtp_stash_metal.cpp`.

@@ -53,7 +53,7 @@ std::vector<Screen> model_screens() {
     v.push_back(after("models/steps", pc_16gb, "enter w"));
     v.push_back(after("mac/steps", mac, "enter w"));
     v.push_back(after("models/options", pc_16gb, "enter o"));
-    v.push_back(after("models/options-key-off", pc_16gb, "enter o down down down down down down down down space"));
+    v.push_back(after("models/options-key-off", pc_16gb, "enter o down down down down down down down space"));
     v.push_back(after("models/options-help", pc_16gb, "enter o ?"));
     v.push_back(after("models/options-room", pc_16gb, "enter o down"));
     v.push_back(after("models/options-directory-row", pc_16gb, "enter o down down"));

@@ -9,6 +9,7 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -242,6 +243,11 @@ public:
         svr_->wait_until_ready();
     }
     ~TestServer() {
+        {
+            std::lock_guard lk(mu_);
+            stopping_ = true;
+        }
+        stop_cv_.notify_all();
         svr_->stop();
         thread_.join();
     }
@@ -287,7 +293,10 @@ private:
             }
             r = it->second;
         }
-        if (r.delay_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(r.delay_ms));
+        if (r.delay_ms > 0) {
+            std::unique_lock lk(mu_);
+            stop_cv_.wait_for(lk, std::chrono::milliseconds(r.delay_ms), [this] { return stopping_; });
+        }
         if (r.reject_range_416 && req.has_header("Range")) {
             res.status = 416;
             return;
@@ -329,6 +338,8 @@ private:
     std::thread thread_;
     int port_ = 0;
     std::mutex mu_;
+    std::condition_variable stop_cv_;
+    bool stopping_ = false;
     std::map<std::string, Route> routes_;
     std::map<std::string, int> hits_;
     std::map<std::string, std::string> header_names_;

@@ -36,6 +36,8 @@ type Msg struct {
 	Changed   bool              `json:"changed,omitempty"` // a call that changed pages
 	Failed    bool              `json:"failed,omitempty"`
 	Stopped   bool              `json:"stopped,omitempty"`
+	Ended     string            `json:"ended,omitempty"` // engine.EndedLength or engine.EndedLoop
+	Usage     *engine.Usage     `json:"-"`               // of the engine step that wrote this message; not stored
 	Page      string            `json:"page,omitempty"`
 	Scope     string            `json:"scope,omitempty"`
 	Pages     []string          `json:"pages,omitempty"`

@@ -9,12 +9,14 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/prefill_fattn.h"
 #include "backends/hip/kernels/prefill_kv_split.h"
 #include "backends/hip/kernels/prefill_res.h"
 #include "backends/hip/models/qwen35moe/prefill_step.h"
 #include "backends/hip/runtime/mega_extra.h"
+#include "backends/hip/runtime/mega_tap.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "models/qwen35moe/qwen35moe.h"
 
@@ -112,8 +114,9 @@ bool PrefillRun::Step<Qwen35MoePrefillTag>::attn_layer(const PfLayer& F, bool ta
          nullptr, nullptr, n,   pos0,     nh,   nkv,      hd,   0,  0,         INT_MAX, D.eps,   D.base},
         cut, st, {M.rope_.delta, axes});
     if (tail) return false;
-    const FattnPrefillArgs a{b.qn,     kv,     M.kv_row_, b.g, b.o16, pos0, n, nh, nkv, hd, 1.0f / std::sqrt((float)hd),
-                             cut.cold, cut.hot};
+    const FattnPrefillArgs a{
+        b.qn,     kv,     M.kv_row_, b.g, b.o16, pos0, n, nh, nkv, hd, 1.0f / std::sqrt((float)hd) * tap_attn_fault(),
+        cut.cold, cut.hot};
     if (!launch_fattn_prefill(a, st)) throw std::runtime_error("gpu::Mega: no prefill attention kernel for this shape");
     r_.gemmq_out(A.o, b.o16, nh * hd, B.y, d, n);
     return true;
@@ -135,6 +138,7 @@ void PrefillRun::Step<Qwen35MoePrefillTag>::body(uint32_t l, int j) {
     const bool last = l + 1 == M.h_.n_layer;
     // The last layer only adds: the output norm is the head's (head_input)
     r_.moe_res_norm(l, j, last ? nullptr : res.norm_attn[l + 1], last ? nullptr : B.mixed16);
+    if (M.tap_) M.tap_->prefill_layer((int)l, (int)M.h_.n_layer, pos0, n, B.R, st);
 }
 
 void PrefillRun::Step<Qwen35MoePrefillTag>::resume(uint32_t l) {
@@ -181,6 +185,17 @@ public:
     }
 };
 
+// Every MoE layer takes the fused gate and up GEMM: the buffers of the separate stages are then not carved at all
+static bool gu_fusable(const ModelBase& m, int ff, int d) {
+    const MoeModel* moe = m.as_moe();
+    if (!moe) return false;
+    for (uint32_t l = 0; l < moe->moe_shape().n_layer; l++) {
+        const MoeWeights& S = moe->moe_weights(l);
+        if (!S.gate_exps || !S.up_exps || !gemm_q_gu_ok(S.gate_exps->type, S.up_exps->type, ff, d)) return false;
+    }
+    return true;
+}
+
 PfDims Qwen35MoePrefill::dims(const ModelBase& m, size_t n_feat_layers) const {
     const Qwen35Hparams& h = model_as<Qwen35MoeModel>(m).hp();
     PfDims D{};
@@ -196,6 +211,7 @@ PfDims Qwen35MoePrefill::dims(const ModelBase& m, size_t n_feat_layers) const {
     D.nfeat = (int)n_feat_layers * D.d;
     D.dn_conv = (int)h.dn_conv;
     D.in_row = D.d;
+    D.gu_fused = gu_fusable(m, D.ff, D.d);
     return D;
 }
 

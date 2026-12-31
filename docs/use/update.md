@@ -31,8 +31,9 @@ tona update --again      # after a rollback: take the newer release again, asks 
    `current` and `previous`.
 4. Waits until no request runs, restarts the server and polls `/status` until ready (180 s at most). Linux:
    `systemctl --user restart tona-server`. macOS: ends the `tona-server` of `server.pid` and starts `tona start --foreground`;
-   if another server answers on the port, it starts nothing and says so. Windows: ends the process of `server.pid` and starts
-   `tona.exe start --foreground` the same way.
+   if another server answers on the port, it starts nothing and says so. Windows: asks the process of `server.pid` to stop
+   (25 s), then ends it, and starts `tona.exe start --foreground` the same way. A server that crashes right after the
+   update counts as exited as soon as its supervisor waits for the restart.
 5. If the new server exits or does not become ready, points `current` back at `previous`, restarts and tells you. A
    server that exited is noticed within a second. The release that failed is not offered again.
 

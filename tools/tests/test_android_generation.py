@@ -161,12 +161,29 @@ def test_definition_of_a_helper_is_not_a_call():
         "if (!host.isCurrentSession(gen)) return",
         "if (host.sessionGeneration != gen) return",
         "val x = value ?: return\n    if (syncEngine.currentSyncMutationGeneration() != g) return",
-        "if (isCurrent()) { host.state.update { it } }",
     ],
 )
 def test_guard_shapes(guard):
     text = f"suspend fun f() {{\n    activeClient.fetch()\n    {guard}\n    state.update {{ it }}\n}}\n"
     assert android_generation.check_file("f.kt", text) == []
+
+
+def test_same_line_capture_and_closed_guard_block_are_reported():
+    same_line = "suspend fun f() {\n    val g = host.sessionGeneration; state.update { it }\n}\n"
+    same_line_after_call = (
+        "suspend fun f() {\n    activeClient.fetch()\n    val g = host.sessionGeneration; state.update { it }\n}\n"
+    )
+    assert len(android_generation.check_file("f.kt", same_line_after_call)) == 1
+    assert android_generation.check_file("f.kt", same_line) == []
+    scoped_ok = "suspend fun f() {\n    activeClient.fetch()\n    if (isCurrent()) { host.state.update { it } }\n}\n"
+    assert android_generation.check_file("f.kt", scoped_ok) == []
+    closed_empty = "suspend fun f() {\n    val r = host.client.fetch(); if (isCurrent(g)) { } state.update { it }\n}\n"
+    assert len(android_generation.check_file("f.kt", closed_empty)) == 1
+    else_write = (
+        "suspend fun f() {\n    activeClient.fetch()\n"
+        "    if (isCurrent(g)) { state.update { it } } else { state.update { it } }\n}\n"
+    )
+    assert len(android_generation.check_file("f.kt", else_write)) == 1
 
 
 def test_check_before_the_call_does_not_count():

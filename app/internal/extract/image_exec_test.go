@@ -22,11 +22,20 @@ func writeTool(t *testing.T, body string) string {
 	return p
 }
 
+func stagedInput(t *testing.T, dir string) string {
+	t.Helper()
+	p := filepath.Join(dir, "in.heic")
+	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func TestConverterRunsWithMinimalEnvironment(t *testing.T) {
 	t.Setenv("TONA_SECRET_TOKEN", "hunter2")
 	tmp := t.TempDir()
 	tool := writeTool(t, `env > "$1"`)
-	if err := runImageConverter(context.Background(), tool, []string{filepath.Join(tmp, "env.txt")}, tmp); err != nil {
+	if err := runImageConverter(context.Background(), tool, []string{filepath.Join(tmp, "env.txt")}, tmp, stagedInput(t, tmp), tmp); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(filepath.Join(tmp, "env.txt"))
@@ -47,7 +56,7 @@ func TestConverterStagesUnderPrivateRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup()
-	if filepath.Dir(dir) != root || filepath.Dir(in) != dir {
+	if filepath.Dir(dir) != root || filepath.Dir(filepath.Dir(in)) != dir {
 		t.Fatalf("staged %q (input %q) outside %q", dir, in, root)
 	}
 	for _, p := range []string{root, dir} {
@@ -62,7 +71,8 @@ func TestConverterTimeoutKillsAndOutputIsCapped(t *testing.T) {
 	defer imageConvertTimeoutForTest(old)
 	tool := writeTool(t, `yes x | head -c 1000000; sleep 30`)
 	start := time.Now()
-	err := runImageConverter(context.Background(), tool, nil, t.TempDir())
+	dir := t.TempDir()
+	err := runImageConverter(context.Background(), tool, nil, dir, stagedInput(t, dir), dir)
 	if err == nil {
 		t.Fatal("want error for a converter that exceeds the time limit")
 	}

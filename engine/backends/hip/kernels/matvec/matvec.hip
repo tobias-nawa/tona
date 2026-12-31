@@ -11,6 +11,7 @@
 
 #include "backends/hip/kernels/matvec/matvec.h"
 #include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/platform/wall_clock_rate.h"
 #include "base/env.h"
 
 namespace tona::gpu {
@@ -176,6 +177,8 @@ struct ChainSync {
     uint64_t timeout_ticks;
 };
 
+// spill-limit: k_chain_persistent vgpr=0 sgpr=0 scratch=72: 72 bytes of scratch with ROCm 7.2.1 on gfx1101,
+// cause not analyzed
 __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) __attribute__((amdgpu_waves_per_eu(CHAIN_WAVES)))
 k_chain_persistent(const DevTask* __restrict__ tasks, const int* __restrict__ phase_start, int n_phases, unsigned* bar,
                    ChainSync sync) {
@@ -266,8 +269,8 @@ MatvecChain::MatvecChain(const std::vector<MatvecTask>& tasks, const std::vector
     upload(&d_tasks_, dev.data(), dev.size() * sizeof(DevTask));
     upload(&d_phase_start_, phase_start.data(), phase_start.size() * sizeof(int));
     max_blocks_ = resident_blocks();
-    if (hipDeviceGetAttribute(&wall_khz_, hipDeviceAttributeWallClockRate, 0) != hipSuccess || wall_khz_ <= 0)
-        throw std::runtime_error("MatvecChain: clock rate of wall_clock64 unknown");
+    wall_khz_ = tona::gpu::wall_clock_khz();
+    if (wall_khz_ <= 0) throw std::runtime_error("MatvecChain: clock rate of wall_clock64 unknown");
     if (hipMalloc(&d_bar_, 64) != hipSuccess || hipMemset(d_bar_, 0, 64) != hipSuccess)
         throw std::runtime_error("MatvecChain: cannot create the barrier");
 }

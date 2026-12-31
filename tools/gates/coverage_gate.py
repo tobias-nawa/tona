@@ -4,9 +4,9 @@
 
 Usage:
   coverage_gate.py run [--out DIR] [--base REF] [--summary FILE] [--python-only]
-      Builds the engine with gcov at -O0, runs the unit tests (ctest label `unit`) and pytest under coverage.py,
-      writes cpp.xml and python.xml (Cobertura) and the HTML reports into DIR, then applies the gates.
-      With --python-only, skips the C++ build and gcovr and gates Python coverage only.
+      Runs pytest under coverage.py first (fail-fast), then builds the engine with gcov at -Og, runs the unit tests
+      (ctest label `unit`), writes cpp.xml and python.xml (Cobertura) and the HTML reports into DIR, then applies the
+      gates. With --python-only, skips the C++ build and gcovr and gates Python coverage only.
   coverage_gate.py check [--cpp XML] --python XML [--base REF] [--summary FILE]
       Only the gates, on reports that exist already.
 
@@ -53,6 +53,7 @@ CPP_EXCLUDES = (
 CPP_CMAKE_ARGS = (
     "-DCMAKE_BUILD_TYPE=Debug",
     "-DTONA_COVERAGE=ON",
+    "-DTONA_BACKEND_HIP=OFF",
     "-DTONA_MARCH=x86-64-v3",
     # Tests that need the model or a llama.cpp build are out of scope, whatever the machine has
     "-DTONA_MODEL=/nonexistent/model.gguf",
@@ -91,7 +92,7 @@ def measure_cpp(out: Path, jobs: int) -> Path:
         stale.unlink()
     run(["ctest", "--test-dir", str(build), "-L", "unit", "--output-on-failure", "-j", str(jobs)])
     xml = out / "cpp.xml"
-    cmd = ["gcovr", "--root", ".", "--object-directory", str(build), "--filter", CPP_FILTER]
+    cmd = ["gcovr", "--root", ".", "--object-directory", str(build), "-j", str(jobs), "--filter", CPP_FILTER]
     for ex in CPP_EXCLUDES:
         cmd += ["--exclude", ex]
     # TeamPool replaces OpenMP outlining in ref_ops::matvec, exposing the inner dot loop to gcov
@@ -102,6 +103,19 @@ def measure_cpp(out: Path, jobs: int) -> Path:
     (out / "cpp").mkdir(parents=True, exist_ok=True)
     run(cmd)
     return xml
+
+
+# Skip reasons this job accepts (#1645): it builds no engine for pytest, so the tools are "not built" here. Any other
+# skip, such as a missing package, fails the run.
+EXPECTED_SKIPS = (
+    "could not import 'torch'",
+    r"PowerShell \(pwsh\) is not installed",
+    "needs the real model's header",
+    "could not import 'cryptography",
+    "tona and tona-server are not built",
+    "tona-recall-probe is not built",
+    "minisign not installed",
+)
 
 
 def measure_python(out: Path) -> Path:
@@ -118,6 +132,7 @@ def measure_python(out: Path) -> Path:
             "-c",
             "pyproject.toml",
             "tools/tests",
+            *[arg for reason in EXPECTED_SKIPS for arg in ("--expected-skip", reason)],
         ],
         env=env,
     )
@@ -235,8 +250,8 @@ def main(argv: list[str]) -> int:
     args = parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.cmd == "run":
-        cpp = None if args.python_only else measure_cpp(args.out, args.jobs)
         py = measure_python(args.out)
+        cpp = None if args.python_only else measure_cpp(args.out, args.jobs)
     else:
         cpp, py = args.cpp, args.python
     return gate(cpp, py, args.base, args.out, args.summary)

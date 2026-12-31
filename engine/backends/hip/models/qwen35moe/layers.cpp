@@ -9,17 +9,21 @@
 #include "backends/hip/models/qwen35moe/kernel_set.h"
 #include "backends/hip/models/qwen35moe/program.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "models/deltanet_hip_state.h"
 
 namespace tona::gpu {
+
+static_assert(DS == kHipDeltaNetHeadDim, "the setup counts the state with the kernel's head size");
 
 void Qwen35MoeProgram::layer_deltanet(const Qwen35Layer& S, PfLayer& F) {
     const Dims& s = dm_;
     const DeltaNetWeights& W = S.dn;
-    float* state = g_.alloc_state((size_t)s.nv * DS * DS);
-    float* ring = g_.alloc_state((size_t)(h_.dn_conv - 1 + MEGA_BMAX) * s.ch);
-    float* pend_d = g_.alloc_state((size_t)2 * MEGA_BMAX * s.vd);
-    float* pend_a = g_.alloc_state((size_t)2 * MEGA_BMAX * s.nv);
-    float* pend_k = g_.alloc_state((size_t)2 * MEGA_BMAX * s.kd);
+    const HipDeltaNetFloats fl = hip_deltanet_floats(h_.dn_v_heads, h_.dn_conv, s.kd, s.vd, MEGA_BMAX);
+    float* state = g_.alloc_state(fl.state);
+    float* ring = g_.alloc_state(fl.ring);
+    float* pend_d = g_.alloc_state(fl.pend_d);
+    float* pend_a = g_.alloc_state(fl.pend_a);
+    float* pend_k = g_.alloc_state(fl.pend_k);
     F.dn.state = state, F.dn.ring = ring, F.dn.pend_d = pend_d, F.dn.pend_a = pend_a, F.dn.pend_k = pend_k;
     const void *w_qkv = g_.upload(*W.qkv), *w_gate = g_.upload(*W.gate), *w_beta = g_.upload(*W.beta),
                *w_alpha = g_.upload(*W.alpha);

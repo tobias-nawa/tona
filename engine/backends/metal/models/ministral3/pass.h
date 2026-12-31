@@ -53,6 +53,7 @@ public:
     uint32_t layers() const { return h_.n_layer; }
     int cap() const { return cap_; }
     bool kv_fp16() const { return kv_fp16_; }
+    bool kv_int8() const { return kv8_; }
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
     bool concurrent = false;
     uint64_t attend_pos = 0;
@@ -74,6 +75,8 @@ private:
     void swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n);
     void write_positions(int64_t pos, int nb, int row0 = 0);
     void rope_and_kv(Dispatch& d, uint32_t l, State& st, const PassIn& in);
+    void commit_kv8(Dispatch& d, uint32_t l, State& st, const PassIn& in);
+    void dequantize_kv8(Dispatch& d, const Buf& rows, uint64_t cells);
     void attend_decode_one(Dispatch& d, uint32_t l, const AttnSlice& s);
     void attend_decode(Dispatch& d, uint32_t l, State& st, const PassIn& in);
     void attention(Dispatch& d, const Mistral3Layer& L, uint32_t l, State& st, const PassIn& in);
@@ -93,6 +96,7 @@ private:
     int cap_;
     bool gemm_ = false;
     bool kv_fp16_ = true;
+    bool kv8_ = false;  // int8 rows (models/kv_int8.h) in State::kv_k, kv_v unused; TONA_KV_FORMAT=f16 turns it off
     bool attn_multi_ = true;
     int attn_mb_ = 4;
     MvConfig mvc_;
@@ -103,6 +107,8 @@ private:
     Buf R_, xn_, y_, q_, k_, v_, o_;
     Buf g_, u_;
     Buf attn_part_;
+    Buf ks8_, vs8_;    // int8 cache: K and V of the pass as float after RoPE, the input of m3_kv8_commit
+    Buf kf16_, vf16_;  // int8 cache: one layer as F16 [max_ctx][nkv * hd], the input of the prefill attention
     Buf tok_, cs_q_, cs_k_, qscale_;
 };
 

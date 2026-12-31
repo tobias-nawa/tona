@@ -11,7 +11,7 @@ Golden checks, kernels and speed proofs: [verification.md](verification.md).
 | C++ unit tests with ASan and UBSan | nothing | `engine-sanitizers` | `just sanitize` |
 | Python tests of gates and tools (`tools/tests`) | pinned tools | `coverage`, `coverage-py` | `just test` |
 | installer tests (`installer/tests`) | nothing | `installer` in `check.yml` | `just test` |
-| `tona-app` Go and browser UI tests | pinned Go / Chromium | `ui-app` | `just test`, `just test-ui` |
+| `tona-app` Go and browser UI tests | pinned Go / Chromium | `ui-app`, `app-windows` (Go only) | `just test`, `just test-ui` |
 | Cross-platform contract golden vectors (`data/contracts/`) | Go, Python, Swift, Gradle | `ui-app`, `coverage-py`, `mobile.yml` | `just test`, `just test-mobile-ios`, `just test-mobile-android` |
 | tests with the model (`model_shapes`, `cpu_experts`, `chat_vs_jinja`, `chat_tokens`, tokenizer and dequantization against llama.cpp) | model, partly llama.cpp | no | `just test-gpu` |
 | golden checks, `expert_bitexact`, speed | GPU and model | no: the maintainer sets `maintainer-verify` | [verification.md](verification.md) |
@@ -29,14 +29,14 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 
 | Change | Pull request runs | After the merge (push to `main`) |
 |---|---|---|
-| shared engine code (`core/`, `models/`, `server/`, ...) | Linux: `engine-cpu-tests`, `ubuntu-no-gpu`, `mini-tokens`, `coverage`, `clang-tidy` on the changed files; `engine-windows-hip` (Windows HIP build, one architecture) | every job, `clang-tidy` on all files |
+| shared engine code (`core/`, `models/`, `server/`, ...) | Linux: `engine-cpu-tests`, `ubuntu-no-gpu`, `lint-tidy`, `mini-tokens`, `coverage`, `clang-tidy` on the changed files; `engine-windows-hip` (Windows HIP build, one architecture) | every job, `clang-tidy` on all files |
 | a Windows source (`*win32*`, `*windows*`) or a CMake file | the above plus `engine-windows`, `engine-windows-cuda`, `engine-windows-hip` | every job |
 | Windows release packaging, `release/`, `toolchain/` (`win_release`) | `release-build-windows` (plus Linux, app, or Windows jobs for shared files) | every job |
 | a macOS source (`*macos*`, `*.mm`) or a CMake file | the above plus `engine-macos` | every job |
 | `installer/`, `engine/update/` | Linux jobs, `engine-windows`, `engine-openssl4` (update parsers: also sanitizers, fuzz) | every job |
 | a backend (`backends/cuda`, `hip`, `metal`) | its build: `engine-windows-cuda`, `engine-windows-hip`, `engine-macos` | every job |
-| `app/` | `ui-app` (Go unit/race/cross-compile and browser tests), `coverage-py`, `mini-tokens`, `e2e-cpu` | every job |
-| engine-invoked gates (`tidy.py`, `coverage_gate.py`, `coverage-floor.json`, `openmp.py`) | Linux tier: `engine-cpu-tests`, `clang-tidy`, `ubuntu-no-gpu`, `coverage`, `mini-tokens`, `e2e-cpu`, `fullstack-e2e` | every job |
+| `app/` | `ui-app` (Go unit/race/cross-compile and browser tests), `app-windows` (Go unit tests), `coverage-py`, `mini-tokens`, `e2e-cpu` | every job |
+| engine-invoked gates (`tidy.py`, `coverage_gate.py`, `coverage-floor.json`, `openmp.py`) | Linux tier: `engine-cpu-tests`, `clang-tidy`, `ubuntu-no-gpu`, `lint-tidy`, `coverage`, `mini-tokens`, `e2e-cpu`, `fullstack-e2e` | every job |
 | `tools/`, `bench/`, `scripts/*.py`, `.pre-commit-config.yaml`, non-engine workflows | `check.yml` gates, `coverage-py`, `mini-tokens`, `e2e-cpu` | every job |
 | `mobile/` | `mobile.yml` (`android-tests`, `ios-tests`), `check.yml` gates (skips `tests.yml` C++ jobs) | every job |
 | engine CI workflows (`tests.yml`, `fuzz.yml`, `release.yml`), CodeQL config, CI helpers (`ci`) | every job | every job |
@@ -287,17 +287,19 @@ Reference architecture, random weights (12 layers, 64 experts, full vocabulary, 
 MB, loads in 0.1 s.
 
 ```sh
-python3 tools/get_model.py mini                   # work/models/mini/mini.gguf and mini-mtp.gguf; also mini-ornith, mini-bolt
+python3 tools/get_model.py mini                   # work/models/mini/mini.gguf and mini-mtp.gguf; also mini-ornith, mini-bolt,
+                                                  # mini-qwen4, mini-inkling, mini-ministral, mini-bienenelfe
 tona-hip-gen work/models/mini/mini.gguf "Write a function" -n 32 --mega --check 4
 GOLDEN_MODEL=mini scripts/golden.sh record        # references in work/golden/mini/
 GOLDEN_MODEL=mini scripts/golden.sh compare       # also GOLDEN_PLAN=cpu and GOLDEN_MODE=prefill
 GOLDEN_MODEL=mini scripts/golden-server.sh compare   # both APIs, MTP head of the mini model
 scripts/extra-slots-check.sh work/build/engine       # extra expert slots in the prefill workspace: same answers with and without
-python3 tools/mini_token_check.py compare --build work/build/cpu   # CPU token check on all three mini models, no GPU (`just test` runs it after the build)
+python3 tools/mini_token_check.py compare --build work/build/cpu   # CPU token check on all nine mini models, no GPU (`just test` runs it after the build; the seven models and the two tie models)
+just mini-gpu hip                                 # the same models on a GPU backend against the CPU reference (hip, cuda, metal)
 ```
 
 The mini models are built from the headers in `data/mini-models/` (tokenizer, template, metadata and tensor
-directory of the real models, 1.6 to 2.3 MB each, xz, under the models' own licenses: [README](../../data/mini-models/README.md)), so no big model is needed. Building the four files takes 4 s;
+directory of the real models, 1.2 to 2.3 MB each, xz, under the models' own licenses: [README](../../data/mini-models/README.md)), so no big model is needed. Building the files takes 4 s per model;
 the same seed gives the same bytes.
 
 **Token check.** `just test` builds `tona-ref`, builds the mini models and compares the greedy token ids and the
@@ -305,14 +307,100 @@ logits of every step of two prompts (128 tokens each) with `data/mini-models/exp
 4 threads plus 28 s for a cold build. CI runs it as `mini-tokens`. The result does not depend on the thread count or on
 `-march` (tested: 1, 2, 4, 16 threads; `x86-64-v3` and `znver5`).
 
-**The `cpu` backend.** `tools/cpu_backend_check.py` runs `tona-check --backend cpu` on the same three mini models: every
+**The `cpu` backend.** `tools/cpu_backend_check.py` runs `tona-check --backend cpu` on the same mini models: every
 step's top-1 equals the reference's, and the same tokens in passes of random width, with partial commits, a save point
 and a stash round trip on two slots, give bit-identical rows. `just test` and CI (`mini-tokens`) run it.
 
+**What each mini model covers.** Every offered architecture has one, with the shapes of the real model scaled down so that
+a run of 128 tokens reaches the special parts:
+
+| Mini model | Architecture | Covered by the 128-token run |
+|---|---|---|
+| `mini` (Coder), `mini-qwen4` | `qwen4exp` | gated residuals, DeltaNet and indexer attention, PLE; Qwen4 with its merged tensors (`hc_*_down_inject`, `attn_qkv_gate`, `ssm_beta_alpha`) and Q4_K experts |
+| `mini-ornith` | `qwen35moe` | DeltaNet, gated attention, MoE, embedded MTP layer |
+| `mini-bolt` | `nemotron_h_moe` | Mamba-2, latent MoE, attention |
+| `mini-inkling` | `inkling2_loop` | 12 layers, a core of two blocks run twice (loop controllers, state per visit), local layers (window 32) and global layers, relative bias without RoPE, depth attention, fused gate and up experts, log scale from position 64 |
+| `mini-ministral` | `mistral3` | dense attention, YaRN with the Llama-4 temperature scale from position 64 |
+| `mini-bienenelfe` | `kolibri1` | window layers (32) and sparse layers, a pool layer (160 keys, blocks of 4: the switch from token scores to block means lies inside a 176-token run that already selects), a layer that reads the K/V of another, two dense layers, shared expert, norms after every sub-block |
+
+Not covered: the IQ1 and IQ2_XS quant types of the Inkling and Bienenelfe experts (the generator writes the nearest type
+it can, `tools/mini_model/tensors.py` `SUBSTITUTE`), vision, the drafters of Inkling (DSpark) and Qwen4 (MTP head), and
+every length beyond a few hundred positions.
+
+**The backend check.** `tools/backend_mini_check.py` (`just mini-gpu hip|cuda|metal`) runs `tona-check --backend NAME` with
+`TONA_DETERMINISTIC=1` on every mini model. The reference is the CPU oracle in f32, so no file is recorded per backend and
+the result does not depend on the KV format of a backend. Verdicts: 0 rows of the widths run not bit-identical; prefill
+against decode, where the 95% interval of the mean nll difference (blocks of 64 tokens) lies within 1% of the model's mean
+nll (`--no-prefill` where a backend has no prefill kernels; Ministral runs with its FP8 matrices off, the FP8 path is
+judged on the real model); and the layer check of the model where one exists (Ministral and Inkling on HIP: each layer of
+the oracle runs on the card's own input and an injected 1% error must fail). A model without one prints "no layer check
+for X on this backend". The free-running comparison with the oracle (top-1, relative deviation) is printed without a
+verdict: on the mini models the rounding of the activations alone moves the logits by 0.04 to 1.1 relative on the CPU, see
+`research/measurements/2026-12-23-mini-check-bounds.md`. A model that a backend does not support is reported as "not
+supported" and fails only with `--strict`.
+
+**Against an implementation outside this repository.** The tokens in `expected/cpu.json` come from our own CPU run, so
+they catch a change but not an error present from the start. `tools/llama_reference.py` (`just llama-reference`, also part
+of `just test`, about 9 s) writes a compact F32 variant of each mini model (`make_mini_model.write_compact`: 512 tokens
+in the vocabulary, 3 to 4 layers or fewer experts, 11 to 51 MB, written in under a second), runs it on 176 fixed token
+ids, teacher-forced, in our CPU oracle (`tona-ref --ids IDS --last 24 --logits-out OUT`) and compares the five largest
+logits of the last 24 positions with `expected/llama.json`, recorded once with llama.cpp b12828 on the CPU
+(`tools/llama_logits_dump.cpp --kv-f32 --no-flash --mode cpu`, GPUs hidden; build it with `scripts/build-llama-logits-dump.sh`).
+The tolerance is `8 * 2^-24 * sqrt(N * K)` of the largest logit (N sequential matrix products, K
+the longest dot product), from the FP32 rounding of dot products; it is not widened to pass. Never edit `llama.json` to
+make a difference go away: a difference is a finding about our reference or about llama.cpp, to be localized with
+`tona-logits-dump --trace` against `llama-logits-dump --trace` and `tools/trace_compare.py` (the Coder and Qwen4 oracles
+also trace `ffn_out-L`, `experts-L`, `router_gap-L` and `index_gap-L`; llama.cpp traces `ffn_moe_topk-L` and
+`ffn_moe_logits-L`).
+
+Measured on the compact F32 minis, worst relative deviation of the top logits against the tolerance: Coder 5.0e-7
+(8.6e-5), Qwen4 4.9e-7 (8.6e-5), Ornith 2.2e-6 (7.0e-5), Bolt 4.0e-7 (8.8e-5), Inkling 1.7e-6 (1.5e-4), Ministral
+2.5e-6 (5.2e-5). Causes of earlier, larger differences are fixed in the recipe and stay documented here:
+
+- llama.cpp's fused attention kernel rounds the queries to F16 on the CPU: about 1e-3 of the logits on Ministral, and
+  the cause of the flips of near-tied expert choices that showed as large differences on Inkling. `--no-flash` removes
+  it; Ministral against the independent double-precision implementation `tools/reference_impls/ministral3.py` (written
+  from the YaRN and Llama 4 descriptions, no shared code) is 5e-7 for our CPU reference and 1.1e-6 for llama.cpp without
+  the fused kernel, 6e-4 with it.
+- Coder and Qwen4 choose the blocks of the indexer from ReLU scores. Blocks with a score of exactly 0 tie, and the two
+  engines break the tie differently (ours takes the lower block index; llama.cpp's `top_k` is unordered). Every deviation
+  above 1e-2 on the old full-size minis started at a position and layer with an index gap of exactly 0. The comparison
+  now keeps the selection on and uses weights without ties: seeds 34 (Coder) and 55 (Qwen4), the best of 100 by the
+  smallest margin over all 176 steps and every layer. The smallest margin of the router and of the indexer is at least
+  4.3e-4 relative to the largest logit or score, 230 times the F32 rounding of one score (`2^-24 * sqrt(768)`), and
+  `tona-ref --margins` prints it on every run; the comparison fails below `MIN_GAP` = 4e-4.
+
+**The tie rule.** Which blocks win when scores are equal is not defined by any publisher: the Qwen4 serving code (vLLM
+`qsa_indexer`, FlashInfer top-k) has no tie handling, the Bienenelfe serving code says "ties at the boundary go to the
+lowest indices". Tona's rule on every platform is: the lower block index first. HIP (`prefill_topk.hip`, `topk_dev.h`),
+CUDA (`k_qsa_topk_blocks`) and Metal (`idx_select`, `idx_top_r`) keep it by reading; only HIP has a kernel test of ties.
+The mini models `coder-ties` and `qwen4-ties` pin it end to end: the indexer keys are all zero, so every block scores
+exactly 0 and every selection beyond the first 16 blocks (position 68) is a tie. `just test` records their tokens on the
+CPU (changing the rule changes them), and `just mini-gpu hip|cuda|metal` runs them like every other mini model against the
+f32 CPU oracle. They cover a context start (all blocks selected, no tie decision), the middle, and the end of a 217
+position run (about 54 blocks, 16 selected).
+
+**Bienenelfe.** llama.cpp b12828 does not load the mini (dense leading layers and the shared K/V layer), so it is compared
+with `tools/reference_impls/kolibri1.py`: a double-precision implementation written from the model card, the GGUF keys
+and the publisher's serving code (aleph-alpha-inference at `31f8bd12`), with no shared code. `just test` runs it up to the
+first sparse layer over 64 positions (embedding, window layers with q and k RMSNorm and NeoX rotary pairs, sandwich
+norms, the two dense layers, the sigmoid router with selection bias, the ungated shared expert; 2.9e-7). `python3
+tools/llama_reference.py compare --only kolibri --kolibri-full` (about 80 s) runs all ten layers and the logits over 256
+positions: 4.7e-7 for the residual of every layer and for the logits (tolerance 7.0e-5). That covers the sparse layers:
+NoPE, K and V in NVFP4, routing queries and keys in NVFP4, the pool of every key up to `candidate_block_size *
+candidate_top_k_blocks` keys (16,384 in the model, 160 in the mini) and of the best blocks of NVFP4 block means beyond,
+sinks 8, recent 128, the best `index_topk` keys of the pool in between, ties to the lower index, and the layer that reads
+the K/V and the pool of an earlier one. Of the stage-one details only the mean before the NVFP4 rounding and the pool
+itself change the result in the mini (checked by changing them); the score of the open last block and the rounding of the
+routing keys in stage two do not. The scale of the NVFP4 groups (E4M3 of amax / 6) is the public recipe, not a line of the
+serving code.
+
 **End to end without a GPU.** `tools/e2e_cpu.py` builds `tona` and `tona-server` with a throw-away signing key
 (`-DTONA_E2E_PUBLIC_KEY`) and a catalog that holds the mini Ornith model (`-DTONA_E2E_MODELS`), signs a release with that
-key (version `0.0.1-rc.1`, a prerelease), serves it and the model on 127.0.0.1 and runs `tona setup --backend cpu --yes --release`, `tona start
---foreground`, one chat request, the stop and `tona uninstall --yes --models`. CMake refuses both options together with
+key (version `0.0.1-rc.1`, a prerelease), serves it and the model on 127.0.0.1 and runs `tona setup --backend cpu --yes --release`, `tona start`, one chat request, a kill of the server (it must come
+back under the same supervisor, 30 s later, and answer; with the supervisor killed the server must end too), `tona stop` (graceful: the log ends with `Stopped:`, nothing
+starts again) and `tona uninstall --yes --models`. `--crash-loop` kills the server of a fresh supervisor three times and expects the supervisor
+to give up with the reason in `tona status` ([server-restart.md](../architecture/server-restart.md)). CMake refuses both options together with
 `TONA_RELEASE`, so no release trusts the key (`tools/tests/test_e2e_guard.py`); the unit tests check that an ordinary
 build trusts only the two keys of `engine/update/keys.h`. CI runs it as `e2e-cpu` (Linux), in `engine-macos` and in
 `engine-windows`. The server answers like GitHub releases: files only under `/download/v<version>/` behind a redirect,

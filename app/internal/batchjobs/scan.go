@@ -322,7 +322,7 @@ func matchesTaskExt(task, name string) bool {
 		}
 	case TaskTranscribeAudio:
 		switch ext {
-		case ".wav", ".mp3", ".m4a", ".flac", ".ogg":
+		case ".wav", ".mp3", ".m4a", ".aac", ".aiff", ".aif", ".caf", ".flac", ".ogg":
 			return true
 		}
 	case TaskTagSummarize:

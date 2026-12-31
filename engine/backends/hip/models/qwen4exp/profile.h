@@ -25,6 +25,7 @@ struct Qwen4ExpProfile {
     static constexpr Q6Layout q6 = L;
     static constexpr bool vision = true;  // has the instantiation M
     static constexpr int max_experts = MEGA_MAX_EXPERTS;
+    static_assert(mailbox_matches_profile(max_experts, ArchId::Qwen4Exp, MEGA_MAX_EXPERTS), "host mailbox width");
     static constexpr const char* unit = "gpu/arch/qwen4exp/kernel.hip";
 
     // Hyper-connection norms, DeltaNet, QSA, drafter, MoE, PLE, MTP head. The order is the machine code's: the
@@ -42,6 +43,7 @@ template <Q6Layout L, bool M = false>
 struct Qwen4Exp512Profile : Qwen4ExpProfile<L, M> {
     static constexpr bool vision = false;
     static constexpr int max_experts = MEGA_MAX_EXPERTS_WIDE;
+    static_assert(mailbox_matches_profile(max_experts, ArchId::Qwen4Exp, MEGA_MAX_EXPERTS + 1), "host mailbox width");
     static constexpr const char* unit = "gpu/arch/qwen4exp/kernel_512.hip";
 };
 

@@ -5,12 +5,16 @@
 // interface allows, docs/backends/README.md#interface-contract). The structure follows models/qwen35moe/backend.mm.
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/auto_ctx.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/nemotron_h/runner.h"
+#include "backends/metal/pool_check.h"
+#include "backends/metal/slot_kv.h"
 #include "backends/metal/switches.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -37,8 +41,8 @@ int chunk_from_env(uint64_t working_set) {
     return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", def) / 32 * 32, 0, 4096);
 }
 
-nh::RunnerCfg runner_cfg(const backend::CreateOptions& o, uint64_t working_set) {
-    return {o.max_ctx, seqs_from_env(), chunk_from_env(working_set), o.drafter, o.feat_layers};
+nh::RunnerCfg runner_cfg(const backend::CreateOptions& o, int64_t ctx, uint64_t working_set) {
+    return {ctx, seqs_from_env(), chunk_from_env(working_set), o.drafter, o.feat_layers};
 }
 
 // Pass costs of Bolt 74B-A9B on the M1 Max at 3,500-token depth with mvm_NVFP4, medians of 3 rounds
@@ -64,15 +68,32 @@ class NemotronHBackend final : public backend::Backend {
 public:
     NemotronHBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
-          run_(dev_, w_, m, runner_cfg(o, dev_.dev().recommendedMaxWorkingSetSize)),
-          max_ctx_(o.max_ctx),
+          plan_(start_plan(
+              dev_,
+              {"Bolt", (int64_t)w_.mapped_bytes(), o.max_ctx,
+               runner_cfg(o, 0, dev_.dev().recommendedMaxWorkingSetSize).seqs},
+              [&](int64_t c) {
+                  return std::make_unique<nh::Runner>(dev_, w_, m,
+                                                      runner_cfg(o, c, dev_.dev().recommendedMaxWorkingSetSize));
+              },
+              [](const nh::Runner& r) { return r.slot_held(0); })),
+          run_(dev_, w_, m, runner_cfg(o, plan_.ctx, dev_.dev().recommendedMaxWorkingSetSize)),
+          max_ctx_(plan_.ctx),
           vocab_(m.hp().vocab) {
         if (o.mtp) unsupported("an MTP head file");
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
-        info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
-        info_.kv_bytes =
-            run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * run_.layout().kv_row() + 2 * run_.dring_bytes());
+        run_.set_mapped((int64_t)w_.mapped_bytes());
+        run_.set_seq_step(plan_.seq_step);
+        info_.vram_bytes = w_.mapped_bytes() + run_.planned_bytes();
+        info_.unified_heap_bytes = run_.planned_bytes();
+        // One conversation at the full context, plus further slots when the plan reserves them (second_chat.h)
+        const uint64_t rec = 3 * run_.layout().recurrent + 2 * run_.dring_bytes(), row = run_.layout().kv_row();
+        const uint64_t extra = plan_.seq_step > 0 ? (run_.seqs() - 1) * (rec + run_.first_cells(1) * row) : 0;
+        info_.kv_bytes = rec + max_ctx_ * row + extra;
+        info_.kv_format = run_.layout().kv_format;
+        refuse_if_pool_short({"Bolt", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
+                              dev_.others_in_use()});
     }
 
     backend::Info info() const override { return info_; }
@@ -93,6 +114,7 @@ public:
     // With TONA_PREFILL_CHUNK=0 decode passes of up to BMAX tokens, all accepted, so no backup
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal nemotron_h prefill");
+        run_.set_stop(&prefill_abort());
         if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
@@ -100,6 +122,7 @@ public:
         const int64_t swa = run_.dflash_swa();
         const int64_t win0 = swa > 0 ? std::max<int64_t>(run_.cur().pos, end - swa) : run_.cur().pos;
         for (int i = 0; i < n; i += nh::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(nh::BMAX, n - i);
             const float* lg = run_.forward(&slot, &nb, 1, tokens + i, false);
             for (int t = 0; nll && t < nb && i + t + 1 < n; t++)
@@ -122,6 +145,15 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_.at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_.stash(s); }
     size_t stash_bytes() const override { return run_.stash_bytes(); }
+    // The file is written through a small buffer: K0, V0, K1, V1, ... as stash() lays them out
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override {
+        return std::vector<size_t>(2 * (size_t)run_.layout().n_attn, run_.layout().kv);
+    }
+    void stash_head(backend::HostSnap& s) const override { run_.stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t, uint8_t*) const override {
+        return run_.stash_kv_rows(plane, row0);  // shared memory: read where it lies, no copy
+    }
     void unstash(const backend::HostSnap& s) override { run_.unstash(s); }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.layout().recurrent + 4; }
@@ -131,6 +163,11 @@ public:
     int seqs() const override { return run_.seqs(); }
     int slot() const override { return run_.slot(); }
     void use_slot(int s) override { run_.use(s); }
+    bool slot_active(int s) const override { return run_.slot_active(s); }
+    bool deactivate_slot(int s) override { return run_.deactivate_slot(s); }
+    bool kv_reserve(int64_t positions) override { return run_.kv_reserve(positions); }
+    bool kv_fits(int slot, int64_t positions) const override { return run_.slot_fits(slot, positions); }
+    int kv_blocker() const override { return run_.kv_blocker(); }
 
     void draft(int m, const float* emb, int nb) override { run_.draft(m, emb, nb); }
     const float* draft_logits() const override { return run_.draft_logits(); }
@@ -158,6 +195,7 @@ public:
 private:
     Device dev_;
     Weights w_;
+    StartPlan plan_;  // before run_: the context run_ is built for and the further conversations' first step
     nh::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;

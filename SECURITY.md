@@ -12,6 +12,7 @@
 | API key | `~/.config/tona/api-key` | 256-bit hex, mode 0600, by `tona setup` |
 | Source code and prompts | request bodies, RAM prompt cache, SSD checkpoints (`TONA_PROMPT_CACHE`: dir 0700, files 0600), `TONA_DUMP_DIR` (every `/v1/messages` body, umask mode, off by default) | a checkpoint is a function of the prompt |
 | The machine | GPU, VRAM, RAM | a hung kernel resets the GPU and takes the desktop with it |
+| Project memory | `<lookback cache>/projects/`: one 0600 file per API key and project in a 0700 folder; off by default | only the user's own sentences, never tool output or files; a text that looks like a secret is refused; deleted text is erased from the file; `[tona:no-memory]` and "forget that" take notes away, nothing adds authority | 
 | tona-app token and chats | `~/.config/tona/app-token`, `~/.local/share/tona/app/chats/` | token 256-bit hex, mode 0600, refused when wider; chat files 0600 in a 0700 folder |
 
 ### Trust boundaries

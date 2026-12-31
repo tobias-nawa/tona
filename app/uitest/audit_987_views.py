@@ -286,6 +286,7 @@ def test_audit987_german_compact_queue_and_chart_dialog_i18n(env) -> None:
     expect("Diese Nachricht ist zu lang" in too_long, f"too-long alert not German: {too_long!r}")
 
     env.fx.engine("slow")
+    env.fx.slow_hold(prefill=False, tail=True)
     page.fill("#input", "Erste Streaming-Frage")
     page.click("#send")
     page.wait_for_selector("#stop:visible", timeout=WAIT)

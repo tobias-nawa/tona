@@ -212,3 +212,34 @@ def test_detects_per_file_unpublished_repo_override_on_listed_model(synth_repo: 
     (synth_repo / "toolchain/models.toml").write_text(broken, encoding="utf-8")
     problems = modeldb_sync.check(synth_repo)
     assert any("files[0].repo = UNPUBLISHED" in p for p in problems)
+
+
+def with_fit(root: Path, fit: dict) -> list[str]:
+    """The synthetic repo with a Q4_K_M file of 1,024 bytes and one hardware_fit entry."""
+    toml = (root / "toolchain/models.toml").read_text(encoding="utf-8")
+    (root / "toolchain/models.toml").write_text(toml.replace("demo-Q4.gguf", "demo-Q4_K_M.gguf"), encoding="utf-8")
+    write_json(root / "data/modeldb/models/demo-model.json", base_record(hardware_fit={"pc-16gb": fit}))
+    return modeldb_sync.check(root)
+
+
+def test_hardware_fit_of_the_offered_file_passes(synth_repo: Path):
+    fit = {"fits": "yes", "variant": "GGUF Q4_K_M + MTP", "basis": "estimate", "notes": "0.000001024 GB file"}
+    assert with_fit(synth_repo, fit) == []
+
+
+def test_detects_hardware_fit_of_another_quantization(synth_repo: Path):
+    fit = {"fits": "yes", "variant": "community GGUF Q8_0", "basis": "estimate"}
+    assert any("variant" in p and "Q8_0" in p for p in with_fit(synth_repo, fit))
+
+
+def test_detects_hardware_fit_size_of_another_file(synth_repo: Path):
+    fit = {"fits": "yes", "variant": "GGUF Q4_K_M", "basis": "estimate", "notes": "49.76 GB file against 9.6 GB VRAM"}
+    assert any("49.76 GB" in p for p in with_fit(synth_repo, fit))
+
+
+def test_hardware_fit_may_name_another_catalog_entry_by_its_id(synth_repo: Path):
+    toml = (synth_repo / "toolchain/models.toml").read_text(encoding="utf-8")
+    other = toml.split("[demo-mtp]")[0].replace("[demo-q4]", "[demo-cut]").replace("demo-Q4.gguf", "demo-Q6_K.gguf")
+    (synth_repo / "toolchain/models.toml").write_text(toml + "\n" + other.replace('mtp = "demo-mtp"\n', ""))
+    fit = {"fits": "yes", "variant": "demo-cut (Q6_K)", "basis": "measured"}
+    assert with_fit(synth_repo, fit) == []

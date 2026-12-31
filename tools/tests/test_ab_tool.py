@@ -8,7 +8,6 @@ import os
 import socket
 import subprocess
 import sys
-import time
 from pathlib import Path
 from typing import ClassVar
 
@@ -150,12 +149,14 @@ def test_stop_server_ends_the_process_by_pid():
 
 
 def test_stop_server_kills_after_the_grace_period():
-    proc = subprocess.Popen(
-        [sys.executable, "-c", "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"]
-    )
-    time.sleep(0.5)
-    ab_server.stop_server(proc, grace=0.5)
-    assert proc.poll() is not None
+    code = "import signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);print('ready',flush=True);time.sleep(60)"
+    proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    try:
+        assert proc.stdout.readline().strip() == "ready"
+        ab_server.stop_server(proc, grace=0.5)
+        assert proc.poll() is not None
+    finally:
+        ab_server.stop_server(proc, grace=0.1)
 
 
 def test_wait_ready_reports_an_exited_server():
@@ -487,3 +488,11 @@ def test_execute_fixed_rounds_runs_all_max_rounds():
         data = {"rounds": [], "discarded": []}
         ab.execute(args, ab.plan_from(args), measure, data, {})
         assert len(data["rounds"]) == want
+
+
+def test_a_busy_gpu_stops_ab_before_it_starts_a_server(tmp_path, monkeypatch):
+    """The check itself is tested in test_gpu_queue.py with fake readings; here only that ab.py honors its answer."""
+    monkeypatch.setattr("gpu_queue.wait_for_free_gpu", lambda *_a, **_k: False)
+    with pytest.raises(SystemExit) as stop, ab.GpuLock(str(tmp_path / "gpu.lock"), True):
+        pytest.fail("the body must not run")
+    assert stop.value.code == 75

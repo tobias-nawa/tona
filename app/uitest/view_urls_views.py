@@ -112,6 +112,7 @@ def test_reload_and_deep_link_restore_the_view(env) -> None:
 
 def test_reload_during_an_answer_reopens_the_chat(env) -> None:
     env.fx.engine("slow")
+    env.fx.slow_hold(prefill=False, tail=True)
     page = env.open()
     page.fill("#input", "First slow question")
     page.click("#send")

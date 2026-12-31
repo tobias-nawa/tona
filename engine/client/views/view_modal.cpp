@@ -141,7 +141,7 @@ Lines recommendation_lines(const UiState& s) {
         std::string line = "  " + cell(tr("set_" + key), 18);
         if (now != next) line += now + " → ";
         line += next;
-        line += unit;
+        if (next != "auto") line += unit;  // "auto GB" is not a value
         out.push_back(std::move(line));
     }
     return out;

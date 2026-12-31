@@ -70,6 +70,8 @@ bool Mega::supports_prefill_layer_yield() const {
     return pf_chunk_ > 0 && tona::env::integer("TONA_PF_LAYER_YIELD", 1) != 0;
 }
 
+double Mega::prefill_pause_ms() const { return backend::kPrefillPauseMs; }
+
 PrefillRun::YieldBackup::~YieldBackup() {
     if (pinned) (void)hipHostFree(pinned);
 }
@@ -142,12 +144,30 @@ void PrefillRun::restore_layer_state(bool save_feat, bool is_pinned) {
     }
 }
 
+// The stop predicate said stop after layer l of a layered group. pos_ and tokens_ still show the group's start but the
+// recurrent state of the slot is part-way: the slot is reset (the server resets a cancelled request's slot anyway).
+void PrefillRun::abort_after_layer() {
+    prefill_sequence(M.m_).end_chunk(*this);
+    stop_layer_loader();
+    if (job_.pause_emb) (*job_.pause_emb)();
+    HIPCHECK(hipStreamSynchronize(st));
+    if (M.pf_cs_) HIPCHECK(hipStreamSynchronize(M.pf_cs_));
+    M.pf_return_loans();
+    M.reset();
+    throw backend::PrefillAborted();
+}
+
 bool PrefillRun::try_yield_after_layer(uint32_t l, bool done) {
+    if (layered && done && M.prefill_abort_requested()) abort_after_layer();
     if (!layered || !done || !job_.yield_state || !job_.yield_state->enabled()) return false;
     const uint32_t nblocks = M.moe_.n_blocks();
     if (l < 1 || l + 1 >= nblocks) return false;
     const bool next_tail = l + 2 == nblocks && is_tail(l + 1);
-    if (!job_.yield_state->should_yield_layer(pf_now_ms(M.pf_yield_), l, nblocks, next_tail)) {
+    // The mean layer time since the last pause is the guess for the next layer, as on CUDA: a pause ends inside the
+    // budget instead of one layer after it
+    const double now = pf_now_ms(M.pf_yield_);
+    const double mean_layer_ms = (now - job_.yield_state->slice_start_ms) / (job_.yield_state->layers_since_yield + 1);
+    if (!job_.yield_state->should_yield_layer(now, l, nblocks, next_tail, mean_layer_ms)) {
         job_.yield_state->note_layer();
         return false;
     }

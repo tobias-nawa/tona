@@ -54,3 +54,9 @@ def test_rule5_flags_both_parse_and_value_in_one_file():
     assert len(problems) == 2
     assert any("nlohmann::json::value" in p for p in problems)
     assert any("json::parse" in p for p in problems)
+
+
+def test_rule5_flags_nested_template_json_value():
+    src = 'void f(const nlohmann::json& j) { auto v = j.value<std::vector<int>>("k", {}); }\n'
+    problems = gate.check_file("engine/client/a.cpp", src)
+    assert len(problems) == 1 and "nlohmann::json::value" in problems[0]

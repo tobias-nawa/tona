@@ -1,0 +1,110 @@
+{
+ "table": "choir rehearsal|start time|19:30|singing practice|kickoff hour|time|choir rehearsals|start times\npiano room|booking slot|45 minutes|keyboard studio|reservation block|duration|piano rooms|booking slots\nconcert ticket|base price|12 euros|show pass|entry charge|price|concert tickets|base prices\nmembership|annual fee|40 euros|club subscription|yearly dues|price|memberships|annual fees\ntuning visit|service interval|every 6 months|instrument check-up|upkeep rhythm|schedule|tuning visits|service intervals\nlocker|rental deposit|10 euros|storage cabinet|borrowing pledge|amount|lockers|rental deposits\nsummer camp|registration deadline|June 15|holiday course|sign-up cutoff|date|summer camps|registration deadlines\nlesson cancellation|notice period|24 hours|class withdrawal|warning span|duration|lesson cancellations|notice periods\nchoir tour|bus capacity|50 seats|trip coach|passenger room|number|choir tours|bus capacities\nstage light|dimming level|60 percent|spotlight|brightness setting|value|stage lights|dimming levels\nrecording session|studio rate|35 euros|taping slot|room tariff|price|recording sessions|studio rates\nmusic stand|loan limit|2 per person|score holder|borrowing cap|limit|music stands|loan limits\naudition|waiting list size|15 names|tryout|queue length|number|auditions|waiting list sizes\nnewsletter|sending day|Thursday|club mailing|dispatch weekday|day|newsletters|sending days\ndonation box|emptying schedule|every Monday|charity tin|collection routine|schedule|donation boxes|emptying schedules\npractice app|session reminder|10 minutes before|training tool|nudge timing|duration|practice apps|session reminders\nhall rental|cleaning fee|80 euros|venue hire|tidy-up charge|price|hall rentals|cleaning fees\nyouth choir|age limit|16 years|junior ensemble|maximum age|age|youth choirs|age limits\nsound check|arrival time|two hours before|mic test|early presence|time|sound checks|arrival times\nrehearsal recording|retention period|30 days|practice tape|keeping span|duration|rehearsal recordings|retention periods",
+ "facts_de": [
+  [
+   "la répétition de la chorale",
+   "l'heure de début"
+  ],
+  [
+   "la salle de piano",
+   "le créneau de réservation"
+  ],
+  [
+   "le billet de concert",
+   "le prix de base"
+  ],
+  [
+   "l'adhésion",
+   "la cotisation annuelle"
+  ],
+  [
+   "la visite de l'accordeur",
+   "l'intervalle d'entretien"
+  ],
+  [
+   "le casier",
+   "la caution de location"
+  ],
+  [
+   "le stage d'été",
+   "la date limite d'inscription"
+  ],
+  [
+   "l'annulation de cours",
+   "le délai de préavis"
+  ],
+  [
+   "la tournée de la chorale",
+   "la capacité du car"
+  ],
+  [
+   "l'éclairage de scène",
+   "le niveau de variation"
+  ],
+  [
+   "la séance d'enregistrement",
+   "le tarif du studio"
+  ],
+  [
+   "le pupitre",
+   "la limite d'emprunt"
+  ],
+  [
+   "l'audition",
+   "la taille de la liste d'attente"
+  ],
+  [
+   "la lettre d'information",
+   "le jour d'envoi"
+  ],
+  [
+   "la tirelire de dons",
+   "le calendrier de vidage"
+  ],
+  [
+   "l'application d'entraînement",
+   "le rappel de séance"
+  ],
+  [
+   "la location de salle",
+   "les frais de ménage"
+  ],
+  [
+   "la chorale des jeunes",
+   "la limite d'âge"
+  ],
+  [
+   "la balance sonore",
+   "l'heure d'arrivée"
+  ],
+  [
+   "l'enregistrement de répétition",
+   "la durée de conservation"
+  ]
+ ],
+ "de": {
+  "user": "Note pour {subj_de} : pour {thing_de}, nous avons retenu {value}. Garde cela ainsi et poursuis ensuite.",
+  "decision": "Décision : {subj_de} aura {value} pour {thing_de}.",
+  "ask": "Quelle valeur avions-nous fixée pour {thing_de} concernant {subj_de} ?",
+  "task": "Remets s'il te plaît {thing_de} concernant {subj_de} sur ce dont nous avons convenu."
+ },
+ "en": {
+  "user": "Quick note on the {subj}: the {thing} is {value} from now on, please keep it. Then carry on with the task.",
+  "decision": "Agreed: the {subj} gets {value} as its {thing}.",
+  "tool_user": "Could you look at {path} and tell me whether anything is wrong?",
+  "tool_path": "music/{snake_subj}.toml",
+  "tool_body": "[{snake_subj}]\n{snake_thing} = \"{value}\"\nactive = true\n",
+  "ask": "Which {thing} did we set for the {subj}?",
+  "task": "Please reset the {thing} of the {subj} to what we settled on.",
+  "role_ask": "Which {category} did we choose before for the {subj}?",
+  "role_task": "Use the {category} chosen earlier for the {subj} again.",
+  "generic": "As a general guideline, what {thing} suits a small community choir?",
+  "new_topic": [
+   "Add a pause button to the audio player of the club website.",
+   "Convert the member list from a spreadsheet into a printable table.",
+   "Explain how a binary search works on a sorted list.",
+   "Write a polite reminder for members who have not paid yet.",
+   "Suggest a font pairing for the concert poster."
+  ]
+ }
+}

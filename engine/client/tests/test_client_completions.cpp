@@ -31,6 +31,9 @@ void expect_core_commands(const std::string& script) {
     for (const char* cmd : {"setup", "status", "api", "models", "use", "config", "doctor", "transcribe", "ocr", "cache",
                             "backup", "update", "completions"})
         EXPECT(script.contains(cmd));
+    // Every word the program dispatches on is completed (the license spelling is an alias of licence)
+    for (const std::string& word : dispatch_words())
+        if (word != "license") EXPECT(script.contains(word));
 }
 
 void test_shells() {

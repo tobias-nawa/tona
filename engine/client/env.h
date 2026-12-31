@@ -6,6 +6,7 @@
 // start --foreground`). This is the one place of the client that knows the difference.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +39,10 @@ struct Env {
     std::string state_dir;     // server pid and log, running port, agent files
     std::string config_error;  // release: a saved setting that was refused (the default is used instead)
     int port = tona::kDefaultPort;
+    // Free bytes under a folder; empty: the drive's own figure. A test that downloads sets it so that the product's
+    // rule (the download and the kept-free buffer must fit) is checked against a size it controls, not the test
+    // drive's.
+    std::function<uint64_t(const std::string&)> free_bytes;
 
     // No service manager: the server is a background process of the user (macOS: through sh, Windows/no-systemd Linux:
     // natively via `start --detach` / `stop --detach`)
@@ -47,8 +52,9 @@ struct Env {
     // The program the centre runs after it closes (the installer): this program, in a release by the link that follows
     // updates
     std::string launcher() const;
-    std::string server_log() const;  // macOS: where the background server writes
-    std::string server_pid() const;  // macOS: pid of the server that `tona start` started
+    std::string server_log() const;         // macOS: where the background server writes
+    std::string server_restarting() const;  // exists while the supervisor waits to start a crashed server again
+    std::string server_pid() const;         // macOS: pid of the server that `tona start` started
     // Shell commands that start and stop the server (TONA_START_CMD overrides the start)
     std::string start_command() const;
     std::string restart_command() const;  // release unit; the start limit is reset first

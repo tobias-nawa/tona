@@ -53,7 +53,7 @@ When a Tona server answers on the port of the saved `tona.conf`, the last page n
 Model ...") instead of "server not started yet". A running server keeps the settings it started with: when setup changed
 one of the settings the server reads (model, context, port, limits, ...), the page names them and shows `tona restart`.
 When setup cannot reach a server, the page keeps "server not started yet" and `tona start`. On the hardware page the
-`In use` row shows the graphics memory other programs hold and what is free and says `low` instead of `ok` next to a VRAM limit the model cannot start with.
+`In use` row shows the graphics memory other programs hold and what is free and says `low` instead of `ok` when less is free than the model needs. Setup writes no VRAM limit: the engine takes the free graphics memory at its start less its own reserve, on a busy card too (with a smaller context). A limit exists only when you set it (`tona config set vram_gb <GB>`, or the room page); a limit that an older setup wrote from the card size alone is dropped on the next setup, which says so once.
 Without a screen, a failed step prints its last line of output after `Step failed (status N):`.
 The settings file is written after the model downloads, so a run that fails before it leaves the old file as it was and says "Settings left as they were."
 
@@ -94,7 +94,7 @@ GPU memory at its bandwidth, the experts in RAM at the RAM bandwidth, the rest a
 | Input | From |
 |---|---|
 | GPU memory bandwidth, compute units | table of the backend module by GPU (PCI id) or Apple chip |
-| Experts in GPU memory | the VRAM limit (PC) or the GPU working set (Mac) of the settings |
+| Experts in GPU memory | the free graphics memory at the start less the engine's reserve, or the VRAM limit you set (PC); the GPU working set (Mac) |
 | RAM bandwidth | measured once per run, 512 MiB read by 2 to 8 threads (PC); unified memory on the Mac |
 | RAM for experts | the RAM limit less KV cache and engine overhead |
 | Drive speed | measured on the model file, else by drive kind (PC); measured on the model file (Mac) |
@@ -111,8 +111,10 @@ route to (it grows with the agents) and every agent's KV cache. The rate of each
 ratio of the pass times; "together" is that times the agents. KV that takes the experts' room in RAM (PC) or in the GPU
 working set (Mac) moves experts to the drive, which shows as a step. On the Mac the rate in the list is the one of the
 measured start (one agent, 32K); only the rate under the chosen settings takes that room. A dense model larger than the
-VRAM limit reads the part that does not fit from RAM for every token. Inkling runs one conversation at a time on AMD
-cards, so the Options page offers one agent for it. The KV size per position of Ornith and Bolt is fitted
+VRAM limit reads the part that does not fit from RAM for every token. Ministral and Inkling run two conversations at once on AMD (two regions of one cache, no extra graphics memory) and
+one on NVIDIA until their two-chat proof is in. For a model with one conversation the
+Options page offers no agent count and says that more chats take turns and wait in RAM (a stash in RAM, no extra
+graphics memory); on a Mac Inkling runs one conversation while its drafter is on. The KV size per position of Ornith and Bolt is fitted
 to their measured decode at 2K and 64K (`installer/modules/hip_gfx1200.cpp`); a new measured point replaces an estimate
 when it is added to the anchors (`data/modeldb/offer.json` rates; the Mac's in `installer/modules/metal_apple.cpp`).
 In `--json` the rates under the chosen settings are `models[].speed.settings` (`agents`, `context_tokens`, `per_agent`,
@@ -141,11 +143,11 @@ return when needed, so the defaults rarely need tuning.
 
 | Field | Values | Default |
 |---|---|---|
-| Parallel agents | 1 to 4 | 2 (Mac: 1) |
-| Context per agent | auto, 64K, 128K, 256K (Mac: 64K, 128K, 256K; auto disabled) | auto (Mac: 32K) |
+| Parallel agents | automatic, 1 to 4 | automatic (a number is your upper limit) |
+| Context per agent | auto, 64K, 128K, 256K | auto (Mac: 32K, the measured start) |
 
-Auto keeps the RAM the experts need to stay pinned (31.6 GB for the Coder) and gives each agent the largest context that
-fits in the rest, at least 32K. A fixed size is used as chosen; if the experts then do not fit, the Options step says so.
+Auto keeps the RAM the experts need to stay pinned (about 30 GB for the Coder) and gives each agent the largest context that
+fits in the rest, at least 32K. On a Mac the experts and dense weights stay in the smaller of the GPU working set and the RAM limit, and the context takes what is left. A fixed size is used as chosen; if the experts then do not fit, the Options step says so.
 The speed line under the memory bars follows both fields. Same settings in `tona config`: `agents`, `context`
 ([client](client.md)).
 

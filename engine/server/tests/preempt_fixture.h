@@ -43,7 +43,8 @@ public:
     int chunk = 0;  // kernel chunk reported by prefill_chunk()
     bool fail_next_stash = false;
     bool fail_next_unstash = false;
-    bool park_request = false;  // what the real backend sets under Work priority and short VRAM
+    bool fail_activate = false;  // a cold slot cannot get its storage (cudaMalloc fails)
+    bool park_request = false;   // what the real backend sets under Work priority and short VRAM
 
     std::atomic<int> stash_calls{0};
     std::atomic<int> unstash_calls{0};
@@ -166,6 +167,33 @@ public:
         const_cast<PreemptBackend*>(this)->stash_calls++;
     }
 
+    // The restore point of the current slot in pieces (one plane of one word per token), for the tests of a file that
+    // is written between the passes of other streams; on_piece runs inside every piece read
+    void enable_pieces() { pieces_ = true; }
+    std::function<void()> on_piece;
+    std::atomic<int> piece_reads{0};
+    std::vector<size_t> stash_plane_bytes() const override {
+        return pieces_ ? std::vector<size_t>{sizeof(uint64_t)} : std::vector<size_t>{};
+    }
+    bool stash_in_pieces() const override { return pieces_; }
+    void stash_head(tona::backend::HostSnap& out) const override {
+        const Slot& s = slots_[(size_t)cur_];
+        if (!s.snap_valid) throw std::runtime_error("mock stash_head without save_state");
+        out = {};
+        out.tokens = s.snap_tokens;
+        out.pos = s.snap_pos;
+        out.state.resize(sizeof(uint64_t));
+        std::memcpy(out.state.data(), &s.snap_state, sizeof(uint64_t));
+    }
+    const uint8_t* stash_kv_rows(size_t, size_t row0, size_t rows, uint8_t* scratch) const override {
+        const Slot& s = slots_[(size_t)cur_];  // the slot that is current: a piece of the wrong slot reads wrong rows
+        if (row0 + rows > s.snap_kv.size()) throw std::runtime_error("mock stash_kv_rows past the restore point");
+        std::memcpy(scratch, s.snap_kv.data() + row0, rows * sizeof(uint64_t));
+        const_cast<PreemptBackend*>(this)->piece_reads++;
+        if (on_piece) on_piece();
+        return scratch;
+    }
+
     size_t stash_bytes() const override {
         const Slot& s = slots_[(size_t)cur_];
         return s.snap_valid ? sizeof(uint64_t) + s.snap_kv.size() * sizeof(uint64_t) : 0;
@@ -184,14 +212,14 @@ public:
         s.snap_tokens = in.tokens;
         std::memcpy(&s.snap_state, in.state.data(), sizeof(uint64_t));
         s.snap_kv.resize((size_t)in.pos);
-        if (!in.kv.empty()) std::memcpy(s.snap_kv.data(), in.kv.data(), in.kv.size());
+        if (in.kv_size() > 0) std::memcpy(s.snap_kv.data(), in.kv_data(), in.kv_size());
         load_state();
         unstash_calls++;
     }
 
     bool snap_fits(const tona::backend::HostSnap& in) const override {
         return in.pos >= 0 && in.pos <= max_ctx_ && in.state.size() == sizeof(uint64_t) &&
-               in.kv.size() == (size_t)in.pos * sizeof(uint64_t) && in.tokens.size() == (size_t)in.pos;
+               in.kv_size() == (size_t)in.pos * sizeof(uint64_t) && in.tokens.size() == (size_t)in.pos;
     }
 
     tona::backend::SnapLayout snap_layout() const override { return {{sizeof(uint64_t)}, 0, 0, 0}; }
@@ -206,6 +234,7 @@ public:
 
     void use_slot(int s) override {
         if (s < 0 || s >= n_seqs_) throw std::runtime_error("mock bad slot");
+        if (fail_activate && !slots_[(size_t)s].active) throw std::runtime_error("mock: out of memory");
         cur_ = s;
         slots_[(size_t)s].active = true;
     }
@@ -256,7 +285,21 @@ public:
 
 private:
     struct Slot {
-        bool active = false;
+        // read by /status on another thread, like the slot table of a backend; copyable so that a slot can be reset
+        struct Flag {
+            std::atomic<bool> v{false};
+            Flag() = default;
+            Flag(const Flag& o) : v(o.v.load(std::memory_order_relaxed)) {}
+            Flag& operator=(const Flag& o) {
+                if (this != &o) v.store(o.v.load(std::memory_order_relaxed), std::memory_order_relaxed);
+                return *this;
+            }
+            Flag& operator=(bool b) {
+                v.store(b, std::memory_order_relaxed);
+                return *this;
+            }
+            explicit operator bool() const { return v.load(std::memory_order_relaxed); }
+        } active;
         int64_t pos = 0;
         uint64_t state = 0x123456789abcdef0ull;
         uint64_t mtp_h = 0;
@@ -296,6 +339,7 @@ private:
         }
     }
 
+    bool pieces_ = false;
     int n_seqs_;
     uint32_t vocab_;
     int64_t max_ctx_;

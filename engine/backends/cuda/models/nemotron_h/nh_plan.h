@@ -7,9 +7,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
+#include "models/kv_int8.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 
 namespace tona::cuda {
@@ -22,10 +25,17 @@ struct NhSeqLayout {
     size_t conv_one = 0;            // [(ssm_conv - 1) * conv_dim] f32
     size_t recurrent = 0;           // contiguous live/backup/saved blob
     std::vector<uint32_t> attn_kv;  // n_kv per attention layer
-    size_t kv_row_bytes = 0;        // sum over attention layers of 2 * n_kv * head_dim * sizeof(uint16_t)
+    int64_t kv_hot = INT64_MAX;     // cells of every attention layer in VRAM, the rest in pinned RAM (kv_plan.h)
+    // Bytes of one position in the K and the V tensor of each attention layer: F16 K and V of its n_kv heads, or with
+    // int8 rows (models/kv_int8.h) the whole row in K and nothing in V; kv_row8[i] is the int8 row bytes (0: F16)
+    std::vector<size_t> kv_k_cell, kv_v_cell;
+    std::vector<int> kv_row8;
+    size_t kv_row_bytes = 0;  // sum over attention layers of kv_k_cell + kv_v_cell
+    bool kv_int8() const { return !kv_row8.empty() && kv_row8[0] > 0; }
 };
 
-inline NhSeqLayout compute_nh_seq_layout(const NemotronHparams& h, const std::vector<NemotronLayer>& layers) {
+inline NhSeqLayout compute_nh_seq_layout(const NemotronHparams& h, const std::vector<NemotronLayer>& layers,
+                                         bool kv_int8 = false) {
     NhSeqLayout l;
     const Mamba2Dims m = h.mamba2();
     l.ssm_one = static_cast<size_t>(m.inner) * m.state * sizeof(float);
@@ -36,7 +46,15 @@ inline NhSeqLayout compute_nh_seq_layout(const NemotronHparams& h, const std::ve
         } else if (ly.kind == BoltBlockKind::Attention) {
             ++l.n_attn;
             l.attn_kv.push_back(ly.n_kv);
-            l.kv_row_bytes += 2 * static_cast<size_t>(ly.n_kv) * h.head_dim * sizeof(uint16_t);
+            const size_t half = static_cast<size_t>(ly.n_kv) * h.head_dim * sizeof(uint16_t);
+            const bool i8 = kv_int8 && h.head_dim % tona::kv8::kGroup == 0;
+            const int row8 =
+                i8 ? static_cast<int>(tona::kv8::row_bytes(static_cast<int>(ly.n_kv), static_cast<int>(h.head_dim)))
+                   : 0;
+            l.kv_row8.push_back(row8);
+            l.kv_k_cell.push_back(i8 ? static_cast<size_t>(row8) : half);
+            l.kv_v_cell.push_back(i8 ? 0 : half);
+            l.kv_row_bytes += l.kv_k_cell.back() + l.kv_v_cell.back();
         } else {
             ++l.n_moe;
         }
@@ -106,7 +124,10 @@ inline void nh_check_shapes(const NemotronHparams& h, const NhOffloadPlan& plan,
     nh_check_moe_shapes(h, plan);
 }
 
-inline size_t nh_align256(size_t v) { return (v + 255) & ~size_t{255}; }
+// 256-byte cache-line and GPU coalesced expert record alignment (shared by nh_weights_pool.cu, nh_cache.h,
+// nh_backend.cu).
+inline constexpr size_t kNhRecordAlign = 256;
+inline size_t nh_align256(size_t v) { return (v + kNhRecordAlign - 1) & ~(kNhRecordAlign - 1); }
 
 // Worst-case FP16 element count for Nemotron-H MoE prefill w_f16 dequantization scratch.
 // Covers Mamba-2 in/out, GQA Q/K/V/O, router, latent projections, shared/routed experts, and 4096-row LM head NLL.
@@ -263,11 +284,94 @@ inline void nh_resolve_borrow_chunk(const NemotronHparams& h, uint32_t max_nkv, 
         trial.borrow_layers = 0;
         nh_try_borrow(out.moe, trial);
         if (trial.borrow_prefill_scratch) {
-            p = trial;
+            p = std::move(trial);
             return;
         }
     }
 }
+
+// The scratch for the cold KV cells (prefill/kv_cold_stage.h) is one more term of the pool the borrowed tail layers
+// hold, else off (the start says by how much it did not fit: stage_wanted_bytes). The largest layer sets the cell size.
+inline void nh_take_cold_stage(const NhSeqLayout& sl, const OffloadLimits& lim, NhOffloadPlan& out) {
+    OffloadPlan& p = out.base;
+    size_t k = 0, v = 0;
+    for (size_t i = 0; i < sl.kv_k_cell.size(); ++i) {
+        k = std::max(k, sl.kv_k_cell[i]);
+        v = std::max(v, sl.kv_v_cell[i]);
+    }
+    p.stage_cells = cold_stage_cells(lim.max_ctx, lim.kv_hot);
+    p.stage_wanted_bytes = p.stage_cells > 0 ? static_cast<size_t>(p.stage_cells) * (k + v) + 512 : 0;
+    if (p.stage_wanted_bytes == 0 || !p.borrow_prefill_scratch) return;
+    OffloadPlan trial = p;
+    trial.prefill_pool_bytes += p.stage_wanted_bytes;
+    trial.borrow_prefill_scratch = false;
+    trial.borrow_layers = 0;
+    nh_try_borrow(out.moe, trial);
+    if (!trial.borrow_prefill_scratch) return;
+    trial.stage_wanted_bytes = 0;
+    p = std::move(trial);
+}
+
+inline constexpr size_t kNhStepParamsBytes = size_t{11} * sizeof(int32_t);  // kernels/ops.h StepParams
+inline constexpr size_t kNhQ8MetaBytes = 8;                                 // kernels/dequant_q8.h Q8Meta
+inline constexpr size_t kNhQ8Group = 32;                                    // kernels/dequant_q8.h Q8_0 block size
+inline constexpr size_t kNhAttnSplitsDefault = 128;                         // kernels/attn.h kAttnSplitsDefault
+inline constexpr size_t kNhAttnSplitsMax = 256;                             // kernels/attn.h kAttnSplitsMax
+inline constexpr size_t kNhLookaheadK = 24;                                 // lookahead.h Lookahead::kK
+// Sub-allocation slack for small runner cudaMallocs; CUDA graph memory is driver-opaque (kVramReserveBytes).
+inline constexpr size_t kNhRunnerAlignCushion = size_t{8} << 20;
+
+inline size_t nh_pend_bytes(const NemotronHparams& h, const NhSeqLayout& sl, size_t n_seq) {
+    if (sl.n_mamba == 0) return 0;
+    const Mamba2Dims m = h.mamba2();
+    const size_t per_tok = static_cast<size_t>(m.conv_dim()) + static_cast<size_t>(m.heads);
+    return n_seq * static_cast<size_t>(sl.n_mamba) * static_cast<size_t>(backend::BMAX) * per_tok * sizeof(float);
+}
+
+inline size_t nh_runner_q8_bytes(size_t xq_cap, size_t lat, size_t shexp_ff) {
+    constexpr size_t B = static_cast<size_t>(backend::BMAX);
+    const size_t q = std::max<size_t>(kNhQ8Group, xq_cap);
+    const size_t l = B * lat;
+    const size_t s = B * shexp_ff;
+    return (q + size_t{2} * l + s) +
+           ((q / kNhQ8Group) + size_t{2} * (B * (lat / kNhQ8Group)) + B * (shexp_ff / kNhQ8Group)) * kNhQ8MetaBytes;
+}
+
+// Default attn_splits to kNhAttnSplitsMax (256) so >128-SM GPUs (e.g. RTX 5090, H100) do not underestimate part_o/ml.
+inline size_t estimate_nh_runner_scratch_bytes(const NemotronHparams& h, const NhSeqLayout& sl,
+                                               const NhOffloadPlan& out, uint32_t max_nkv, size_t n_seq,
+                                               size_t attn_splits = kNhAttnSplitsMax) {
+    constexpr size_t B = static_cast<size_t>(backend::BMAX);
+    const size_t splits = std::clamp<size_t>(attn_splits, 1, kNhAttnSplitsMax);
+    const size_t d = static_cast<size_t>(h.d);
+    const size_t lat = h.latent ? static_cast<size_t>(h.latent) : d;
+    const Mamba2Dims m = h.mamba2();
+    const size_t inner = static_cast<size_t>(m.inner);
+    const size_t aq = static_cast<size_t>(h.n_head) * static_cast<size_t>(h.head_dim);
+    const size_t akv = static_cast<size_t>(std::max<uint32_t>(1, max_nkv)) * static_cast<size_t>(h.head_dim);
+    const size_t nu = static_cast<size_t>(out.max_n_used);
+    const size_t eff = static_cast<size_t>(out.max_expert_ff);
+    const size_t sff = static_cast<size_t>(h.shexp_ff);
+    const size_t xq_cap = std::max({B * d, B * inner, B * aq, B * nu * eff, B * sff});
+    const size_t q8 = nh_runner_q8_bytes(xq_cap, lat, sff);
+    const size_t nh = static_cast<size_t>(h.n_head);
+    const size_t hd = static_cast<size_t>(h.head_dim);
+    const size_t n_exp = static_cast<size_t>(h.n_expert_max);
+    const size_t f32 =
+        B *
+        (size_t{5} * d + static_cast<size_t>(m.in_proj_dim()) + static_cast<size_t>(m.conv_dim()) + inner +
+         size_t{2} * aq + size_t{2} * akv + nh * splits * (hd + size_t{2}) + n_exp + (size_t{2} + nu) * lat +
+         size_t{2} * nu * eff + size_t{2} * sff + nu + static_cast<size_t>(h.vocab)) *
+        sizeof(float);
+    const size_t int_bufs =
+        B * nu * sizeof(int) + sizeof(int) + std::max<size_t>(128, static_cast<size_t>(h.n_layer)) * sizeof(unsigned);
+    const size_t work_cap = B * std::max<size_t>(1, nu);
+    const size_t offload = size_t{3} * work_cap * sizeof(int) + B * lat * sizeof(int64_t) +
+                           B * (kNhLookaheadK * (sizeof(int) + sizeof(float)) + n_exp * sizeof(float));
+    return kNhStepParamsBytes + f32 + q8 + int_bufs + offload + nh_pend_bytes(h, sl, n_seq) + kNhRunnerAlignCushion;
+}
+
+inline OffloadPlan& base_of(NhOffloadPlan& p) { return p.base; }
 
 inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHparams& h,
                                           const std::vector<NemotronLayer>& layers, const NhSeqLayout& sl,
@@ -277,24 +381,30 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     p.n_expert = static_cast<int>(h.n_expert_max);
     const uint32_t max_nkv = nh_collect_moe_plans(layers, out);
 
-    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const size_t n_seq = 1 + static_cast<size_t>(lim.count().extra());
+    const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);  // the cells beyond kv_hot are in pinned RAM
     const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row_bytes);
+        n_seq * 3 * sl.recurrent +
+        static_cast<size_t>(std::max<int64_t>(1, backend::counted_cells(lim.count(), vram_cells))) * sl.kv_row_bytes;
+    p.kv_hot = lim.kv_hot;
+    p.max_ctx = lim.max_ctx;
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
     p.prefill_chunk = choose_nh_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     p.prefill_pool_bytes = estimate_nh_prefill_pool_bytes(h, p.prefill_chunk, out.max_exp_bytes, out.max_expert_ff,
                                                           out.max_n_used, max_nkv);
+    const size_t runner_sc = estimate_nh_runner_scratch_bytes(h, sl, out, max_nkv, n_seq);
+    const size_t res_extra = runner_sc > kDecodeScratchBytes ? (runner_sc - kDecodeScratchBytes) : 0;
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
-    if (try_plan_resident(wp, state_kv, static_pf, 0, lim, p)) {
+    if (try_plan_resident(wp, state_kv + res_extra, static_pf, 0, lim, p)) {
         for (auto& mp : out.moe) mp.slots = static_cast<int>(mp.n_expert);
         return out;
     }
 
-    plan_host_tier(wp, lim, p);
+    plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
-    const size_t base_fixed = emb_vram + wp.dense + state_kv + (160ull * 1024 * 1024);
+    const size_t base_fixed = emb_vram + wp.dense + state_kv + runner_sc;
     p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed;
     p.dense_fits = p.fixed_vram_bytes <= usable;
@@ -305,6 +415,8 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     // Borrowing overwrites tail expert VRAM during chunked prefill and relies on the offload engine to evict and
     // refill those slots; never borrow when all experts are resident (offload_ is absent).
     nh_resolve_borrow_chunk(h, max_nkv, lim, out);
+    nh_take_cold_stage(sl, lim, out);
+    if (p.stage_wanted_bytes > 0) p.stage_cells = 0;
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
         p.prefill_scratch_bytes = p.prefill_pool_bytes;
         p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes;
@@ -360,6 +472,12 @@ inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0, boo
         c.dflash_gate = false;
     }
     return c;
+}
+
+// The planes of the saved KV rows: K then V of every attention layer (see kv_plane_widths.h)
+inline std::vector<size_t> kv_widths(const NhSeqLayout& l) {
+    return kv_layer_widths(
+        l.n_attn, [&](size_t i) { return l.kv_k_cell[i]; }, [&](size_t i) { return l.kv_v_cell[i]; });
 }
 
 }  // namespace tona::cuda

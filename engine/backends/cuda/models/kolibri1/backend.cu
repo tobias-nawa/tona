@@ -7,10 +7,14 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/kolibri1/kernels_sparse.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/kolibri1/runner.h"
 #include "backends/cuda/models/kolibri1/weights.h"
+#include "backends/cuda/refusal.h"
+#include "backends/cuda/vision_lend.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -32,7 +36,7 @@ OffloadLimits kolibri_read_limits(const DeviceInfo& dev, int64_t max_ctx, int se
     OffloadLimits lim;
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
-    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_for_plan_bytes()));
     lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
     lim.priority = backend::priority();
     lim.has_watchdog = dev.has_watchdog;
@@ -40,7 +44,7 @@ OffloadLimits kolibri_read_limits(const DeviceInfo& dev, int64_t max_ctx, int se
     lim.reserve_vram = cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated);
     const double vram_gb = backend::vram_limit_gb();
     if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
-    const double ram_gb = backend::ram_limit_gb();
+    const double ram_gb = backend::ram_cap_gb();
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
     lim.enable_mtp = false;
@@ -53,19 +57,23 @@ static_assert(kolibri::kKolibriShapeMaxCells == static_cast<uint32_t>(kolibri::k
 class KolibriCudaBackend final : public backend::Backend {
 public:
     KolibriCudaBackend(const Kolibri1Model& m, const backend::CreateOptions& o)
-        : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        : dev_(init_device_for_kv()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) kolibri_unsupported("the DFlash drafter");
         if (o.mtp) kolibri_unsupported("an external MTP head");
         kolibri::kolibri_check_shapes(m.hp());
         const int seqs = kolibri_seqs_from_env();
         const kolibri::KolibriSeqLayout sl = kolibri::compute_kolibri_seq_layout(m.hp(), max_ctx_);
-        const OffloadLimits lim = kolibri_read_limits(dev_, max_ctx_, seqs);
-        const kolibri::KolibriOffloadPlan op = kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, lim);
+        OffloadLimits lim = kolibri_read_limits(dev_, max_ctx_, seqs);
+        choose_seq_step(
+            lim, [&](const OffloadLimits& l) { return kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, l); },
+            nullptr, kContextLossShare);
+        kolibri::KolibriOffloadPlan op = kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, lim);
         if (!op.base.dense_fits) {
-            throw std::runtime_error("CUDA kolibri1: dense weights + KV require " +
-                                     std::to_string(op.base.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
-                                     std::to_string(op.base.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
+            throw std::runtime_error(cuda_refusal_text("Kolibri 1", op.base.fixed_vram_bytes, op.base.usable_vram_bytes,
+                                                       lim.reserve_vram, dev_));
         }
+        // The page reader may borrow the slots of the last layers between passes; resident weights have none to lend
+        if (!op.base.resident && op.base.slots_per_layer > 0) op.base.lend_bytes = allow_loan(loan_, 0, o);
         w_ = std::make_unique<kolibri::KolibriWeights>(m, op);
         run_ = std::make_unique<kolibri::KolibriRunner>(dev_, *w_, m, max_ctx_, seqs);
         vram_tick_.init(dev_);
@@ -74,6 +82,7 @@ public:
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes();
         info_.pinned_bytes = w_->pinned_bytes();
         info_.kv_bytes = static_cast<size_t>(seqs) * (2 * sl.state_bytes + sl.kv_total_bytes);
+        info_.kv_format = "NVFP4";  // kv_own_row of the plan: 2 * n_kv * kNvfp4HeadBytes
         info_.expert_slots = w_->slots_per_layer();
     }
 
@@ -85,7 +94,27 @@ public:
         return forward_multi(&s, &nb, 1, tokens);
     }
 
+    // Pinned experts back to the system under RAM pressure, and again when it is gone: only while the compute and copy
+    // streams are idle, so no copy reads the layer that goes (pin/host_exps_tier.h)
+    void ram_tick(bool idle) { w_->ram_tick(idle, run_->host_reads_idle()); }
+
+    // The slots of the last layers are free for the page reader between passes; their cached experts are dropped and
+    // refill by misses
+    void* lend_scratch(size_t bytes) override {
+        return loan_.lend(bytes, w_->borrow_arena(), w_->lend_arena_bytes(), [&] {
+            cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
+            const LendBlock& b = w_->lend_block();
+            const int k = b.units_for(bytes);
+            log_lend(bytes, k);
+            run_->evict_layers(b.evict_start(k), k);
+        });
+    }
+    size_t lend_capacity() const override { return w_->lend_arena_bytes(); }
+    void return_scratch() override { loan_.give_back(); }
+
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        loan_.check_pass();
+        ram_tick(false);
         const float* lg = run_->forward(slots, n, k, tok);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
@@ -97,9 +126,10 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        loan_.check_pass();
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
         if (run_->prefill_chunk() > 0) {
-            run_->prefill(tokens, n, nll);
+            run_->prefill(tokens, n, nll, &prefill_abort());
             stats_.launches += (n + run_->prefill_chunk() - 1) / run_->prefill_chunk();
             sync_stats();
             return;
@@ -107,6 +137,7 @@ public:
         const int s = run_->slot();
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i += backend::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(backend::BMAX, n - i);
             const float* lg = run_->forward(&s, &nb, 1, tokens + i);
             for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
@@ -120,6 +151,8 @@ public:
 
     int prefill_chunk() const override { return run_->prefill_chunk(); }
     void reset() override { run_->reset(); }
+    bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
+    bool kv_fits(int slot, int64_t positions) const override { return run_->kv_fits(slot, positions); }
     void recover() override { run_->recover(); }
     int64_t pos() const override { return run_->cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
@@ -131,6 +164,13 @@ public:
     const std::vector<int32_t>& snap_tokens() const override { return run_->cur().snap_tokens; }
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_->at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_->stash(s); }
+    // The file through a small buffer: one plane per KV-owning layer as stash() lays them out
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return run_->stash_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override { run_->stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        return run_->stash_kv_rows(plane, row0, rows, scratch);
+    }
     size_t stash_bytes() const override { return run_->stash_bytes(); }
     void unstash(const backend::HostSnap& s) override { run_->unstash(s); }
     bool snap_fits(const backend::HostSnap& s) const override { return run_->snap_fits(s); }
@@ -141,7 +181,12 @@ public:
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
     void use_slot(int s) override { run_->use_slot(s); }
-    bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes); }
+    bool slot_active(int s) const override { return run_->slot_active(s); }
+    bool deactivate_slot(int s) override { return run_->deactivate_slot(s); }
+    bool vram_tick() override {
+        ram_tick(true);
+        return vram_tick_.tick(info_.vram_bytes);
+    }
     bool take_park_request() override { return vram_tick_.take_park_request(); }
 
     void draft(int, const float*, int) override { kolibri_unsupported("the DFlash drafter"); }
@@ -178,6 +223,7 @@ private:
     std::unique_ptr<kolibri::KolibriWeights> w_;
     std::unique_ptr<kolibri::KolibriRunner> run_;
     CudaVramTicker vram_tick_;
+    backend::ScratchLoan loan_;
     backend::PassCosts pass_costs_{};
     backend::Info info_;
     backend::Stats stats_;

@@ -66,7 +66,7 @@ jobs:
           profile="${INPUT_PROFILE:-all}"
           args=(--repo "$REPO" --sha "$target_sha" --profile "$profile" --summary "$GITHUB_STEP_SUMMARY" --github-output "$GITHUB_OUTPUT")
           if [ "$EVENT" = "pull_request" ]; then
-            base="$(scripts/pr-base.sh "$EVENT" "$BASE_REF")"
+            base="$(git show "refs/remotes/origin/${BASE_REF}:scripts/pr-base.sh" | bash -s -- "$EVENT" "$BASE_REF")"
             git diff --no-renames --name-only "$base...$target_sha" > "$RUNNER_TEMP/pr-files.txt"
             args+=(--pr-files "$RUNNER_TEMP/pr-files.txt")
           fi
@@ -125,4 +125,4 @@ jobs:
         run: |
           cmake -S engine -B build/mtl -G Ninja -DTONA_BACKEND_METAL=ON -DCMAKE_BUILD_TYPE=Release -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
           cmake --build build/mtl
-          ctest --test-dir build/mtl -L unit --output-on-failure --no-tests=error
+          ctest --test-dir build/mtl -L unit -j "$(sysctl -n hw.ncpu)" --output-on-failure --no-tests=error

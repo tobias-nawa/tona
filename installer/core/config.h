@@ -15,6 +15,9 @@ namespace tona::install {
 std::string conf_path(const std::string& repo);
 // file contents for the settings; paths to model, drafter and profile come from the catalog
 std::string render(const Settings& s, const std::string& repo);
+// "TONA_VRAM_GB=<n>\n" for a limit the user chose, empty otherwise: the engine decides then (the value is quoted by
+// `render`; the release conf writes it plain)
+std::string vram_limit_line(const Settings& s, bool quoted);
 // lays an existing file over the defaults (unknown keys are ignored)
 Settings load(const std::string& path, Settings defaults);
 bool save(const Settings& s, const std::string& repo);

@@ -17,7 +17,7 @@ namespace tona::server {
 struct VisionSetup {
     const vision::TowerDims* dims = nullptr;
     vision::Budget budget;       // default per image
-    int hard_max_tokens = 4096;  // what a request's detail may raise it to
+    int hard_max_tokens = 4096;  // what a request's detail may raise it to; the server sets it to the default budget
     int32_t start_id = -1, end_id = -1;
 };
 

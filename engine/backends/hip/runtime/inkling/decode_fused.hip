@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "backends/hip/runtime/inkling/kernels.h"
+#include "backends/hip/runtime/inkling/kv8_write.h"
 #include "backends/hip/runtime/inkling/reduce_dev.h"
 
 namespace tona::gpu::inkling {
@@ -77,6 +78,11 @@ __device__ void qkvr_k(const QkvrFused& a, int h, int tid) {
                                   a.k_in[(int64_t)t * kv + c], c, t);
         const float f = a.qk_clip / fmaxf(sqrtf(block_sum(v * v)), a.qk_clip);
         const int64_t pos = base + t;
+        if (a.kv8_cache) {
+            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd, a.kv8_fmt);
+            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, false, a.kv8_fmt}, tid, true);
+            continue;
+        }
         const int64_t cell = a.ring ? pos % a.ring : pos;
         a.K_cache[cell * kv + c] = (_Float16)(v * f);
     }
@@ -94,6 +100,11 @@ __device__ void qkvr_v(const QkvrFused& a, int h, int tid) {
                                   a.v_in[(int64_t)t * kv + c], c, t);
         const float f = 1.0f / sqrtf(block_sum(v * v) / a.hd + a.rms_eps);
         const int64_t pos = base + t;
+        if (a.kv8_cache) {
+            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd, a.kv8_fmt);
+            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, true, a.kv8_fmt}, tid, true);
+            continue;
+        }
         const int64_t cell = a.ring ? pos % a.ring : pos;
         a.V_cache[cell * kv + c] = (_Float16)(v * f);
     }
@@ -111,6 +122,10 @@ __device__ void qkvr_r(const QkvrFused& a, int h, int tid) {
 }
 
 // Grid (max(nh, nkv), 4), block (128): Q clip+tau, K conv+clip+kv, V conv+rms+kv, R clip+tau.
+// spill-limit: inkling::k_qkvr_fused vgpr=0 sgpr=5 scratch=36: 36 bytes of scratch per lane; the quantized cache branch
+// (kv8_store_wave in qkvr_k and qkvr_v, int8 and packed 4-bit by a uniform branch on the row format) takes the scalar
+// registers up and spills 5 of them into vector lanes (v_writelane, no scratch added; measured on gfx1200
+// with ROCm 10.1; 3 with the int8 branch alone)
 __global__ void __launch_bounds__(128) k_qkvr_fused(QkvrFused a) {
     const int h = blockIdx.x, tid = threadIdx.x;
     if (blockIdx.y == 0) {
@@ -132,6 +147,8 @@ __global__ void __launch_bounds__(kThreads)
     if (q) quantize_q8_warp(v, i, n, q, m);
 }
 
+// spill-limit: inkling::k_conv_resid1 vgpr=0 sgpr=0 scratch=36: 36 bytes of scratch per lane, no register
+// spilled, cause not analyzed
 __global__ void __launch_bounds__(kThreads) k_conv_resid1(ConvResid1 a) {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;
     if (c >= a.d) return;
@@ -165,6 +182,8 @@ __global__ void __launch_bounds__(kThreads) k_situ_q8(Situ a, int8_t* q, tona::g
     if (q) quantize_q8_warp(v, i, total, q, m);
 }
 
+// spill-limit: inkling::k_combine_conv_resid2 vgpr=0 sgpr=0 scratch=36: 36 bytes of scratch per lane, no
+// register spilled, cause not analyzed
 __global__ void __launch_bounds__(kThreads) k_combine_conv_resid2(CombineConvResid2 a) {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;
     if (c >= a.d) return;

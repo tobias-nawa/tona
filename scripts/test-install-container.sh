@@ -89,7 +89,7 @@ command -v podman >/dev/null || {
     exit 2
 }
 
-name="tona-install-test"
+name="tona-install-test-$$"
 box_ld=""
 bdir="$work/build/engine"
 [ "$mode" != gpu ] || bdir="$work/build/gpu"
@@ -229,6 +229,7 @@ detect_compare() {
 }
 
 setup_mini() {
+    rm -f "$work/web.log"
     python3 -I "$repo/scripts/install_container_host.py" serve --dir "$work" --build "$bdir" \
         >"$work/web.log" 2>&1 &
     web_pid=$!
@@ -244,7 +245,12 @@ setup_mini() {
     local web_port
     local -a backend=(--backend cpu)
     [ "$mode" != gpu ] || backend=()
-    web_port=$(grep -o '[0-9]*$' "$work/web.log" | head -1)
+    web_port=$(grep -o '[0-9]*$' "$work/web.log" | head -1 || true)
+    if [ -z "$web_port" ]; then
+        echo "error: test web server did not report a port" >&2
+        cat "$work/web.log" >&2 || true
+        return 1
+    fi
     container_port=$(free_port)
     in_box env TONA_UPDATE_BASE="http://127.0.0.1:$web_port/rel" TONA_E2E_MODEL_BASE="http://127.0.0.1:$web_port/hub" \
         TONA_INSTALL_DIR=/home/tona/.local/share/tona \

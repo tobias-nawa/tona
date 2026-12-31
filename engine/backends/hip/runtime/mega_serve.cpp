@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Running passes: forward and forward_multi, serving the mailbox while the kernel waits at the routers, yields, aborts
-// and their diagnostics.
+// Running passes: forward and forward_multi, serving the mailbox while the kernel waits at the routers, yields, aborts,
+// diagnostics.
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -171,11 +171,12 @@ void Mega::begin_pass(const int32_t* tokens, int nb) {
 }
 
 const float* Mega::forward(const int32_t* tokens, int nb) {
+    loan_.check_pass();  // before ensure_kv_capacity moves memory
     if (nb < 1 || nb > MEGA_BMAX) throw std::runtime_error(std::format("gpu::Mega: {} tokens per pass", nb));
     if (awaiting_commit_) throw std::runtime_error("gpu::Mega: forward without commit of the previous pass");
     if (pos_ + nb > max_ctx_) throw std::runtime_error("gpu::Mega: context full");
     ensure_kv_capacity(cur_slot_, pos_ + nb);
-    vram_tick();
+    pin_tier_.enter_pass(), vram_tick();  // the pinned tier may take layers back only when idle
     check_slots_fit(nb);
     batch_.assign(tokens, tokens + nb);
     check_tokens(tokens, nb);
@@ -324,7 +325,7 @@ const float* Mega::forward_multi(const int* slots, const int* n, int k, const in
         return forward(tok, n[0]);
     }
     const int nb = check_multi(slots, n, k, tok);
-    vram_tick();
+    pin_tier_.enter_pass(), vram_tick();  // the pinned tier may take layers back only when idle
     MegaParams& P = *params_host_;
     stage_multi(slots, n, k, tok);
     HIPCHECK(hipMemcpyAsync(e_, in_host_, (size_t)nb * h_.in_row() * sizeof(float), hipMemcpyHostToDevice, nullptr));

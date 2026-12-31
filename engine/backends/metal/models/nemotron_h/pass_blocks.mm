@@ -6,6 +6,7 @@
 
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/kv_q8.h"
 #include "backends/metal/models/nemotron_h/pass.h"
 
 namespace tona::metal::nh {
@@ -95,11 +96,17 @@ void Pass::attention_kv(Dispatch& d, const NemotronLayer& L, int i, State& st, c
         mv(d, w_.mat(w.k), xn_, k_tmp_, nb);
         mv(d, w_.mat(w.v), xn_, v_tmp_, nb);
         auto pack = [&](State& dst, int64_t pos, int row0, int cnt) {
+            if (kv8_) {
+                const M3Kv8Params p{L.n_kv, h_.head_dim, (uint32_t)cnt, (uint32_t)pos};
+                kv_q8_commit(d, k_tmp_.at((uint64_t)row0 * row * 4), dst.kv_k[i], p);
+                kv_q8_commit(d, v_tmp_.at((uint64_t)row0 * row * 4), dst.kv_v[i], p);
+                return;
+            }
             const uint32_t n4 = ((uint32_t)cnt * row) / 4;
-            d.run("f32_to_f16_v4", {k_tmp_.at((uint64_t)row0 * row * 4), dst.kv_k[i].at((uint64_t)pos * row * 2)}, n4,
-                  n1(ceil_div(n4, 256)), n1(256));
-            d.run("f32_to_f16_v4", {v_tmp_.at((uint64_t)row0 * row * 4), dst.kv_v[i].at((uint64_t)pos * row * 2)}, n4,
-                  n1(ceil_div(n4, 256)), n1(256));
+            d.run("f32_to_f16_v4", {k_tmp_.at((uint64_t)row0 * row * 4), dst.kv_k[i].at((uint64_t)pos * row * 2)},
+                  u32(n4), n1(ceil_div(n4, 256)), n1(256));
+            d.run("f32_to_f16_v4", {v_tmp_.at((uint64_t)row0 * row * 4), dst.kv_v[i].at((uint64_t)pos * row * 2)},
+                  u32(n4), n1(ceil_div(n4, 256)), n1(256));
         };
         if (in.n_batch == 0) return pack(st, in.pos, 0, nb);
         for (int j = 0; j < in.n_batch; j++) pack(*in.batch[j].st, in.batch[j].pos, in.batch[j].row0, in.batch[j].nb);
@@ -126,8 +133,7 @@ void Pass::attend_decode_one(Dispatch& d, uint32_t nkv, int i, const AttnSlice& 
     const float scale = 1.0f / std::sqrt((float)hd);
     if (attn_group_ || kv_fp16_) {
         const AttnGParams p{nh, nkv, hd, (uint32_t)(s.pos + 1), ATTN_GPARTS, (uint32_t)s.nb, nq, scale};
-        const std::string base =
-            std::string(kv_fp16_ ? "attend_gpart_plain_f16" : "attend_gpart_plain") + (attn_lazy_ ? "" : "_legacy");
+        const std::string base = gpart_kernel("attend_gpart_plain", kv8_, kv_fp16_, attn_lazy_);
         if (attn_multi_ && s.nb > 1) {
             const uint64_t p_stride = (uint64_t)nh * ATTN_GPARTS * (hd + 2) * 4;
             for (int t0 = 0, B = 1; t0 < s.nb; t0 += B) {
@@ -177,24 +183,26 @@ void Pass::attention(Dispatch& d, const NemotronLayer& L, int i, State& st, cons
     if (gemm_ && (prefill_tiled_ || kv_fp16_)) {
         const uint32_t group = nh / nkv;
         AttnPParams p{nh, nkv, hd, nq, nq, (uint32_t)in.pos, 0, nb, scale};
-        const std::string kn = kv_fp16_ ? "attend_prefill_128_f16" : "attend_prefill_128";
-        for (uint32_t t = 0; t < nb;) {
-            const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, nb - t);
-            attend_pos = (uint64_t)in.pos + t, attend_tok = sl, part(d, "attend");
-            p.t_base = t;
-            d.run(kn, {q_, st.kv_k[i], st.kv_v[i], o_}, p, MTLSizeMake(ceil_div(sl, 8), nkv, ceil_div(group, 8)),
-                  n1(256));
-            t += sl;
-        }
+        const std::string kn = kv8_       ? "attend_prefill_128_q8"
+                               : kv_fp16_ ? "attend_prefill_128_f16"
+                                          : "attend_prefill_128";
+        for_each_attn_slice(
+            attn_sizer_, (uint64_t)in.pos, nb,
+            [&](const char* n, uint64_t ap, uint32_t at) { attend_pos = ap, attend_tok = at, part(d, n); },
+            [&](uint32_t t, uint32_t sl) {
+                p.t_base = t;
+                d.run(kn, {q_, st.kv_k[i], st.kv_v[i], o_}, p, MTLSizeMake(ceil_div(sl, 8), nkv, ceil_div(group, 8)),
+                      n1(256));
+            });
     } else if (gemm_) {
-        for (uint32_t t = 0; t < nb;) {
-            const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, nb - t);
-            attend_pos = (uint64_t)in.pos + t, attend_tok = sl, part(d, "attend");
-            const AttnFParams p{nh, nkv, hd, (uint32_t)in.pos, t, nb, scale};
-            d.run("attend_flat", {q_, st.kv_k[i], st.kv_v[i], o_}, p, MTLSizeMake(sl, nkv, 1),
-                  n1(uint64_t{32} * (nh / nkv)));
-            t += sl;
-        }
+        for_each_attn_slice(
+            attn_sizer_, (uint64_t)in.pos, nb,
+            [&](const char* n, uint64_t ap, uint32_t at) { attend_pos = ap, attend_tok = at, part(d, n); },
+            [&](uint32_t t, uint32_t sl) {
+                const AttnFParams p{nh, nkv, hd, (uint32_t)in.pos, t, nb, scale};
+                d.run("attend_flat", {q_, st.kv_k[i], st.kv_v[i], o_}, p, MTLSizeMake(sl, nkv, 1),
+                      n1(uint64_t{32} * (nh / nkv)));
+            });
     } else {
         attend_decode(d, nkv, i, st, in);
     }

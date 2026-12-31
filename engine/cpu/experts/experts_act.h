@@ -9,13 +9,14 @@
 
 #include <cstdint>
 
+#include "cpu/always_inline.h"
 #include "cpu/detmath.h"
 #include "cpu/experts/experts.h"
 
 namespace tona::cpu::detail {
 
 // det::silu for 16 values, the same steps as the scalar version (bit-identical)
-[[gnu::always_inline]] inline __m512 silu16(__m512 x) {
+TONA_ALWAYS_INLINE __m512 silu16(__m512 x) {
     const __m512 sign = _mm512_set1_ps(-0.0f);
     const __m512 nx = _mm512_xor_ps(x, sign);  // e^(-x); clamped only so the exponent bits stay valid
     const __m512 c = _mm512_min_ps(_mm512_max_ps(nx, _mm512_set1_ps(-87.0f)), _mm512_set1_ps(88.0f));
@@ -37,7 +38,7 @@ namespace tona::cpu::detail {
 }
 
 // Two vectors of 16 activations of one 32-value block to int8 with metadata, like quantize_q8 (wave_q8 on the GPU)
-[[gnu::always_inline]] inline void quant_block(__m512 a0, __m512 a1, int8_t* q, Q8Meta* m) {
+TONA_ALWAYS_INLINE void quant_block(__m512 a0, __m512 a1, int8_t* q, Q8Meta* m) {
     const float amax = _mm512_reduce_max_ps(_mm512_max_ps(_mm512_abs_ps(a0), _mm512_abs_ps(a1)));
     const float d = amax / 127.0f;
     __m512i q0 = _mm512_setzero_si512(), q1 = q0;
@@ -52,7 +53,7 @@ namespace tona::cpu::detail {
 }
 
 // a = silu(g) * u (in g), then int8 per 32 like quantize_q8 (wave_q8 on the GPU)
-inline void act_quant(float* g, const float* u, int64_t n, int8_t* q, Q8Meta* m) {
+static inline void act_quant(float* g, const float* u, int64_t n, int8_t* q, Q8Meta* m) {
     for (int64_t b = 0; b < n / 32; b++) {
         float* gb = g + b * 32;
         const __m512 a0 = _mm512_mul_ps(silu16(_mm512_loadu_ps(gb)), _mm512_loadu_ps(u + b * 32));
@@ -63,7 +64,7 @@ inline void act_quant(float* g, const float* u, int64_t n, int8_t* q, Q8Meta* m)
 }
 
 // a = relu(u)^2 (the ungated experts of Bolt, op_act_relu2 on the GPU: v > 0 ? v * v : 0, NaN gives 0), then int8
-inline void relu2_quant(const float* u, int64_t n, int8_t* q, Q8Meta* m) {
+static inline void relu2_quant(const float* u, int64_t n, int8_t* q, Q8Meta* m) {
     const __m512 zero = _mm512_setzero_ps();
     for (int64_t b = 0; b < n / 32; b++) {
         __m512 a[2];

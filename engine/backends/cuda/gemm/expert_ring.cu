@@ -49,6 +49,16 @@ bool ExpertRing::begin(const std::vector<std::vector<int>>& lists, size_t total_
     return true;
 }
 
+bool ExpertRing::resume(const std::vector<std::vector<int>>& lists, size_t total_steps, size_t from_step) {
+    if (!begin(lists, total_steps)) return false;
+    issued_ = from_step;
+    return true;
+}
+
+void ExpertRing::sync() {
+    if (!slots_.empty()) cuda_check(cudaStreamSynchronize(copy_.get()), "ring sync");
+}
+
 void ExpertRing::issue(size_t last_step, const std::function<const HostLayerExps&(size_t)>& he_of_layer,
                        size_t n_layer) {
     cudaStream_t cs = copy_.get();

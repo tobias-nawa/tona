@@ -119,7 +119,7 @@ final class ReliabilityAuditTests: XCTestCase {
         let dir = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let store = OfflineWorkspaceStore(directoryURL: dir, cachePersistDebounceNanoseconds: 60_000_000)
+        let store = OfflineWorkspaceStore(directoryURL: dir, cachePersistDebounceNanoseconds: 500_000_000)
 
         try await store.cacheRemoteSnapshot(todos: [TodoItem(id: "t1", title: "One")])
         try await store.cacheRemoteSnapshot(documents: [
@@ -132,10 +132,11 @@ final class ReliabilityAuditTests: XCTestCase {
         XCTAssertEqual(writesBeforeDebounce, 0, "Rapid cache-only writes should coalesce")
 
         var writesAfterDebounce = 0
-        for _ in 0..<80 {
-            try await Task.sleep(nanoseconds: 25_000_000)
+        let debounceDeadline = ProcessInfo.processInfo.systemUptime + 5.0
+        while ProcessInfo.processInfo.systemUptime < debounceDeadline {
             writesAfterDebounce = await store.diskWriteCount
             if writesAfterDebounce >= 1 { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
         }
         XCTAssertEqual(writesAfterDebounce, 1, "All 4 cache-only writes must coalesce into 1 disk write")
 

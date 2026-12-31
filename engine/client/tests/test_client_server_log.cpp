@@ -67,6 +67,7 @@ void test_memory_errors() {
     EXPECT(is_memory_error("CUDA cudaMalloc: out of memory"));
     EXPECT(is_memory_error("the VRAM cannot hold the dense weights"));
     EXPECT(!is_memory_error("DFlash: target_layers entry out of range"));
+    EXPECT(is_memory_error("Not enough memory for Inkling: it needs 14.0 GB plus 1.0 GB kept free"));
     EXPECT(!is_memory_error("no model file"));
     EXPECT(!is_memory_error(""));
 }
@@ -382,6 +383,30 @@ void test_advice_after_load_failed() {
     EXPECT(has(other, "Read the log (key l).") && !has(other, "smaller model"));
 }
 
+// The memory refusal of the backends reaches the screen whole at 80 and 120 columns: wrapped over lines, its advice
+// kept
+void test_refusal_wraps_whole() {
+    const std::string text =
+        "Not enough graphics card memory for Ministral 3: it needs 10.0 GB plus 1.0 GB kept free for other programs, "
+        "but "
+        "only 8.0 GB are free (4.0 GB are used by other programs). Close programs that use the graphics card, or "
+        "choose "
+        "a smaller model.";
+    for (const int width : {80, 120}) {  // 80 is the smallest screen; below it the client shows its own notice
+        UiState s = test_state("status-loading.json", g_data);
+        nlohmann::json d = nlohmann::json::parse(read_text(g_data + "/status-loading.json"));
+        d["error"] = text;
+        s.server = parse_status(d, true, "");
+        s.width = width;
+        const Lines lines = render(s);
+        expect_fits(lines, width, static_cast<int>(lines.size()));
+        dump(width == 80 ? "refusal 80" : "refusal 120", lines);
+        const std::string screen = plain(lines);
+        EXPECT(has(screen, "Close programs that use") && has(screen, "choose") && has(screen, "model."));
+        EXPECT(has(screen, "(4.0 GB"));
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -406,5 +431,6 @@ int main(int argc, char** argv) {
         test_find_down_looks_for_a_port_only_when_ours_is_taken();
         test_log_title_names_the_source();
         test_advice_after_load_failed();
+        test_refusal_wraps_whole();
     });
 }

@@ -49,6 +49,9 @@ struct PinLayer {
     uint8_t* host = nullptr;  // place j at host + j * slot_bytes
     int64_t slot0 = 0;
     std::vector<int32_t> idx;  // expert -> place, -1: not pinned
+    std::vector<int> chosen;   // the experts pinned at start, in place order (to pin them again)
+    void* raw = nullptr;       // the allocation behind host; null: given back (mega_pin_tier.h)
+    bool registered = false;   // userptr memory (load time only) and not hipHostMalloc
 };
 
 }  // namespace tona::gpu

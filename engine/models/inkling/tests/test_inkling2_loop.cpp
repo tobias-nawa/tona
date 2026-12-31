@@ -219,6 +219,15 @@ void test_schedule_matches_oracle(const tona::test::TempDir& dir) {
     }
 }
 
+// The int8 KV rounding needs head groups of 32; a head size of 4 is refused instead of read past its end
+void test_oracle_kv8_refusal(const tona::test::TempDir& dir) {
+    const auto base = tona::load_model(write_model(dir, "ok.gguf", tiny_tensors()));
+    const auto& model = tona::model_as<tona::Inkling2LoopModel>(*base);
+    EXPECT(throws([&] { tona::ref::Inkling2Oracle(model, true); }));
+    tona::ref::Inkling2Oracle off(model, false);
+    EXPECT(off.pos() == 0);
+}
+
 void test_plan(const tona::test::TempDir& dir) {
     const auto base = tona::load_model(write_model(dir, "ok.gguf", tiny_tensors()));
     const tona::WeightPlan w = base->plan();
@@ -359,6 +368,7 @@ int main() {
         test_binding(dir);
         test_visits(dir);
         test_schedule_matches_oracle(dir);
+        test_oracle_kv8_refusal(dir);
         test_plan(dir);
         test_refusals(dir);
         test_loop_bounds(dir);

@@ -263,8 +263,8 @@ void test_excess_worker_parking_and_audio_pool() {
     pool->force_mode(TeamPool::WaitMode::Passive);
     pool->run(5, [](Team& t) { t.barrier(); });
     pool->run(2, [](Team& t) { t.barrier(); });
-    for (int i = 0; i < 200 && pool->parked_waiters() < 3; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    for (int i = 0; i < 400 && pool->parked_waiters() < 3; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     EXPECT(pool->parked_waiters() == 3);
     EXPECT(pool->go_waiters() <= 1);

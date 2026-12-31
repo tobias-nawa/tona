@@ -56,7 +56,7 @@ DnBufs carve_dn(Carve& p, const PfDims& D, int C) {
 }
 
 MoeBufs carve_moe(Carve& p, const PfDims& D, int C) {
-    const MoeCarveElems e = moe_carve_elems({D.d, D.ff, D.sff, D.ne, D.max_e, D.lat}, C);
+    const MoeCarveElems e = moe_carve_elems({D.d, D.ff, D.sff, D.ne, D.max_e, D.lat, D.gu_fused}, C);
     MoeBufs b;
     b.rl = p.take<float>(e.rl);
     b.sel = p.take<int32_t>(e.sel);

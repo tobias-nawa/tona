@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -63,7 +64,17 @@ struct ModelSlot : std::enable_shared_from_this<ModelSlot> {
     std::unique_ptr<tona::qwen3_embed::EmbeddingService> embed;
     std::unique_ptr<ModelLifecycle> lifecycle;
 
+    // Users of the memory the engine's backend lends (the page reader): each gives it back, and drops what it built in
+    // it, before the engine and the backend go, so nothing built in a lent range outlives the backend it borrowed from
+    std::mutex card_mu;
+    std::map<const void*, std::function<void()>> card_release;
+    void release_card() {
+        std::lock_guard lk(card_mu);
+        for (auto& [key, release] : card_release) release();
+    }
+
     void reset_runtime() {
+        release_card();
         embed = nullptr;
         engine = nullptr;
         gen = nullptr;

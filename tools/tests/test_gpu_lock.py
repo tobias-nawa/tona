@@ -5,6 +5,7 @@
 import fcntl
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -30,15 +31,58 @@ def start(script: Path, lock: Path, env_extra=None):
     return subprocess.Popen([str(script)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
+def hold_lock(lock: Path) -> subprocess.Popen:
+    code = (
+        "import fcntl, sys; "
+        f"f = open({str(lock)!r}, 'a'); "
+        "fcntl.flock(f, fcntl.LOCK_EX); "
+        "print('locked', flush=True); "
+        "sys.stdin.read()"
+    )
+    holder = subprocess.Popen(
+        [sys.executable, "-c", code],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert holder.stdout.readline().strip() == "locked"
+    return holder
+
+
+def release_holder(holder: subprocess.Popen) -> None:
+    if holder.stdin and not holder.stdin.closed:
+        holder.stdin.close()
+    try:
+        holder.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        holder.kill()
+        holder.wait(timeout=5)
+
+
+def wait_queued(lock: Path, timeout: float = 10.0) -> None:
+    qdir = lock.with_name(lock.name + ".queue")
+    deadline = time.monotonic() + timeout
+    while not list(qdir.glob("*.ticket")):
+        assert time.monotonic() < deadline, f"timed out waiting for ticket in {qdir}"
+        time.sleep(0.01)
+
+
 def test_a_second_run_waits_for_the_holder_and_says_so(tmp_path):
     lock = tmp_path / "gpu.lock"
     script = make_script(tmp_path, "gpu.sh", 'echo "ran with $TONA_GPU_LOCK_HELD"')
-    subprocess.Popen(["flock", str(lock), "sleep", "2"])  # another process, not an ancestor
-    time.sleep(0.5)
-    proc = start(script, lock)
-    time.sleep(0.5)
-    assert proc.poll() is None  # waits until the holder ends
-    out, err = proc.communicate(timeout=10)
+    holder = hold_lock(lock)  # another process, not an ancestor
+    proc = None
+    try:
+        proc = start(script, lock)
+        wait_queued(lock)
+        assert proc.poll() is None  # waits until the holder ends
+        release_holder(holder)
+        out, err = proc.communicate(timeout=10)
+    finally:
+        release_holder(holder)
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait(5)
     assert out == "ran with 1\n"
     assert "waiting for the GPU lock" in err
 
@@ -89,13 +133,17 @@ def test_an_outer_flock_through_a_shell_chain_does_not_deadlock(tmp_path):
 def test_another_process_holding_the_lock_is_still_waited_for(tmp_path):
     lock = tmp_path / "gpu.lock"
     script = make_script(tmp_path, "gpu.sh", "echo ok")
-    holder = subprocess.Popen(["flock", str(lock), "sleep", "2"])
-    time.sleep(0.5)
+    holder = hold_lock(lock)
+    proc = None
     try:
         proc = start(script, lock)
-        time.sleep(0.5)
+        wait_queued(lock)
         assert proc.poll() is None  # not an ancestor: waits
+        release_holder(holder)
+        out, err = proc.communicate(timeout=10)
     finally:
-        holder.wait()
-    out, err = proc.communicate(timeout=10)
+        release_holder(holder)
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait(5)
     assert out == "ok\n" and "waiting for the GPU lock" in err

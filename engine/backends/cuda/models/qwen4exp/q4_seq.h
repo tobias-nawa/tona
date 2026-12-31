@@ -9,13 +9,17 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/diag/route_wait.h"
+#include "backends/cuda/kv_cold.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/offload.h"
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/price_track.h"
-#include "backends/cuda/route_wait.h"
+#include "backends/cuda/vmm/kv_pages.h"
 #include "core/backend_types.h"
+#include "core/spec/mtp_stash.h"
 #include "cpu/experts/experts.h"
 #include "models/qwen4exp/qwen4exp.h"
 
@@ -30,17 +34,36 @@ struct Q4Recurrent {
 };
 
 struct Q4SeqState {
+    // Pages of the pool for the KV (vmm/kv_pages.h): ranges K0, V0, K1, V1 ... of this slot; null: DevBuf allocations
+    KvPages* kv_pages = nullptr;
+    std::vector<KvRange>* kv_ranges = nullptr;
     Q4Recurrent live;
     Q4Recurrent backup;
     Q4Recurrent saved;
-    std::vector<DevBuf> kv_k;  // per QSA layer: [max_ctx, n_head_kv, head_dim] F16
+    std::vector<DevBuf> kv_k;  // per QSA layer: [min(max_ctx, kv_hot), n_head_kv, head_dim] F16
     std::vector<DevBuf> kv_v;
+    std::vector<PinnedBuf> kv_k_cold;  // the cells from kv_hot on, mapped pinned host memory (kv_plan.h)
+    std::vector<PinnedBuf> kv_v_cold;
+    int kv_row8 = 0;  // bytes of an int8 row of one layer (models/kv_int8.h), 0: F16 tensors; fixed by the layout
+    int kv_row8_of(uint32_t) const { return kv_row8; }
+    int64_t kv_hot = INT64_MAX;
+    int64_t kv_cap = 0;  // positions the VRAM tensors hold; grows in steps up to max_ctx (core/memory/kv_dynamic.h)
     std::vector<DevBuf> idx_pool;  // per QSA layer: [max_blocks, idx_dim] F32
     int64_t pos = 0;
     std::vector<int32_t> tokens;
     bool has_saved = false;
     int64_t snap_pos = 0;
     std::vector<int32_t> snap_tokens;
+    // M-RoPE (core/image_rows.h): RoPE position minus cache index of the next token, and the same at the snapshot. A
+    // context with an image is not drafted by the MTP head (its virtual ids have no embedding row)
+    int64_t rope_delta = 0, snap_rope_delta = 0;
+    bool has_image = false, snap_has_image = false;
+    void take_snapshot() {
+        snap_pos = pos, snap_tokens = tokens, snap_rope_delta = rope_delta, snap_has_image = has_image;
+    }
+    void restore_snapshot() {
+        pos = snap_pos, tokens = snap_tokens, rope_delta = snap_rope_delta, has_image = snap_has_image;
+    }
     int pending_nb = 0;
     int32_t pending_tokens[backend::BMAX] = {};
 };
@@ -71,13 +94,27 @@ struct Q4ScratchCfg {
 
 Q4Scratch alloc_q4_scratch(const Hparams& h, const Q4ScratchCfg& cfg, cudaStream_t st);
 
-Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, cudaStream_t st);
+Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, cudaStream_t st,
+                       KvPages* pages = nullptr, size_t slot = 0);
+bool q4_kv_pages_make(Q4SeqState& s, const Q4SeqLayout& l, int64_t max_ctx, KvPages* pages, size_t slot);
+bool q4_kv_pages_grow(Q4SeqState& s, const Q4SeqLayout& l, int64_t new_cap);
+bool q4_kv_pages_shrink(Q4SeqState& s, const Q4SeqLayout& l, int64_t cap);
+void release_q4_seq_kv(Q4SeqState& s);
 void clear_q4_seq(Q4SeqState& s, cudaStream_t st);
+// The KV tensors hold `needed_pos` positions: true when they were reallocated (graphs that hold their pointers are
+// stale). On an allocation failure the capacity stays and the layers stay consistent.
+bool ensure_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st);
+bool shrink_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t max_ctx);  // back to the first step
 void copy_q4_recurrent(const Q4Recurrent& from, Q4Recurrent& to, cudaStream_t st);
+std::vector<KvPlane> q4_kv_planes(const Q4SeqState& s, const Q4SeqLayout& l);
+void stash_q4_seq_head(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, backend::HostSnap& out,
+                       cudaStream_t st);
 void stash_q4_seq(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, backend::HostSnap& out, cudaStream_t st);
-void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
-                    cudaStream_t st);
-bool snap_fits_q4_seq(const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx);
+// Restores the trunk; the part of the MTP head (core/spec/mtp_stash.h) is the caller's
+void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in,
+                    const backend::SnapLimits& lim, cudaStream_t st);
+bool snap_fits_q4_seq(const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in,
+                      const backend::SnapLimits& lim);
 
 // Host-side PLE lookup: computes [n, d] f32 PLE embeddings for tokens[0..n) following prefix[0..prefix_len).
 void fill_ple_host(const Qwen4ExpModel& m, const std::vector<int32_t>& prefix, const int32_t* tokens, int n,
@@ -85,6 +122,9 @@ void fill_ple_host(const Qwen4ExpModel& m, const std::vector<int32_t>& prefix, c
 
 class Q4OffloadEngine {
 public:
+    // The copy stream has nothing queued: no copy reads a pinned expert (the tier may give a layer back)
+    bool copies_idle() const { return cudaStreamQuery(copy_stream_.get()) == cudaSuccess; }
+
     Q4OffloadEngine(const Q4Weights& w, const Hparams& h);
     ~Q4OffloadEngine();
     Q4OffloadEngine(const Q4OffloadEngine&) = delete;
@@ -97,8 +137,17 @@ public:
     void wait_promoted(uint32_t l, cudaStream_t compute_st);
     void run_cpu_misses(uint32_t l, int nb, const LayerWorkPlan& plan);
     void finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
+    // A page move changed the slots of layer l: its cache follows (vmm/kv_pages.h); between two passes only
+    void resize_cache(uint32_t l, int slots) {
+        if (slots < caches_[l].n_slots())
+            caches_[l].shrink(slots);
+        else
+            caches_[l].grow(slots);
+    }
     void sync_copies();
     void evict_tail_layers(int n_tail);
+    // Drops the cache of `count` layers from `first` (the layers whose slots a loan takes)
+    void evict_layers(int first, int count);
     int lookup_slot(uint32_t l, int exp_id) const { return caches_[l].lookup(exp_id); }
 
     const int* d_tok_map() const { return d_work_.as<int>(); }
@@ -141,8 +190,8 @@ private:
     RouteWait route_wait_;  // TONA_ROUTE_WAIT=1 (route_wait.h)
     PriceTracker price_;    // the measured load of the CPU as a scale on its calibrated prices (price_track.h)
     PrefetchGate pf_gate_;  // the prefetch pauses while a copy costs more than a third of a layer (prefetch_gate.h)
-    int pf_max_ = 0;        // TONA_CUDA_PREFETCH: experts copied ahead per layer (0: off)
-    int pf_rank_ = 8;       // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at
+    int pf_max_ = 0;        // TONA_PREFETCH: experts copied ahead per layer (0: off)
+    int pf_rank_ = 8;       // TONA_PREFETCH_RANK: candidates per token that are looked at
     std::vector<uint8_t> pf_mask_, pf_seen_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;

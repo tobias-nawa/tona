@@ -1,0 +1,41 @@
+{
+  "description": "Confinement of the program that decodes HEIC photos (heif-convert in tona-app on Linux): it parses untrusted files, so it runs under no_new_privs, Landlock, a seccomp filter without sockets, and resource limits. app/internal/extract/confine_linux_test.go compares the code with this file.",
+  "read_paths": [
+    "/usr",
+    "/lib",
+    "/lib64",
+    "/bin",
+    "/sbin",
+    "/etc/ld.so.cache",
+    "/etc/ld.so.conf",
+    "/etc/ld.so.conf.d"
+  ],
+  "rlimits": {
+    "address_space": 4294967296,
+    "open_files": 64,
+    "file_size": 41943040,
+    "core": 0
+  },
+  "denied_syscalls": [
+    "socket",
+    "socketpair"
+  ],
+  "landlock": {
+    "deny_all_writes": true,
+    "deny_tcp": "when the kernel has Landlock ABI 4"
+  },
+  "required": [
+    "no_new_privs",
+    "landlock_fs",
+    "seccomp_no_sockets"
+  ],
+  "environment": [
+    "PATH=/usr/bin:/bin",
+    "LANG=C",
+    "LC_ALL=C"
+  ],
+  "heif_convert": {
+    "description": "heif-convert also writes its PNG files into one folder that holds no input: write and create rights there only, each file at most this many bytes",
+    "file_size": 41943040
+  }
+}

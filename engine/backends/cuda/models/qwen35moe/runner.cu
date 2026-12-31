@@ -4,9 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <stdexcept>
-#include <string>
 
 #include "backends/cuda/kernels/attn.h"
 #include "backends/cuda/kernels/decode_fast.h"
@@ -155,6 +153,7 @@ void Runner::encode_attn(int slot_idx, uint32_t l, uint32_t attn_idx, int nb) {
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
+    bind_kv_cold(slots_[slot_idx], attn_idx, pa);
     kern::k_attn_prep_q<<<dim3(h_.n_head, nb), 256, 0, st>>>(pa);
     kern::k_attn_prep_kv<<<dim3(h_.n_head_kv, nb), 256, 0, st>>>(pa);
 
@@ -169,6 +168,7 @@ void Runner::encode_attn(int slot_idx, uint32_t l, uint32_t attn_idx, int nb) {
                             static_cast<int>(h_.n_head_kv),
                             static_cast<int>(h_.head_dim),
                             nb};
+    bind_kv_cold(slots_[slot_idx], attn_idx, da);
     kern::launch_gqa_decode(da, st);
 
     const int aq = static_cast<int>(h_.n_head * h_.head_dim);
@@ -448,10 +448,8 @@ void Runner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_l
     }
     cudaStream_t st = stream_.get();
     if (backup && nb > 1) copy_recurrent(s.live, s.backup, st);
-    kern::StepParams sp{};
+    kern::StepParams sp{{}, static_cast<int32_t>(s.pos), nb, static_cast<int32_t>(s.rope_delta)};
     for (int i = 0; i < nb; ++i) sp.tokens[i] = tokens[i];
-    sp.pos = static_cast<int32_t>(s.pos);
-    sp.nb = nb;
     cuda_check(cudaMemcpyAsync(sc_.step.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "upload step");
     if (w_.resident()) {
         exec_resident(slot_idx, nb);
@@ -481,7 +479,7 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
     if (k < 1 || k > seqs()) throw std::logic_error("CUDA backend: invalid slot count in forward_multi");
     for (int i = 0; i < k; ++i) {
         if (slots[i] < 0 || slots[i] >= seqs()) throw std::logic_error("CUDA backend: slot index out of range");
-        if (slots_[slots[i]].pending_nb != 0) throw std::logic_error("CUDA backend: forward without commit");
+        require_ready_slot(slots[i]);
         if (n[i] < 1 || n[i] > backend::BMAX) throw std::logic_error("CUDA backend: pass width outside 1..8");
     }
     size_t row = 0;

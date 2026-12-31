@@ -247,22 +247,61 @@ void PrefillRun::run_batch(uint32_t l, const MoeBufs& b, const std::vector<int>&
     const int64_t rbg = row_bytes_of(S.gate_exps->type, d), rbu = row_bytes_of(S.up_exps->type, d);
     const int64_t rbd = row_bytes_of(S.down_exps->type, ff);
     GemmQSeg sgu[2 * MB], sd[MB];  // gate, then up
+    GemmQGuSeg sfu[MB];            // gate and up with the SwiGLU in the epilogue (D.gu_fused)
     for (int s = 0; s < m; s++) {
         const int e = used[bp.b0 + s];
+        if (D.gu_fused) {
+            sfu[s] = {
+                b.xg + (size_t)off[e] * d, eb.wg[s], eb.wu[s], b.A16 + (size_t)off[e] * ff, cnt[e], ff, d, d, ff, rbg};
+            sd[s] = {b.A16 + (size_t)off[e] * ff, eb.wd[s], b.O + (size_t)off[e] * d, cnt[e], d, ff, ff, d, rbd};
+            continue;
+        }
         sgu[s] = {b.xg + (size_t)off[e] * d, eb.wg[s], b.G + (size_t)off[e] * ff, cnt[e], ff, d, d, ff, rbg};
         sgu[m + s] = {b.xg + (size_t)off[e] * d, eb.wu[s], b.U + (size_t)off[e] * ff, cnt[e], ff, d, d, ff, rbu};
         sd[s] = {b.A16 + (size_t)off[e] * ff, eb.wd[s], b.O + (size_t)off[e] * d, cnt[e], d, ff, ff, d, rbd};
     }
-    if (S.gate_exps->type == S.up_exps->type) {  // one launch for both
-        gemm_q(S.gate_exps->type, sgu, 2 * m, st);
+    if (D.gu_fused) {
+        gemm_q_gu(sfu, m, st);
     } else {
-        gemm_q(S.gate_exps->type, sgu, m, st);
-        gemm_q(S.up_exps->type, sgu + m, m, st);
+        if (S.gate_exps->type == S.up_exps->type) {  // one launch for both
+            gemm_q(S.gate_exps->type, sgu, 2 * m, st);
+        } else {
+            gemm_q(S.gate_exps->type, sgu, m, st);
+            gemm_q(S.up_exps->type, sgu + m, m, st);
+        }
+        const int e0 = used[bp.b0], e1 = used[bp.b0 + m - 1];
+        const int64_t r0 = off[e0], rows = off[e1] + cnt[e1] - r0;
+        launch_swiglu16({b.G, b.U, b.A16, r0, rows, ff}, st);
     }
-    const int e0 = used[bp.b0], e1 = used[bp.b0 + m - 1];
-    const int64_t r0 = off[e0], rows = off[e1] + cnt[e1] - r0;
-    launch_swiglu16({b.G, b.U, b.A16, r0, rows, ff}, st);
     gemm_q(S.down_exps->type, sd, m, st);
+}
+
+// The layered plan with the SwiGLU in the gate and up GEMM (D.gu_fused): the experts of the layer go through the same
+// wide and narrow split, the activation lands in A16 and no f32 G and U exist.
+void PrefillRun::moe_experts_layered_fused(uint32_t l, const MoeBufs& b, const std::vector<int>& used) {
+    const MoeWeights& S = M.moe_.moe_weights(l);
+    const LayerCache& LC = M.cache_[l];
+    const int d = D.d, ff = D.ff;
+    const int32_t* cnt = M.pf_hostc_;
+    const int32_t* off = M.pf_hostc_ + route_off_word(D.max_e);
+    const int64_t rbg = row_bytes_of(S.gate_exps->type, d), rbd = row_bytes_of(S.down_exps->type, ff);
+    static const int wide_thr = (int)tona::env::integer("TONA_GEMMQ_T128_MIN", 96);
+    std::vector<GemmQGuSeg> fu_w, fu_n;
+    std::vector<GemmQSeg> dn_w, dn_n;
+    for (int e : used) {
+        const uint8_t* w = res[l & 1][e];
+        const bool wide = wide_thr > 0 && cnt[e] >= wide_thr;
+        (wide ? fu_w : fu_n)
+            .push_back(
+                {b.xg + (size_t)off[e] * d, w, w + LC.off_up, b.A16 + (size_t)off[e] * ff, cnt[e], ff, d, d, ff, rbg});
+        (wide ? dn_w : dn_n)
+            .push_back(
+                {b.A16 + (size_t)off[e] * ff, w + LC.off_down, b.O + (size_t)off[e] * d, cnt[e], d, ff, ff, d, rbd});
+    }
+    for (const auto* v : {&fu_w, &fu_n})
+        if (!v->empty()) gemm_q_gu(v->data(), (int)v->size(), st);
+    for (const auto* v : {&dn_w, &dn_n})
+        if (!v->empty()) gemm_q(S.down_exps->type, v->data(), (int)v->size(), st);
 }
 
 // Layered mode: all experts of layer l are already resident in VRAM (cache slots or layer buffer l & 1), so no
@@ -309,6 +348,14 @@ void PrefillRun::moe_experts_layered(uint32_t l, const MoeBufs& b, const std::ve
     run_segs(S.down_exps->type, dn_n);
 }
 
+namespace {
+
+void record_event(hipEvent_t ev, hipStream_t st) { HIPCHECK(hipEventRecord(ev, st)); }
+
+void wait_event(hipStream_t st, hipEvent_t ev) { HIPCHECK(hipStreamWaitEvent(st, ev, 0)); }
+
+}  // namespace
+
 // The batches of the experts that have tokens. Pinned experts are copied to VRAM in one piece on the copy stream (two
 // buffers inside w16) while the previous batch computes. Read directly over PCIe, gemm_q fetched 18-98 scattered
 // bytes per row and K step: IQ4_NL 0.92 instead of 0.25 ms per batch.
@@ -316,10 +363,12 @@ void PrefillRun::moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vec
     const size_t sb = M.cache_[l].slot_bytes;
     if (layered && j == 0) {
         wait_layer(l);
-        HIPCHECK(hipStreamWaitEvent(st, M.pf_lev_[2 + (l & 1)], 0));  // layer buffer full
+        wait_event(st, M.pf_lev_[2 + (l & 1)]);  // layer buffer full
     }
     if (layered) {
-        if (M.moe_.moe_weights(l).gate_exps)
+        if (D.gu_fused)
+            moe_experts_layered_fused(l, b, used);
+        else if (M.moe_.moe_weights(l).gate_exps)
             moe_experts_layered(l, b, used);
         else
             moe_experts_layered_ungated(l, b, used);
@@ -333,13 +382,13 @@ void PrefillRun::moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vec
     const int mb = prefill_moe_batch_limit(MB, B.w16_elems * sizeof(_Float16), sb, stg_slots);
     if (mb < 1) throw std::runtime_error("gpu::Mega: prefill staging buffer too small for a batch of experts");
     uint8_t* w16 = reinterpret_cast<uint8_t*>(B.w16);
-    HIPCHECK(hipEventRecord(M.pf_ev_[0], st));  // w16 free: the shared expert is done
-    HIPCHECK(hipEventRecord(M.pf_ev_[1], st));
+    record_event(M.pf_ev_[0], st);  // w16 free: the shared expert is done
+    record_event(M.pf_ev_[1], st);
     for (size_t b0 = 0; b0 < used.size(); b0 += mb) {
         const BatchPlan bp{
             b0, (int)std::min<size_t>(mb, used.size() - b0), (int)(b0 / mb) & 1, {w16, w16 + (size_t)mb * sb}};
         run_batch(l, b, used, bp, stage_batch(l, used, bp));
-        HIPCHECK(hipEventRecord(M.pf_ev_[bp.buf], st));  // buffer buf is free again
+        record_event(M.pf_ev_[bp.buf], st);  // buffer buf is free again
     }
 }
 

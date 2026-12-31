@@ -10,6 +10,7 @@
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/tests/test_cuda_early_bank.h"
 #include "testing/test_support.h"
 
 namespace test_prefill_scratch {
@@ -130,6 +131,7 @@ inline void test_nh_scratch() {
 }
 
 inline void run_all() {
+    tona::cuda::test_early_bank::borrow_edges();
     test_qwen35_scratch();
     test_q4_scratch();
     test_nh_scratch();

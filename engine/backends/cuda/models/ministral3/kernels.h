@@ -11,6 +11,9 @@
 #include <cmath>
 #include <cstdint>
 
+#include "backends/cuda/kernels/ik_kv8.h"
+#include "models/kv_int8.h"
+
 namespace tona::cuda::ministral3 {
 
 constexpr int kM3AttnSplitsDefault = 16;
@@ -38,6 +41,10 @@ struct RopeKvArgs {
     int64_t pos0;
     int64_t orig_ctx;
     float temp_scale;
+    // The int8 cache of the layer (kv_int8.h) instead of kc and vc: the rope kernel leaves the rotated K in k and
+    // launch_kv8_write quantizes k and v into the rows
+    uint8_t* kv8 = nullptr;
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;  // bits of K and V in the rows
 };
 
 struct AttnDecArgs {
@@ -51,6 +58,8 @@ struct AttnDecArgs {
     const int64_t* pos_dev;  // optional device pos0 (used by n == 1 CUDA Graph)
     int nh, nkv, hd, nt, splits;
     int64_t pos0;
+    const uint8_t* kv8 = nullptr;                     // the quantized cache of the layer instead of kc and vc
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;  // bits of K and V in those rows
 };
 
 static __global__ void k_m3_rmsnorm_f16(RmsNormF16Args a) {
@@ -113,7 +122,7 @@ static __global__ void k_m3_rope_kv(RopeKvArgs a) {
         return;
     }
     const int kh = h - a.nh;
-    const float* kp = a.k + (static_cast<int64_t>(t) * a.nkv + kh) * a.hd;
+    float* kp = a.k + (static_cast<int64_t>(t) * a.nkv + kh) * a.hd;
     const float* vp = a.v + (static_cast<int64_t>(t) * a.nkv + kh) * a.hd;
     const int64_t dst = (pos * a.nkv + kh) * a.hd;
     const float x0 = kp[2 * i], x1 = kp[2 * i + 1];
@@ -123,14 +132,68 @@ static __global__ void k_m3_rope_kv(RopeKvArgs a) {
         k0 = x0 * cf - x1 * sf;
         k1 = x0 * sf + x1 * cf;
     }
+    if (a.kv8) {  // the rotated K stays in k for launch_kv8_write
+        kp[2 * i] = k0, kp[2 * i + 1] = k1;
+        return;
+    }
     a.kc[dst + 2 * i] = __float2half_rn(k0);
     a.kc[dst + 2 * i + 1] = __float2half_rn(k1);
     a.vc[dst + 2 * i] = __float2half_rn(vp[2 * i]);
     a.vc[dst + 2 * i + 1] = __float2half_rn(vp[2 * i + 1]);
 }
 
+// The rows of the int8 cache (kv_int8.h) for the tokens of a pass: block (t, job) takes the K (job 0) or the V (job 1)
+// of token t, thread i takes value i, so each warp holds one group of 32. The rotated K is in k (rope with kv8 set).
+template <class Fm>
+static __global__ void __launch_bounds__(256) k_m3_kv8_write(RopeKvArgs a) {
+    const bool is_v = blockIdx.y != 0;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + blockIdx.x;
+    const int n = a.nkv * a.hd;
+    const float* rows = (is_v ? a.v : a.k) + static_cast<int64_t>(blockIdx.x) * n;
+    uint8_t* row = a.kv8 + pos * tona::kv8::row_bytes(a.nkv, a.hd, ik_fmt<Fm>());
+    for (int i = threadIdx.x; i < n; i += blockDim.x)
+        ik_kv8_store<Fm>(rows[i], {row, a.nkv, a.hd, i / a.hd, is_v}, i % a.hd);
+}
+
+// The cells [0, n_cells) of an int8 cache as F16 K and V tensors [cell][nkv][hd]: the prefill attention reads F16
+template <class Fm>
+static __global__ void k_m3_kv8_to_f16(const uint8_t* rows, int64_t n_cells, tona::kv8::RowShape s, __half* k,
+                                       __half* v) {
+    const int nkv = s.nkv, hd = s.hd;
+    const int64_t per = static_cast<int64_t>(nkv) * (hd / 8);
+    for (int64_t it = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; it < n_cells * per;
+         it += static_cast<int64_t>(gridDim.x) * blockDim.x) {
+        const int64_t cell = it / per;
+        const int head = static_cast<int>(it % per) / (hd / 8), d0 = (static_cast<int>(it % per) % (hd / 8)) * 8;
+        const uint8_t* r = rows + cell * tona::kv8::row_bytes(nkv, hd, ik_fmt<Fm>());
+        for (int is_v = 0; is_v < 2; ++is_v) {
+            __half* dst = (is_v ? v : k) + (cell * nkv + head) * hd + d0;
+            for (int j = 0; j < 8; j += 4) {
+                const float4 f = ik_kv8_float4(ik_kv8_load4<Fm>(r, s, head, is_v != 0, d0 + j));
+                reinterpret_cast<__half2*>(dst + j)[0] = __floats2half2_rn(f.x, f.y);
+                reinterpret_cast<__half2*>(dst + j)[1] = __floats2half2_rn(f.z, f.w);
+            }
+        }
+    }
+}
+
+// K (is_v false) or V of position t, head kvh, dimension d from the int8 cache
+template <class Fm>
+__device__ inline float m3_kv8_at(const AttnDecArgs& a, bool is_v, int64_t t, int kvh, int d) {
+    return tona::kv8::read_value(a.kv8 + t * tona::kv8::row_bytes(a.nkv, a.hd, ik_fmt<Fm>()),
+                                 {a.nkv, a.hd, ik_fmt<Fm>()}, kvh, is_v, d);
+}
+
+// K or V of position t, head kvh, dimension d from the cache in use (F16 tensors or int8 rows)
+template <class Fm>
+__device__ inline float m3_kv_val(const AttnDecArgs& a, bool is_v, int64_t t, int kvh, int d) {
+    if (a.kv8) return m3_kv8_at<Fm>(a, is_v, t, kvh, d);
+    return __half2float((is_v ? a.vc : a.kc)[t * a.nkv * a.hd + static_cast<int64_t>(kvh) * a.hd + d]);
+}
+
 // Split-K GQA FlashDecoding stage 1: grid (nh, splits, nt), blockDim = 128 (4 warps).
 // Fixed split count across widths guarantees 100 % width-1..8 bit-identity.
+template <class Fm>
 static __global__ void k_m3_attn_decode_s1(AttnDecArgs a) {
     const int qh = blockIdx.x;
     const int sp = blockIdx.y;
@@ -151,13 +214,12 @@ static __global__ void k_m3_attn_decode_s1(AttnDecArgs a) {
     }
     const float scale = rsqrtf(static_cast<float>(a.hd));
     const float qv = (tid < a.hd) ? a.q[(static_cast<int64_t>(tok) * a.nh + qh) * a.hd + tid] * scale : 0.0f;
-    const int64_t kv_stride = static_cast<int64_t>(a.nkv) * a.hd;
-    const int64_t kv_off = static_cast<int64_t>(kvh) * a.hd + tid;
     const int warp = tid >> 5, lane = tid & 31;
     __shared__ float sm[4];
     float m = -INFINITY, s = 0.0f, acc = 0.0f;
     for (int64_t t = t0; t < t1; ++t) {
-        float dot = (tid < a.hd) ? qv * __half2float(a.kc[t * kv_stride + kv_off]) : 0.0f;
+        const float kval = (tid >= a.hd) ? 0.0f : m3_kv_val<Fm>(a, false, t, kvh, tid);
+        float dot = qv * kval;
 #pragma unroll
         for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, off);
         if (lane == 0) sm[warp] = dot;
@@ -171,7 +233,7 @@ static __global__ void k_m3_attn_decode_s1(AttnDecArgs a) {
         const float pw = expf(sc - nm);
         s = s * al + pw;
         m = nm;
-        if (tid < a.hd) acc = fmaf(pw, __half2float(a.vc[t * kv_stride + kv_off]), acc * al);
+        if (tid < a.hd) acc = fmaf(pw, m3_kv_val<Fm>(a, true, t, kvh, tid), acc * al);
     }
     if (tid == 0) {
         a.part_m[p_idx] = m;
@@ -182,6 +244,7 @@ static __global__ void k_m3_attn_decode_s1(AttnDecArgs a) {
 
 // Warp-per-head GQA-4 Split-K decode stage 1 (hd = 128, gqa = 4): 4 warps share 1 KV head in L1,
 // 8-byte vectorized KV loads (4 halfs/lane), zero __syncthreads() in the KV loop. Grid: (nkv, splits, nt), 128 thr.
+template <class Fm>
 static __global__ void k_m3_attn_decode_gqa4_s1(AttnDecArgs a) {
     const int kvh = blockIdx.x, sp = blockIdx.y, tok = blockIdx.z;
     const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
@@ -203,11 +266,19 @@ static __global__ void k_m3_attn_decode_gqa4_s1(AttnDecArgs a) {
     const float q0 = q4.x * scale, q1 = q4.y * scale, q2 = q4.z * scale, q3 = q4.w * scale;
     const int64_t kv_stride = static_cast<int64_t>(a.nkv) * 128;
     const int64_t kv_off = static_cast<int64_t>(kvh) * 128 + lane * 4;
+    const int64_t row8 = tona::kv8::row_bytes(a.nkv, 128, ik_fmt<Fm>());
+    const tona::kv8::RowShape shape{a.nkv, 128};
     float m = -INFINITY, s = 0.0f, o0 = 0.0f, o1 = 0.0f, o2 = 0.0f, o3 = 0.0f;
     for (int64_t t = t0; t < t1; ++t) {
-        const uint2 kv = *reinterpret_cast<const uint2*>(a.kc + t * kv_stride + kv_off);
-        const float2 ka = __half22float2(*reinterpret_cast<const __half2*>(&kv.x));
-        const float2 kb = __half22float2(*reinterpret_cast<const __half2*>(&kv.y));
+        float2 ka, kb;
+        if (a.kv8) {
+            const float4 f = ik_kv8_float4(ik_kv8_load4<Fm>(a.kv8 + t * row8, shape, kvh, false, lane * 4));
+            ka = make_float2(f.x, f.y), kb = make_float2(f.z, f.w);
+        } else {
+            const uint2 kv = *reinterpret_cast<const uint2*>(a.kc + t * kv_stride + kv_off);
+            ka = __half22float2(*reinterpret_cast<const __half2*>(&kv.x));
+            kb = __half22float2(*reinterpret_cast<const __half2*>(&kv.y));
+        }
         float dot = fmaf(q0, ka.x, fmaf(q1, ka.y, fmaf(q2, kb.x, q3 * kb.y)));
 #pragma unroll
         for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, off);
@@ -216,9 +287,15 @@ static __global__ void k_m3_attn_decode_gqa4_s1(AttnDecArgs a) {
         const float pw = __expf(dot - nm);
         s = s * al + pw;
         m = nm;
-        const uint2 vv = *reinterpret_cast<const uint2*>(a.vc + t * kv_stride + kv_off);
-        const float2 va = __half22float2(*reinterpret_cast<const __half2*>(&vv.x));
-        const float2 vb = __half22float2(*reinterpret_cast<const __half2*>(&vv.y));
+        float2 va, vb;
+        if (a.kv8) {
+            const float4 f = ik_kv8_float4(ik_kv8_load4<Fm>(a.kv8 + t * row8, shape, kvh, true, lane * 4));
+            va = make_float2(f.x, f.y), vb = make_float2(f.z, f.w);
+        } else {
+            const uint2 vv = *reinterpret_cast<const uint2*>(a.vc + t * kv_stride + kv_off);
+            va = __half22float2(*reinterpret_cast<const __half2*>(&vv.x));
+            vb = __half22float2(*reinterpret_cast<const __half2*>(&vv.y));
+        }
         o0 = fmaf(pw, va.x, o0 * al);
         o1 = fmaf(pw, va.y, o1 * al);
         o2 = fmaf(pw, vb.x, o2 * al);
@@ -276,12 +353,42 @@ inline void launch_rope_kv(const RopeKvArgs& a, cudaStream_t st) {
     k_m3_rope_kv<<<dim3(a.nh + a.nkv, a.nt), (a.hd + 1) / 2, 0, st>>>(a);
 }
 
-inline void launch_attn_decode(const AttnDecArgs& a, cudaStream_t st) {
+inline void launch_kv8_write(const RopeKvArgs& a, cudaStream_t st) {
+    if (ik_ministral_kv_kind(true, a.kv8_fmt) == IkKvKind::k8v4)
+        k_m3_kv8_write<IkFmtK8V4><<<dim3(a.nt, 2), 256, 0, st>>>(a);
+    else
+        k_m3_kv8_write<IkFmtI8><<<dim3(a.nt, 2), 256, 0, st>>>(a);
+}
+
+// An int8 cache of n_cells positions of one layer
+struct Kv8View {
+    const uint8_t* rows;
+    int64_t n_cells;
+    int nkv, hd;
+    tona::kv8::RowFormat fmt = tona::kv8::kInt8;
+};
+
+inline void launch_kv8_to_f16(const Kv8View& c, __half* k, __half* v, cudaStream_t st) {
+    if (ik_ministral_kv_kind(true, c.fmt) == IkKvKind::k8v4)
+        k_m3_kv8_to_f16<IkFmtK8V4><<<1024, 256, 0, st>>>(c.rows, c.n_cells, {c.nkv, c.hd}, k, v);
+    else
+        k_m3_kv8_to_f16<IkFmtI8><<<1024, 256, 0, st>>>(c.rows, c.n_cells, {c.nkv, c.hd}, k, v);
+}
+
+template <class Fm>
+inline void launch_attn_decode_stage1(const AttnDecArgs& a, cudaStream_t st) {
     if (a.hd == 128 && a.nh == a.nkv * 4) {
-        k_m3_attn_decode_gqa4_s1<<<dim3(a.nkv, a.splits, a.nt), 128, 0, st>>>(a);
+        k_m3_attn_decode_gqa4_s1<Fm><<<dim3(a.nkv, a.splits, a.nt), 128, 0, st>>>(a);
     } else {
-        k_m3_attn_decode_s1<<<dim3(a.nh, a.splits, a.nt), 128, 0, st>>>(a);
+        k_m3_attn_decode_s1<Fm><<<dim3(a.nh, a.splits, a.nt), 128, 0, st>>>(a);
     }
+}
+
+inline void launch_attn_decode(const AttnDecArgs& a, cudaStream_t st) {
+    if (ik_ministral_kv_kind(a.kv8 != nullptr, a.kv8_fmt) == IkKvKind::k8v4)
+        launch_attn_decode_stage1<IkFmtK8V4>(a, st);
+    else
+        launch_attn_decode_stage1<IkFmtI8>(a, st);
     k_m3_attn_decode_s2<<<dim3(a.nh, a.nt), 128, 0, st>>>(a);
 }
 

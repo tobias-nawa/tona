@@ -48,23 +48,35 @@ def test_guard_ends_the_process_over_the_limit(tmp_path, monkeypatch):
 
 def test_guard_kills_a_process_that_ignores_sigterm(monkeypatch):
     monkeypatch.setattr(ab_rss, "rss_bytes", lambda pid: 2)
-    proc = subprocess.Popen(
-        [sys.executable, "-c", "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"]
+    code = (
+        "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(60)"
     )
-    time.sleep(0.5)
-    guard = ab_rss.RssGuard(proc, 1, period=0.05, grace=0.3).start()
-    proc.wait(10)
-    guard.stop()
-    assert proc.returncode is not None and guard.tripped == 2
+    proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    guard = None
+    try:
+        assert proc.stdout.readline().strip() == "ready"
+        guard = ab_rss.RssGuard(proc, 1, period=0.05, grace=0.3).start()
+        proc.wait(10)
+        assert proc.returncode is not None and guard.tripped == 2
+    finally:
+        if guard is not None:
+            guard.stop()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(5)
+        if proc.stdout is not None:
+            proc.stdout.close()
 
 
 def test_guard_leaves_a_process_under_the_limit_alone():
     proc = sleeper()
     guard = ab_rss.RssGuard(proc, 1 << 40, period=0.05).start()
-    time.sleep(0.3)
-    assert proc.poll() is None and guard.tripped is None
-    ab_server.stop_server(proc, grace=5)
-    guard.stop()
+    try:
+        time.sleep(0.3)
+        assert proc.poll() is None and guard.tripped is None
+    finally:
+        ab_server.stop_server(proc, grace=5)
+        guard.stop()
     assert proc.poll() is not None
 
 

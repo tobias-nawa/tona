@@ -191,9 +191,10 @@ void test_run_app_command_native_lifecycle() {
     const fs::path app_exe = bin_dir / "tona-app";
     const fs::path log_file = dir.path() / "args.log";
     const fs::path term_file = dir.path() / "term.log";
+    // Short sleeps: a shell may take a signal that arrives just before `wait` only when the wait ends
     touch_file(app_exe,
                "#!/bin/sh\n"
-               "trap 'kill $pid 2>/dev/null; echo term > \"" +
+               "trap 'echo term > \"" +
                    term_file.string() +
                    "\"; exit 0' TERM\n"
                    "echo \"$*\" > \"" +
@@ -201,9 +202,7 @@ void test_run_app_command_native_lifecycle() {
                    "\"\n"
                    "echo 'tona-app on http://127.0.0.1:8668, engine http://127.0.0.1:8662'\n"
                    "echo 'Sign in: http://127.0.0.1:8668/#token=deadbeef'\n"
-                   "sleep 10 >/dev/null 2>&1 &\n"
-                   "pid=$!\n"
-                   "wait $pid\n");
+                   "while :; do sleep 0.05 >/dev/null 2>&1; done\n");
     fs::permissions(app_exe, fs::perms::owner_all);
 
     const Env env = Env::for_release(dir.path().string());

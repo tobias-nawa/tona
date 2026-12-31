@@ -6,6 +6,7 @@
 #include <string>
 
 #include "server/api.h"
+#include "server/api_internal.h"
 #include "testing/test_support.h"
 
 using tona::server::from_anthropic;
@@ -120,7 +121,8 @@ void test_user_messages_merge_and_system_in_the_middle() {
         {"role": "user", "content": "b"}, {"role": "system", "content": "c"}, {"role": "assistant", "content": "d"}]})"),
                                      false);
     // The assistant message is the prefill, so what is left is one merged user message
-    EXPECT(q.msgs.size() == 1 && q.msgs[0].role == "user" && q.msgs[0].content == "a\n\nb\n\nc");
+    EXPECT(q.msgs.size() == 1 && q.msgs[0].role == "user" &&
+           q.msgs[0].content == "a\n\nb\n\n<system-reminder>\nc\n</system-reminder>");
     EXPECT(q.prefill == "d");
 }
 
@@ -155,7 +157,19 @@ void test_system_message_at_the_start_and_after_an_assistant_message() {
     EXPECT(q.msgs.size() == 4);
     EXPECT(q.msgs[0].role == "system" && q.msgs[0].content == "first");
     // Nothing to append to: it stays a user turn, which merges with the next one
-    EXPECT(q.msgs[3].role == "user" && q.msgs[3].content == "late\n\nc");
+    EXPECT(q.msgs[3].role == "user" && q.msgs[3].content == "<system-reminder>\nlate\n</system-reminder>\n\nc");
+    // What a client adds on its own is marked as such, so that project memory and Lookback never read it as the user
+    // (the date of Claude Code, "Today's date is ...", arrives as a system message in the middle)
+    const Request d = from_anthropic(J(R"({"messages": [{"role": "user", "content": "Use SQLite."},
+        {"role": "system", "content": "Today's date is 2026-12-23."}]})"),
+                                     false);
+    EXPECT(d.msgs.size() == 1 &&
+           d.msgs[0].content == "Use SQLite.\n\n<system-reminder>\nToday's date is 2026-12-23.\n</system-reminder>");
+    // A text that is wrapped already is not wrapped twice
+    const Request w = from_anthropic(J(R"({"messages": [{"role": "user", "content": "a"},
+        {"role": "system", "content": "<system-reminder>\nx\n</system-reminder>"}]})"),
+                                     false);
+    EXPECT(w.msgs[0].content == "a\n\n<system-reminder>\nx\n</system-reminder>");
 }
 
 void test_tools_need_a_schema() {
@@ -251,6 +265,74 @@ void test_malformed_requests_throw() {
     }
 }
 
+void test_sampling_extensions_and_refusals() {
+    const Request q = from_anthropic(J(R"({"max_tokens": 10, "messages": [{"role": "user", "content": "x"}],
+        "min_p": 0.1, "presence_penalty": 1, "repetition_penalty": 1.05, "logit_bias": {"3": 5}})"),
+                                     false);
+    EXPECT(q.min_p == 0.1f && q.presence_penalty == 1.0f && q.repetition_penalty == 1.05f && q.logit_bias.size() == 1);
+    for (const char* bad :
+         {R"("min_p": 2)", R"("mcp_servers": [{"name": "m"}])",
+          R"("output_config": {"format": {"type": "json_schema"}})", R"("output_config": {"format": {"type": "text"}})",
+          R"("output_config": {"format": {"type": "json_schema", "schema": {"type": "string", "format": "date"}}})",
+          R"("output_config": {"format": "json"})"})
+        EXPECT(throws([&] {
+            (void)from_anthropic(json::parse(R"({"max_tokens": 10, "messages": [{"role": "user", "content": "x"}],)" +
+                                             std::string(bad) + "}"),
+                                 false);
+        }));
+}
+
+// Claude Code: metadata, thinking, effort and the context management it sends must not fail; what is not read is named
+void test_claude_code_shape_still_parses() {
+    const json body = J(R"({"model": "claude-x", "max_tokens": 32000, "stream": true,
+        "system": [{"type": "text", "text": "S"}],
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "a", "cache_control": {"type": "ephemeral"}}]}],
+        "tools": [{"name": "Read", "description": "d", "input_schema": {"type": "object"}}],
+        "metadata": {"user_id": "u"}, "thinking": {"type": "adaptive"}, "output_config": {"effort": "medium"},
+        "context_management": {"edits": []}, "temperature": 1, "top_k": 20})");
+    const Request q = from_anthropic(body, false);
+    EXPECT(q.thinking && q.effort == "medium" && q.tools.size() == 1);
+    EXPECT(tona::server::ignored_fields_of(body, false) == std::vector<std::string>{"context_management"});
+    const json plain = J(R"({"model": "m", "max_tokens": 5, "messages": [{"role": "user", "content": "x"}],
+        "stop_sequences": ["a"], "tool_choice": {"type": "auto"}})");
+    EXPECT(tona::server::ignored_fields_of(plain, false).empty());
+}
+
+// output_config.format (Anthropic structured outputs) takes the path of OpenAI's response_format json_schema:
+// with and without thinking, streaming or not, the request carries the compiled schema
+void test_output_config_format() {
+    const std::string schema = R"("output_config": {"format": {"type": "json_schema", "schema": {"type": "object",
+        "properties": {"a": {"type": "string"}}, "required": ["a"], "additionalProperties": false}}})";
+    for (const char* extra :
+         {R"("thinking": {"type": "disabled"})", R"("thinking": {"type": "enabled", "budget_tokens": 2000})",
+          R"("thinking": {"type": "adaptive"}, "stream": true)", R"("stream": true)"}) {
+        const Request q =
+            from_anthropic(json::parse(R"({"max_tokens": 50, "messages": [{"role": "user", "content": "x"}], )" +
+                                       schema + ", " + extra + "}"),
+                           false);
+        EXPECT(q.response_format == tona::server::ResponseFormatKind::json_schema && q.response_schema != nullptr);
+        EXPECT(q.response_schema_strict);
+    }
+    // with an effort next to it, as Claude Code sends it
+    const Request both = from_anthropic(
+        J(R"({"max_tokens": 5, "messages": [{"role": "user", "content": "x"}], "thinking": {"type": "adaptive"},
+            "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": {"type": "object"}}}})"),
+        false);
+    EXPECT(both.response_schema != nullptr && both.effort == "low" && both.thinking);
+    // The shared check: a forced tool call and a schema cannot combine
+    EXPECT(throws([&] {
+        (void)from_anthropic(json::parse(R"({"max_tokens": 5, "messages": [{"role": "user", "content": "x"}],
+            "tools": [{"name": "f", "input_schema": {"type": "object"}}], "tool_choice": {"type": "tool", "name": "f"}, )" +
+                                         schema + "}"),
+                             false);
+    }));
+    // null means unset
+    EXPECT(from_anthropic(J(R"({"max_tokens": 5, "messages": [{"role": "user", "content": "x"}],
+        "output_config": {"format": null}})"),
+                          false)
+               .response_schema == nullptr);
+}
+
 }  // namespace
 
 int main() {
@@ -268,5 +350,8 @@ int main() {
         test_thinking_settings();
         test_tool_choice_and_prefill();
         test_malformed_requests_throw();
+        test_sampling_extensions_and_refusals();
+        test_claude_code_shape_still_parses();
+        test_output_config_format();
     });
 }

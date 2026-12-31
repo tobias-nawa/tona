@@ -16,7 +16,7 @@ using tona::doclang::parse_doclang;
 
 namespace {
 
-bool near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
+bool close_to(float a, float b) { return std::fabs(a - b) < 1e-4f; }
 
 void test_german_invoice_v2_tags() {
     const std::string xml =
@@ -49,10 +49,10 @@ void test_german_invoice_v2_tags() {
     EXPECT(page.blocks[1].type == "heading");
     EXPECT(page.blocks[1].level == 1);
     EXPECT(page.blocks[1].text == "Rechnung Nr. 2026-0412");
-    EXPECT(near(page.blocks[1].bbox.x0, 32.0f / 512.0f));
-    EXPECT(near(page.blocks[1].bbox.y0, 64.0f / 512.0f));
-    EXPECT(near(page.blocks[1].bbox.x1, 384.0f / 512.0f));
-    EXPECT(near(page.blocks[1].bbox.y1, 96.0f / 512.0f));
+    EXPECT(close_to(page.blocks[1].bbox.x0, 32.0f / 512.0f));
+    EXPECT(close_to(page.blocks[1].bbox.y0, 64.0f / 512.0f));
+    EXPECT(close_to(page.blocks[1].bbox.x1, 384.0f / 512.0f));
+    EXPECT(close_to(page.blocks[1].bbox.y1, 96.0f / 512.0f));
     EXPECT(page.blocks[2].type == "paragraph");
     EXPECT(page.blocks[2].text.contains("07.12.2026\nIBAN:"));
 
@@ -126,7 +126,7 @@ void test_otsl_merged_cells() {
     EXPECT(!page.truncated && page.blocks.size() == 1);
     const auto& tbl = page.blocks[0];
     EXPECT(tbl.type == "table" && tbl.rows.size() == 6 && tbl.rows[0].size() == 3);
-    EXPECT(near(tbl.bbox.x0, 0.0f) && near(tbl.bbox.x1, 1.0f) && near(tbl.bbox.y1, 0.5f));
+    EXPECT(close_to(tbl.bbox.x0, 0.0f) && close_to(tbl.bbox.x1, 1.0f) && close_to(tbl.bbox.y1, 0.5f));
 
     // Row 0: "Summen" spans cols 1..2 (col_span == 2, row_span == 1)
     EXPECT(tbl.cells[1].text == "Summen" && tbl.cells[1].col_span == 2 && tbl.cells[1].row_span == 1);
@@ -144,8 +144,8 @@ void test_bbox_normalization_and_clamping() {
     const std::string xml = R"(<doclang><text><loc_600><loc_-10><loc_256><loc_512>Randfall</text></doclang>)";
     const DocPage page = parse_doclang(xml, 512.0f);
     EXPECT(!page.truncated && page.blocks.size() == 1 && page.blocks[0].bbox.valid);
-    EXPECT(near(page.blocks[0].bbox.x0, 0.5f) && near(page.blocks[0].bbox.x1, 1.0f));
-    EXPECT(near(page.blocks[0].bbox.y0, 0.0f) && near(page.blocks[0].bbox.y1, 1.0f));
+    EXPECT(close_to(page.blocks[0].bbox.x0, 0.5f) && close_to(page.blocks[0].bbox.x1, 1.0f));
+    EXPECT(close_to(page.blocks[0].bbox.y0, 0.0f) && close_to(page.blocks[0].bbox.y1, 1.0f));
 }
 
 void test_malformed_and_truncated_recovery() {

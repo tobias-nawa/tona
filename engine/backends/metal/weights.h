@@ -34,7 +34,8 @@ public:
     Mat mat(T t) const;                     // throws for a type without a kernel
     static Mat shape(const TensorInfo& t);  // type, sizes and row bytes, without a buffer
     Buf vec(T t);                           // dequantized to f32, once per tensor
-    uint64_t mapped_bytes() const { return mapped_ + (arena_ ? arena_->bytes() : 0); }
+    uint64_t arena_bytes() const { return arena_ ? arena_->bytes() : 0; }  // heap, unlike the mapped files
+    uint64_t mapped_bytes() const { return mapped_ + arena_bytes(); }
     // The expert arena (TONA_METAL_ARENA_GB) or nullptr: its experts are not in the buffers of the mapping
     Arena* arena() const { return arena_.get(); }
     std::vector<id<MTLBuffer>> buffers() const {

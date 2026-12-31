@@ -8,9 +8,13 @@
 #include <string>
 
 #include "base/env.h"
+#include "base/io/httplib_include.h"
+#include "base/progress.h"
 #include "media/image/image_decode.h"
+#include "server/ocr/card_host.h"
 #include "server/ocr/mineru_reader.h"
 #include "server/ocr/ocr_service.h"
+#include "server/ocr/standalone_host.h"
 
 namespace tona::server {
 
@@ -90,6 +94,30 @@ json reading_json(const mineru::PageReading& r, int page) {
             {"height", r.height},  {"markdown", r.markdown}, {"blocks", std::move(blocks)}};
 }
 
+// Seconds left of the running load phase from its own rate (a lower bound: the phases after it are not counted); < 0
+// when no phase with a known total runs
+double load_remaining_ms() {
+    const auto phases = progress::phases();
+    for (auto it = phases.rbegin(); it != phases.rend(); ++it) {
+        if (it->t1 >= 0 || it->total <= 0 || it->done <= 0) continue;
+        const double elapsed = progress::now() - it->t0;
+        return elapsed * (it->total - it->done) / it->done * 1000.0;
+    }
+    return -1;
+}
+
+// A chat model loads in any slot of the pool
+LoadProbe pool_load_probe(ModelPool& pool) {
+    return [&pool] {
+        LoadInfo info;
+        for (const auto& slot : pool.all()) {
+            if (slot && slot->lifecycle && slot->lifecycle->state() == ModelState::Loading) info.loading = true;
+        }
+        if (info.loading) info.remaining_ms = load_remaining_ms();
+        return info;
+    };
+}
+
 void handle_ocr(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     OcrRequest q;
     if (!parse_request(req.body, q, res)) return;
@@ -113,6 +141,65 @@ void handle_ocr(ServerContext& ctx, const httplib::Request& req, httplib::Respon
     }
 }
 
+// Resolves the active chat slot on each call so model switches never pin the cached reader to a stale slot.
+class DynamicSlotCardHost final : public mineru::GpuHost {
+public:
+    DynamicSlotCardHost(ModelPool& pool, std::function<int64_t()> room, LoadProbe probe, const std::atomic<bool>* stop)
+        : pool_(pool), room_(std::move(room)), probe_(std::move(probe)), stop_(stop) {}
+
+    bool run(const std::function<void(mineru::CardCtx&)>& fn) override { return current_host()->run(fn); }
+    void on_take_back(std::function<void()> drop) override {
+        std::shared_ptr<mineru::GpuHost> cur;
+        {
+            std::lock_guard lk(mu_);
+            drop_ = drop;
+            cur = host_;
+        }
+        if (cur) cur->on_take_back(std::move(drop));
+    }
+    bool wait_free(std::chrono::milliseconds max) override { return current_host()->wait_free(max); }
+    mineru::HostLoad load_state() override {
+        const LoadInfo l = probe_ ? probe_() : LoadInfo{};
+        return {l.loading, l.remaining_ms};
+    }
+    bool wait_loaded(std::chrono::milliseconds max) override { return !probe_ || wait_load_end(probe_, max, stop_); }
+    double return_ms() const override {
+        std::lock_guard lk(mu_);
+        return host_ ? host_->return_ms() : 0.0;
+    }
+
+private:
+    std::shared_ptr<mineru::GpuHost> current_host() {
+        const std::shared_ptr<ModelSlot> slot = pool_.active();
+        std::shared_ptr<mineru::GpuHost> stale;
+        std::shared_ptr<mineru::GpuHost> next;
+        std::function<void()> drop;
+        {
+            std::lock_guard lk(mu_);
+            if (host_ && slot == slot_) return host_;
+            stale = std::move(host_);
+            slot_ = slot;
+            next = slot ? make_engine_card_host(slot, room_, probe_, stop_)
+                        : make_standalone_card_host(room_, probe_, stop_);
+            host_ = next;
+            drop = drop_;
+        }
+        // Release the previous slot's host before attaching the drop hook to the new host.
+        stale.reset();
+        if (drop) next->on_take_back(std::move(drop));
+        return next;
+    }
+
+    ModelPool& pool_;
+    std::function<int64_t()> room_;
+    LoadProbe probe_;
+    const std::atomic<bool>* stop_;
+    mutable std::mutex mu_;
+    std::shared_ptr<ModelSlot> slot_;
+    std::shared_ptr<mineru::GpuHost> host_;
+    std::function<void()> drop_;
+};
+
 }  // namespace
 
 void register_ocr_routes(ServerContext& ctx) {
@@ -123,7 +210,13 @@ void register_ocr_routes(ServerContext& ctx) {
         }
         OcrConfig cfg;
         cfg.models_dir = dir;
-        ctx.ocr = std::make_shared<OcrService>(std::move(cfg), default_ocr_reader_factory());
+        // The card comes from the active chat slot, resolved on each use so model switches never keep a stale slot
+        const OcrReaderFactory factory = [&ctx](const OcrFiles& files) {
+            const LoadProbe probe = pool_load_probe(ctx.pool);
+            return load_mineru_reader(
+                files, std::make_shared<DynamicSlotCardHost>(ctx.pool, reader_room(), probe, &ctx.ocr_stop));
+        };
+        ctx.ocr = std::make_shared<OcrService>(std::move(cfg), factory);
     }
     register_json_post(ctx, "/v1/ocr", true,
                        [&ctx](const httplib::Request& req, httplib::Response& res) { handle_ocr(ctx, req, res); });

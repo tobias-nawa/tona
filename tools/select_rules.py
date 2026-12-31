@@ -6,6 +6,8 @@ docs/contribute/measurement.md. An unknown case is never settled downwards: it t
 
 import re
 from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
 
 GOLDEN_BINARIES = {
     "tona-hip-gen": ["gpu", "cpu plan", "prefill", "prefill dflash"],
@@ -214,6 +216,32 @@ def is_hip_cmake(path: str) -> bool:
     return path.startswith("engine/backends/hip/") and is_cmake_path(path)
 
 
+def _kv_plan_sources(root: Path) -> str:
+    """The files `${TONA_KV_PLAN_SOURCES}` stands for (installer/kv_plan_sources.cmake), as `/installer/core/f.cpp`"""
+    text = (root / "installer" / "kv_plan_sources.cmake").read_text(errors="replace")
+    names = re.search(r"foreach\(\s*f\s+([^)]*)\)", text)
+    return " ".join(f"/installer/core/{f}.cpp" for f in (names.group(1).split() if names else []))
+
+
+@cache
+def _engine_unit_test_sources() -> dict[str, str]:
+    """ctest name -> the text of its tona_unit_test(...) block in engine/**/*.cmake; a named source list is expanded."""
+    root = Path(__file__).resolve().parents[1]
+    found: dict[str, str] = {}
+    for cmake in sorted((root / "engine").rglob("*.cmake")):
+        for name, body in re.findall(r"tona_unit_test\(\s*(\w+)([^)]*)\)", cmake.read_text(errors="replace")):
+            if "${TONA_KV_PLAN_SOURCES}" in body:
+                body = body.replace("${TONA_KV_PLAN_SOURCES}", _kv_plan_sources(root))
+            found[name] = body
+    return found
+
+
+def engine_tests_compiling(path: str) -> list[str]:
+    """Engine unit tests that compile this installer source themselves (setup_plan_matrix builds
+    installer/core/setup/kv_plan.cpp): a change there builds and runs them, not only the installer's tests."""
+    return sorted(n for n, body in _engine_unit_test_sources().items() if "/" + path in body)
+
+
 def outside_engine(path: str) -> Verdict | None:
     """Rules for files that are not engine sources; None when the path belongs to the engine."""
     if (separate := separate_program(path)) is not None:
@@ -234,7 +262,11 @@ def outside_engine(path: str) -> Verdict | None:
             app_tools_eval=is_app_tools_path(path),
         )
     if path.startswith("installer/"):
-        return Verdict(path, "installer: its own build and tests, no engine output", cls="C2", installer=True)
+        engine_tests = engine_tests_compiling(path)
+        why = "installer: its own build and tests, no engine output"
+        if engine_tests:
+            why += "; also compiled into the engine unit tests " + ", ".join(engine_tests)
+        return Verdict(path, why, cls="C2", installer=True, unit=engine_tests)
     if not path.startswith("engine/"):
         return everything(path, "unknown kind of file")
     return None

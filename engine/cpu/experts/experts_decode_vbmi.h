@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 
+#include "cpu/always_inline.h"
 #include "cpu/experts/experts_decode.h"
 
 namespace tona::cpu::detail::vbmi {
@@ -109,7 +110,7 @@ inline constexpr Signs128 kSigns = build_signs_table();
 inline constexpr Perm64 kInterleave0 = build_interleave32(0);
 inline constexpr Perm64 kInterleave1 = build_interleave32(32);
 
-[[gnu::always_inline]] inline __m512i lookup_u8_256(const uint8_t* tab, __m512i idx, __mmask64 k7) {
+TONA_ALWAYS_INLINE __m512i lookup_u8_256(const uint8_t* tab, __m512i idx, __mmask64 k7) {
     const __m512i t0 = _mm512_load_si512(tab);
     const __m512i t1 = _mm512_load_si512(tab + 64);
     const __m512i t2 = _mm512_load_si512(tab + 128);
@@ -119,27 +120,26 @@ inline constexpr Perm64 kInterleave1 = build_interleave32(32);
     return _mm512_mask_mov_epi8(p0, k7, p1);
 }
 
-[[gnu::always_inline]] inline __m512i lookup_u8_512(const uint8_t* tab, __m512i idx, __mmask64 k7, __mmask64 k8) {
+TONA_ALWAYS_INLINE __m512i lookup_u8_512(const uint8_t* tab, __m512i idx, __mmask64 k7, __mmask64 k8) {
     const __m512i lo = lookup_u8_256(tab, idx, k7);
     const __m512i hi = lookup_u8_256(tab + 256, idx, k7);
     return _mm512_mask_mov_epi8(lo, k8, hi);
 }
 
-[[gnu::always_inline]] inline __m512i lookup_u8_1024(const uint8_t* tab, __m512i idx, __mmask64 k7, __mmask64 k8,
-                                                     __mmask64 k9) {
+TONA_ALWAYS_INLINE __m512i lookup_u8_1024(const uint8_t* tab, __m512i idx, __mmask64 k7, __mmask64 k8, __mmask64 k9) {
     const __m512i lo = lookup_u8_512(tab, idx, k7, k8);
     const __m512i hi = lookup_u8_512(tab + 512, idx, k7, k8);
     return _mm512_mask_mov_epi8(lo, k9, hi);
 }
 
-[[gnu::always_inline]] inline __m512i lookup_signs(__m512i sidx) {
+TONA_ALWAYS_INLINE __m512i lookup_signs(__m512i sidx) {
     const __m512i s0 = _mm512_load_si512(kSigns.b.data());
     const __m512i s1 = _mm512_load_si512(kSigns.b.data() + 64);
     return _mm512_permutex2var_epi8(s0, sidx, s1);
 }
 
 // Expand 64 bytes of 2-bit IQ2 codes (256 weights = 8 uint64 lanes) into four 64-weight magnitude vectors.
-[[gnu::always_inline]] inline void unpack_iq2_superblock(__m512i packed, Dec (&o)[4]) {
+TONA_ALWAYS_INLINE void unpack_iq2_superblock(__m512i packed, Dec (&o)[4]) {
     const __m512i ctl =
         _mm512_set_epi64(0x3e3c3a3836343230LL, 0x2e2c2a2826242220LL, 0x1e1c1a1816141210LL, 0x0e0c0a0806040200LL,
                          0x3e3c3a3836343230LL, 0x2e2c2a2826242220LL, 0x1e1c1a1816141210LL, 0x0e0c0a0806040200LL);
@@ -157,7 +157,7 @@ inline constexpr Perm64 kInterleave1 = build_interleave32(32);
 
 // Interleave 4 byte vectors (v0, v1, v2, v3) whose 32-bit dwords were transposed by (0,4,8,12,...) into linear
 // 64-weight magnitude vectors o[0..3].u.
-[[gnu::always_inline]] inline void interleave4(__m512i v0, __m512i v1, __m512i v2, __m512i v3, Dec (&o)[4]) {
+TONA_ALWAYS_INLINE void interleave4(__m512i v0, __m512i v1, __m512i v2, __m512i v3, Dec (&o)[4]) {
     const __m512i p01_lo = _mm512_unpacklo_epi8(v0, v1);
     const __m512i p01_hi = _mm512_unpackhi_epi8(v0, v1);
     const __m512i p23_lo = _mm512_unpacklo_epi8(v2, v3);
@@ -169,7 +169,7 @@ inline constexpr Perm64 kInterleave1 = build_interleave32(32);
 }
 
 // Extract 4 x 64-bit sign masks directly via GPRs (avoids stack store-forwarding stall).
-[[gnu::always_inline]] inline void unpack_neg4(__m256i sbytes, Dec (&o)[4]) {
+TONA_ALWAYS_INLINE void unpack_neg4(__m256i sbytes, Dec (&o)[4]) {
     const __m128i lo = _mm256_castsi256_si128(sbytes);
     const __m128i hi = _mm256_extracti128_si256(sbytes, 1);
     o[0].neg = static_cast<__mmask64>(_mm_cvtsi128_si64(lo));
@@ -178,7 +178,7 @@ inline constexpr Perm64 kInterleave1 = build_interleave32(32);
     o[3].neg = static_cast<__mmask64>(_mm_extract_epi64(hi, 1));
 }
 
-[[gnu::always_inline]] inline void load_neg4(const uint8_t* p, Dec (&o)[4]) {
+TONA_ALWAYS_INLINE void load_neg4(const uint8_t* p, Dec (&o)[4]) {
     o[0].neg = ld64(p);
     o[1].neg = ld64(p + 8);
     o[2].neg = ld64(p + 16);
@@ -199,7 +199,7 @@ template <uint32_t T>
 inline constexpr bool kHasVbmiSingle = T == 16 || T == 17 || T == 18 || T == 21 || T == 22;
 
 // IQ2_XXS: 2 rows at once (64 indices -> 2 packed super-blocks + 2x4 sign masks + scales reused from aux).
-[[gnu::always_inline]] inline void decode_pair_iq2xxs(const uint8_t* r0, const uint8_t* r1, int64_t s0, Iq2Pair& out) {
+TONA_ALWAYS_INLINE void decode_pair_iq2xxs(const uint8_t* r0, const uint8_t* r1, int64_t s0, Iq2Pair& out) {
     const uint8_t* b0 = r0 + (s0 / 8) * 66;
     const uint8_t* b1 = r1 + (s0 / 8) * 66;
     const __m512i raw0 = _mm512_loadu_si512(b0 + 2);
@@ -225,7 +225,7 @@ inline constexpr bool kHasVbmiSingle = T == 16 || T == 17 || T == 18 || T == 21 
 }
 
 // IQ2_XS: 2 rows at once (64 x 9-bit indices + 64 x 7-bit sign indices).
-[[gnu::always_inline]] inline void decode_pair_iq2xs(const uint8_t* r0, const uint8_t* r1, int64_t s0, Iq2Pair& out) {
+TONA_ALWAYS_INLINE void decode_pair_iq2xs(const uint8_t* r0, const uint8_t* r1, int64_t s0, Iq2Pair& out) {
     const int64_t off = (s0 / 8) * 74 + 2;
     const __m512i raw0 = _mm512_loadu_si512(r0 + off);
     const __m512i raw1 = _mm512_loadu_si512(r1 + off);
@@ -248,7 +248,7 @@ inline constexpr bool kHasVbmiSingle = T == 16 || T == 17 || T == 18 || T == 21 
 }
 
 // IQ2_S: 2 rows at once (64 x 10-bit indices via pext masks; signs loaded directly from memory per row).
-[[gnu::always_inline]] inline void decode_pair_iq2s(const uint8_t* r0, const uint8_t* r1, int64_t s0, Iq2Pair& out) {
+TONA_ALWAYS_INLINE void decode_pair_iq2s(const uint8_t* r0, const uint8_t* r1, int64_t s0, Iq2Pair& out) {
     const uint8_t* b0 = r0 + (s0 / 8) * 82;
     const uint8_t* b1 = r1 + (s0 / 8) * 82;
     const __m256i q0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b0 + 2));
@@ -267,7 +267,7 @@ inline constexpr bool kHasVbmiSingle = T == 16 || T == 17 || T == 18 || T == 21 
 }
 
 template <uint32_t T>
-[[gnu::always_inline]] inline void decode_pair(const uint8_t* r0, const uint8_t* r1, int64_t s0, Iq2Pair& out) {
+TONA_ALWAYS_INLINE void decode_pair(const uint8_t* r0, const uint8_t* r1, int64_t s0, Iq2Pair& out) {
     if constexpr (T == 16)
         decode_pair_iq2xxs(r0, r1, s0, out);
     else if constexpr (T == 17)
@@ -277,8 +277,7 @@ template <uint32_t T>
 }
 
 template <uint32_t T>
-[[gnu::always_inline]] inline void unpack_pair_row(const Iq2Pair& pair, int k, const uint8_t* row, int64_t s0,
-                                                   Dec (&o)[4]) {
+TONA_ALWAYS_INLINE void unpack_pair_row(const Iq2Pair& pair, int k, const uint8_t* row, int64_t s0, Dec (&o)[4]) {
     unpack_iq2_superblock(pair.packed[k], o);
     if constexpr (T == 22)
         load_neg4(row + (s0 / 8) * 82 + 34, o);
@@ -288,31 +287,31 @@ template <uint32_t T>
 
 // Single-row super-block decoders (all 256 values = 4 ZMMs).
 template <uint32_t T>
-[[gnu::always_inline]] inline void decode4(const uint8_t* row, int64_t s0, Dec (&o)[4]);
+TONA_ALWAYS_INLINE void decode4(const uint8_t* row, int64_t s0, Dec (&o)[4]);
 
 template <>
-[[gnu::always_inline]] inline void decode4<16>(const uint8_t* row, int64_t s0, Dec (&o)[4]) {
+TONA_ALWAYS_INLINE void decode4<16>(const uint8_t* row, int64_t s0, Dec (&o)[4]) {
     Iq2Pair p;
     decode_pair_iq2xxs(row, row, s0, p);
     unpack_pair_row<16>(p, 0, row, s0, o);
 }
 
 template <>
-[[gnu::always_inline]] inline void decode4<17>(const uint8_t* row, int64_t s0, Dec (&o)[4]) {
+TONA_ALWAYS_INLINE void decode4<17>(const uint8_t* row, int64_t s0, Dec (&o)[4]) {
     Iq2Pair p;
     decode_pair_iq2xs(row, row, s0, p);
     unpack_pair_row<17>(p, 0, row, s0, o);
 }
 
 template <>
-[[gnu::always_inline]] inline void decode4<22>(const uint8_t* row, int64_t s0, Dec (&o)[4]) {
+TONA_ALWAYS_INLINE void decode4<22>(const uint8_t* row, int64_t s0, Dec (&o)[4]) {
     Iq2Pair p;
     decode_pair_iq2s(row, row, s0, p);
     unpack_pair_row<22>(p, 0, row, s0, o);
 }
 
 template <>
-[[gnu::always_inline]] inline void decode4<18>(const uint8_t* row, int64_t s0, Dec (&o)[4]) {  // IQ3_XXS
+TONA_ALWAYS_INLINE void decode4<18>(const uint8_t* row, int64_t s0, Dec (&o)[4]) {  // IQ3_XXS
     const uint8_t* b = row + (s0 / 8) * 98;
     const __m512i tr = _mm512_setr_epi32(0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
     const __m512i qs = _mm512_permutexvar_epi32(tr, _mm512_loadu_si512(b + 2));
@@ -336,7 +335,7 @@ template <>
 }
 
 template <>
-[[gnu::always_inline]] inline void decode4<21>(const uint8_t* row, int64_t s0, Dec (&o)[4]) {  // IQ3_S
+TONA_ALWAYS_INLINE void decode4<21>(const uint8_t* row, int64_t s0, Dec (&o)[4]) {  // IQ3_S
     const uint8_t* b = row + (s0 / 8) * 110;
     const __m512i qs = _mm512_loadu_si512(b + 2);
     const __mmask64 k7 = _mm512_movepi8_mask(qs);

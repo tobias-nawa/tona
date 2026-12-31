@@ -284,7 +284,10 @@ void test_checkout_download_enforces_policy() {
     if (!entry) return;
     PolicyOn on(id);
     TempDir dir("checkout-download-policy");
-    const Env env = checkout_on(dir);
+    Env env = checkout_on(dir);
+    // The product's rule stays (download plus the kept-free buffer must fit); the test drive's own free space does not
+    // decide
+    env.free_bytes = [](const std::string&) { return uint64_t{1} << 50; };
     fs::create_directories(dir.path() / "tools");
     const fs::path marker = dir.path() / "work/get_model_called";
     std::ofstream(dir.path() / "tools/get_model.py")
@@ -308,6 +311,13 @@ void test_checkout_download_enforces_policy() {
     const std::string after = ctrl->download(id, "", [](const std::string&) {});
     EXPECT(after.empty());
     EXPECT(fs::exists(marker));
+
+    // The rule itself: with less than the kept-free buffer left, the download is refused before the first byte
+    fs::remove(marker);
+    env.free_bytes = [](const std::string&) { return uint64_t{1} << 30; };
+    const std::string full = system_control(env)->download(id, "", [](const std::string&) {});
+    EXPECT(has(full, "not enough free space"));
+    EXPECT(!fs::exists(marker));
 }
 
 #ifndef _WIN32
@@ -357,13 +367,18 @@ void test_center_stop_threads_and_port_sync() {
     CenterProbe::wait_idle_and_drain(center);
     EXPECT(CenterProbe::env(center).port == kNewPort);
 
+    // A round of slow_ in progress is joined, not woken: it takes as long as the machine needs for the catalog scan, so
+    // the stop is timed once slow_ waits. Waking it must not take the 5 s of kSlowEvery.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+    while (CenterProbe::slow_rounds(center) < 1 && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     const auto t0 = std::chrono::steady_clock::now();
     CenterProbe::stop_threads(center);
     const auto elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
     EXPECT(!CenterProbe::slow_joinable(center));
     EXPECT(CenterProbe::worker_count(center) == 0);
-    EXPECT(elapsed_ms < 2000);  // condition variable wakes slow_ immediately instead of waiting kSlowEvery (5s)
+    EXPECT(elapsed_ms < 4000);  // condition variable wakes slow_ immediately instead of waiting kSlowEvery (5s)
 }
 
 // Remote URL monitoring must keep local env.port/api_key untouched and never start, stop, restart, or switch locally

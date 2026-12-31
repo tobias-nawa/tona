@@ -15,4 +15,8 @@ namespace tona::context {
 // for generic multi-line text). Always starts with "[output omitted: <label>, <N> chars]".
 std::string compress_tool_output(std::string_view label, std::string_view content);
 
+// True when a tool output reports a failure: a non-zero exit code, an error line, a failing test, or a build error.
+// Used to keep the error output of the current agent loop out of the masks.
+bool looks_like_error(std::string_view content);
+
 }  // namespace tona::context

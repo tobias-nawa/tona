@@ -214,6 +214,29 @@ void test_assistant_prefill_and_unconstrained_unchanged(Harness& h) {
     EXPECT(tona::server::argmax_masked(lg, m1, 3) == 1 && tona::server::argmax_masked(lg, m2, 3) == 0);
 }
 
+// P1-2: MTP drafts </think> and JSON inside the block cut by think_budget; schema state must roll back cleanly.
+void test_think_budget_cut_rolls_back_schema(Harness& h) {
+    const auto cs = compile_json_schema(simple_bool_schema());
+    PreemptBackend be(1, 16, 128, true);
+    std::vector<float> row(16, 0.0f);
+    row[kNoiseId] = 50.0f;
+    row[kThinkEndId] = 40.0f;
+    row[2] = 5.0f;
+    be.flat_row = std::move(row);
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    gen.prefill({0, 1});
+    Sampling smp;
+    smp.temperature = 0.0f, smp.start_in_think = true, smp.think_budget = 1, smp.schema = cs;
+    std::vector<int32_t> out;
+    const auto why = gen.generate(40, [&](int32_t t) { return out.push_back(t), true; }, smp);
+    EXPECT(why == tona::server::Stop::eos);
+    const std::string full = decode_tokens(*h.tok, out);
+    const size_t pos = full.find("</think>");
+    EXPECT(pos != std::string::npos);
+    const json parsed = json::parse(full.substr(pos + 8));
+    EXPECT(parsed.is_object() && parsed.at("ok").get<bool>());
+}
+
 }  // namespace
 
 int main() {
@@ -222,5 +245,6 @@ int main() {
         test_greedy_and_sampled_with_and_without_mtp(h);
         test_thinking_mode_and_forced_budget_close(h);
         test_assistant_prefill_and_unconstrained_unchanged(h);
+        test_think_budget_cut_rolls_back_schema(h);
     });
 }

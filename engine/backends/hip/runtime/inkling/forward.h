@@ -12,11 +12,20 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
+#include "backends/hip/platform/guarded_copy.h"
+#include "backends/hip/runtime/inkling/pick_counts.h"
+#include "backends/hip/runtime/inkling/read_counts.h"
 #include "backends/hip/runtime/inkling/weights.h"
+#include "base/env.h"
+#include "core/backend_types.h"
+#include "core/memory/state_block.h"
 #include "models/inkling/inkling2_loop.h"
+#include "models/inkling/vram_constants.h"
+#include "models/kv_int8.h"
 
 // The HIP types by name only: the test and the server include this header in plain C++ units
 struct ihipStream_t;
@@ -34,28 +43,42 @@ struct ExpertGroup;
 
 class Forward {
 public:
+    // The context a Forward may take: `planned` positions at most. With reserve_bytes > 0 the caches are sized from the
+    // memory the card still has once the weights and buffers are loaded (free - reserve_bytes), so a wrong estimate in
+    // the plan cannot fill the card; max_ctx() then reports what was given.
+    struct CtxLimit {
+        explicit CtxLimit(int64_t planned_positions, int64_t reserve = 0)
+            : planned(planned_positions), reserve_bytes(reserve) {}
+        int64_t planned;
+        int64_t reserve_bytes;
+    };
+
     // Tokens of one prompt chunk; also the cells a local layer's ring holds beyond its window
-    static constexpr int kChunk = 1024;
+    static constexpr int kChunk = tona::inkling::kHipPromptChunk;
 
     // Called with a named intermediate (the oracle's trace names: Qcur, Kcur, Vcur, Rcur, attn_out, ffn_inp, ffn_out,
     // l_out, result_norm) and the visit slot, for the last token of a call; only when set
     using Tap = std::function<void(const char* name, uint32_t slot, const std::vector<float>& values)>;
 
-    // max_ctx: positions of the global layers' caches; drafter: optional DSpark GGUF; vram_experts: per-layer count of
+    // ctx: positions of the global layers' caches; drafter: optional DSpark GGUF; vram_experts: per-layer count of
     // experts kept in VRAM (empty: all experts in VRAM, fast path); chunk: prompt chunk width (1024 or 2048);
     // fp8_core: cache looped core dense weights in FP8 for prefill
-    Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter = nullptr,
-            std::vector<int> vram_experts = {}, int chunk = kChunk, bool fp8_core = false);
+    Forward(const Inkling2LoopModel& m, CtxLimit ctx, const Gguf* drafter = nullptr, std::vector<int> vram_experts = {},
+            int chunk = kChunk, bool fp8_core = false);
     ~Forward();
     Forward(const Forward&) = delete;
     Forward& operator=(const Forward&) = delete;
     int chunk() const { return chunk_; }
+    int64_t max_ctx() const { return max_ctx_; }
 
     // One token at the next position; returns the logits [vocab] (-inf beyond the tokenizer's vocabulary)
     const std::vector<float>& step(int32_t token);
     // n tokens from the next position in chunks, without logits; nll (n entries): -log p of tokens[i + 1] after token i
     // (the last entry stays 0), which runs the output head on every row: for quality checks, not for serving
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr);
+    // Backend::prefill_abort(): asked before each chunk (each token of prefill_by_steps); pos() is then the consumed
+    // part
+    void set_stop(const std::function<bool()>* stop) { stop_ = stop; }
     // n <= kVerify tokens in one pass with the logits of every token [n][vocab]; save() before and restore() after take
     // the state back to the save point (the caches' extra positions are overwritten by the next pass)
     static constexpr int kVerify = 8;
@@ -65,21 +88,68 @@ public:
     void rollback(int m);
     void reset();
     void set_pos(int64_t pos) { pos_ = pos; }
+    // The rows [row0, row0 + rows) of the global caches (the main layers' and the drafter's) that the conversation that
+    // runs owns (core/memory/kv_regions.h): position p lives in row row0 + p, and a pass that would end beyond `rows`
+    // throws before it writes, because the rows after the region belong to another conversation. The default is the
+    // whole cache. The decode and verify graphs hold the cache pointers: each first row has its own set.
+    void set_region(int64_t row0, int64_t rows);
+    int64_t region_rows() const { return region_rows_; }
+    // Rows [from, from + rows) of every global cache down to `to` (to < from), for a lone owner that moves down
+    void move_rows(int64_t from, int64_t to, int64_t rows);
     // Prompt-end state (conv histories + local window rings + optional DSpark state) and global KV export/import
     size_t state_bytes() const;
     size_t kv_row_bytes() const;
-    void export_state(uint8_t* host) const;
+    // Through the bounce ring of GuardedCopy; `relief` gives the host memory back when a copy stalls (then CopyStalled)
+    void export_state(uint8_t* host, const GuardedCopy::Relief& relief) const;
     void import_state(const uint8_t* host);
-    void export_kv(uint8_t* host, int64_t n_pos) const;
+    // The target features of the last pass, which the next draft() injects into the drafter: they belong to the
+    // conversation that ran the pass, so a turn change in between carries them along (not part of a saved state)
+    size_t feat_bytes() const;
+    void export_feat(uint8_t* host) const;
+    void import_feat(const uint8_t* host);
+    void export_kv(uint8_t* host, int64_t n_pos, const GuardedCopy::Relief& relief) const;
+    // Device buffer and bytes of one position of every plane export_kv writes (a global layer's K and V, or its int8
+    // cache, then the drafter's), in its order; rows [row0, row0 + rows) of one plane to `host`
+    std::vector<std::pair<const uint8_t*, size_t>> kv_planes() const;
+    void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* host) const;
     void import_kv(const uint8_t* host, int64_t n_pos);
+    // The pieces of state and of the first n_pos rows of the global caches (host side in export order) for one pipeline
+    std::vector<GuardedCopy::Region> state_regions(uint8_t* host) const;
+    std::vector<GuardedCopy::Region> kv_regions(uint8_t* host, int64_t n_pos) const;
     bool has_dspark() const { return dspark_ != nullptr; }
     void draft(int m, int32_t last_tok, const float* anchor_emb, int nb, std::vector<int32_t>& tokens,
                std::vector<float>& probs);
     int64_t pos() const { return pos_; }
     size_t vram_bytes() const;
+    // The global layers' K and V (or int8) planes of the main model are slices of this one block, never freed: the
+    // page reader borrows it between passes (Backend::lend_scratch) while the used rows wait in host memory
+    void* kv_block() const { return kv_block_; }
+    size_t kv_block_bytes() const { return kv_block_floats_ * sizeof(float); }
+    void kv_block_clear();
+    // The live rows of the conversations (spans of rows) in the block, in host memory and back; the pieces and their
+    // rules are listed at the start (kv_state_), so a plane that is not listed stops the start
+    size_t kv_saved_bytes(const std::vector<backend::RowSpan>& live) const;
+    void kv_block_save(uint8_t* host, const std::vector<backend::RowSpan>& live);
+    void kv_block_load(const uint8_t* host, const std::vector<backend::RowSpan>& live);
+    // what the driver holds for the weights, the buffers and caches, and the drafter, each hipMalloc rounded up to its
+    // granule (device_arena.h), and the allocations behind them
+    struct ArenaTotals {
+        size_t weights = 0, main = 0, drafter = 0, allocations = 0;
+        size_t tails = 0;  // the unused rest of each arena's last block, in the card figure above but in no buffer
+    };
+    ArenaTotals arena_totals() const;
     size_t host_bytes() const { return w_.host_bytes; }
     int vram_experts() const { return w_.vram_experts; }
+    // Expert reads so far, by where the expert lives (read_counts.h); reads the device table, so call it between passes
+    ReadTotals read_totals() { return reads_.totals(); }
     void set_tap(Tap t) { tap_ = std::move(t); }
+    // Test only: called with the experts the router chose for the last token of every visit, on the fast path too (the
+    // graph is off while it is set, since the indices are read back after each router)
+    using ExpertTap = std::function<void(const int32_t* experts, int n)>;
+    void set_expert_tap(ExpertTap t) {
+        expert_tap_ = std::move(t);
+        graph_on_ = graph_on_ && !expert_tap_;
+    }
 
     // VRAM the caches and the weights take, for the choice of the context before the weights go up: the weights (all
     // tensors but the embedding), split into routed experts and non-expert weights, the buffers independent of the
@@ -95,19 +165,46 @@ private:
     using Ptr = const float*;
     struct Slot {
         float *hist_k, *hist_v, *hist_o, *hist_f;  // [taps-1][channels]
-        _Float16 *K, *V;                           // [ring or max_ctx][n_head_kv x head_dim]
+        _Float16 *K, *V;                           // [ring or max_ctx][n_head_kv x head_dim]; null for an int8 global
+        uint8_t* K8 = nullptr;                     // int8 cache of a global visit [max_ctx][kv8::row_bytes] (kv8_)
     };
 
+    // The cache of a global visit from the first row of the region; the ring of a local visit is state, not shifted
+    _Float16* kptr(const Slot& s, bool local) const { return local || !s.K ? s.K : s.K + (size_t)row0_ * kv_cells(); }
+    _Float16* vptr(const Slot& s, bool local) const { return local || !s.V ? s.V : s.V + (size_t)row0_ * kv_cells(); }
+    uint8_t* k8ptr(const Slot& s, bool local) const {
+        const size_t row = tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+        return local || !s.K8 ? s.K8 : s.K8 + (size_t)row0_ * row;
+    }
+    size_t kv_cells() const { return (size_t)h_.n_head_kv * h_.head_dim; }
+    struct GraphSet {
+        hipGraphExec* exec = nullptr;
+        hipGraphExec* verify[kVerify + 1] = {};
+    };
+    static void destroy_set(GraphSet& gs) noexcept;
+    std::map<int64_t, GraphSet> graph_sets_;  // the sets of the other first rows
+    int64_t row0_ = 0, region_rows_ = 0;
     float* alloc(size_t floats);
+    uint8_t* alloc_kv8(size_t cells);  // the int8 cache of one global visit
+    size_t kv8_row() const {
+        return (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+    }
+    void carve_kv(int64_t max_ctx);  // one allocation for the planes of all global visits (see kv_block())
+    float* kv_carve(size_t floats);  // the next slice of it, aligned like an arena slice
+    size_t kv_carved_floats_ = 0;
+    int kv_planes_ = 0;
     void release() noexcept;
     void alloc_buffers();
     void alloc_slots(int64_t max_ctx);
+    int64_t fit_context(const CtxLimit& lim, const Gguf* drafter) const;
+    void log_vram_reading(const char* when) const;
     void mv(const DevMat& m, const float* x, float* y);
     void mm(const DevMat& m, const float* x, float* y);
     void note(const char* name, uint32_t slot, const float* p, size_t n);
     void control(const Ctrl& c, float* cur, const float* msg);
     void copy_rows(float* dst, int64_t dst_pitch, const float* src, int64_t src_pitch, int64_t width, int rows);
 
+    struct ChunkDiag;
     enum class Logits { None, Last, All };
     void run(const int32_t* tokens, int n, Logits logits, bool keep_out = true);
     void embed_upload(const int32_t* tokens, int n);
@@ -118,6 +215,14 @@ private:
     const std::vector<float>& decode(int32_t token);
     void decode_body();
     void capture_decode();
+    // TONA_DETERMINISTIC=1: a pass of several tokens and a prefill without NLL run the tokens one by one through the
+    // decode pass, so every token is computed with the arithmetic of the width-1 pass whatever the width or the cut.
+    // TONA_INKLING_DET_STEPS=0 keeps the wide kernels in that mode (to test them). Read once at construction.
+    const bool det_steps_ = backend::deterministic() && env::integer("TONA_INKLING_DET_STEPS", 1) != 0;
+    std::vector<float> det_rows_;
+    float* feat_stage_ = nullptr;
+    const std::vector<float>& verify_by_steps(const int32_t* tokens, int n);
+    void prefill_by_steps(const int32_t* tokens, int n);
     const std::vector<float>& verify_graph(const int32_t* tokens, int n);
     void verify_dispatch(int n);
     void verify_body();
@@ -158,14 +263,21 @@ private:
     const Inkling2LoopModel& m_;
     const Inkling2Hparams& h_;
     Weights w_;
+    const std::function<bool()>* stop_ = nullptr;
     int64_t pos_ = 0, max_ctx_;
     int chunk_ = kChunk;
     Tap tap_;
+    ExpertTap expert_tap_;
+    PickCounts picks_;  // router picks per layer and expert, when TONA_EXPERT_PROFILE_OUT is set
+    ReadCounts reads_;  // router picks per weight layer and expert, always: the reads of host RAM (stats)
     std::unique_ptr<Prof> prof_;
     std::unique_ptr<DSpark> dspark_;
     std::vector<Slot> slots_;
-    std::vector<void*> allocs_;
+    DeviceArena arena_;  // the buffers of alloc(), from large blocks (device_arena.h)
     size_t vram_ = 0;
+    std::unique_ptr<backend::StateBlock> kv_state_;
+    float* kv_block_ = nullptr;
+    size_t kv_block_floats_ = 0;
     float *hist_, *hist_snap_, *hist_steps_ = nullptr;  // conv states, save point, and per-step verify snapshots
     float *feat_buf_ = nullptr, *anchor_emb_dev_ = nullptr;
     size_t hist_floats_ = 0;
@@ -185,6 +297,15 @@ private:
     ihipStream_t* st_ = nullptr;  // the stream of every launch: the default one, the capture stream during a capture
     unsigned fuse_ = 0;
     bool fast_, graph_on_, decoding_ = false, verifying_ = false, warm_ = false;
+
+public:
+    bool kv_int8() const { return kv8_; }  // the caches of the global visits are quantized rows (8 or 4 bit)
+    tona::kv8::StateFormat kv_state_format() const { return kv_fmt_; }
+    tona::kv8::RowFormat kv_row_format() const { return tona::kv8::row_format_of(kv_fmt_); }
+
+private:
+    bool kv8_ = false;  // the caches of the global visits are quantized rows (models/inkling/kv_format.h)
+    tona::kv8::StateFormat kv_fmt_ = tona::kv8::StateFormat::F16;
     bool share_x_ = false;
     const float* xh_src_ = nullptr;
     int xh_n_ = 0;

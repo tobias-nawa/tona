@@ -30,6 +30,114 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.9] - 2026-12-31
+
+Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). Includes everything under 1.0.0-rc.8
+(unsigned) and earlier, plus:
+
+### Added
+
+- Images in chat on NVIDIA cards: Ornith, Coder and Bolt accept pictures through `--mmproj` as on AMD, with the
+  speculative drafter on. The image tower uses prompt-processing scratch memory, keeping expert slots intact for
+  text-only chats (or reserving about 334 MB when scratch is smaller).
+- `logprobs` and `top_logprobs` on `/v1/chat/completions` (zero overhead when off).
+- The chat shows context usage and decode speed under each answer ("13.2K of 131.1K tokens of context · 62 tokens per
+  second").
+- `tona doctor --answers` runs five quick checks against the loaded model (tool call, JSON schema, number, text fact,
+  form) in under a minute.
+- The app notes when an answer stopped early ("The answer reached its length limit." or "The answer was ended because
+  it kept repeating itself.", persisted across reloads; engine emits `tona_stop: "loop"`).
+- Project memory (off by default): `tona memory on` carries lasting project rules and decisions into new chats of that
+  folder (`tona memory list|on|off|add|delete|sure|adopt`, `[tona:no-memory]` for clean helper chats), with a matching
+  page in the app.
+- Lookback improvements: chunked summaries that survive cancelled idle jobs, multilingual keyword recall, a decision
+  ledger (40 of 40 distant decisions recalled in a 200-decision test on Inkling 2 Mini, RTX 5060 Ti, 32K window),
+  batched prompt rewrites, client context-limit detection, in-turn compaction, and ~3x lower CPU compaction cost (42.2
+  to 14.7 s across 46 sessions). Pasted texts stay whole when they fit and are recalled verbatim when larger (20 of 20
+  single questions and 21 of 21 multi-text questions on a 253K-token paste in a 131K window, Ornith, RX 9060 XT).
+  Multilingual fallback search terms aid cross-language recall, and looping 35B summaries retry cleanly.
+- Repetition loop guard stops degenerate repeats automatically after 4,096 tokens plus the longest prompt repeat
+  without buffering streamed output (`TONA_LOOP_GUARD=off` disables it).
+- Faster prompt processing across backends (same tokens): Ornith on NVIDIA (128K in 86 s vs. 160 s; 32K in 15.0 s vs.
+  22.5 s), Ministral 3 on NVIDIA (90K in 104 s vs. 129 s; 32K in 22.9 s vs. 26.1 s), Ornith on AMD (-2.6% at 32K, -2.2%
+  at 128K), Ministral 3 on Mac (-18 to -19% at 47K on M1 Max, 99.8-99.9% identical next tokens), and Inkling 2 Mini
+  with host-resident experts (20,905 tokens in 15.6-15.8 s vs. 40.7-41.1 s on 16 GB cards with 4 GB held).
+- Faster SSD chat resume on NVIDIA cards (Inkling 2 Mini 27K tokens in 2.03 s vs. 17.13 s; Ornith 35K in 1.74 s vs.
+  38.49 s, bit-exact) and piece-wise SSD saves on AMD and NVIDIA under tight memory (8.4K prompt resumes in 0.4 s vs.
+  4.3 s on AMD).
+- Graceful shutdown saves active GPU and RAM chats to SSD (newest first, up to ~17 s; second signal exits immediately)
+  so restarts resume in 0.4-0.7 s on AMD (8.4K-10.9K tokens) and 79-252 ms on Mac (8.1K-9.8K tokens). Displaced chats
+  also spill to SSD (15K tokens on 32 GB Mac resume in 193 ms vs. 125.9 s).
+- On Mac, stopping a long Ministral 3 prompt (33K tokens) serves the next request in 1.3 s vs. 7.3 s.
+- Sampling: `presence_penalty`, `frequency_penalty`, `repetition_penalty`, `min_p`, `logit_bias`, `X-Tona-Ignored-Fields`
+  header, and `output_config.format` JSON schema mapping.
+- Audio formats: WebM/Opus, AIFF, CAF, and ALAC in M4A on all platforms, plus AAC (M4A/ADTS) via a confined decoder
+  process on Linux and Windows (with browser fallback in the app).
+- Compact KV caches for longer contexts: 4-bit KV on AMD and Mac for Inkling 2 Mini (8-bit default on NVIDIA;
+  `TONA_KV_FORMAT=int4|int8`), and 8-bit K / 4-bit V on AMD and NVIDIA for Ministral 3 (92,892 vs. 72,250 positions on
+  idle RX 9060 XT; 90,306 vs. 71,092 on idle 16 GB NVIDIA; 120/120 and 40/40 needle recall at 60K; `TONA_KV_FORMAT=f16`
+  reverts). Ornith, Coder and Bolt keep KV in host RAM on NVIDIA as on AMD.
+- Frequency-ordered expert placement on AMD and NVIDIA keeps the hottest experts in VRAM under memory pressure: on
+  RX 9060 XT (+1.66 GiB used) Inkling 2 Mini auto context grows from 159K to 230K; on 16 GB NVIDIA (+4 GiB used)
+  Inkling 2 Mini decode rises from 25.3 to 33.1 tok/s (+31%).
+- Unified memory and context planning on AMD and NVIDIA: auto context follows a 10% decode-budget rule, setup reports
+  matching contexts, host-RAM pinned experts honor reserves and limits (16.0 vs. 12.6 GB on 32 GB balanced), and Macs
+  grow Inkling 2 Mini and Qwen4 caches incrementally (86K peak wired memory 20.5 vs. 23.3 GB).
+- Chunked Mamba-2 scans speed up Bolt 20K prefill on NVIDIA by 6.7% (4.1-9.2%, identical log-likelihood).
+- On NVIDIA, Ornith, Qwen4 and Coder drafters match the main cache format (1,152 vs. 2,048 B/pos at 8-bit) and preserve
+  drafter state across chat switches.
+- GPU OCR by default on AMD and NVIDIA: borrows VRAM from the chat model, yields when chat needs the card, and waits
+  during model load instead of falling back to CPU.
+- `tona-server` warns on unknown `TONA_*` environment variables (with closest match), `tona status` reports the active
+  drafter and why none loaded if requested, and model status distinguishes missing, unproven and unknown per platform.
+
+### Changed
+
+- JSON response-format schemas preserve declared key order (e.g. `reasoning` before `answer`), and the app's
+  `query_documents` tool no longer requires an unused `field` parameter for list or search modes.
+- Deleting a chat in the app also removes its engine RAM/SSD cache, Lookback summaries, and auto-saved memories;
+  `tona cache clear` and `POST /admin/forget` clear all stored conversations and orphaned files.
+- `TONA_MINERU_THREADS` is renamed to `TONA_READER_THREADS` (old name removed).
+- Setup plans context from real free VRAM/RAM (including other programs' VRAM on Windows) and stops writing a fixed
+  VRAM limit (`tona config set vram_gb <GB>|auto` to override; old card-minus-1-GB limits migrate once). Setup refuses
+  models that do not fit and keeps 8K-32K fits listed with a note.
+- Inkling 2 Mini reserves output tokens when `max_tokens` is set with thinking off so replies do not end inside
+  thinking (0 of 122 truncated vs. 8 before; `TONA_THINK_RESERVE=0` disables it).
+- Macs default to FP16 KV cache (older cached chats recompute once); second Ornith/Bolt chats allocate and release
+  memory on demand and keep drafter state across switches.
+- Faster decode across platforms: Mac M1 Max Ministral 3 (+4.7% at 4K, +8.9% at 16K, +23% at 64K), Inkling 2 Mini
+  without drafter (+15% at 64K), and Qwen4 68K prefill (204-244 s vs. 328-343 s); NVIDIA Inkling 2 Mini without
+  drafter (+7% at 80K) and with host experts + drafter (45 vs. 34 tok/s, +31.6%); Windows AVX2 speech transcription
+  (5.5 s audio in 2.6 s vs. 5.5 s).
+- On AMD, Coder uses two-part 8-bit quantization for its small step (loss vs. 16-bit drops from 0.0071 to 0.0002 nat
+  for ~1% step cost), and Inkling 2 Mini serves two concurrent chats from one shared cache.
+- On NVIDIA, Ornith loads weights in a single block (~290 MiB less driver overhead) and measures driver overhead at
+  startup for accurate next-start planning.
+- Setup accounts for cache index and drafter overhead for multi-agent plans and Mac GPU budgets (recommending
+  Ministral 3 on 16-18 GB Macs and accurate contexts on 24-32 GB Macs, reserving 0.57 GB for idle desktop VRAM).
+- Displaced-chat SSD writes no longer block concurrent requests; stopping a request on Mac frees the engine promptly
+  (2.7 s vs. 7.5 s on Inkling 2 Mini).
+- Busy engines report "Busy" in the app and stay recognized as running in `tona status`, `tona update`, `tona ocr`,
+  `tona transcribe`, and the Mac launcher.
+
+### Fixed
+
+- Thinking token limits now stop at the exact same token with and without a draft model (previously up to 8 tokens over).
+- Ornith on NVIDIA no longer faults on a first prompt longer than 16,384 tokens, and setup shows real VRAM used by
+  other programs on NVIDIA instead of "in use: not known".
+- Radeon RX 7000 and PRO W7000/V710 multi-token verification attention now matches single-step values bit-for-bit.
+- Windows `tona ocr` on PDFs no longer fails with "cannot start tona-parse: error 203".
+- Server shutdown follows supervisor exit cleanly, restarts after crashes on macOS and Windows, and stops gracefully on
+  Windows.
+- Audio readers decode ALAC frames ending in silence, and the app drops Linux ffmpeg audio conversion while confining
+  `heif-convert`.
+- Ministral thinking blocks return as reasoning (not answer text) and tool calls inside thinking blocks are parsed.
+- Macs no longer fail long Qwen4 prompts on cancelled command buffers.
+- Cancelled long prompts abort at the next chunk on every backend (next request waits 0.35-1.7 s vs. 14-40 s across
+  NVIDIA, AMD and Windows Radeon), and cold-cache Qwen4 prefill on Windows Radeon drops from 51-82 s to 3.9-9.2 s.
+- Follow-up turns in the local browser app keep the engine's prompt cache when workspace knowledge graph entries match
+  only some turns, instead of recomputing the whole conversation from token 0.
+
 ## [1.0.0-rc.8] - 2026-12-22
 
 Eighth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.8`). It contains everything listed under

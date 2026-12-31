@@ -46,8 +46,8 @@ void test_reads(const std::filesystem::path& file) {
     ask.reserve(100);
     for (int64_t r = 0; r < 100; r++) ask.push_back((r * 37) % ROWS);
     std::vector<uint8_t> out(ask.size() * (size_t)ROW);
-    tona::DirectRows small(file.string(), BASE, ROW, false, 8);
-    small.read(ask.data(), ask.size(), out.data());
+    tona::DirectRows tiny(file.string(), BASE, ROW, false, 8);
+    tiny.read(ask.data(), ask.size(), out.data());
     for (size_t i = 0; i < ask.size(); i++) EXPECT(row_ok(&out[i * (size_t)ROW], ask[i]));
     const int64_t one[1] = {ROWS - 1};
     std::vector<uint8_t> last(ROW);
@@ -61,10 +61,10 @@ void test_reads(const std::filesystem::path& file) {
     // Short read error mid-batch must drain all remaining inflight CQEs and leave the ring usable for subsequent reads.
     const std::vector<int64_t> bad_batch = {0, 1, ROWS + 50, 2, 3, 4};
     std::vector<uint8_t> bad_out(bad_batch.size() * static_cast<size_t>(ROW));
-    EXPECT(tona::test::throws([&] { small.read(bad_batch.data(), bad_batch.size(), bad_out.data()); }));
+    EXPECT(tona::test::throws([&] { tiny.read(bad_batch.data(), bad_batch.size(), bad_out.data()); }));
     const int64_t ok_rows[3] = {5, 10, ROWS - 1};
     std::vector<uint8_t> ok_out(3 * static_cast<size_t>(ROW));
-    small.read(ok_rows, 3, ok_out.data());
+    tiny.read(ok_rows, 3, ok_out.data());
     for (size_t i = 0; i < 3; ++i) EXPECT(row_ok(&ok_out[i * static_cast<size_t>(ROW)], ok_rows[i]));
 }
 

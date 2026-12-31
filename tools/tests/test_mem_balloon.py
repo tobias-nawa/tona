@@ -23,6 +23,7 @@ def make_args(**over) -> argparse.Namespace:
         "rest_s": 0.5,
         "limit_s": 100.0,
         "swap_brake_gb": 2.0,
+        "min_free_gb": 0.0,
     }
     base.update(over)
     return argparse.Namespace(**base)
@@ -133,3 +134,15 @@ def test_balloon_main_runs_phases_and_stops(tmp_path, monkeypatch):
         mb.main()
     assert exc.value.code == 0
     assert "all phases done" in log_path.read_text()
+
+
+def test_mem_available_reads_a_positive_number():
+    assert mb.mem_available() > 0
+
+
+def test_min_free_brake_ends_the_balloon(tmp_path):
+    args = make_args(min_free_gb=1e6)  # more than any machine has
+    with open(tmp_path / "log", "w") as log:
+        b = mb.Balloon(log, args)
+        with pytest.raises(SystemExit):
+            b.check()

@@ -3,7 +3,9 @@
 // backend/ram_governor.h: states, step bounds, calm time and its doubling, and a balloon trace without oscillation
 #include <algorithm>
 #include <cstdint>
+#include <vector>
 
+#include "core/memory/give_back_order.h"
 #include "core/memory/ram_governor.h"
 #include "testing/test_support.h"
 
@@ -176,6 +178,36 @@ void fill_steps() {
 
 }  // namespace
 
+// The governor's reserve is the priority's RAM reserve, not all the free RAM: nothing is given back while more than
+// half of it is free, on every machine size, and below half of it layers go
+void test_pin_reserve_threshold() {
+    using tona::backend::pin_governor_reserve;
+    using tona::backend::Priority;
+    for (const double total_gb : {16.0, 32.0, 64.0, 128.0}) {
+        const int64_t free_after =
+            static_cast<int64_t>(total_gb * 0.5 * GB);  // the start left half of the machine free
+        const int64_t r = pin_governor_reserve(free_after, Priority::Balanced, total_gb);
+        EXPECT(r <= 8 * GB && r < free_after);
+        RamGovernor g(tona::backend::RamGovernorConfig::from_reserve(r));
+        EXPECT(g.step(at(0, r, false, 10 * GB)) == 0);           // the free RAM the start left: nothing happens
+        EXPECT(g.step(at(1, r / 2 + MB, false, 10 * GB)) == 0);  // just above half the reserve
+        EXPECT(RamGovernor(tona::backend::RamGovernorConfig::from_reserve(r)).step(at(0, r / 2 - MB, false, 10 * GB)) <
+               0);
+    }
+    EXPECT(pin_governor_reserve(GB, Priority::Balanced, 64.0) == GB);  // never more than the start really left
+}
+
+// The layers that go back first are the least used; the order is stable for equal use and reversed without a profile
+void test_give_back_order() {
+    using tona::backend::give_back_order;
+    const std::vector<int64_t> use = {50, 10, 30, 10, 90};
+    const std::vector<uint32_t> want = {1, 3, 2, 0, 4};
+    EXPECT(give_back_order(use, true) == want);
+    const std::vector<uint32_t> last_first = {4, 3, 2, 1, 0};
+    EXPECT(give_back_order(use, false) == last_first);
+    EXPECT(give_back_order({}, true).empty());
+}
+
 int main() {
     return tona::test::run("ram_governor", [] {
         dead_band();
@@ -183,6 +215,8 @@ int main() {
         growth();
         hysteresis();
         balloon();
+        test_give_back_order();
+        test_pin_reserve_threshold();
         reserve_invariants();
         fill_steps();
     });

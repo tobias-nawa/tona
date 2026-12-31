@@ -27,7 +27,7 @@ func TestAudit1026WebUIAsyncGuards(t *testing.T) {
 		{
 			file: "js/api.js",
 			snippets: []string{
-				"transcribe(file, { language = \"\", diarize = false, signal } = {})",
+				"async transcribe(file, { language = \"\", diarize = false, signal, onProgress } = {})",
 				"return postForm(\"/api/audio/transcriptions\", form, signal);",
 			},
 		},

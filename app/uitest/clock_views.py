@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 from harness import expect, wait_until
 
 WAIT = 15000
@@ -104,12 +106,13 @@ def _verify_alarm_mode(page, env, root: str) -> None:
     widget.locator('.clk-tab[data-mode="alarm"]').click()
     wait_until(lambda: widget.get_attribute("data-mode") == "alarm", "switches to alarm")
 
-    widget.locator('input[aria-label="Alarm time"]').fill("23:55")
+    target = (datetime.now(UTC) + timedelta(hours=2)).strftime("%H:%M")
+    widget.locator('input[aria-label="Alarm time"]').fill(target)
     widget.locator('input[aria-label="Reminder message"]').fill("Call with Ms. Huber")
     widget.locator('button:has-text("Set alarm")').click()
     wait_until(lambda: widget.get_attribute("data-running") == "true", "alarm arms")
     text = widget.inner_text()
-    expect("23:55" in text and "Rings " in text and "Call with Ms. Huber" in text, f"alarm status: {text!r}")
+    expect(target in text and "Rings " in text and "Call with Ms. Huber" in text, f"alarm status: {text!r}")
     _no_hscroll(page, "clock-alarm-armed")
     _check_phone_targets(page, env, "clock-alarm")
 

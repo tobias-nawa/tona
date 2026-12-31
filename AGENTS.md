@@ -121,6 +121,11 @@ never run two GPU jobs concurrently or compile during timed speed runs (`scripts
 
 Backend-specific safety rules (watchdogs, GPU hangs, memory limits): `engine/backends/<name>/AGENTS.md`.
 
+Images in chat and the page reader borrow memory from the chat model (`Backend::lend_scratch`): the expert slots of the
+last layers on HIP and CUDA (Ornith, Coder, Bolt), the cache block of Inkling and Ministral. No pass runs while a loan
+is open. What each backend supports is in [abilities.md](docs/backends/abilities.md) and
+[features.md](docs/backends/features.md), generated from `data/contracts/`.
+
 ## Contributing
 
 - Work from an issue and reference `#n` in commits. One topic per PR using [PR template](.github/PULL_REQUEST_TEMPLATE.md).

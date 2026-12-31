@@ -22,6 +22,7 @@
 #include "backends/hip/runtime/mega_types.h"
 #include "core/backend_types.h"
 #include "core/experts/expert_layout.h"
+#include "core/scratch_loan.h"
 #include "core/spec/mtp_track.h"
 #include "gguf/gguf.h"
 #include "models/nemotron_h/ref/lilicorr.h"
@@ -41,6 +42,10 @@ struct MegaExpertData {
     std::vector<uint32_t> use_;
     std::vector<uint32_t> profile_;
     std::string profile_path_;
+    int64_t vision_vram_bytes_ = 0;  // image encoder of the server (core/options.h): spoken for before the slots
+    int64_t vision_lend_bytes_ = 0;  // of it, lent by the last layers per image
+    int64_t reader_lend_bytes_ = 0;  // what the page reader may borrow from them between passes
+    backend::ScratchLoan loan_;
     // TONA_VRAM_GOVERNOR=1: slots in blocks of virtual memory that go back to the driver under pressure
     // (mega_elastic.h)
     ElasticPool elastic_;
@@ -112,6 +117,7 @@ struct MegaPrefillData {
     const float *pf_ple_nk_ = nullptr, *pf_ple_nq_ = nullptr, *pf_ple_nc_ = nullptr, *pf_ple_conv_ = nullptr;
     float* pf_ple_hist_ = nullptr;
     int64_t kv_row_ = 0, sstride_ = 0;
+    const char* kv_format_ = "";  // what the cache stores, set next to kv_row_ by the model's buffers (Info::kv_format)
     int dswa_ = 0;
     int pf_chunk_ = 0;
     uint8_t* pf_arena_ = nullptr;

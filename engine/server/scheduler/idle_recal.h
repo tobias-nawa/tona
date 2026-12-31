@@ -80,15 +80,18 @@ class IdleRecalibrator {
 public:
     explicit IdleRecalibrator(IdleRecalConfig cfg = {});
 
+    // Thread-safe: queued under a lock and taken over by the engine thread at the start of its next tick, so that no
+    // other thread touches the target list that the engine thread walks.
     void register_target(RecalTarget target);
     void set_desktop_busy_fn(std::function<bool()> fn);
-    void set_log_stderr(bool on) { log_stderr_ = on; }
+    void set_log_stderr(bool on) { log_stderr_.store(on, std::memory_order_relaxed); }
 
     // Thread-safe: called from HTTP threads on request arrival or shutdown to abort any active probe immediately.
     void notify_request_arrival();
     // Engine-thread: marks the server busy (active/queued/parked work), aborting any active probe cleanly.
     void on_busy(double now_s);
-    // Explicitly request recalibration of all targets (or one named target) on the next idle window.
+    // Explicitly request recalibration of all targets (or one named target) on the next idle window. Thread-safe like
+    // register_target: applied at the start of the next tick, after the targets registered before it.
     void request_recalibration(const std::string& target_name = {});
 
     // Engine-thread idle tick. Returns true while a multi-step probe is in progress and wants another tick soon.
@@ -96,7 +99,7 @@ public:
 
     bool enabled() const { return cfg_.enabled && !cfg_.deterministic; }
     bool deterministic() const { return cfg_.deterministic; }
-    bool probing() const { return active_idx_ >= 0; }
+    bool probing() const { return active_idx_.load(std::memory_order_relaxed) >= 0; }
     const IdleRecalConfig& config() const { return cfg_; }
     RecalStats stats() const;
     std::vector<RecalEvent> recent_events() const;
@@ -111,6 +114,7 @@ private:
     };
 
     bool desktop_busy() const;
+    void take_over_commands();
     int pick_due_target(double now_s) const;
     void abort_active(double now_s, bool desktop);
     bool finish_step(Entry& e, double now_s, const RecalStepResult& res);
@@ -119,16 +123,19 @@ private:
                       const std::string& detail);
 
     IdleRecalConfig cfg_;
-    std::vector<Entry> targets_;
+    std::vector<Entry> targets_;  // engine thread only
+    std::mutex cmd_mu_;           // the commands of other threads, applied by take_over_commands()
+    std::vector<Entry> new_targets_;
+    std::vector<std::string> requests_;  // names; empty: every target
     std::function<bool()> desktop_busy_fn_;
     mutable std::mutex ev_mu_;
     std::deque<RecalEvent> events_;
     RecalStats stats_;
     std::atomic<bool> req_abort_{false};
     double idle_since_s_ = 0.0;
-    int active_idx_ = -1;
+    std::atomic<int> active_idx_{-1};
     bool idle_active_ = false;
-    bool log_stderr_ = true;
+    std::atomic<bool> log_stderr_{true};
 };
 
 // Built-in schedule-only target: width-sweep pass-cost recalibration using PassCostModel (#174) hooks.

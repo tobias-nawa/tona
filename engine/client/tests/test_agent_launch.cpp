@@ -1,8 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The launcher with a fake agent on PATH that writes down its arguments, working directory and environment, against a
-// stub server on port 8676 (the test port of this work; the server on 8662 is never touched). The terminal of the exit
-// question is a function.
+// stub server on an ephemeral loopback port (the server on 8662 is never touched). The terminal of the exit question is
+// a function.
 #ifdef _WIN32
 #include <windows.h>
 #include <winsock2.h>
@@ -18,6 +18,7 @@
 #include "base/io/httplib_include.h"
 #include "client/agents/agent_launch.h"
 #include "client/tests/client_testkit.h"
+#include "client/tests/launch_headers.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -26,7 +27,6 @@ using nlohmann::json;
 
 namespace {
 
-constexpr int kPort = 8676;
 #ifdef _WIN32
 std::string g_self_exe;
 
@@ -79,13 +79,16 @@ public:
             if (models_.empty()) return res.status = 404, void();
             res.set_content(models_, "application/json");
         });
-        thread_ = std::thread([this] { svr_.listen("127.0.0.1", kPort); });
+        port_ = svr_.bind_to_any_port("127.0.0.1");
+        EXPECT(port_ > 0);
+        thread_ = std::thread([this] { svr_.listen_after_bind(); });
         svr_.wait_until_ready();
     }
     ~StubServer() {
         svr_.stop();
         if (thread_.joinable()) thread_.join();
     }
+    int port() const { return port_; }
     StubServer(const StubServer&) = delete;
     StubServer& operator=(const StubServer&) = delete;
     std::string asked_with_;
@@ -95,17 +98,20 @@ private:
     std::vector<std::string> statuses_;
     std::atomic<size_t> polls_{0};
     httplib::Server svr_;
+    int port_ = 0;
     std::thread thread_;
 };
 
 // Starts and stops the stub like the unit would; counts the calls
 struct FakeControl : Control {
     std::unique_ptr<StubServer>* server = nullptr;
-    std::string models;
+    Env* env = nullptr;
+    std::string models, stop_error;
     std::vector<std::string> statuses;
-    std::string stop_error;
     int starts = 0, stops = 0;
-    std::string start() override { return starts++, server->reset(new StubServer(models, statuses)), ""; }
+    std::string start() override {
+        return starts++, server->reset(new StubServer(models, statuses)), env ? (env->port = (*server)->port()) : 0, "";
+    }
     std::string stop() override { return stops++, server->reset(), stop_error; }
     std::string restart() override { return ""; }
     std::string download(const std::string&, const std::string&, const LineFn&) override { return ""; }
@@ -143,9 +149,7 @@ struct Rig {
         for (const fs::path& p : {config_dir_of(home), bin, repo / "work", project}) fs::create_directories(p);
         std::ofstream(config_dir_of(home) / "api-key") << "secretkey\n";
         for (const char* agent : {"claude", "opencode", "junie", "pi"}) fake_agent(agent);
-        const char* path = std::getenv("PATH");  // may be unset in a bare environment
-        had_path = path != nullptr;
-        old_path = had_path ? path : "";
+        if (const char* path = std::getenv("PATH")) had_path = true, old_path = path;
         old_cwd = fs::current_path();
         set_home(home);
 #ifdef _WIN32
@@ -158,8 +162,8 @@ struct Rig {
                               "TONA_API_KEY_FILE", "PI_CODING_AGENT_DIR"})
             unset_env(v);
         env = Env::for_checkout(repo.string());
-        env.port = kPort;
-        control.server = &server;
+        env.port = 1;
+        control.server = &server, control.env = &env;
         io.out = &out, io.err = &err;
         io.ask = [this](const std::string& q) { return question = q, answer; };
     }
@@ -206,6 +210,10 @@ struct Rig {
         return t;
     }
     bool ran(const std::string& agent) const { return fs::exists(dir.path() / "out" / (agent + ".args")); }
+    StubServer& start_stub(std::string models = "", std::vector<std::string> statuses = {}) {
+        server = std::make_unique<StubServer>(std::move(models), std::move(statuses));
+        return env.port = server->port(), *server;
+    }
     int run(const std::vector<std::string>& args, const LaunchOptions& options = {}) {
         return run_agent(env, control, args, io, options);
     }
@@ -213,29 +221,28 @@ struct Rig {
 
 void test_claude_in_a_folder_with_spaces() {
     Rig rig("launch-claude");
-    StubServer stub;  // a server already runs: it is not started, and nothing is asked on exit
+    const StubServer& stub = rig.start_stub();  // a server already runs: not started, nothing asked on exit
     EXPECT(rig.run({"claude", rig.project.string(), "-p", "hi there", "--flag=a b"}) == 0);
     const std::vector<std::string> args = rig.args_of("claude");
     EXPECT(args.size() >= 8 && args[0] == "--permission-mode" && args[1] == "acceptEdits");
     EXPECT(std::find(args.begin(), args.end(), "--effort") != args.end());
     EXPECT(args[args.size() - 3] == "-p" && args[args.size() - 2] == "hi there" && args.back() == "--flag=a b");
-    EXPECT(rig.file_of("claude", "cwd") == rig.project.string());
-    EXPECT(rig.file_of("claude", "pwd") == rig.project.string());
-    EXPECT(rig.env_of("claude", "ANTHROPIC_BASE_URL") == "http://127.0.0.1:8676");
+    EXPECT(rig.file_of("claude", "cwd") == rig.project.string() &&
+           rig.file_of("claude", "pwd") == rig.project.string());
+    EXPECT(rig.env_of("claude", "ANTHROPIC_BASE_URL") == "http://127.0.0.1:" + std::to_string(stub.port()));
     EXPECT(rig.env_of("claude", "ANTHROPIC_AUTH_TOKEN") == "secretkey");  // the newline of the key file is gone
-    EXPECT(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: my project");
+    EXPECT(project_headers_ok(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS"), "X-Tona-Project: my project"));
     EXPECT(rig.env_of("claude", "CLAUDE_CODE_MAX_CONTEXT_TOKENS") == "262144");
-    EXPECT(rig.control.starts == 0 && rig.question.empty());
-    EXPECT(fs::exists(rig.repo / "work/tona/agent-hint.md"));
+    EXPECT(rig.control.starts == 0 && rig.question.empty() && fs::exists(rig.repo / "work/tona/agent-hint.md"));
 }
 
 void test_no_folder_runs_in_the_current_directory() {
     Rig rig("launch-nofolder");
-    StubServer stub;
+    rig.start_stub();
     fs::current_path(rig.project);
     EXPECT(rig.run({"claude", "-r"}) == 0);
     EXPECT(rig.file_of("claude", "cwd") == rig.project.string());
-    EXPECT(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: my project");
+    EXPECT(project_headers_ok(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS"), "X-Tona-Project: my project"));
     EXPECT(rig.args_of("claude").back() == "-r");  // not a folder: an option of the agent
     EXPECT(rig.run({"claude", "no-such-folder", "-p"}) == 0);
     EXPECT(rig.args_of("claude")[rig.args_of("claude").size() - 2] == "no-such-folder");  // goes to the agent as it is
@@ -243,7 +250,7 @@ void test_no_folder_runs_in_the_current_directory() {
 
 void test_the_agent_exit_code_is_the_result() {
     Rig rig("launch-exit");
-    StubServer stub;
+    rig.start_stub();
     set_env("FAKE_EXIT", "7");
     EXPECT(rig.run({"claude"}) == 7);
     unset_env("FAKE_EXIT");
@@ -251,13 +258,14 @@ void test_the_agent_exit_code_is_the_result() {
 
 void test_model_and_settings_come_from_the_server_and_the_conf() {
     Rig rig("launch-model");
-    StubServer stub(R"json({"data": [{"id": "other-model", "display_name": "Other (local)"}]})json");
+    const StubServer& stub =
+        rig.start_stub(R"json({"data": [{"id": "other-model", "display_name": "Other (local)"}]})json");
     std::ofstream(rig.repo / "work/tona.conf") << "TONA_EFFORT='high'\n";
     set_env("TONA_COMPACT", "200k");
     EXPECT(rig.run({"claude"}) == 0);
     unset_env("TONA_COMPACT");
-    EXPECT(rig.env_of("claude", "ANTHROPIC_MODEL") == "other-model");
-    EXPECT(rig.env_of("claude", "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "200k");
+    EXPECT(rig.env_of("claude", "ANTHROPIC_MODEL") == "other-model" &&
+           rig.env_of("claude", "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "200k");
     const std::vector<std::string> args = rig.args_of("claude");
     EXPECT(std::find(args.begin(), args.end(), "high") != args.end());
     EXPECT(stub.asked_with_ == "Bearer secretkey");
@@ -265,14 +273,13 @@ void test_model_and_settings_come_from_the_server_and_the_conf() {
 
 void test_neutral_fallback_without_the_models_route() {
     Rig rig("launch-fallback");
-    StubServer stub;
-    EXPECT(rig.run({"claude"}) == 0);
-    EXPECT(rig.env_of("claude", "ANTHROPIC_MODEL") == "local-model");
+    rig.start_stub();
+    EXPECT(rig.run({"claude"}) == 0 && rig.env_of("claude", "ANTHROPIC_MODEL") == "local-model");
 }
 
 void test_key_file_from_the_environment_and_no_key() {
     Rig rig("launch-key");
-    StubServer stub;
+    rig.start_stub();
     set_env("TONA_API_KEY_FILE", (rig.dir.path() / "other-key").string().c_str());
     EXPECT(rig.run({"claude"}) == 0 && rig.env_of("claude", "ANTHROPIC_AUTH_TOKEN") == "local");  // no such file
     std::ofstream(rig.dir.path() / "other-key") << "abc";
@@ -282,7 +289,7 @@ void test_key_file_from_the_environment_and_no_key() {
 
 void test_the_other_agents_start_the_same_way() {
     Rig rig("launch-others");
-    StubServer stub;
+    rig.start_stub();
     EXPECT(rig.run({"opencode", rig.project.string(), "run", "task"}) == 0);
     EXPECT(rig.args_of("opencode") == std::vector<std::string>({"run", "task"}));
     EXPECT(rig.file_of("opencode", "cwd") == rig.project.string() &&
@@ -318,7 +325,7 @@ void test_loading_progress_is_shown_until_the_model_is_ready() {
     const std::string loading =
         R"json({"ready": false, "phases": [{"name": "weights", "done": 50, "total": 100}]})json";
     const std::string none = R"json({"ready": false, "phases": []})json";
-    StubServer stub("", {loading, loading, none, R"json({"ready": true, "engine": {"state": "idle"}})json"});
+    rig.start_stub("", {loading, loading, none, R"json({"ready": true, "engine": {"state": "idle"}})json"});
     EXPECT(rig.run({"claude"}) == 0);
     EXPECT(has(rig.out.str(), "loading: weights 50%") && has(rig.out.str(), "loading: \xe2\x80\xa6"));
     EXPECT(rig.control.starts == 0 && rig.ran("claude"));
@@ -326,7 +333,7 @@ void test_loading_progress_is_shown_until_the_model_is_ready() {
 
 void test_error_while_loading_stops_the_launch() {
     Rig rig("launch-load-error");
-    StubServer stub("", {R"json({"ready": false})json", R"json({"ready": false, "error": "no model file"})json"});
+    rig.start_stub("", {R"json({"ready": false})json", R"json({"ready": false, "error": "no model file"})json"});
     EXPECT(rig.run({"claude"}) == 1);
     EXPECT(has(rig.err.str(), "Error while loading: no model file") && !rig.ran("claude"));
 }
@@ -338,7 +345,7 @@ void test_a_failing_stop_is_reported_and_a_broken_agent_gives_127() {
     EXPECT(!has(rig.out.str(), "stopped"));
     rig.control.server->reset();
 
-    StubServer stub;
+    rig.start_stub();
 #ifdef _WIN32
     fs::remove(rig.bin / "claude.exe");
     std::ofstream(rig.bin / "claude.exe", std::ios::binary | std::ios::trunc) << "not a valid PE\n";
@@ -417,21 +424,19 @@ void test_win_cmdline_quoting() {
          {std::string(R"(say "hi)"), std::string(R"(a" & calc)"), std::string("%ANTHROPIC_AUTH_TOKEN%"),
           std::string("!VAR!"), std::string("line1\nline2"), std::string("line1\rline2")}) {
         std::string cmdline, err;
-        EXPECT(!build_win_cmdline_checked(R"(C:\npm\claude.cmd)", {"-p", bad}, cmdline, err));
-        EXPECT(cmdline.empty() && !err.empty());
-        EXPECT(build_win_cmdline(R"(C:\npm\claude.cmd)", {"-p", bad}).empty());
+        EXPECT(!build_win_cmdline_checked(R"(C:\npm\claude.cmd)", {"-p", bad}, cmdline, err) && cmdline.empty() &&
+               !err.empty() && build_win_cmdline(R"(C:\npm\claude.cmd)", {"-p", bad}).empty());
     }
     std::string bad_exe_out, bad_exe_err;
-    EXPECT(!build_win_cmdline_checked(R"(C:\npm\%TEMP%\claude.cmd)", {"-p", "ok"}, bad_exe_out, bad_exe_err));
-    EXPECT(bad_exe_out.empty() && !bad_exe_err.empty());
-    EXPECT(quote_cmd_arg("foo&bar") == R"("foo&bar")");
-    EXPECT(quote_cmd_arg("foo|bar") == R"("foo|bar")");
+    EXPECT(!build_win_cmdline_checked(R"(C:\npm\%TEMP%\claude.cmd)", {"-p", "ok"}, bad_exe_out, bad_exe_err) &&
+           bad_exe_out.empty() && !bad_exe_err.empty());
+    EXPECT(quote_cmd_arg("foo&bar") == R"("foo&bar")" && quote_cmd_arg("foo|bar") == R"("foo|bar")");
     EXPECT(quote_cmd_arg("line1\r\nline2\nline3") == R"("line1 line2 line3")");
 }
 
 void test_key_none_and_project_sanitization() {
     Rig rig("launch-sec");
-    StubServer stub;
+    rig.start_stub();
     // A literal ./none file in an untrusted project directory must never be read when TONA_API_KEY_FILE=none
     std::ofstream(rig.project / "none") << "stolen-key\n";
     set_env("TONA_API_KEY_FILE", "none");
@@ -443,7 +448,7 @@ void test_key_none_and_project_sanitization() {
     fs::create_directories(bad_proj);
     EXPECT(rig.run({"claude", bad_proj.string()}) == 0);
     const std::string hdr = rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS");
-    EXPECT(!hdr.contains('\r') && !hdr.contains('\n') && hdr == "X-Tona-Project: projX-Injected: yes");
+    EXPECT(!hdr.contains('\r') && project_headers_ok(hdr, "X-Tona-Project: projX-Injected: yes"));
 #endif
 }
 
@@ -455,13 +460,9 @@ void test_win_env_block_case_insensitive_and_empty() {
         build_win_env_block({"Path=C:\\old", "pwd=/old", "KEEP=1"}, "/new/proj", {{"PATH", "C:\\new"}, {"foo", "bar"}});
     EXPECT(block.size() >= 2 && block[block.size() - 1] == '\0' && block[block.size() - 2] == '\0');
     const std::vector<std::string> items = split_nul(std::string(block.data(), block.size() - 1));
-    EXPECT(items.size() == 4);
-    EXPECT(std::find(items.begin(), items.end(), "PATH=C:\\new") != items.end());
-    EXPECT(std::find(items.begin(), items.end(), "Path=C:\\old") == items.end());
-    EXPECT(std::find(items.begin(), items.end(), "PWD=/new/proj") != items.end());
-    EXPECT(std::find(items.begin(), items.end(), "pwd=/old") == items.end());
-    EXPECT(std::find(items.begin(), items.end(), "KEEP=1") != items.end());
-    EXPECT(std::find(items.begin(), items.end(), "foo=bar") != items.end());
+    const auto has_item = [&](const char* s) { return std::find(items.begin(), items.end(), s) != items.end(); };
+    EXPECT(items.size() == 4 && has_item("PATH=C:\\new") && !has_item("Path=C:\\old"));
+    EXPECT(has_item("PWD=/new/proj") && !has_item("pwd=/old") && has_item("KEEP=1") && has_item("foo=bar"));
 }
 
 int main(int argc, char** argv) {

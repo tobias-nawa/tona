@@ -7,8 +7,10 @@
 #include <vector>
 
 #include "backends/metal/models/qwen35moe/pass.h"
+#include "backends/metal/mtp_stash.h"
 #include "backends/metal/mtp_vocab.h"
 #include "core/backend.h"
+#include "core/memory/slot_life.h"
 #include "core/spec/mtp_track.h"
 
 namespace tona::metal::q35 {
@@ -24,17 +26,19 @@ struct Slot {
     std::vector<float> hout, hlast, hpass;
     int64_t hpass_pos = 0;
     int hpass_n = 0;
+    MtpMark snap_mtp;  // the MTP layer at the save point, for the stash (mtp_stash.h)
 };
 
 // Bytes of one slot's layout, for stashes
 struct Layout {
-    uint64_t recurrent = 0;  // all buffers of one Recurrent
-    uint64_t kv = 0;         // one position of K (or V) in one attention layer
+    uint64_t recurrent = 0;      // all buffers of one Recurrent
+    uint64_t kv = 0;             // one position of K (or V) in one attention layer
+    const char* kv_format = "";  // what the cache stores, set where the cache is sized (Info::kv_format)
     uint32_t n_attn = 0;
     uint64_t kv_row() const { return (uint64_t)n_attn * 2 * kv; }
 };
 
-class Runner {
+class Runner : public backend::PrefillStop {
 public:
     Runner(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs, int chunk);
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
@@ -46,6 +50,8 @@ public:
     void load_state();
     void stash(backend::HostSnap& s) const;
     size_t stash_bytes() const;
+    void stash_head(backend::HostSnap& out) const;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;
     void unstash(const backend::HostSnap& s);
     bool snap_fits(const backend::HostSnap& s) const;
 
@@ -55,6 +61,22 @@ public:
     int seqs() const { return (int)slots_.size(); }
     int slot() const { return cur_; }
     void use(int s);
+    // The planes grow in steps (slot_kv.h): slot 0 starts with the first step, the other slots hold nothing until their
+    // first use; semantics of backend::Backend
+    bool kv_reserve(int64_t positions);
+    bool slot_fits(int slot, int64_t positions) const;  // Backend::kv_fits
+    // Cells each further conversation starts with (second_chat.h; 0: the default first step), before its first use
+    void set_seq_step(int64_t cells) { seq_step_ = cells; }
+    int64_t first_cells(int s) const;
+    uint64_t cold_bytes() const;
+    int kv_blocker() const { return blocker_; }
+    bool slot_active(int s) const { return life_.active(s); }
+    bool deactivate_slot(int s);
+    int64_t kv_cap(int s) const { return at(s).st.kv_cap; }
+    size_t slot_held(int s) const { return life_.held_bytes(s); }
+    void set_mapped(int64_t bytes) { mapped_ = bytes; }  // the weights file, counted as held by slot_kv_fits
+    // What the plan holds (core/memory/seq_kv_terms.h): slot 0 at the full context, every further slot its first step
+    uint64_t planned_bytes() const;
     const Layout& layout() const { return layout_; }
     uint64_t router_nans() const { return nans_; }
 
@@ -67,6 +89,10 @@ public:
     int64_t mtp_passes() const { return mtp_passes_; }
     int64_t mtp_stale() const { return mtp_stale_; }
 
+    // The MTP part of a stash at one position: it grows with the position, so this names its layout (the prompt
+    // cache's fingerprint, dring_bytes)
+    size_t mtp_part_bytes() const { return has_mtp() ? mtp_stash_bytes(m_.hp().d, mtp_planes(*slots_[0], 1)) : 0; }
+
 private:
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup);
     void run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
@@ -75,6 +101,16 @@ private:
     void nll_of(const int32_t* next, int t0, int n, float* out);
     void copy(const Recurrent& from, Recurrent& to);
     void check_idle(const char* what) const;
+    void stash_state(const Slot& s, backend::HostSnap& out) const;
+    std::vector<MtpPlane> mtp_planes(const Slot& s, int64_t pos) const;
+    void ensure_kv(Slot& s, int64_t need);  // before a pass writes rows up to need; throws when they do not fit
+    bool kv_fits(const Slot& s, int64_t cap) const;
+    bool grow_fits(int64_t have, int64_t cap, uint64_t extra) const;
+    uint64_t cold_bytes_for(int64_t cells) const;
+    int64_t admit_cold_step(int s) const;
+    void activate_slot(int s);
+    size_t alloc_slot(int s, int64_t cells);
+    void free_slot(int s);
     void mtp_setup(const Qwen35MoeModel& m);
     // The target's h at position q, or nullptr (counted as stale with count)
     const float* trunk_h(const Slot& s, int64_t q, bool count = true);
@@ -87,11 +123,15 @@ private:
     Pass pass_;
     Layout layout_;
     int64_t max_ctx_;
+    int64_t seq_step_ = 0;
     uint32_t vocab_;
     int chunk_;
     Buf logits_, head_;
     std::vector<std::unique_ptr<Slot>> slots_;
     int cur_ = 0;
+    backend::SlotLife life_;
+    int blocker_ = -1;
+    int64_t mapped_ = 0;
     uint64_t nans_ = 0;
     const Qwen35MoeModel& m_;
     std::unique_ptr<MtpVocab> mvocab_;

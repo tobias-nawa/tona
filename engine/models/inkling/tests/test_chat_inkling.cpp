@@ -98,6 +98,18 @@ void test_constants() {
     EXPECT(fmt().turn_start() == "<|message_user|>");
     EXPECT(fmt().stop_texts().size() == 1 && fmt().stop_texts()[0] == "<|content_model_end_sampling|>");
     EXPECT(fmt().think_close(true) == "<|end_message|>" && fmt().think_end() == "<|end_message|>");
+    // The model opens its thinking block itself, also at effort 0 (TONA_THINK_RESERVE counts from this token)
+    EXPECT(fmt().think_open() == "<|content_thinking|>");
+    // After a forced close the model writes its own header: text and a tool call both parse as in a normal reply
+    const Result forced =
+        run("<|message_model|><|content_thinking|>cut off<|end_message|><|message_model|>f<|content_invoke_tool_json|>"
+            R"({"name":"f","args":{"a":1}}<|end_message|>)",
+            3);
+    EXPECT(forced.thinking == "cut off" && forced.calls.size() == 1 && !forced.truncated);
+    const Result forced_text = run(
+        "<|message_model|><|content_thinking|>cut off<|end_message|><|message_model|><|content_text|>B<|end_message|>",
+        3);
+    EXPECT(forced_text.thinking == "cut off" && forced_text.text == "B");
     // A forced tool_choice starts the call in this family's syntax (the Qwen default is `<tool_call>`)
     EXPECT(fmt().forced_call("") == "<|message_model|>");
     EXPECT(fmt().forced_call("read") == "<|message_model|>read<|content_invoke_tool_json|>");

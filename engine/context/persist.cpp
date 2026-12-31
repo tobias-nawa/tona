@@ -10,20 +10,9 @@
 #include <sstream>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
-#include <cerrno>
-#endif
-
 #include "base/lookback_paths.h"
+#include "context/json_get.h"
+#include "context/private_file.h"
 
 namespace tona::context {
 
@@ -64,75 +53,6 @@ bool parse_hex64(std::string_view s, uint64_t& out) {
     return true;
 }
 
-#ifdef _WIN32
-bool write_all_win32(HANDLE h, const std::string& payload) {
-    size_t written = 0;
-    while (written < payload.size()) {
-        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(payload.size() - written, 0x7fffffffU));
-        DWORD n = 0;
-        if (!WriteFile(h, payload.data() + written, chunk, &n, nullptr) || n == 0) return false;
-        written += n;
-    }
-    return FlushFileBuffers(h) != 0;
-}
-#else
-bool write_and_sync_posix(int fd, const std::string& payload) {
-    size_t written = 0;
-    while (written < payload.size()) {
-        const ssize_t n = ::write(fd, payload.data() + written, payload.size() - written);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) return false;
-        written += static_cast<size_t>(n);
-    }
-    while (::fsync(fd) != 0) {
-        if (errno != EINTR) return false;
-    }
-    return true;
-}
-#endif
-
-bool write_tmp_file(const fs::path& tmp, const std::string& payload) {
-#ifdef _WIN32
-    DeleteFileW(tmp.c_str());
-    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    bool ok = write_all_win32(h, payload);
-    if (!CloseHandle(h)) ok = false;
-    if (!ok) DeleteFileW(tmp.c_str());
-    return ok;
-#else
-    (void)::unlink(tmp.c_str());
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, static_cast<mode_t>(0600));
-    if (fd < 0) return false;
-    (void)::fchmod(fd, static_cast<mode_t>(0600));
-    bool ok = write_and_sync_posix(fd, payload);
-    if (::close(fd) != 0) ok = false;
-    if (!ok) (void)::unlink(tmp.c_str());
-    return ok;
-#endif
-}
-
-bool write_private_atomic(const fs::path& target, const std::string& payload) {
-    const fs::path tmp = target.string() + ".tmp";
-    if (!write_tmp_file(tmp, payload)) return false;
-    std::error_code ec;
-    fs::rename(tmp, target, ec);
-#ifdef _WIN32
-    if (ec) {
-        fs::remove(target, ec);
-        ec.clear();
-        fs::rename(tmp, target, ec);
-    }
-#endif
-    if (ec) {
-        fs::remove(tmp, ec);
-        return false;
-    }
-    return true;
-}
-
 struct CacheFile {
     fs::path path;
     int64_t updated_s = 0;
@@ -145,8 +65,19 @@ int64_t read_updated_epoch(const fs::path& p) {
     std::string buf(256, '\0');
     in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
     buf.resize(static_cast<size_t>(in.gcount()));
-    const size_t k = buf.find("\"updated_epoch_s\"");
-    if (k == std::string::npos) return 0;
+    size_t k = buf.find("\"updated_epoch_s\"");
+    if (k == std::string::npos) {
+        // The keys are sorted, so the stamp sits near the end behind the summaries and the ledger
+        in.clear();
+        in.seekg(0, std::ios::end);
+        const std::streamoff size = in.tellg();
+        in.seekg(std::max<std::streamoff>(0, size - 160));
+        buf.assign(160, '\0');
+        in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+        buf.resize(static_cast<size_t>(in.gcount()));
+        k = buf.find("\"updated_epoch_s\"");
+        if (k == std::string::npos) return 0;
+    }
     const size_t colon = buf.find(':', k);
     if (colon == std::string::npos) return 0;
     size_t i = colon + 1;
@@ -179,11 +110,18 @@ std::unordered_map<uint64_t, SectionSummary> parse_persisted_summaries(const jso
         uint64_t key = 0;
         if (!parse_hex64(hex_key, key) || !entry.is_object()) continue;
         SectionSummary sm;
-        sm.text = entry.value("text", "");
-        sm.tokens = entry.value("tokens", size_t{0});
-        sm.model = entry.value("model", false);
-        sm.scope = entry.value("scope", "");
-        sm.model_id = entry.value("model_id", "");
+        sm.text = json_str(entry, "text");
+        sm.tokens = json_int<size_t>(entry, "tokens", 0);
+        sm.model = json_bool(entry, "model", false);
+        sm.scope = json_str(entry, "scope");
+        sm.model_id = json_str(entry, "model_id");
+        if (entry.contains("search_words") && entry["search_words"].is_array()) {
+            // A file that was edited or damaged cannot grow the index past what one section may hold
+            for (const auto& w : entry["search_words"]) {
+                if (!w.is_string() || sm.search_words.size() >= kMaxSummarySearchWords) continue;
+                if (w.get<std::string>().size() <= kMaxSearchWordBytes) sm.search_words.push_back(w.get<std::string>());
+            }
+        }
         out[key] = std::move(sm);
     }
     return out;
@@ -198,26 +136,7 @@ PersistStore::PersistStore(PersistConfig cfg) : cfg_(std::move(cfg)) {
 
 fs::path PersistStore::file_for(uint64_t session_fp) const { return dir_ / (hex64(session_fp) + ".json"); }
 
-bool PersistStore::ensure_dir() const {
-    if (!active()) return false;
-    std::error_code ec;
-#ifdef _WIN32
-    fs::create_directories(dir_, ec);
-    return !ec;
-#else
-    const fs::path parent = dir_.parent_path();
-    if (!parent.empty()) {
-        fs::create_directories(parent, ec);
-        if (ec) return false;
-    }
-    // Create the leaf cache directory atomically with mode 0700 to avoid a 0755 -> 0700 permission race window.
-    if (::mkdir(dir_.c_str(), static_cast<mode_t>(0700)) == 0) return true;
-    if (errno != EEXIST) return false;
-    struct stat st{};
-    if (::lstat(dir_.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
-    return ::chmod(dir_.c_str(), static_cast<mode_t>(0700)) == 0;
-#endif
-}
+bool PersistStore::ensure_dir() const { return active() && make_private_dir(dir_); }
 
 namespace {
 
@@ -237,13 +156,13 @@ bool PersistStore::load(uint64_t session_fp, std::unordered_map<uint64_t, Sectio
     if (!in) return false;
     const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const json doc = json::parse(raw, nullptr, false);
-    if (doc.is_discarded() || !doc.is_object() || doc.value("version", 0) != kSchemaVersion) return false;
+    if (doc.is_discarded() || !doc.is_object() || json_int<int>(doc, "version", 0) != kSchemaVersion) return false;
 
     uint64_t stored_tenant = 0;
     if (!parse_tenant_hash(doc, stored_tenant)) return false;
     if (expected_tenant.has_value() && stored_tenant != *expected_tenant) return false;
 
-    const int64_t updated = doc.value("updated_epoch_s", int64_t{0});
+    const int64_t updated = json_int<int64_t>(doc, "updated_epoch_s", 0);
     if (cfg_.max_age_s > 0 && updated > 0 && unix_now_s() - updated > cfg_.max_age_s) {
         std::error_code ec;
         fs::remove(path, ec);
@@ -266,11 +185,11 @@ bool read_persisted_ledger(const fs::path& path, int64_t now_s, int64_t max_age_
     if (!in) return false;
     const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const json doc = json::parse(raw, nullptr, false);
-    if (doc.is_discarded() || !doc.is_object() || doc.value("version", 0) != kSchemaVersion) return false;
+    if (doc.is_discarded() || !doc.is_object() || json_int<int>(doc, "version", 0) != kSchemaVersion) return false;
     uint64_t stored_tenant = 0;
     if (!parse_tenant_hash(doc, stored_tenant)) return false;
     if (expected_tenant.has_value() && stored_tenant != *expected_tenant) return false;
-    const int64_t updated = doc.value("updated_epoch_s", int64_t{0});
+    const int64_t updated = json_int<int64_t>(doc, "updated_epoch_s", 0);
     if (max_age_s > 0 && updated > 0 && now_s - updated > max_age_s) return false;
     out.fingerprint = fp;
     out.updated_epoch_s = updated > 0 ? updated : file_timestamp_s(path);
@@ -288,7 +207,8 @@ std::vector<PersistedLedgerSession> PersistStore::load_all_ledgers(std::optional
     const int64_t now_s = unix_now_s();
     for (const auto& entry : fs::directory_iterator(dir_, ec)) {
         if (ec) break;
-        if (!entry.is_regular_file(ec) || entry.path().extension() != ".json") continue;
+        std::error_code entry_ec;
+        if (!entry.is_regular_file(entry_ec) || entry_ec || entry.path().extension() != ".json") continue;
         PersistedLedgerSession s;
         if (read_persisted_ledger(entry.path(), now_s, cfg_.max_age_s, expected_tenant, s)) out.push_back(std::move(s));
     }
@@ -299,25 +219,55 @@ std::vector<PersistedLedgerSession> PersistStore::load_all_ledgers(std::optional
 }
 
 bool PersistStore::save(uint64_t session_fp, const std::unordered_map<uint64_t, SectionSummary>& summaries,
-                        const Ledger& ledger, int64_t now_epoch_s, uint64_t tenant_hash) const {
+                        const Ledger& ledger, int64_t now_epoch_s, uint64_t tenant_hash, uint64_t chat_tag) const {
     if (!ensure_dir()) return false;
     const int64_t ts = now_epoch_s > 0 ? now_epoch_s : unix_now_s();
     json sum_obj = json::object();
     for (const auto& [key, sm] : summaries) {
         json entry = {{"text", sm.text}, {"tokens", sm.tokens}, {"model", sm.model}, {"scope", sm.scope}};
         if (!sm.model_id.empty()) entry["model_id"] = sm.model_id;
+        if (!sm.search_words.empty()) entry["search_words"] = sm.search_words;
         sum_obj[hex64(key)] = std::move(entry);
     }
-    const json doc = {{"version", kSchemaVersion},
-                      {"updated_epoch_s", ts},
-                      {"tenant_hash", hex64(tenant_hash)},
-                      {"summaries", std::move(sum_obj)},
-                      {"ledger", ledger.to_json()}};
+    json doc = {{"version", kSchemaVersion},
+                {"updated_epoch_s", ts},
+                {"tenant_hash", hex64(tenant_hash)},
+                {"summaries", std::move(sum_obj)},
+                {"ledger", ledger.to_json()}};
+    if (chat_tag != 0) doc["chat_tag"] = hex64(chat_tag);
     const std::string payload = doc.dump(-1, ' ', false, json::error_handler_t::replace);
     if (!write_private_atomic(file_for(session_fp), payload)) return false;
     (void)prune(ts);
     return true;
 }
+
+namespace {
+
+bool remove_file(const fs::path& path) {
+    std::error_code rm_ec;
+    return fs::remove(path, rm_ec) && !rm_ec;
+}
+
+bool expired_file(int64_t max_age_s, int64_t now_s, int64_t updated_s) {
+    return max_age_s > 0 && updated_s > 0 && now_s - updated_s > max_age_s;
+}
+
+size_t prune_lru(std::vector<CacheFile>& kept, size_t total_bytes, size_t max_bytes) {
+    if (max_bytes == 0 || total_bytes <= max_bytes) return 0;
+    std::sort(kept.begin(), kept.end(),
+              [](const CacheFile& a, const CacheFile& b) { return a.updated_s < b.updated_s; });
+    size_t removed = 0;
+    for (const auto& f : kept) {
+        if (total_bytes <= max_bytes) break;
+        if (remove_file(f.path)) {
+            total_bytes -= std::min(total_bytes, f.bytes);
+            removed++;
+        }
+    }
+    return removed;
+}
+
+}  // namespace
 
 size_t PersistStore::prune(int64_t now_epoch_s) const {
     if (!active()) return 0;
@@ -330,28 +280,55 @@ size_t PersistStore::prune(int64_t now_epoch_s) const {
     size_t removed = 0;
     for (const auto& entry : fs::directory_iterator(dir_, ec)) {
         if (ec) break;
-        if (!entry.is_regular_file(ec) || entry.path().extension() != ".json") continue;
+        std::error_code entry_ec;
+        if (!entry.is_regular_file(entry_ec) || entry_ec || entry.path().extension() != ".json") continue;
         const int64_t updated = file_timestamp_s(entry.path());
-        const size_t bytes = static_cast<size_t>(entry.file_size(ec));
-        if (cfg_.max_age_s > 0 && updated > 0 && now_s - updated > cfg_.max_age_s) {
-            fs::remove(entry.path(), ec);
-            removed++;
+        const size_t bytes = static_cast<size_t>(entry.file_size(entry_ec));
+        if (entry_ec) continue;
+        if (expired_file(cfg_.max_age_s, now_s, updated)) {
+            removed += remove_file(entry.path()) ? 1 : 0;
             continue;
         }
         kept.push_back({entry.path(), updated, bytes});
         total_bytes += bytes;
     }
+    return removed + prune_lru(kept, total_bytes, cfg_.max_total_bytes);
+}
 
-    if (cfg_.max_total_bytes == 0 || total_bytes <= cfg_.max_total_bytes) return removed;
-    std::sort(kept.begin(), kept.end(),
-              [](const CacheFile& a, const CacheFile& b) { return a.updated_s < b.updated_s; });
-    for (const auto& f : kept) {
-        if (total_bytes <= cfg_.max_total_bytes) break;
-        fs::remove(f.path, ec);
-        total_bytes -= std::min(total_bytes, f.bytes);
-        removed++;
+namespace {
+
+// True when the file at path is a Lookback file of this tenant (no tenant: any) that belongs to chat_tag (0 = any
+// chat).
+bool belongs_to_chat(const fs::path& path, std::optional<uint64_t> tenant_hash, uint64_t chat_tag) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const json doc = json::parse(raw, nullptr, false);
+    if (doc.is_discarded() || !doc.is_object()) return false;
+    uint64_t tenant = 0, tag = 0;
+    if (!parse_tenant_hash(doc, tenant) || (tenant_hash && tenant != *tenant_hash)) return false;
+    if (doc.contains("chat_tag") && doc["chat_tag"].is_string()) parse_hex64(doc["chat_tag"].get<std::string>(), tag);
+    return chat_tag == 0 || tag == chat_tag;
+}
+
+}  // namespace
+
+std::vector<uint64_t> PersistStore::erase_chat(std::optional<uint64_t> tenant_hash, uint64_t chat_tag) const {
+    std::vector<uint64_t> gone;
+    if (dir_.empty()) return gone;
+    std::error_code ec;
+    if (!fs::exists(dir_, ec)) return gone;
+    for (const auto& entry : fs::directory_iterator(dir_, ec)) {
+        if (ec) break;
+        std::error_code entry_ec;
+        uint64_t fp = 0;
+        if (!entry.is_regular_file(entry_ec) || entry_ec || entry.path().extension() != ".json" ||
+            !parse_hex64(entry.path().stem().string(), fp))
+            continue;
+        if (!belongs_to_chat(entry.path(), tenant_hash, chat_tag)) continue;
+        if (fs::remove(entry.path(), entry_ec) && !entry_ec) gone.push_back(fp);
     }
-    return removed;
+    return gone;
 }
 
 size_t PersistStore::clear_all() const {
@@ -361,11 +338,11 @@ size_t PersistStore::clear_all() const {
     size_t removed = 0;
     for (const auto& entry : fs::directory_iterator(dir_, ec)) {
         if (ec) break;
-        if (!entry.is_regular_file(ec)) continue;
+        std::error_code entry_ec;
+        if (!entry.is_regular_file(entry_ec) || entry_ec) continue;
         const auto ext = entry.path().extension();
         if (ext != ".json" && ext != ".tmp") continue;
-        fs::remove(entry.path(), ec);
-        if (!ec) removed++;
+        if (fs::remove(entry.path(), entry_ec) && !entry_ec) removed++;
     }
     return removed;
 }

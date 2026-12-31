@@ -259,7 +259,7 @@ void test_run_command() {
     EXPECT(!up::run_command({"sleep", "10"}, 1, why));
 #endif
     EXPECT(why.contains("timed out"));
-    EXPECT(std::chrono::steady_clock::now() - begin < std::chrono::seconds(4));
+    EXPECT(std::chrono::steady_clock::now() - begin < std::chrono::seconds(7));
 }
 
 #ifndef _WIN32

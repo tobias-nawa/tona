@@ -34,6 +34,12 @@ MODELS = {
     "coder": ("mini", "mini.gguf"),
     "ornith": ("mini-ornith", "mini-ornith.gguf"),
     "bolt": ("mini-bolt", "mini-bolt.gguf"),
+    "qwen4": ("mini-qwen4", "mini-qwen4.gguf"),
+    "inkling": ("mini-inkling", "mini-inkling.gguf"),
+    "ministral": ("mini-ministral", "mini-ministral.gguf"),
+    "kolibri": ("mini-bienenelfe", "mini-bienenelfe.gguf"),
+    "coder-ties": ("mini-ties", "mini-coder-ties.gguf"),
+    "qwen4-ties": ("mini-ties", "mini-qwen4-ties.gguf"),
 }
 SEED = 1
 TOP_LINE = re.compile(r"^  top: (\d+) ", re.MULTILINE)
@@ -48,12 +54,28 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
-def build_model(model_id: str, models: str) -> str:
-    """Builds the mini model of one header into the models directory and returns the file."""
+def up_to_date(path: str, header: str) -> bool:
+    """The file exists and is newer than the header and the generator: building it again gives the same bytes."""
+    tools = os.path.dirname(os.path.abspath(__file__))
+    sources = [header, make_mini_model.__file__]
+    sources += [os.path.join(tools, "mini_model", f) for f in os.listdir(os.path.join(tools, "mini_model"))]
+    return os.path.exists(path) and os.path.getmtime(path) > max(os.path.getmtime(s) for s in sources)
+
+
+def build_model(model_id: str, models: str, reuse: bool = False) -> str:
+    """Builds the mini model of one header and returns the file (reuse keeps a current one)."""
     folder, name = MODELS[model_id]
-    header = os.path.join(make_mini_model.DATA, model_id + ".header.gguf.xz")
-    make_mini_model.build_from_header(header, os.path.join(models, folder), SEED, False)
-    return os.path.join(models, folder, name)
+    base = make_mini_model.TIES[model_id][0] if model_id in make_mini_model.TIES else model_id
+    header = os.path.join(make_mini_model.DATA, base + ".header.gguf.xz")
+    path = os.path.join(models, folder, name)
+    if reuse and up_to_date(path, header):
+        return path
+    if model_id in make_mini_model.TIES:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        make_mini_model.write_ties(model_id, make_mini_model.DATA, path, SEED)
+    else:
+        make_mini_model.build_from_header(header, os.path.join(models, folder), SEED, False)
+    return path
 
 
 def run_reference(tona_ref: str, model: str, prompt: str) -> dict:
@@ -79,7 +101,7 @@ def measure(build: str, models: str) -> dict:
     for model_id in MODELS:
         model = build_model(model_id, models)
         out[model_id] = {
-            "header": f"{model_id}.header.gguf.xz",
+            "header": f"{make_mini_model.TIES.get(model_id, (model_id,))[0]}.header.gguf.xz",
             "seed": SEED,
             "model_sha256": sha256_file(model),
             "runs": [run_reference(tona_ref, model, p) for p in PROMPTS],

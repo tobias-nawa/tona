@@ -26,6 +26,7 @@ jobs:
     # Which areas the pull request touches (scripts/ci-changes.sh); push, schedule and manual runs turn all on.
     name: changes
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -59,6 +60,7 @@ jobs:
 
   gates:
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -91,6 +93,7 @@ jobs:
     # Trailer rules for every commit of the pull request (tools/gates/commit_trailers.py), for those who skipped the hook.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -117,6 +120,7 @@ jobs:
     # .github/CODEOWNERS). The author's association is GitHub's field, not text of the pull request.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -148,6 +152,7 @@ jobs:
     # Plain C++23, no ROCm: builds and tests on a stock runner. Ubuntu 24.04 ships GCC 14, the first with a complete
     # <format>, which the installer uses.
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
@@ -157,15 +162,16 @@ jobs:
         with:
           persist-credentials: false
       - name: Compiler
-        run: sudo apt-get install -y --no-install-recommends g++-14 ninja-build libssl-dev
+        run: sudo apt-get update -o Acquire::Retries=5 && sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 g++-14 ninja-build libssl-dev
       - run: cmake -S installer -B build/installer -G Ninja
       - run: cmake --build build/installer
-      - run: ctest --test-dir build/installer --output-on-failure
+      - run: ctest --test-dir build/installer -j "$(nproc)" --output-on-failure
 
   dependency-review:
     # Block PRs introducing high-severity CVEs or disallowed copyleft licences in Go/npm/Python/Action manifests.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -183,6 +189,7 @@ jobs:
     if: always()
     needs: [changes, installer, gates, commits, agent-config, dependency-review]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions: {}
     outputs:
       outcome: ${{ steps.classify.outputs.outcome }}
@@ -212,6 +219,7 @@ jobs:
     if: always() && github.event_name == 'push'
     needs: [check-ok]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
       issues: write # open, comment on and close the main-red issue

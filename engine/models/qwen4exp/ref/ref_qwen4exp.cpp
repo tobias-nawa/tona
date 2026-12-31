@@ -6,8 +6,10 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <stdexcept>
 
+#include "base/env.h"
 #include "base/nan_guard.h"
 #include "gguf/quant.h"
 #include "models/qwen4exp/ple.h"
@@ -194,6 +196,12 @@ std::vector<int64_t> Qwen4ExpOracle::index_cells(uint32_t l, const std::vector<f
     std::partial_sort(scored.begin(), scored.begin() + n_top, scored.end(), [](const auto& a, const auto& b) {
         return a.first > b.first || (a.first == b.first && a.second < b.second);
     });
+    if (n_pool > n_top && n_top > 0) {
+        float rest = scored[(size_t)n_top].first;
+        for (int64_t b = n_top; b < n_pool; b++) rest = std::max(rest, scored[(size_t)b].first);
+        const float top = scored[0].first;
+        index_gaps_.emplace_back(l, (scored[(size_t)n_top - 1].first - rest) / std::max(top, 1e-30f));
+    }
     std::vector<int64_t> cells;
     for (int64_t t = 0; t < n_top; t++)
         for (int64_t m = 0; m < blk; m++) cells.push_back(scored[t].second * blk + m);
@@ -243,6 +251,18 @@ std::vector<float> Qwen4ExpOracle::moe(uint32_t l, const std::vector<float>& x, 
     return moe_split(l, x, trace);
 }
 
+namespace {
+
+// The margin of the choice: the k-th minus the (k+1)-th largest router logit, relative to the largest, for the check
+// that a rounding of that size cannot change the choice
+void note_router_gap(std::vector<float> sorted, size_t k, Trace& trace) {
+    if (k == 0 || k >= sorted.size()) return;
+    std::partial_sort(sorted.begin(), sorted.begin() + (std::ptrdiff_t)(k + 1), sorted.end(), std::greater<float>());
+    trace.router_gap.push_back((sorted[k - 1] - sorted[k]) / std::max(std::fabs(sorted[0]), 1e-30f));
+}
+
+}  // namespace
+
 // The MoE block in its two parts, for the draft pass (fewer experts, none, or a trained helper in their place) and for
 // the data a helper is distilled from; with the model's own routing it computes what moe_block does
 std::vector<float> Qwen4ExpOracle::moe_split(uint32_t l, const std::vector<float>& x, Trace* trace) {
@@ -265,6 +285,7 @@ std::vector<float> Qwen4ExpOracle::moe_split(uint32_t l, const std::vector<float
             for (int64_t j = 0; j < d; j++) routed[j] += route.weights[i] * out[j];
         }
         chosen = route.experts;
+        if (trace && trace->want_moe) note_router_gap(logits, route.experts.size(), *trace);
     }
 
     // Shared expert with its own sigmoid gate; a helper for the whole block replaces it too
@@ -289,10 +310,20 @@ std::vector<float> Qwen4ExpOracle::moe_split(uint32_t l, const std::vector<float
     return y;
 }
 
+namespace {
+
+// Test only: layer l starts from the residual a backend had (Trace::forced_residual)
+void force_input(const Trace* trace, uint32_t l, std::vector<float>& R) {
+    if (trace && l > 0 && l <= trace->forced_residual.size()) R = trace->forced_residual[l - 1];
+}
+
+}  // namespace
+
 std::vector<float> Qwen4ExpOracle::step(int32_t token, Trace* trace) {
     if (token < 0 || token >= (int32_t)h_.vocab) throw std::runtime_error("ref::step: token outside the vocabulary");
     const int64_t d = h_.d, hc = h_.n_hc;
     tokens_.push_back(token);
+    index_gaps_.clear();
 
     const auto emb = dequant(*m_.tok_embd(), token, d);
     std::vector<float> R(hc * d);
@@ -301,6 +332,7 @@ std::vector<float> Qwen4ExpOracle::step(int32_t token, Trace* trace) {
     std::vector<float> mixed, inject;
     for (uint32_t l = 0; l < h_.n_layer; l++) {
         const Layer& L = m_.layers()[l];
+        force_input(trace, l, R);
         // PLE also runs when its layer is skipped: its history must see every token
         if (l == h_.ple_layer) ple(R);
         if (!draft_.keep.empty() && !draft_.keep[l]) {
@@ -309,7 +341,8 @@ std::vector<float> Qwen4ExpOracle::step(int32_t token, Trace* trace) {
         }
 
         hc_mix(R, L.gr_attn, mixed, &inject);
-        const auto y = h_.is_qsa(l) ? qsa(l, mixed) : deltanet(l, mixed);
+        auto y = h_.is_qsa(l) ? qsa(l, mixed) : deltanet(l, mixed);
+        apply_fault(l, y);
         hc_combine(R, y, inject);
 
         hc_mix(R, L.gr_ffn, mixed, &inject);
@@ -322,6 +355,9 @@ std::vector<float> Qwen4ExpOracle::step(int32_t token, Trace* trace) {
     std::vector<float> logits(h_.vocab);
     matvec(*m_.output(), mixed.data(), logits.data());
     pos_++;
+    if (trace && trace->want_moe)
+        for (const auto& [l, gap] : index_gaps_)
+            trace->named.emplace_back("index_gap-" + std::to_string(l), std::vector<float>{gap});
     return logits;
 }
 

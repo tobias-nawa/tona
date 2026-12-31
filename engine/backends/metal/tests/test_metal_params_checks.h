@@ -6,10 +6,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "backends/metal/arena_txn.h"
 #include "backends/metal/attn_slice.h"
+#include "backends/metal/auto_ctx_plan.h"
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/switches.h"
 #include "testing/test_support.h"
@@ -232,6 +234,60 @@ inline void test_attn_slice_alignment_and_env() {
     tona::test::unset_env("TONA_METAL_ATTN_SLICE");
 }
 
+// Every slice opens its own "attend" part, and after the last slice exactly one kAfterAttend part follows, so the work
+// after the attention never lands in a buffer the sizer reads; with one slice too
+inline void test_attn_slice_after_attend() {
+    using namespace tona::metal;
+    for (const uint32_t nb : {200u, 10u}) {
+        const AttnSliceSizer s(64);
+        std::vector<std::string> opened;
+        uint32_t covered = 0, slices = 0;
+        for_each_attn_slice(
+            s, 1000, nb, [&](const char* n, uint64_t, uint32_t) { opened.emplace_back(n); },
+            [&](uint32_t t, uint32_t sl) {
+                EXPECT(t == covered);
+                covered += sl, ++slices;
+            });
+        EXPECT(covered == nb);
+        EXPECT(opened.size() == slices + 1u);
+        EXPECT(opened.back() == kAfterAttend);
+        for (uint32_t i = 0; i < slices; ++i) EXPECT(opened[i] == kAttend);
+    }
+}
+
+// The automatic context with Ornith's trial numbers on the M1 Max (21.70 GB mapped, 0.97 GB fixed, 22,528 bytes per
+// position; research/measurements/2026-12-24-mac-auto-context.md): beside 3.6 GB of other programs 9,216 positions,
+// on an idle desktop the 143,360 asked; whole K, never above the ask, one grain when nothing fits
+inline void test_auto_ctx_fit() {
+    using namespace tona::metal;
+    const CtxCost ornith{972000000, 22528};
+    const int64_t held = 21703000000;
+    EXPECT(fit_ctx(143360, ornith, held, 22919000000) == 9216);  // 10 grains fit, one is the margin
+    EXPECT(fit_ctx(143360, ornith, held, 25936000000) == 143360);
+    EXPECT(fit_ctx(143360, ornith, held, 20000000000) == kCtxGrain);
+    EXPECT(fit_ctx(143360, CtxCost{972000000, 0}, held, 1) == 143360);
+    for (int64_t usable = 22000000000; usable < 27000000000; usable += 333333333) {
+        const int64_t c = fit_ctx(262144, ornith, held, usable);
+        EXPECT(c % kCtxGrain == 0 && c <= 262144);
+        EXPECT(c == kCtxGrain || held + ornith.fixed + (c + kCtxGrain) * ornith.per_pos <= usable);
+    }
+}
+
+// A cancelled command buffer shrinks the next slice at that depth below the 0.25 s target, from the first sample on
+// and after a learned rate that predicted it short
+inline void test_attn_slice_failed() {
+    using tona::metal::AttnSliceSizer;
+    AttnSliceSizer fresh;
+    fresh.failed(65536, 2048, 2.175);  // a 2.2 s buffer at 64K, 4 times the 0.5 s limit
+    const uint32_t a = fresh.next(65536, 2048);
+    EXPECT(a <= 2048.0 * 0.25 / 2.175 + AttnSliceSizer::kAlign && a >= AttnSliceSizer::kMinSlice);
+    AttnSliceSizer learned;
+    learned.observe(1024, 2048, 0.001);  // fast at a shallow depth: the next would be a full slice
+    EXPECT(learned.next(65536, 2048) == 2048u);
+    learned.failed(65536, 2048, std::nan(""));  // no GPU time from the failed buffer: 0.8 s assumed
+    EXPECT(learned.next(65536, 2048) <= 2048.0 * 0.25 / 0.8);
+}
+
 inline void test_mv_experts_params() {
     using tona::metal::make_mv_experts_params;
     using tona::metal::MvExpertsSpec;
@@ -371,6 +427,9 @@ inline void run_all() {
     test_dflash_max_parts_boundaries();
     test_ple_ring_rollback_matches_single_token();
     test_attn_slice_alignment_and_env();
+    test_attn_slice_failed();
+    test_attn_slice_after_attend();
+    test_auto_ctx_fit();
     test_mv_experts_params();
     test_arena_txn_lru_rollback();
     test_arena_txn_lru_commit_and_evict_rollback();

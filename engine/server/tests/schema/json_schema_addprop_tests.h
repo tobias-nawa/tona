@@ -98,7 +98,7 @@ inline void test_prefix_superstring_and_sorting_edges() {
     EXPECT(accepts(single, R"({"a!":"ok"})"));
     EXPECT(accepts(single, R"({"a ":"ok"})"));
 
-    // Sorted key_lit order places "a " (0x20) and "a!" (0x21) before "a" (closing '"' = 0x22) and "ab" (0x62).
+    // Declared order: "a" comes before "a " and "a!", though its key closes with '"' (0x22) after theirs (0x20, 0x21).
     const auto clustered = compile_json_schema(json::parse(R"({
         "type": "object",
         "additionalProperties": {"type": "string"},
@@ -115,7 +115,7 @@ inline void test_prefix_superstring_and_sorting_edges() {
     EXPECT(!accepts(clustered, R"({"a ":"bad"})"));
     EXPECT(!accepts(clustered, R"({"a!":"bad"})"));
     EXPECT(!accepts(clustered, R"({"ab":"bad"})"));
-    EXPECT(accepts(clustered, R"({"":0,"a ":1,"a!":2,"a":3,"ab":4,"ac":"ok","a!!":"ok"})"));
+    EXPECT(accepts(clustered, R"({"":0,"a":3,"a ":1,"a!":2,"ab":4,"ac":"ok","a!!":"ok"})"));
     EXPECT(!accepts(clustered, R"({"a":3,"a":"bad"})"));
 }
 
@@ -149,7 +149,7 @@ inline void test_escape_and_utf8_bypass_prevention() {
     EXPECT(!accepts(cs, R"({"a\\b":"bad"})"));
     EXPECT(!accepts(cs, R"({"a\nb":"bad"})"));
     EXPECT(accepts(cs, R"({"a\"c":"ok","a\\c":"ok","a\nc":"ok","a\"":"ok"})"));
-    EXPECT(accepts(cs, R"({"a/b":1,"a\"b":2,"a\\b":3,"a\nb":4,"count":5,"ä":6})"));
+    EXPECT(accepts(cs, R"({"a\"b":2,"a/b":1,"a\\b":3,"a\nb":4,"count":5,"ä":6})"));
 
     // UTF-8 multi-byte declared key rejected by additionalProperties, sibling/superstring UTF-8 keys accepted.
     EXPECT(!accepts(cs, R"({"ä":"bad"})"));

@@ -184,7 +184,8 @@ func TestConfigPathAdoptsATokenFromTheLegacyFolder(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", xdg)
-	t.Setenv("AppData", xdg) // Windows: where os.UserConfigDir points
+	t.Setenv("AppData", xdg)              // Windows: where os.UserConfigDir points
+	t.Setenv("LocalAppData", t.TempDir()) // Windows: the installer folder, not the real profile
 	// The folder of earlier versions is wherever the platform's own config folder is: XDG_CONFIG_HOME on Linux,
 	// Library/Application Support below HOME on macOS, AppData on Windows
 	platform, err := os.UserConfigDir()

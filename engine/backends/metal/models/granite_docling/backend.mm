@@ -12,6 +12,7 @@
 #include "backends/metal/models/granite_docling/runner.h"
 #include "base/env.h"
 #include "core/host_logits.h"
+#include "core/memory/memory_refusal.h"
 
 namespace tona::metal {
 
@@ -49,7 +50,16 @@ int64_t fitted_ctx(const Device& dev, const Weights& w, const GraniteDoclingMode
                                     kv_fp16,
                                     wanted};
     const int64_t ctx = gd::gd_fit_context(m.hp(), req);
-    if (ctx <= 0) throw std::runtime_error("Metal backend (granite_docling): model does not fit unified memory");
+    if (ctx <= 0) {
+        backend::MemoryRefusal r;
+        r.model = "Granite Docling";
+        r.what = "memory";
+        r.machine = "Mac";
+        r.limit = backend::MemoryLimit::SystemGrant;
+        r.needed_bytes = (int64_t)(w.mapped_bytes() + vis_b);
+        r.free_bytes = r.total_bytes = (int64_t)dev.dev().recommendedMaxWorkingSetSize;
+        throw std::runtime_error(backend::memory_refusal_text(r));
+    }
     return ctx;
 }
 
@@ -68,7 +78,9 @@ public:
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
+        info_.unified_heap_bytes = dev_.allocated();
         info_.kv_bytes = static_cast<uint64_t>(run_.seqs()) * static_cast<uint64_t>(max_ctx_) * run_.layout().kv_row();
+        info_.kv_format = run_.layout().kv_format;
     }
 
     backend::Info info() const override { return info_; }
@@ -87,10 +99,12 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, true, "Metal granite_docling prefill");
+        run_.set_stop(&prefill_abort());
         if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
         for (int i = 0; i < n; i += gd::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(gd::BMAX, n - i);
             const float* lg = run_.forward(&slot, &nb, 1, tokens + i);
             for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {

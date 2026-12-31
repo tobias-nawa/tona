@@ -40,7 +40,7 @@ func queryDocumentsTool() engine.Tool {
 		Function: engine.ToolDef{
 			Name:        "query_documents",
 			Description: "Search and filter uploaded documents (PDFs, manuals, invoices, contracts, scans) by text, type, sender, or date.",
-			Parameters:  documents.BuildQueryPlanJSONSchema(),
+			Parameters:  documents.BuildQueryToolSchema(),
 		},
 	}
 }

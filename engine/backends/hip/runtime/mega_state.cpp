@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Restore points and stashed state: save and load the state in VRAM, stash it to and from the host, reset.
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 
@@ -9,6 +10,7 @@
 #include "backends/hip/runtime/mega_util.h"
 #include "base/stall.h"
 #include "core/memory/snap_layout.h"
+#include "core/spec/mtp_stash.h"
 #include "models/qwen35moe/qwen35moe.h"
 #include "models/qwen4exp/qwen4exp.h"
 
@@ -27,6 +29,22 @@ namespace {
 // Bytes of the indexer pool of one layer at pos rows; 0 for full attention
 size_t pool_bytes_of(const MoeShape& h, int64_t pos) {
     return h.idx_dim ? backend::snap_pool_bytes(pos, h.idx_block, h.idx_dim) : 0;
+}
+
+// Bytes behind the device state of a snapshot: the tracker's integers of the head
+size_t head_tail_bytes(bool mtp_on) { return mtp_on ? backend::kHeadSavedBytes : 0; }
+
+// The head's rows of a snapshot that its entries have not written (core/spec/mtp_stash.h): the K and V rows from the
+// restore point's `valid` on, and the pool rows of the blocks that are not complete by then (block in progress
+// included), are zero in the host copy, so that the bytes of the head's planes depend on the prefix alone
+void zero_head_kv(uint8_t* plane, size_t rows, size_t row_bytes, int64_t valid) {
+    backend::zero_unwritten_rows(plane, 0, rows, row_bytes, valid);
+}
+
+void zero_head_pool(uint8_t* plane, const MoeShape& h, size_t pool_bytes, int64_t valid) {
+    if (pool_bytes == 0 || h.idx_dim == 0 || h.idx_block == 0) return;  // a head without an indexer has no pool
+    const size_t row = static_cast<size_t>(h.idx_dim) * sizeof(float);
+    backend::zero_unwritten_rows(plane, 0, pool_bytes / row, row, valid / static_cast<int64_t>(h.idx_block));
 }
 
 // Queue VRAM portion and memcpy pinned RAM portion of one layer's KV for stash (to_host=true) or unstash.
@@ -160,7 +178,7 @@ void Mega::stash(HostSnap& s) const {
     const size_t kvb = (size_t)snap_pos_ * kv_row_, poolb = pool_bytes_of(h_, snap_pos_);
     const auto qsa = qsa_bufs();
     const auto t_alloc = std::chrono::steady_clock::now();
-    s.state.resize(sb), s.kv.resize(qsa.size() * kvb), s.pool.resize(qsa.size() * poolb);
+    s.state.resize(sb + head_tail_bytes(mtp_on_)), s.kv.resize(qsa.size() * kvb), s.pool.resize(qsa.size() * poolb);
     if (gc.prof_on())
         gc.prof_add_setup(std::chrono::duration<double>(std::chrono::steady_clock::now() - t_alloc).count());
     // One pipeline for all regions: state, then KV rows and indexer pool of every QSA layer
@@ -179,12 +197,91 @@ void Mega::stash(HostSnap& s) const {
         s = HostSnap{};
         throw;
     }
+    if (mtp_on_) {
+        backend::put_head_saved(s.state.data() + sb, {mtrk_.snap_valid, mtrk_.snap_hlast_pos});
+        zero_head_kv(s.kv.data() + (qsa.size() - 1) * kvb, snap_pos_, kv_row_, mtrk_.snap_valid);
+        if (poolb) zero_head_pool(s.pool.data() + (qsa.size() - 1) * poolb, h_, poolb, mtrk_.snap_valid);
+    }
     const size_t db = dring_stash_bytes(snap_dring_valid_, snap_dring_ != nullptr, dring_bytes());
     if (db > 0)
         s.dring.assign(snap_dring_, snap_dring_ + db);
     else
         s.dring.clear();
     gc.prof_report("stash");
+}
+
+// The restore point without its KV rows (state, indexer pool, drafter ring), for a file written in pieces. Same
+// waiting and copy rules as stash(); the planes follow through stash_kv_rows().
+void Mega::stash_head(HostSnap& s) const {
+    if (!snap_valid_) throw std::runtime_error("gpu::Mega: stash without a restore point");
+    GuardedCopy& gc = GuardedCopy::get();
+    if (!gc.wait_idle({nullptr, pre_st_, pf_cs_}, backend::STREAM_IDLE_S, nullptr))
+        throw backend::CopyStalled("gpu::Mega: stash stalled");
+    s.tokens = snap_tokens_, s.pos = snap_pos_, s.commit = snap_commit_, s.parity = snap_parity_;
+    s.rope_delta = rope_.snap_delta;
+    const size_t sb = state_bytes() - head_tail_bytes(mtp_on_), poolb = pool_bytes_of(h_, snap_pos_);
+    const auto qsa = qsa_bufs();
+    s.state.resize(sb + head_tail_bytes(mtp_on_)), s.pool.resize(qsa.size() * poolb), s.kv.clear();
+    std::vector<GuardedCopy::Region> regions{{s.state.data(), snap_, sb}};
+    if (poolb)
+        for (size_t i = 0; i < qsa.size(); i++) regions.push_back({s.pool.data() + i * poolb, qsa[i].second, poolb});
+    try {
+        if (!gc.to_host(regions, [&s] { s = HostSnap{}; })) throw backend::CopyStalled("gpu::Mega: stash copy stalled");
+    } catch (...) {
+        s = HostSnap{};
+        throw;
+    }
+    if (mtp_on_) backend::put_head_saved(s.state.data() + sb, {mtrk_.snap_valid, mtrk_.snap_hlast_pos});
+    if (mtp_on_ && poolb) zero_head_pool(s.pool.data() + (qsa.size() - 1) * poolb, h_, poolb, mtrk_.snap_valid);
+    const size_t db = dring_stash_bytes(snap_dring_valid_, snap_dring_ != nullptr, dring_bytes());
+    if (db > 0)
+        s.dring.assign(snap_dring_, snap_dring_ + db);
+    else
+        s.dring.clear();
+}
+
+std::vector<size_t> Mega::stash_plane_bytes() const { return std::vector<size_t>(qsa_bufs().size(), kv_row_); }
+
+// Rows [row0, row0 + rows) of QSA layer `plane`: the VRAM part through the bounce buffers of GuardedCopy (pinned, a
+// time limit per chunk, never a blocking HIP call), the pinned-RAM part of a split layer by memcpy or, when the piece
+// lies wholly there, in place. Only the engine thread calls it, between passes, as stash() does: no kernel runs or
+// waits for the CPU then (a pass has read back its tokens before the engine thread goes on), and the rows below the
+// restore point come from passes that are complete. The wait for idle streams below makes that a check, not a hope.
+const uint8_t* Mega::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
+    const auto qsa = qsa_bufs();
+    uint8_t* hptr = !kv_hptr_.empty() ? kv_hptr_[plane] : nullptr;
+    const size_t b0 = row0 * kv_row_, len = rows * kv_row_;
+    const size_t hot = hptr ? kv_vram_bytes(plane, qsa.size(), snap_pos_) : b0 + len;
+    // The head's plane (the last): the rows from the restore point's valid on read zero, from a copy where the rows
+    // would be returned in place
+    const bool head = mtp_on_ && plane + 1 == qsa.size();
+    const auto masked = [&](const uint8_t* src) {
+        if (!head || static_cast<int64_t>(row0 + rows) <= mtrk_.snap_valid) return src;
+        if (src != scratch) std::memcpy(scratch, src, len);
+        backend::zero_unwritten_rows(scratch, row0, rows, kv_row_, mtrk_.snap_valid);
+        return static_cast<const uint8_t*>(scratch);
+    };
+    if (hptr && b0 >= hot) return masked(hptr + (b0 - hot));
+    const size_t dev_len = std::min(len, hot - b0);
+    GuardedCopy& gc = GuardedCopy::get();
+    if (!gc.wait_idle({nullptr, pre_st_, pf_cs_}, backend::STREAM_IDLE_S, nullptr))
+        throw backend::CopyStalled("gpu::Mega: stash stalled");
+    const std::vector<GuardedCopy::Region> regions{{scratch, qsa[plane].first + b0, dev_len}};
+    if (!gc.to_host(regions, [] {})) throw backend::CopyStalled("gpu::Mega: stash copy stalled");
+    if (dev_len < len) std::memcpy(scratch + dev_len, hptr, len - dev_len);
+    return masked(scratch);
+}
+
+size_t Mega::state_bytes() const {
+    size_t b = head_tail_bytes(mtp_on_);
+    for (const auto& [p, n] : state_bufs_) b += n;
+    return b;
+}
+
+size_t Mega::dring_bytes() const {
+    size_t b = 0;
+    for (const auto& [p, n] : dring_bufs_) b += n;
+    return b;
 }
 
 size_t Mega::stash_bytes() const {
@@ -219,11 +316,12 @@ backend::SnapLayout Mega::snap_layout() const {
 bool Mega::restore_state(const HostSnap& s) {
     const size_t kvb = (size_t)s.pos * kv_row_, poolb = pool_bytes_of(h_, s.pos);
     const auto qsa = qsa_bufs();
-    std::vector<GuardedCopy::Region> regions{{const_cast<uint8_t*>(s.state.data()), snap_, s.state.size()}};
+    std::vector<GuardedCopy::Region> regions{
+        {const_cast<uint8_t*>(s.state.data()), snap_, s.state.size() - head_tail_bytes(mtp_on_)}};
     for (size_t i = 0; i < qsa.size(); i++) {
         uint8_t* hptr = !kv_hptr_.empty() ? kv_hptr_[i] : nullptr;
         const size_t hb = hptr ? kv_vram_bytes(i, qsa.size(), s.pos) : 0;
-        queue_kv_layer(regions, {const_cast<uint8_t*>(s.kv.data()) + i * kvb, qsa[i].first, hptr, kvb, hb, false});
+        queue_kv_layer(regions, {const_cast<uint8_t*>(s.kv_data()) + i * kvb, qsa[i].first, hptr, kvb, hb, false});
         if (poolb) regions.push_back({const_cast<uint8_t*>(s.pool.data()) + i * poolb, qsa[i].second, poolb});
     }
     return GuardedCopy::get().to_device(regions, nullptr);  // the source is only read
@@ -248,8 +346,16 @@ void Mega::unstash(const HostSnap& s) {
     }
     snap_tokens_ = s.tokens, snap_pos_ = s.pos, snap_commit_ = s.commit, snap_parity_ = s.parity;
     rope_.snap_delta = s.rope_delta;
-    // Restore points are made after run_prompt: MTP caught up to pos - 1, h at pos - 1 in the state
-    mtrk_.on_unstash(s.pos);
+    // The head's tracker comes from the snapshot: what it had computed and where its h is, so that rows it had not
+    // computed are not taken as valid (as on CUDA). A snapshot without that part has another state size, and
+    // snap_fits refuses it; the fingerprint of a file contains state_bytes(), so files of the old form are not read.
+    if (mtp_on_) {
+        const backend::HeadSaved saved =
+            backend::get_head_saved(s.state.data() + s.state.size() - backend::kHeadSavedBytes);
+        mtrk_.on_unstash_with_head(s.pos, saved.valid, saved.hlast_pos);
+    } else {
+        mtrk_.on_unstash(s.pos);
+    }
     snap_valid_ = true;
     load_state();
     gc.prof_report("unstash");

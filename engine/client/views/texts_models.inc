@@ -68,6 +68,7 @@
     {"set_vram_gb", "Graphics memory"},
     {"set_context", "Longest chat"},
     {"set_api_key", "Only programs with the key"},
+    {"set_api_key_lan", "(required for network access)"},
     {"set_port", "Port"},
     {"set_close", "On close"},
     {"set_clock_hold", "Keep the graphics card awake  (answers start sooner, uses more power)"},

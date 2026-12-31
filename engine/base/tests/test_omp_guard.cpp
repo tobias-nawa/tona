@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "base/omp_guard.h"
+#include "testing/sanitizer.h"
 #include "testing/test_guard.h"
 
 using tona::backend::OmpErrors;
@@ -22,16 +23,29 @@ int fails = 0;
 
 constexpr int N = 4096;
 
+// The region reads these and not captured locals: the compiler hands captured locals to the threads in a stack
+// structure that it writes right at the pragma, after any edge that the test states, and libgomp is not instrumented
+OmpErrors* g_err = nullptr;
+std::vector<int>* g_done = nullptr;
+tona::test::OmpEdges g_edges;
+
 // The loop of read_misses: one failing iteration in the middle
 void test_error_propagates() {
     std::vector<int> done(N, 0);
     OmpErrors err;
+    g_err = &err;
+    g_done = &done;
+    g_edges.before_region();
 #pragma omp parallel for schedule(static) num_threads(4)
-    for (int i = 0; i < N; i++)
-        err.run([&] {
+    for (int i = 0; i < N; i++) {
+        g_edges.in_iteration_begin();
+        g_err->run([&] {
             if (i == 1234) throw std::runtime_error("pread: injected");
-            done[(size_t)i] = 1;
+            (*g_done)[(size_t)i] = 1;
         });
+        g_edges.in_iteration_end();
+    }
+    g_edges.after_region();
     EXPECT(err.failed());
     bool caught = false;
     try {
@@ -49,11 +63,17 @@ void test_error_propagates() {
 // Several failures: exactly one exception comes out, no terminate
 void test_many_failures_give_one_error() {
     OmpErrors err;
+    g_err = &err;
+    g_edges.before_region();
 #pragma omp parallel for schedule(static) num_threads(4)
-    for (int i = 0; i < N; i++)
-        err.run([&] {
+    for (int i = 0; i < N; i++) {
+        g_edges.in_iteration_begin();
+        g_err->run([&] {
             if (i % 7 == 0) throw std::runtime_error("many");
         });
+        g_edges.in_iteration_end();
+    }
+    g_edges.after_region();
     int thrown = 0;
     try {
         err.rethrow();
@@ -66,8 +86,16 @@ void test_many_failures_give_one_error() {
 void test_no_failure_is_silent() {
     std::vector<int> done(N, 0);
     OmpErrors err;
+    g_err = &err;
+    g_done = &done;
+    g_edges.before_region();
 #pragma omp parallel for schedule(static) num_threads(4)
-    for (int i = 0; i < N; i++) err.run([&] { done[(size_t)i] = i + 1; });
+    for (int i = 0; i < N; i++) {
+        g_edges.in_iteration_begin();
+        g_err->run([&] { (*g_done)[(size_t)i] = i + 1; });
+        g_edges.in_iteration_end();
+    }
+    g_edges.after_region();
     EXPECT(!err.failed());
     err.rethrow();  // does not throw
     long sum = 0;

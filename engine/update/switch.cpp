@@ -53,11 +53,24 @@ bool is_health_503(const json& j, const std::string& st, bool has_model_state) {
     return has_model_state || is_loading_gate_error(j);
 }
 
-std::optional<json> read_status(const std::string& url, const std::string& api_key) {
+// `silent`, when given, is set when the server accepted the connection and did not answer in time: it is busy, which
+// is not the same as nothing listening
+// Windows reports a refused local connection after about 2 s (SYN retries): a shorter limit would turn every stopped
+// server into a timeout, which is what a listener with a full accept queue (busy) gives
+#ifdef _WIN32
+constexpr int kConnectS = 4;
+#else
+constexpr int kConnectS = 2;
+#endif
+
+bool is_silent(httplib::Error e) { return e == httplib::Error::Read || e == httplib::Error::ConnectionTimeout; }
+
+std::optional<json> read_status(const std::string& url, const std::string& api_key, bool* silent = nullptr) {
     httplib::Client cli(url);
-    cli.set_connection_timeout(2, 0);
+    cli.set_connection_timeout(kConnectS, 0);
     cli.set_read_timeout(3, 0);
     const auto res = cli.Get("/status", auth_headers(api_key));
+    if (silent) *silent = !res && is_silent(res.error());
     if (!res || res->status != 200) return std::nullopt;
     json j = json::parse(res->body, nullptr, false);
     if (!j.is_object()) return std::nullopt;
@@ -168,11 +181,12 @@ bool is_tona_health_response(int status, const std::string& body) {
 
 bool server_answers(const std::string& status_url, const std::string& api_key) {
     httplib::Client cli(status_url);
-    cli.set_connection_timeout(2, 0);
+    cli.set_connection_timeout(kConnectS, 0);
     cli.set_read_timeout(3, 0);
     const httplib::Headers headers = auth_headers(api_key);
     const auto res = cli.Get("/status", headers);
-    if (!res) return false;
+    // A listener that accepts and does not answer still holds the address (busy or loading): it counts as there
+    if (!res) return is_silent(res.error());
     if (res->status == 200 && json::parse(res->body, nullptr, false).is_object()) return true;
     const auto health = cli.Get("/health", headers);
     return health && is_tona_health_response(health->status, health->body);
@@ -184,7 +198,9 @@ bool server_is_ready(const std::string& status_url, const std::string& api_key) 
 }
 
 bool server_is_idle(const std::string& status_url, const std::string& api_key) {
-    const auto j = read_status(status_url, api_key);
+    bool silent = false;
+    const auto j = read_status(status_url, api_key, &silent);
+    if (silent) return false;                          // busy: a restart would cut its work
     if (!j || !j->value("ready", false)) return true;  // nothing to interrupt
     const json engine = j->value("engine", json::object());
     const bool no_active = !engine.contains("active") || !engine["active"].is_array() || engine["active"].empty();

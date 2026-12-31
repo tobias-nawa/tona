@@ -81,8 +81,9 @@ void connect_section(Page& p, const UiState& s) {
     const std::string base = s.api_url.empty() ? "http://127.0.0.1:8662" : s.api_url;
     add_text(p, "   " + dim(cell(tr("api_address"), 10)) + paint_info(base) + "    " + dim(tr("api_openai_hint")));
     add_text(p, "   " + dim(cell(tr("api_key"), 10)) + api_key_display(s));
-    const bool on = s.config.s.api_key;
-    add_row(p, s, SettingsRow::OnlyKey, "   " + std::string(on ? "[x] " : "[ ] ") + tr("set_api_key"));
+    const bool on = s.config.s.api_key || s.config.s.network;
+    const std::string note = s.config.s.network ? "  " + dim(tr("set_api_key_lan")) : "";
+    add_row(p, s, SettingsRow::OnlyKey, "   " + std::string(on ? "[x] " : "[ ] ") + tr("set_api_key") + note);
 }
 
 std::string automatic_label(const UiState& s, const AutoPlan& plan) {
@@ -135,8 +136,10 @@ void advanced_section(Page& p, const UiState& s, const AutoPlan& plan) {
             ? s.settings.edit + "_  " + dim(tr("val_typing"))
             : get_value(s.config, "port") + (focus == SettingsRow::Port ? "  " + dim(tr("val_typed")) : "");
     add_row(p, s, SettingsRow::Port, label("set_port") + port);
-    const bool awake = get_value(s.config, "clock_hold") == "on";
-    add_row(p, s, SettingsRow::KeepAwake, pad + std::string(awake ? "[x] " : "[ ] ") + tr("set_clock_hold"));
+    if (is_hip_backend(s.config.s.backend)) {
+        const bool awake = get_value(s.config, "clock_hold") == "on";
+        add_row(p, s, SettingsRow::KeepAwake, pad + std::string(awake ? "[x] " : "[ ] ") + tr("set_clock_hold"));
+    }
     add_text(p, pad + dim(tr("adv_all_back")));
 }
 

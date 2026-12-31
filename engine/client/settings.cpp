@@ -80,8 +80,10 @@ std::function<void(install::Settings&)> local_resolver(const Env& env, std::stri
     auto module = std::make_shared<std::optional<const install::Module*>>();
     auto prev_use = std::make_shared<std::string>(std::move(initial_use));
     auto prev_priority = std::make_shared<std::string>(std::move(initial_priority));
-    return [env, hw, module, prev_use, prev_priority](install::Settings& s) {
-        if (!*hw) *hw = install::detect(env.target().dir());
+    // shared, not copied into the closure: a copy of Env can throw where std::function moves the closure
+    auto e = std::make_shared<const Env>(env);
+    return [e, hw, module, prev_use, prev_priority](install::Settings& s) {
+        if (!*hw) *hw = install::detect(e->target().dir());
         const bool use_changed = !prev_use->empty() && *prev_use != s.use;
         const bool prio_changed = !prev_priority->empty() && *prev_priority != s.priority;
         if ((use_changed || prio_changed) && (*hw)->ram_total > 0) {
@@ -92,6 +94,7 @@ std::function<void(install::Settings&)> local_resolver(const Env& env, std::stri
         *prev_use = s.use;
         *prev_priority = s.priority;
         if (!*module) *module = install::find_module(**hw);
+        s.ram_total_gb = static_cast<double>((*hw)->ram_total) / 1e9;
         install::resolve_context(**module, s);
     };
 }
@@ -103,11 +106,12 @@ std::function<AutoPlan(const install::Settings&, double)> local_planner(const En
         std::map<std::string, AutoPlan> memo;
     };
     auto st = std::make_shared<State>();
-    return [env, st](const install::Settings& cur, double own_vram_bytes) -> AutoPlan {
+    auto e = std::make_shared<const Env>(env);
+    return [e, st](const install::Settings& cur, double own_vram_bytes) -> AutoPlan {
         const std::string key = std::format("{}/{}/{:.0f}", cur.use, cur.priority, own_vram_bytes / 1e9);
         if (const auto it = st->memo.find(key); it != st->memo.end()) return it->second;
         if (!st->hw) {
-            st->hw = install::detect(env.target().dir());
+            st->hw = install::detect(e->target().dir());
             st->module = install::find_module(*st->hw);
         }
         AutoPlan plan;
@@ -122,10 +126,11 @@ std::function<AutoPlan(const install::Settings&, double)> local_planner(const En
 std::function<std::string(const std::string&, double)> local_limit_check(const Env& env) {
     // card_gb < 0: not read yet; 0: no card to compare with (Apple silicon shares the main memory, no card found)
     auto card_gb = std::make_shared<double>(-1);
-    return [env, card_gb](const std::string& key, double value) -> std::string {
+    auto e = std::make_shared<const Env>(env);
+    return [e, card_gb](const std::string& key, double value) -> std::string {
         if (key != "vram_gb") return {};
         if (*card_gb < 0) {
-            const install::Hardware h = install::detect(env.target().dir());
+            const install::Hardware h = install::detect(e->target().dir());
             *card_gb = 0;
             for (const install::Gpu& g : h.gpus)
                 if (!g.integrated && g.vendor != "Apple" && h.os != "macos")
@@ -150,11 +155,12 @@ Recommendation recommend_settings(const install::Hardware& hw, const install::Mo
         const bool server = current.use == "server";
         const install::Priority p = install::priority_from_id(current.priority);
         install::apply_room(s, install::room_plan(hw, server, p, s.vram_gb), server, p);
+        s.ram_total_gb = static_cast<double>(hw.ram_total) / 1e9;
         install::resolve_context(&module, s);
     }
     if (const SettingSpec* spec = find_setting("vram_gb"); spec && s.vram_gb > 0 && s.vram_gb < spec->min) {
         r.vram_kept = true, r.vram_free_gb = s.vram_gb, r.vram_min_gb = spec->min;
-        s.vram_gb = current.vram_gb;
+        s.vram_gb = current.vram_gb, s.vram_limit = current.vram_limit;
     }
     return r;
 }
@@ -167,7 +173,7 @@ const std::vector<std::string>& recommendation_keys() {
 Config with_recommendation(const Config& c, const Recommendation& rec) {
     Config out = c;
     install::Settings& s = out.s;
-    s.ram_gb = rec.settings.ram_gb, s.vram_gb = rec.settings.vram_gb;
+    s.ram_gb = rec.settings.ram_gb, s.vram_gb = rec.settings.vram_gb, s.vram_limit = false;
     s.ctx = rec.settings.ctx, s.ctx_auto = rec.settings.ctx_auto;
     return out;
 }
@@ -235,8 +241,8 @@ std::string get_value(const Config& c, const std::string& key) {
     const install::Settings& s = c.s;
     const std::map<std::string, std::function<std::string()>> getters = {
         {"ram_gb", [&] { return number_text(s.ram_gb); }},
-        {"vram_gb", [&] { return number_text(s.vram_gb); }},
-        {"agents", [&] { return std::to_string(s.seqs); }},
+        {"vram_gb", [&] { return s.vram_limit ? number_text(s.vram_gb) : std::string("auto"); }},
+        {"agents", [&] { return s.agents_auto ? std::string("automatic") : std::to_string(s.seqs); }},
         {"context", [&] { return s.ctx_auto ? std::string("auto") : install::context_text(s.ctx); }},
         {"oea", [&] { return on_off(s.oea); }},
         {"api_key", [&] { return on_off(s.api_key); }},
@@ -268,8 +274,8 @@ std::string parse_number(const SettingSpec& spec, const std::string& value, doub
 
 void store_number(install::Settings& s, const std::string& key, double v) {
     if (key == "ram_gb") s.ram_gb = v;
-    if (key == "vram_gb") s.vram_gb = v;
-    if (key == "agents") s.seqs = (int)v;
+    if (key == "vram_gb") s.vram_gb = v, s.vram_limit = true;  // a number typed by hand is a limit
+    if (key == "agents") s.seqs = (int)v, s.agents_auto = false;
     if (key == "port") s.port = (int)v;
     if (key == "prompt_cache_gb") s.prompt_cache_gb = v;
 }
@@ -296,11 +302,33 @@ void resolve_after(Config& c, const std::string& key) {
         c.resolve(c.s);
 }
 
+// Handles the automatic string forms of numeric keys (vram_gb "auto", agents "automatic").
+bool set_auto_keyword(Config& c, const std::string& key, const std::string& value) {
+    if (key == "vram_gb" && value == "auto") {  // no limit: the engine takes the free memory at its start
+        c.s.vram_limit = false;
+        resolve_after(c, key);
+        return true;
+    }
+    if (key == "agents" && value == "automatic") {  // engine picks up to the model's maximum
+        c.s.agents_auto = true;
+        resolve_after(c, key);
+        return true;
+    }
+    return false;
+}
+
+std::string choice_refusal(const Config& c, const std::string& key, const std::string& value) {
+    if (key == "api_key" && value == "off" && c.s.network)
+        return "api_key: required while network access (TONA_NETWORK=1) is enabled";
+    return {};
+}
+
 }  // namespace
 
 std::string set_value(Config& c, const std::string& key, const std::string& value) {
     const SettingSpec* spec = find_setting(key);
     if (!spec) return "unknown setting: " + key;
+    if (set_auto_keyword(c, key, value)) return {};
     if (spec->kind == Kind::Number) {
         double v = 0;
         if (const std::string err = parse_number(*spec, value, v); !err.empty()) return err;
@@ -315,6 +343,7 @@ std::string set_value(Config& c, const std::string& key, const std::string& valu
         for (const std::string& ch : spec->choices) all += (all.empty() ? "" : "|") + ch;
         return std::format("{}: {} is not one of {}", key, value, all);
     }
+    if (const std::string err = choice_refusal(c, key, value); !err.empty()) return err;
     const install::Settings prev = c.s;
     store_text(c, *spec, value);
     resolve_after(c, key);
@@ -353,19 +382,21 @@ AutoPlan auto_plan(const Config& c, double own_vram_bytes) {
 bool is_automatic(const Config& c, const AutoPlan& plan, const std::string& key) {
     if (!plan.known) return false;
     if (key == "ram_gb") return std::abs(c.s.ram_gb - plan.ram_gb) <= kAutoTolerance;
-    if (key == "vram_gb") return std::abs(c.s.vram_gb - plan.vram_gb) <= kAutoTolerance;
+    if (key == "vram_gb") return !c.s.vram_limit || std::abs(c.s.vram_gb - plan.vram_gb) <= kAutoTolerance;
     return false;
 }
 
 std::string set_automatic(Config& c, const AutoPlan& plan, const std::string& key) {
     if (!plan.known) return {};
-    return set_value(c, key, number_text(key == "ram_gb" ? plan.ram_gb : plan.vram_gb));
+    if (key == "vram_gb") return set_value(c, key, "auto");
+    return set_value(c, key, number_text(plan.ram_gb));
 }
 
 std::string step_value(const Config& c, const SettingSpec& spec, int direction) {
     const std::string now = get_value(c, spec.key);
     if (spec.kind == Kind::Number) {
-        const double v = std::clamp(to_double(now) + direction * spec.step, spec.min, spec.max);
+        const double cur = spec.key == "agents" && c.s.agents_auto ? static_cast<double>(c.s.seqs) : to_double(now);
+        const double v = std::clamp(cur + direction * spec.step, spec.min, spec.max);
         return number_text(v);
     }
     const auto it = std::find(spec.choices.begin(), spec.choices.end(), now);

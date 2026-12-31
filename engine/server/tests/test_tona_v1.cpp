@@ -58,8 +58,7 @@ struct TestServer {
         EXPECT(port > 0);
         ctx.opt.port = port;
         th = std::thread([this] { ctx.svr.listen_after_bind(); });
-        for (int i = 0; i < 100 && !ctx.svr.is_running(); i++)
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        ctx.svr.wait_until_ready();
     }
 
     ~TestServer() {
@@ -469,9 +468,9 @@ void test_context_ledger_active_and_persisted() {
 }
 
 }  // namespace
-
 namespace tona::server {
 void test_context_ledger_tenant_isolation();
+void test_memory_routes_http();
 void test_job_cancel_when_finished_full();
 }  // namespace tona::server
 
@@ -485,6 +484,7 @@ int main() {
         test_context_ledger_disabled();
         test_context_ledger_active_and_persisted();
         tona::server::test_context_ledger_tenant_isolation();
+        tona::server::test_memory_routes_http();
         tona::server::test_job_cancel_when_finished_full();
         if (g_fails > 0) return fprintf(stderr, "%d tona_v1 test assertion(s) failed\n", g_fails), 1;
         printf("tona_v1 tests passed\n");

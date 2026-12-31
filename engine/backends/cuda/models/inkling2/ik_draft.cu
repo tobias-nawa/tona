@@ -11,8 +11,10 @@
 #include <string>
 
 #include "backends/cuda/kernels/ik_head.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
 #include "backends/cuda/models/inkling2/ik_draft_plan.h"
+#include "backends/cuda/models/inkling2/ik_forward.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
 #include "models/ref/ref_ops.h"
 
@@ -189,6 +191,26 @@ void IkDrafter::load_layers(const Gguf& g, int n_layer) {
     }
 }
 
+size_t IkDrafter::kv_bytes_held() const {
+    size_t n = 0;
+    for (const Layer& L : layers_)
+        if (L.ring == 0) n += L.kc.bytes() + L.vc.bytes();
+    return n;
+}
+
+void IkDrafter::resize_ctx(int64_t rows) {
+    for (Layer& L : layers_) {
+        if (L.ring > 0) continue;
+        vram_bytes_ -= L.kc.bytes() + L.vc.bytes();
+        const size_t kvb = (size_t)rows * nkv_ * kIkDraftHd * sizeof(__half);
+        L.kc.alloc(kvb), L.vc.alloc(kvb);
+        cuda_check(cudaMemset(L.kc.raw(), 0, kvb), "dspark zero kc");
+        cuda_check(cudaMemset(L.vc.raw(), 0, kvb), "dspark zero vc");
+        vram_bytes_ += 2 * kvb;
+    }
+    max_ctx_ = rows;
+}
+
 void IkDrafter::alloc_scratch() {
     const size_t max_k = (size_t)std::max({d_, nh_ * kIkDraftHd, ff_});
     f_rnn_.alloc((size_t)d_ * 4);
@@ -213,9 +235,12 @@ void IkDrafter::alloc_scratch() {
     host_anchor_.alloc((size_t)d_ * 4), host_out_tok_.alloc(8 * 4), host_out_prob_.alloc(8 * 4);
 }
 
+// The state of a conversation that starts (f_rnn and the rings). The rows of the global layer are not touched: they
+// belong to a region, and the other conversation may hold the rest of the cache; a row is written before it is read.
 void IkDrafter::reset(cudaStream_t st) {
     f_rnn_.zero(st);
     for (Layer& L : layers_) {
+        if (L.ring == 0) continue;
         L.kc.zero(st);
         L.vc.zero(st);
     }
@@ -286,30 +311,15 @@ void IkDrafter::import_saved(const uint8_t* host, cudaStream_t st) {
     cuda_check(cudaStreamSynchronize(st), "dspark import state sync");
 }
 
-void IkDrafter::export_kv(uint8_t* host, int64_t n_pos, cudaStream_t st) const {
-    if (n_pos <= 0) return;
-    const size_t n = (size_t)n_pos * (size_t)nkv_ * kIkDraftHd * sizeof(__half);
+std::vector<KvPlane> IkDrafter::kv_planes() const {
+    std::vector<KvPlane> v;
+    const size_t row = (size_t)nkv_ * kIkDraftHd * sizeof(__half);
     for (const Layer& L : layers_) {
         if (L.ring != 0) continue;
-        cuda_check(cudaMemcpyAsync(host, L.kc.raw(), n, cudaMemcpyDeviceToHost, st), "dspark export kv");
-        host += n;
-        cuda_check(cudaMemcpyAsync(host, L.vc.raw(), n, cudaMemcpyDeviceToHost, st), "dspark export kv");
-        host += n;
+        v.push_back({L.kc.as<uint8_t>() + (size_t)row0_ * row, nullptr, row, SIZE_MAX});
+        v.push_back({L.vc.as<uint8_t>() + (size_t)row0_ * row, nullptr, row, SIZE_MAX});
     }
-    cuda_check(cudaStreamSynchronize(st), "dspark export kv sync");
-}
-
-void IkDrafter::import_kv(const uint8_t* host, int64_t n_pos, cudaStream_t st) {
-    if (n_pos <= 0) return;
-    const size_t n = (size_t)n_pos * (size_t)nkv_ * kIkDraftHd * sizeof(__half);
-    for (Layer& L : layers_) {
-        if (L.ring != 0) continue;
-        cuda_check(cudaMemcpyAsync(L.kc.raw(), host, n, cudaMemcpyHostToDevice, st), "dspark import kv");
-        host += n;
-        cuda_check(cudaMemcpyAsync(L.vc.raw(), host, n, cudaMemcpyHostToDevice, st), "dspark import kv");
-        host += n;
-    }
-    cuda_check(cudaStreamSynchronize(st), "dspark import kv sync");
+    return v;
 }
 
 void IkDrafter::inject(const float* feats_dev, int n_tok, int64_t pos_start, cudaStream_t st) {
@@ -328,11 +338,10 @@ void IkDrafter::inject(const float* feats_dev, int n_tok, int64_t pos_start, cud
             kern::launch_quantize_q8(ctx_tmp_.as<float>(), xq_.as<int8_t>(), xm_.as<kern::Q8Meta>(), d_, c, st);
             mv_preq(L.k_ctx, ctx_tmp_.as<float>(), k_.as<float>(), c, st);
             mv_preq(L.v_ctx, ctx_tmp_.as<float>(), v_.as<float>(), c, st);
-            k_ik_dspark_qk_rope<<<dim3(nkv_, c), kIkDraftHd, 0, st>>>({k_.as<float>(), L.k_ctx_norm.as<float>(),
-                                                                       L.kc.as<__half>(), nkv_, L.ring, pos_start + off,
-                                                                       rope_base_, eps_});
-            k_ik_dspark_write_v<<<dim3(nkv_, c), kIkDraftHd, 0, st>>>(v_.as<float>(), L.vc.as<__half>(), nkv_,
-                                                                      pos_start + off, L.ring);
+            k_ik_dspark_qk_rope<<<dim3(nkv_, c), kIkDraftHd, 0, st>>>(
+                {k_.as<float>(), L.k_ctx_norm.as<float>(), kc_of(L), nkv_, L.ring, pos_start + off, rope_base_, eps_});
+            k_ik_dspark_write_v<<<dim3(nkv_, c), kIkDraftHd, 0, st>>>(v_.as<float>(), vc_of(L), nkv_, pos_start + off,
+                                                                      L.ring);
         }
     }
 }
@@ -365,8 +374,8 @@ void IkDrafter::draft(const IkDraftReq& req, std::vector<int32_t>& out_tokens, s
         const IkDraftAttnArgs aa{q_.as<float>(),
                                  k_.as<float>(),
                                  v_.as<float>(),
-                                 L.kc.as<__half>(),
-                                 L.vc.as<__half>(),
+                                 kc_of(L),
+                                 vc_of(L),
                                  part_o_.as<float>(),
                                  part_m_.as<float>(),
                                  part_s_.as<float>(),
@@ -444,6 +453,25 @@ void IkDrafter::run_markov_head(int32_t anchor_tok, int nd, cudaStream_t st) {
         k_ik_dspark_markov_s1<<<kIkDraftMarkovBlocks, 256, 0, st>>>(pa);
         k_ik_dspark_markov_s2<<<1, 256, 0, st>>>(pa);
     }
+}
+
+std::vector<KvPlane> ik_kv_planes(const IkForward& fw, const IkDrafter* dr) {
+    std::vector<KvPlane> v = fw.kv_planes();
+    if (dr) {
+        const std::vector<KvPlane> d = dr->kv_planes();
+        v.insert(v.end(), d.begin(), d.end());
+    }
+    return v;
+}
+
+void ik_export_saved(const IkForward& fw, const IkDrafter* dr, uint8_t* host, cudaStream_t st) {
+    fw.export_saved(host);
+    if (dr) dr->export_saved(host + fw.state_bytes(), st);
+}
+
+void ik_import_saved(IkForward& fw, IkDrafter* dr, const uint8_t* host, cudaStream_t st) {
+    fw.import_saved(host);
+    if (dr) dr->import_saved(host + fw.state_bytes(), st);
 }
 
 }  // namespace tona::cuda

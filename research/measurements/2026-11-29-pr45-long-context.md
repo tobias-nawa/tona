@@ -534,3 +534,5 @@ In the deterministic-mode check B was in the low mode in five of six rounds, whi
 | R5 `short`, `mid`, `long`, `set` (merged tree) | inside -2 to +2 % (2K `write` **prefill** reported, not judged) |
 | R8 `balanced`, `speed` (first run) | met the original criteria |
 | R8 `work`: 5.9 s evicted against the 5 s sum | the sum criterion was flaky (`balanced` 1.4 to 5.0 s); replaced by mean below 2.5 s and maximum below 5 s per request; interleaved series: `work` +25 % evicted time, -0.3 to -0.8 % **decode**, 25 % more expert misses from 11 fewer slots: by design, closed |
+
+> Note (#1637): `bench/needle` was changed after this was measured (neutral wording, one independent request per question, larger token limits, outcomes counted apart). Needle hit rates in this file are not comparable with runs of the changed test; the numbers above are unchanged.

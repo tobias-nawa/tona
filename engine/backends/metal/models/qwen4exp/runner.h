@@ -7,15 +7,20 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <functional>
 #include <memory>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "backends/metal/gpu_gaps.h"
 #include "backends/metal/models/qwen4exp/pass.h"
 #include "backends/metal/models/qwen4exp/seq.h"
+#include "backends/metal/mtp_stash.h"
 #include "backends/metal/mtp_vocab.h"
 #include "backends/metal/profile.h"
 #include "backends/metal/stop_wait.h"
+#include "base/env.h"
 #include "core/backend.h"
 #include "core/memory/kv_dynamic.h"
 #include "core/spec/mtp_track.h"
@@ -35,6 +40,7 @@ struct Slot {
     int64_t hpass_pos = 0;
     int hpass_n = 0;
     std::vector<int32_t> ahead;  // tokens of the next target pass known so far (the fill's next, the drafts stepped)
+    MtpMark snap_mtp;            // the MTP head at the save point, for the stash (mtp_stash.h)
 };
 
 struct RunnerOptions {
@@ -45,6 +51,12 @@ struct RunnerOptions {
 
 struct MtpCounts {
     int64_t passes = 0, stale = 0;
+};
+
+// A prefill command buffer that macOS cancelled ("Impacting Interactivity": under display load, at no documented
+// length); the chunk can be computed again from its start
+struct PrefillCancelled : std::runtime_error {
+    using std::runtime_error::runtime_error;
 };
 
 class Runner {
@@ -59,11 +71,21 @@ public:
     // n tokens of the current slot through the prefill kernels, accepted at once; nll: -log p of each next token
     void prefill(const int32_t* tok, int n, std::vector<float>* nll);
     int chunk() const { return chunk_; }
+    void set_abort(std::function<bool()> stop) { abort_ = std::move(stop); }
     void reset();
     void save_state();
     void load_state();
     void stash(backend::HostSnap& s) const;
     size_t stash_bytes() const;
+    void stash_head(backend::HostSnap& s) const;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;
+    std::vector<MtpPlane> mtp_planes(const Slot& s, int64_t pos) const;
+    // The MTP part of a stash at one position: it grows with the position, so this names its layout (the prompt
+    // cache's fingerprint, dring_bytes)
+    size_t mtp_part_bytes() const {
+        return has_mtp() ? mtp_stash_bytes(mtp_hlast_floats(), mtp_planes(*slots_[0], 1)) : 0;
+    }
+    size_t mtp_hlast_floats() const { return (size_t)m_.hp().n_hc * m_.hp().d; }
     void unstash(const backend::HostSnap& s);
     bool snap_fits(const backend::HostSnap& s) const;
 
@@ -74,11 +96,13 @@ public:
     int slot() const { return cur_; }
     void use(int s);
     const SeqLayout& layout() const { return layout_; }
-    size_t slot_kv_bytes(int s) const {
-        const int64_t cap = slots_[s]->st.kv_cap;
+    size_t slot_kv_bytes(int s) const { return kv_bytes_at(slots_[s]->st.kv_cap); }
+    size_t kv_bytes_at(int64_t cap) const {
         return (size_t)cap * layout_.kv_row() +
                (size_t)layout_.n_qsa * ((size_t)(cap / layout_.idx_block) + 32) * layout_.pool;
     }
+    // Between passes: KV for `positions` positions in the current slot (backend::Backend::kv_reserve)
+    bool kv_reserve(int64_t positions);
     uint64_t router_nans() const { return nans_; }
     bool nan_reported() const { return nan_reported_; }
 
@@ -104,6 +128,7 @@ private:
     // next command buffer
     id<MTLComputeCommandEncoder> cold_stop(id<MTLCommandBuffer> __strong& cb, id<MTLComputeCommandEncoder> enc, int nb);
     void prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total);
+    void chunk_with_retry(Slot& s, const PassIn& in);
     void nll_of(const int32_t* next, int t0, int n, float* out);
     void prefetch_after(const Slot& s, const int32_t* tok, int skip, int n);
     void profiled(SeqState& st, const PassIn& in);
@@ -113,6 +138,17 @@ private:
     };
     void wait_chunk(const std::vector<id<MTLCommandBuffer>>& cbs, const std::vector<int>& kinds, int nb,
                     const ChunkTimes& t);
+    AttnSliceSizer* slice_of(int kind, size_t (&next)[2], Pass::SliceRec& rec);
+    struct ChunkStats;
+    bool test_cancel(int kind);
+    std::string cancel_text(id<MTLCommandBuffer> cb, int kind, bool injected, const Pass::SliceRec* rec, int nb) const;
+    void log_chunk(const ChunkStats& k, const std::vector<id<MTLCommandBuffer>>& cbs, int nb, const ChunkTimes& t);
+    static int prefill_cut(const char* name);
+    id<MTLCommandBuffer> prefill_cb() const;
+    static std::string faulted_encoders(NSError* error);
+    const bool cb_log_ = env::flag("TONA_METAL_CB_LOG");
+    // TONA_METAL_CB_LOG=2: also one line per attention and indexer slice (tokens, position, GPU ms, the sizer's rate)
+    const bool cb_slices_ = env::integer("TONA_METAL_CB_LOG", 0) >= 2;
     void blit(const Recurrent& from, Recurrent& to);
     void check_idle(const char* what) const;
     void ensure_slot_kv(Slot& s, int64_t needed_pos) {
@@ -136,6 +172,14 @@ private:
     Buf logits_, head_;  // head_: logits of NLL_ROWS prefill tokens, allocated on the first nll request
     int chunk_;
     bool slow_cb_warned_ = false;
+    TestCancel test_cancel_ = test_cancel_from_env();  // TONA_METAL_TEST_CANCEL
+    int chunk_index_ = 0;                              // of the chunk in prefill, per prefill call
+    std::function<bool()> abort_;                      // Backend::set_prefill_abort
+    bool aborted() const { return abort_ && abort_(); }
+    void pause_unless_aborted(int ms) const;
+    bool stop_before(uint32_t part, const std::vector<id<MTLCommandBuffer>>& cbs,
+                     const std::vector<size_t>& part_end) const;
+    void learn_slice(AttnSliceSizer& sizer, const Pass::SliceRec& rec, id<MTLCommandBuffer> cb, int kind) const;
     std::vector<std::unique_ptr<Slot>> slots_;
     std::unique_ptr<Profiler> prof_;  // TONA_METAL_PROFILE
     std::unique_ptr<MtpVocab> mvocab_;

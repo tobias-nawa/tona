@@ -9,6 +9,11 @@ import XCTest
 @testable import TonaCore
 
 final class AuditA35HardeningTests: XCTestCase {
+    override func tearDown() {
+        UploadMock.reset()
+        super.tearDown()
+    }
+
     private func tempDir() -> URL {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("tona-a35-tests-\(UUID().uuidString)", isDirectory: true)
@@ -116,12 +121,37 @@ final class AuditA35HardeningTests: XCTestCase {
 
     // MARK: - 4. Upload idempotency
 
+    private final class UploadRequestBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: [URLRequest] = []
+
+        func append(_ request: URLRequest) {
+            lock.lock()
+            stored.append(request)
+            lock.unlock()
+        }
+
+        func snapshot() -> [URLRequest] {
+            lock.lock()
+            defer { lock.unlock() }
+            return stored
+        }
+
+        func reset() {
+            lock.lock()
+            stored.removeAll()
+            lock.unlock()
+        }
+    }
+
     private final class UploadMock: URLProtocol, @unchecked Sendable {
-        nonisolated(unsafe) static var requests: [URLRequest] = []
+        private static let requestBox = UploadRequestBox()
+        static var requests: [URLRequest] { requestBox.snapshot() }
+        static func reset() { requestBox.reset() }
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func startLoading() {
-            Self.requests.append(request)
+            Self.requestBox.append(request)
             let json = #"{"document":{"id":"d1","state":"filed","orig_name":"a.pdf","title":"A","sender":"","doc_type":"invoice","folder":"Inbox","doc_date":"2026-04-11","amount":"1.00","currency":"EUR"}}"#
             let response = HTTPURLResponse(url: request.url!, statusCode: 201, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -132,7 +162,7 @@ final class AuditA35HardeningTests: XCTestCase {
     }
 
     func testUploadSendsIdempotencyKeyAndFiveMinuteTimeout() async throws {
-        UploadMock.requests = []
+        UploadMock.reset()
         let sharedID = "upload-retry-0001"
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [UploadMock.self]

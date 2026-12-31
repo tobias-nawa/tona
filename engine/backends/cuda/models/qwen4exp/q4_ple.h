@@ -13,6 +13,7 @@
 
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "base/env.h"
+#include "core/image_rows.h"
 #include "gguf/quant.h"
 #include "models/qwen4exp/ple.h"
 #include "models/qwen4exp/ple_prefetch.h"
@@ -31,6 +32,8 @@ inline void collect_ple_rows(const Hparams& h, const std::vector<int32_t>& prefi
     std::vector<int32_t> seq(keep + static_cast<size_t>(n));
     if (keep > 0) std::memcpy(seq.data(), prefix.data() + (prefix.size() - keep), keep * sizeof(int32_t));
     std::memcpy(seq.data() + keep, tokens, static_cast<size_t>(n) * sizeof(int32_t));
+    // An image row is the token ple.image_token_id for the hash (llama.cpp stores that id for the cells of an image)
+    for (int32_t& t : seq) t = backend::is_virtual_token(t) ? static_cast<int32_t>(h.ple_image_token) : t;
     const uint32_t nheads = h.ple_heads;
     if (nheads > kQ4PleMaxHeads) throw std::runtime_error("CUDA qwen4exp PLE: ple_heads exceeds row buffer limit 32");
     out_rows.resize(static_cast<size_t>(n) * nheads);

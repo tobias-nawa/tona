@@ -50,10 +50,10 @@ struct SetupRec {
 
 // One tested language of a model in the detail line of its row
 struct LangTest {
-    std::string label;    // "Python", "German"
-    int pct = 0;          // share solved, answered or recognized
-    bool chosen = false;  // one of the languages the user chose (green)
-    bool far = false;     // chosen and the model makes >= 4x the smoothed errors of the best model (red, marked)
+    std::string label;     // "Python", "German"
+    int pct = 0;           // share solved, answered or recognized
+    bool chosen = false;   // one of the languages the user chose (green)
+    bool distant = false;  // chosen and the model makes >= 4x the smoothed errors of the best model (red, marked)
 };
 
 // One row of a task table

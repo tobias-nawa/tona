@@ -418,8 +418,47 @@ int check_exp_type(int rows, int k, int n_expert, int n_used, bool per_token, bo
     return fails;
 }
 
+// Experts in mapped host memory (at a skewed address) against the same experts in VRAM: bit-identical outputs
+template <uint32_t T>
+int check_host_rows(int rows, int k, int n_expert, int n_used) {
+    Case c;
+    const int nb_max = 8;
+    setup(c, T, rows, k, nb_max * n_used, n_expert);
+    const size_t eb = (size_t)c.a.exp_bytes, bytes = eb * (size_t)n_expert;
+    void* host = nullptr;
+    cuda_check(cudaHostAlloc(&host, bytes + 64, cudaHostAllocMapped), "host experts");
+    uint8_t* hp = static_cast<uint8_t*>(host) + 6;  // an expert tensor starts at any even offset of the file
+    cuda_check(cudaMemcpy(hp, c.w.raw(), bytes, cudaMemcpyDeviceToHost), "host copy");
+    uint8_t* hd = nullptr;
+    cuda_check(cudaHostGetDevicePointer(reinterpret_cast<void**>(&hd), hp, 0), "host pointer");
+    std::vector<const uint8_t*> tab((size_t)n_expert);
+    for (int e = 0; e < n_expert; e++)
+        tab[(size_t)e] = e % 2 == 0 ? c.w.as<uint8_t>() + (size_t)e * eb : hd + (size_t)e * eb;  // host ids interleaved
+    DevBuf table((size_t)n_expert * sizeof(void*)), ids((size_t)nb_max * n_used * 4);
+    cuda_check(cudaMemcpy(table.raw(), tab.data(), tab.size() * 8, cudaMemcpyHostToDevice), "table");
+    std::vector<int> h;  // distinct experts per token, spread over the VRAM and the host half
+    for (int t = 0; t < nb_max; t++)
+        for (int j = 0; j < n_used; j++) h.push_back((j * 7 + t * 13) % n_expert);
+    cuda_check(cudaMemcpy(ids.raw(), h.data(), h.size() * 4, cudaMemcpyHostToDevice), "ids");
+    int fails = 0;
+    for (int nb : {1, 2, 8}) {
+        kern::MatvecArgs a = c.a;
+        a.nb = nb, a.n_used = n_used, a.x_div = n_used, a.exp_ids = ids.as<int>();
+        const int nw = nb * n_used;
+        a.y = c.y_old.as<float>();
+        kern::dispatch_q8_exp<T>(a, nw, nullptr);
+        a.y = c.y_new.as<float>(), a.w = nullptr, a.exp_ptrs = reinterpret_cast<const uint8_t* const*>(table.raw());
+        a.host_lo = hd, a.host_hi = hd + bytes;
+        const long launches0 = kern::host_rows_launches().load();
+        kern::dispatch_q8_exp<T>(a, nw, nullptr);
+        cuda_check(cudaDeviceSynchronize(), "host rows");
+        fails += compare(c, (size_t)nw * rows, "host rows type " + std::to_string(T) + " nb " + std::to_string(nb));
+        fails += kern::host_rows_launches().load() == launches0 ? (std::puts("staged kernel not launched"), 1) : 0;
+    }
+    cudaFreeHost(host);
+    return fails;
+}
 }  // namespace
-
 int main(int argc, char** argv) {
     const bool bench = argc > 1 && std::strcmp(argv[1], "--bench") == 0;
     int fails = check_lut();
@@ -451,6 +490,9 @@ int main(int argc, char** argv) {
     fails += check_exp_type<21>(2304, 2304, 64, 8, true, bench);   // Inkling IQ3_S gate_up
     fails += check_exp_type<22>(2304, 2304, 64, 8, true, bench);   // Inkling IQ2_S gate_up
     fails += check_exp_type<29>(2304, 2304, 64, 8, true, bench);   // IQ1_M gate_up
+    fails += check_host_rows<21>(1000, 2304, 64, 8);               // IQ3_S gate_up, partial last block, half in host
+    fails += check_host_rows<20>(2304, 1152, 64, 8);               // Inkling IQ4_NL down_exps
+    fails += check_host_rows<42>(2304, 1152, 64, 8);               // Inkling Q2_0 down_exps, 4 rows per group
     std::printf(fails ? "test_cuda_matvec: %d FAILED\n" : "test_cuda_matvec: ok\n", fails);
     return fails ? 1 : 0;
 }

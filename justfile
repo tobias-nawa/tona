@@ -65,6 +65,10 @@ install *args:
 build:
     {{msvc_check}} {{env}} scripts/build-lock.sh {{build_dir}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null && scripts/build-lock.sh {{build_dir}} cmake --build {{build_dir}}
 
+# Markdown table of one model's standards by platform, for its tracking issue (just model-status <id>)
+model-status model:
+    python3 tools/model_table.py --model {{model}}
+
 # Format the files changed since the base branch (clang-format, ruff format; same pinned versions as the gates)
 [group('every day')]
 fmt:
@@ -86,10 +90,18 @@ benchmarks:
 
 # All code gates on your commits since the base branch: pre-commit hooks and clang-tidy (AGENTS.md, "Code gates")
 [group('every day')]
-lint: _configure _tidy_venv
+lint: lint-gates (lint-tidy "all")
+
+# The pre-commit hooks and the OpenMP check of `just lint`, without clang-tidy
+[group('every day')]
+lint-gates: _configure
     {{pre_commit}} run --from-ref "$(git merge-base {{base}} HEAD)" --to-ref HEAD
     python3 tools/gates/openmp.py {{build_dir}}
-    python3 tools/gates/tidy.py --base {{base}} --engine-db {{build_dir}} --installer-db {{installer_dir}}
+
+# The clang-tidy of `just lint`; part is "all" or K/N, the K-th of N parts of the planned sources (CI runs the clang-tidy job in 2 parts)
+[group('every day')]
+lint-tidy part="all": _configure _tidy_venv
+    python3 tools/gates/tidy.py --base {{base}} --engine-db {{build_dir}} --installer-db {{installer_dir}} {{ if part == "all" { "" } else { "--shard " + part } }}
 
 # Everything without GPU and model, on any x86-64 CPU: what CI runs (unit tests, mini-model token check, pytest, installer tests, tona-app tests)
 [group('every day')]
@@ -209,9 +221,9 @@ baseline target="llamacpp-hip":
 # The unit tests with AddressSanitizer and UndefinedBehaviorSanitizer (CI job `engine-sanitizers`)
 [group('deep')]
 sanitize:
-    scripts/build-lock.sh work/build/sanitize cmake -S engine -B work/build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTONA_SANITIZE=ON -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/sanitize cmake -S engine -B work/build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTONA_SANITIZE=ON -DTONA_BACKEND_HIP=OFF -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
     scripts/build-lock.sh work/build/sanitize cmake --build work/build/sanitize
-    ctest --test-dir work/build/sanitize -L unit --output-on-failure
+    ctest --test-dir work/build/sanitize -L unit -j "$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)" --output-on-failure
 
 # Fuzz all 10 parser targets (api, gguf, minisig, image, schema, wav, audio, checkpoint, parse, app; libFuzzer/ASan/UBSan and Go fuzz): seconds per target, optionally the targets; one folder per target in work/fuzz, crashes in <target>/findings
 [group('deep')]
@@ -238,6 +250,16 @@ coverage base="":
 cross-check steps="6": build
     {{env}} {{limited}} {{build_dir}}/tona-check {{model}} "The capital of France is" -n {{steps}}
 
+# Every mini model against the CPU reference on a GPU backend (hip, cuda or metal): top-1, deviation, widths, prefill; no model download
+[group('deep')]
+mini-gpu be *args: build
+    {{env}} {{limited}} python3 tools/backend_mini_check.py --backend {{be}} --build {{build_dir}} {{args}}
+
+# Our CPU reference against llama.cpp on the F32 mini models (data/mini-models/expected/llama.json); `just test` runs it too; a difference is a finding
+[group('deep')]
+llama-reference *args: build
+    {{env}} {{limited}} python3 tools/llama_reference.py compare --build {{build_dir}} {{args}}
+
 # The same gates on every file and the whole git history; may be red until the clean-up is done
 [group('deep')]
 lint-all: _configure _tidy_venv
@@ -245,6 +267,14 @@ lint-all: _configure _tidy_venv
     {{pre_commit}} run gitleaks-history --hook-stage manual
     python3 tools/gates/openmp.py {{build_dir}}
     python3 tools/gates/tidy.py --all --engine-db {{build_dir}} --installer-db {{installer_dir}}
+    just --justfile {{quote(justfile())}} tidy-host
+
+# The clang-tidy job of CI on every file: the distribution's clang-tidy over the host-only sources, which includes the CUDA and Metal tests that compile on any host and that `just lint` skips on Linux (needs clang-tidy and run-clang-tidy of the distribution; run before a release candidate)
+[group('deep')]
+tidy-host:
+    env -i PATH=/usr/bin:/bin HOME="$HOME" cmake -S engine -B work/build/engine-sys -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    env -i PATH=/usr/bin:/bin HOME="$HOME" cmake -S installer -B work/build/installer-sys -G Ninja >/dev/null
+    env -i PATH=/usr/bin:/bin HOME="$HOME" python3 tools/gates/tidy.py --system --all -j4 --engine-db work/build/engine-sys --installer-db work/build/installer-sys
 
 # Usage of RAM, the model's page cache and VRAM
 [group('machine')]
@@ -294,24 +324,25 @@ _free-port:
 # Unit tests without model and GPU (no toolchain): the tests CI runs in `engine-cpu-tests`
 [private]
 _test-cpu:
-    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_BACKEND_HIP=OFF -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
     scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu
-    ctest --test-dir work/build/cpu -L unit --output-on-failure
+    ctest --test-dir work/build/cpu -L unit -j "$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)" --output-on-failure
 
 # CPU token check on the mini models, built from the committed headers (exact logits run in CI job `mini-tokens`; local `just test` checks tokens only so other GCC/libm versions pass). 4 threads as on the CI runner: with every thread of a busy 32-thread machine the spinning OpenMP team takes minutes instead of 26 s
 [private]
 _mini-check:
-    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_BACKEND_HIP=OFF -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
     scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu --target tona-ref tona-check
     OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/mini_token_check.py compare --tokens-only --build work/build/cpu
     python3 tools/cpu_backend_check.py --build work/build/cpu
+    OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/llama_reference.py compare --build work/build/cpu
 
 # Installer build and tests (CI job `installer`; no toolchain)
 [private]
 _test-installer:
     scripts/build-lock.sh work/build/installer-test cmake -S installer -B work/build/installer-test -G Ninja >/dev/null
     scripts/build-lock.sh work/build/installer-test cmake --build work/build/installer-test
-    ctest --test-dir work/build/installer-test --output-on-failure
+    ctest --test-dir work/build/installer-test -j "$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)" --output-on-failure
 
 # Browser tests of tona-app (app/uitest): pinned Chromium, screenshots against the baselines; `just test-ui --update` rewrites them (not part of `just test`: it downloads a browser)
 [group('every day')]
@@ -540,7 +571,26 @@ _test-py:
         "$venv/bin/pip" install -q --require-hashes -r tools/tests/requirements.txt
         echo "$want" > "$venv/requirements.sha256"
     fi
-    PATH="$venv/bin:$PATH" "$venv/bin/python" -m pytest -c pyproject.toml tools/tests
+    # A skip is green in pytest, so a test could stop running unseen (#1645). The reasons this job accepts stand here, next
+    # to it; any other skip (a missing package, a tool CI has) fails the run. Not-built tools are no reason: this job
+    # builds the CPU engine first. Other systems miss more tools, so they add theirs.
+    expected=(
+        "could not import 'torch'"
+        "PowerShell \\(pwsh\\) is not installed"
+        "needs the real model's header"
+        "could not import 'cryptography"
+        "tona-recall-probe is not built"
+        "minisign not installed"
+    )
+    if [ "$(uname -s)" != Linux ]; then
+        expected+=("flock" "Linux bash" "objcopy" "needs ps" "x86-64 only" "Windows" "shell script" "not installed in PATH"
+                   "no cmake" "no c\\+\\+ compiler" "lizard is not installed" "cmake is not installed"
+                   "needs gcc and readelf \\(binutils\\)" "Linux x86-64 CMake configure check"
+                   "needs cmake, ninja and a C\\+\\+ compiler")
+    fi
+    skips=()
+    for reason in "${expected[@]}"; do skips+=(--expected-skip "$reason"); done
+    PATH="$venv/bin:$PATH" "$venv/bin/python" -m pytest -c pyproject.toml tools/tests "${skips[@]}"
     "$venv/bin/python" -m unittest discover -s bench/ocr
 
 # Hints for the old names (issue #20); delete them after the next release

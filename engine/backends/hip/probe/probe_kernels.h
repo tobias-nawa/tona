@@ -33,6 +33,9 @@ const KernelSet& qsa_attention_kernels();
 // The plain residual step (gpu/mega_op_resnorm.h)
 const KernelSet& resnorm_kernels();
 
+// The norm steps and the fused hyper-connection steps of the Coder (models/qwen4exp/mega_op_hc.h)
+const KernelSet& hc_kernels();
+
 // The matvec phase with the NVFP4 and IQ2_XXS loops (ExtraQuants::kNvfp4Iq2xxs in gpu/matvec_phase.h), no other step
 const KernelSet& quant_matvec_kernels();
 

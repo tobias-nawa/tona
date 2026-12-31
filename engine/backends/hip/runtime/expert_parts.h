@@ -44,4 +44,14 @@ inline SlotLayout slot_layout(const MoeWeights& S) {
     return L;
 }
 
+// The slots of one pass across all layers: n_expert_used slots of every layer at the size of that layer's slot. The
+// least VRAM the experts need to run at all (the slot planner throws below it)
+template <class Moe>
+size_t min_slot_bytes(const Moe& moe, uint32_t n_layer) {
+    size_t bytes = 0;
+    for (uint32_t l = 0; l < n_layer; l++)
+        bytes += slot_layout(moe.moe_weights(l)).slot_bytes * static_cast<size_t>(moe.expert_used(l));
+    return bytes;
+}
+
 }  // namespace tona::gpu

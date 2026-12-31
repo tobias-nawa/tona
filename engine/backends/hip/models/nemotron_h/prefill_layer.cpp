@@ -17,6 +17,7 @@
 #include "backends/hip/kernels/prefill_res.h"
 #include "backends/hip/models/nemotron_h/prefill_mamba.h"
 #include "backends/hip/models/nemotron_h/prefill_step.h"
+#include "backends/hip/runtime/mega_tap.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
@@ -120,8 +121,19 @@ void PrefillRun::Step<NemotronHPrefillTag>::attention_block(const PfGatedAttn& A
     r_.gemmq(A.v, B.mixed16, d, b.tv, nkv * hd, n);
     r_.share_x8(false);
     launch_kv_store_cut({b.tk, b.tv, kv, M.kv_row_, pos0, n, nkv}, cut, st);
-    const FattnPrefillArgs a{
-        b.q, kv, M.kv_row_, nullptr, b.o16, pos0, n, nh, nkv, hd, 1.0f / std::sqrt((float)hd), cut.cold, cut.hot};
+    const FattnPrefillArgs a{b.q,
+                             kv,
+                             M.kv_row_,
+                             nullptr,
+                             b.o16,
+                             pos0,
+                             n,
+                             nh,
+                             nkv,
+                             hd,
+                             1.0f / std::sqrt((float)hd) * tap_attn_fault(),
+                             cut.cold,
+                             cut.hot};
     if (!launch_fattn_prefill(a, st)) throw std::runtime_error("gpu::Mega: no prefill attention kernel for this shape");
     static const bool out_fp8 = env::integer("TONA_BOLT_OUT_FP8", 1) != 0;
     if (out_fp8)
@@ -149,6 +161,7 @@ void PrefillRun::Step<NemotronHPrefillTag>::body(uint32_t l, int j) {
     if (res.ordinal[l] >= 0) {
         r_.moe_latent_res_norm((uint32_t)res.ordinal[l], j, last ? nullptr : res.norm[l + 1],
                                last ? nullptr : B.mixed16);
+        tap_block(l);
         return;
     }
     if (F.attn.kv)
@@ -156,6 +169,12 @@ void PrefillRun::Step<NemotronHPrefillTag>::body(uint32_t l, int j) {
     else
         mamba_block(F.mamba, j == 0 ? M.pending_commit_ : 0);  // the first chunk commits the open decode tokens
     launch_res_norm16({B.R, B.y, last ? nullptr : res.norm[l + 1], last ? nullptr : B.mixed16, D.d, D.eps}, n, st);
+    tap_block(l);
+}
+
+// TONA_TAP_OUT (test): the residual after block l goes to the host, one row per token of the chunk
+void PrefillRun::Step<NemotronHPrefillTag>::tap_block(uint32_t l) {
+    if (M.tap_) M.tap_->prefill_layer((int)l, (int)NemotronPfRes::of(M.pf_arch_).norm.size(), pos0, n, B.R, st);
 }
 
 void PrefillRun::Step<NemotronHPrefillTag>::resume(uint32_t l) {

@@ -160,7 +160,7 @@ Element Wizard::no_space_body() {
 
 void Wizard::check_space() {
     const std::string dir = models_dir_of(target_);
-    if (target_.release && places_.empty()) places_ = find_places(dir);
+    if (target_.release && places_.empty()) places_ = places_probe_ ? places_probe_(dir) : find_places(dir);
     if (fits(s(), dir, static_cast<uint64_t>(st_.h.disk_free))) return;
     SpaceContext ctx;
     ctx.free_bytes = static_cast<uint64_t>(st_.h.disk_free), ctx.models_dir = dir, ctx.places = places_;

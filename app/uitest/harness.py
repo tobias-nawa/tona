@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -95,20 +96,38 @@ def clear_stale_fixture_dirs(max_age_s: float = 3600.0) -> None:
             pass
 
 
+def _read_ready_line(stream, timeout: float = 30.0) -> str:
+    result: list[str] = []
+    done = threading.Event()
+
+    def _reader() -> None:
+        try:
+            result.append(stream.readline())
+        finally:
+            done.set()
+
+    threading.Thread(target=_reader, daemon=True).start()
+    if not done.wait(timeout):
+        raise Fail(f"timed out after {timeout:.0f}s waiting for fixture ready line")
+    return result[0].strip() if result else ""
+
+
 class Fixture:
     """The fixture on three ephemeral ports (never 8662). `link` signs in; `engine(state)` switches the engine."""
 
     def __init__(self, binary: Path, extra_args: list[str] | None = None):
         cmd = [str(binary), "-port", "0", "-control-port", "0", "-engine-port", "0", "-tmp-dir", str(FIXTURE_TMP)]
+        cmd.append("-exit-on-stdin-eof")  # a killed test run closes the pipe, and the fixture removes its folder
         if extra_args:
             cmd.extend(extra_args)
         self.proc = subprocess.Popen(
             cmd,
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
         )
         try:
-            line = self.proc.stdout.readline().strip()
+            line = _read_ready_line(self.proc.stdout, timeout=30.0)
             self.link, self.port, self.control, self.engine_port = parse_ready_line(line)
         except Exception:
             self.close()
@@ -116,6 +135,23 @@ class Fixture:
 
     def engine(self, state: str) -> None:
         req = urllib.request.Request(f"http://127.0.0.1:{self.control}/engine?state={state}", method="POST")
+        urllib.request.urlopen(req, timeout=10).read()
+
+    def slow_hold(self, prefill: bool = False, tail: bool = True) -> None:
+        """Arm a one-shot latch on the next slow stream so the test releases prefill/tail deterministically."""
+        p, t = ("1" if prefill else "0"), ("1" if tail else "0")
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.control}/slow?action=hold&prefill={p}&tail={t}",
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=10).read()
+
+    def slow_release(self, phase: str = "tail") -> None:
+        """Release a latched slow stream phase ('prefill', 'tail', or 'all')."""
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.control}/slow?action=release&phase={phase}",
+            method="POST",
+        )
         urllib.request.urlopen(req, timeout=10).read()
 
     def app(self, state: str) -> None:
@@ -143,7 +179,11 @@ class Fixture:
     def close(self) -> None:
         if self.proc.poll() is None:
             self.proc.terminate()
-        self.proc.wait(10)
+        try:
+            self.proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait(timeout=5)
 
 
 def platform() -> str:

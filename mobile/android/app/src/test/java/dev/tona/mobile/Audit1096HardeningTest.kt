@@ -60,6 +60,7 @@ import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -86,9 +87,11 @@ class Audit1096HardeningTest {
         val gate = CountDownLatch(1)
         val entered = CountDownLatch(1)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val pool = Executors.newCachedThreadPool()
+        server.executor = pool
         server.createContext("/") { ex ->
             entered.countDown()
-            gate.await(5, TimeUnit.SECONDS)
+            gate.await(30, TimeUnit.SECONDS)
             val body = """{"models":[]}""".toByteArray(Charsets.UTF_8)
             ex.responseHeaders.add("Content-Type", "application/json")
             ex.sendResponseHeaders(200, body.size.toLong())
@@ -140,6 +143,7 @@ class Audit1096HardeningTest {
             gate.countDown()
             scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
+            pool.shutdownNow()
         }
     }
 
@@ -457,18 +461,8 @@ class Audit1096HardeningTest {
 
         // Transient decrypt failure on restart preserves offline workspace in AuthCoordinator.
         transientDecrypt.set(true)
-        val restartedTransient = SessionStore(
-            securePrefs,
-            uiPrefs,
-            flakyCipher,
-            keystoreUnavailable = false,
-            ioDispatcher = Dispatchers.Unconfined,
-        )
-        val transientEngine = SyncEngine(
-            OfflineWorkspaceStore(tempFolder.newFolder("f8_transient_ws"), coalesceDelayMs = 0L),
-            StaticConnectivityObserver(true),
-            ioDispatcher = Dispatchers.Unconfined,
-        )
+        val restartedTransient = SessionStore(securePrefs, uiPrefs, flakyCipher, keystoreUnavailable = false, ioDispatcher = Dispatchers.Unconfined)
+        val transientEngine = newSyncEngine(tempFolder.newFolder("f8_transient_ws"))
         transientEngine.upsertTodo("Keep during transient Keystore hiccup", "today", "Today", "General")
         val vmTransient = TonaAppViewModel(app(), restartedTransient, StaticConnectivityObserver(true), transientEngine, enableNsdDiscovery = false)
         waitForCondition { !vmTransient.state.value.isInitializing }

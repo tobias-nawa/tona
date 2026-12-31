@@ -47,6 +47,8 @@ ninja -C work/build/cuda tona-check tona-server tona-cuda-bench
   idle VRAM polling via `vram_tick.h` wrapping `backend::VramPressureMonitor` (`engine/core/memory/vram_monitor.h`).
   Pick one decode GQA split count per kernel family at startup (`split_pick.h`, `attn_calib.cu`; frozen under
   `TONA_DETERMINISTIC=1`) so all pass widths stay bit-identical.
+- **Images in chat:** Ornith, Coder, and Bolt take image rows in prefill and decode with the drafter on. The image
+  encoder and the page reader borrow memory through `Backend::lend_scratch`; no pass runs while a loan is open.
 
 ## Checks
 
@@ -56,7 +58,9 @@ ninja -C work/build/cuda tona-check tona-server tona-cuda-bench
    plus `tona-server` `TONA_SPEC_OFF=1` vs. `0` identical SHA-256.
 3. Quality: teacher-forced Δ-NLL upper 95% confidence bound `< 0.01 nats` vs. CPU oracle and across widths (`B=1` vs.
    `B=4`), plus `tona-check --prefill 42 --ref 12` (`TONA_CUDA_PREFILL_MIN=1`) with `mean |d nll| < 0.01 nats` and 16/16
-   post-prefill top-1 matches.
+   post-prefill top-1 matches. Inkling and Ministral scatter more between prefill and decode on every backend: there the
+   95% confidence bounds of the signed mean stay within `0.01 nats`, and `mean |d nll|` and top-1 agreement are no worse
+   than in the same comparison on another backend. Report all three.
 4. Speed with spread (5 to 7 runs, quiet machine before/after, `tools/hw_report.py`): decode (plain + speculative),
    prefill (2K/8K/16K), and % of measured VRAM bandwidth.
 5. Host unit tests (`ctest -L unit`) and all pre-commit gates green.

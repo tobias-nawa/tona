@@ -17,6 +17,7 @@
 #include "models/kolibri1/kolibri1.h"
 #include "models/kolibri1/ref/ref_kolibri1.h"
 #include "models/kolibri1/ref/ref_kolibri1_select.h"
+#include "models/kolibri1/slot_state.h"
 #include "models/model_registry.h"
 #include "models/ref/ref.h"
 #include "testing/test_support.h"
@@ -287,6 +288,24 @@ void test_select_pool_overflow() {
     EXPECT(empty.empty());
 }
 
+void test_hip_slot_state_bytes() {
+    tona::Kolibri1Hparams h;
+    h.n_layer = 50, h.n_head_kv = 4, h.head_dim = 128, h.window = 513, h.pool_block = 16;
+    h.is_window.assign(50, 1);
+    h.kv_source.resize(50);
+    for (uint32_t l = 0; l < 50; l++) h.kv_source[l] = l;
+    // 10 sparse layers; only 4, 19, 24, 29 own K/V
+    for (uint32_t l : {4u, 9u, 14u, 19u, 24u, 29u, 34u, 39u, 44u, 49u}) h.is_window[l] = 0;
+    h.kv_source[9] = 4, h.kv_source[14] = 4, h.kv_source[49] = 4;
+    h.kv_source[34] = 29, h.kv_source[39] = 29, h.kv_source[44] = 29;
+    EXPECT(tona::kolibri1::nvfp4_head_bytes(h.head_dim) == 72);
+    EXPECT(tona::kolibri1::hip_slot_state_bytes(h, 65536, 8) == 43910272ull);
+    EXPECT(tona::kolibri1::hip_slot_state_bytes(h, 131072, 8) == 45089920ull);
+    EXPECT(tona::kolibri1::hip_slot_state_bytes(h, 262144, 8) == 47449216ull);
+    h.pool_block = 0;
+    EXPECT(tona::kolibri1::hip_max_blocks(h, 65536) == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -298,6 +317,7 @@ int main() {
         test_oracle_and_gguf_errors(dir);
         test_indexer_select();
         test_select_pool_overflow();
+        test_hip_slot_state_bytes();
         test_iq1_m_dequant();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "UNCAUGHT: %s\n", e.what());

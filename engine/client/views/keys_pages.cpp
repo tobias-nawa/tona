@@ -302,7 +302,7 @@ bool handle_settings(UiState& s, Key key, Action& out) {
     if (is_char(key, 'v')) return s.show_api_key = !s.show_api_key, true;
     if (is_move(key)) {
         int row = (int)f.row;
-        move_cursor(row, key, (int)settings_rows(f).size());
+        move_cursor(row, key, (int)settings_rows(f, is_hip_backend(s.config.s.backend)).size());
         return f.row = (size_t)row, true;
     }
     if (handle_settings_value(s, key)) return true;

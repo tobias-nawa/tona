@@ -212,6 +212,16 @@ void test_save_settings_creates_missing_api_key() {
     EXPECT(save_settings(rel, on).empty());
     EXPECT(load_local_api_key(rel) == key);
 
+    // Refuses `tona config set api_key off` while network access (TONA_NETWORK=1) is enabled
+    tona::install::Settings lan = on;
+    lan.network = true;
+    EXPECT(save_settings(rel, lan).empty());
+    out.str(""), err.str("");
+    EXPECT(run_command({"config", "set", "api_key", "off"}, rel, svc, io) != kExitOk);
+    EXPECT(err.str().contains("network") && !out.str().contains("api_key=off"));
+    EXPECT(load_settings(rel).api_key);
+    EXPECT(save_settings(rel, on).empty());
+
     // Key creation error is propagated without writing TONA_API_KEY_FILE to tona.conf
     EXPECT(save_settings(rel, off).empty());
     fs::remove(key_path);
@@ -243,7 +253,10 @@ void test_mac_context_32k_and_auto_rejection() {
     Config c;
     c.s = metal.recommend(mac);
     c.resolve = [&metal](tona::install::Settings& s) { tona::install::resolve_context(&metal, s); };
-    EXPECT(c.s.ctx == 32768 && !c.s.ctx_auto);
+    // The default is the planner's context: the KV grows on demand, so a short chat does not pay for it
+    EXPECT(c.s.ctx >= 32768 && c.s.ctx_auto);
+    EXPECT(get_value(c, "context") == "auto");
+    EXPECT(set_value(c, "context", "32K").empty() && c.s.ctx == 32768 && !c.s.ctx_auto);
     EXPECT(get_value(c, "context") == "32K");
 
     // Step up to 64K and restore 32K cleanly via both step_value and set_value
@@ -254,12 +267,11 @@ void test_mac_context_32k_and_auto_rejection() {
     EXPECT(set_value(c, "context", "32K").empty() && c.s.ctx == 32768 && !c.s.ctx_auto);
     EXPECT(get_value(c, "context") == "32K");
 
-    // Setting context=auto when auto_context is false returns an explicit error and preserves state
-    const std::string err = set_value(c, "context", "auto");
-    EXPECT(!err.empty() && has(err, "auto is not supported") && has(err, "32K"));
-    EXPECT(c.s.ctx == 32768 && !c.s.ctx_auto);
+    // "auto" works on the Mac: the plan of the Metal module, never below the 32K floor, and it is stored
+    EXPECT(set_value(c, "context", "auto").empty() && c.s.ctx_auto && c.s.ctx >= 32768);
+    EXPECT(get_value(c, "context") == "auto");
+    EXPECT(set_value(c, "context", "32K").empty() && c.s.ctx == 32768 && !c.s.ctx_auto);
 
-    // Same rejection through `tona config set context auto` without writing tona.conf
     TempDir dir("settings-mac-ctx");
     fs::create_directories(dir.path() / "work");
     const Env env = Env::for_checkout(dir.path().string());
@@ -269,13 +281,50 @@ void test_mac_context_32k_and_auto_rejection() {
     svc.status = [] { return parse_status({}, false, "refused"); };
     std::ostringstream out, err_out;
     Io io{&out, &err_out, nullptr};
-    EXPECT(run_command({"config", "set", "context", "auto"}, env, svc, io) == kExitUsage);
-    EXPECT(has(err_out.str(), "auto is not supported"));
-    const tona::install::Settings after = load_settings(env);
-    EXPECT(after.ctx == 32768 && !after.ctx_auto);
+    EXPECT(run_command({"config", "set", "context", "auto"}, env, svc, io) == kExitOk);
+    EXPECT(load_settings(env).ctx_auto);
     EXPECT(run_command({"config", "set", "context", "64K"}, env, svc, io) == kExitOk);
     EXPECT(run_command({"config", "set", "context", "32K"}, env, svc, io) == kExitOk);
     EXPECT(load_settings(env).ctx == 32768 && !load_settings(env).ctx_auto);
+}
+
+void test_agents_automatic_and_number() {
+    Config c;
+    c.s.backend = "hip", c.s.agents_auto = true, c.s.seqs = 2;
+    EXPECT(get_value(c, "agents") == "automatic");
+    EXPECT(set_value(c, "agents", "3").empty());
+    EXPECT(!c.s.agents_auto && c.s.seqs == 3 && get_value(c, "agents") == "3");
+    EXPECT(set_value(c, "agents", "automatic").empty());
+    EXPECT(c.s.agents_auto && get_value(c, "agents") == "automatic");
+    EXPECT(set_value(c, "agents", "auto").contains("not a number"));
+
+    TempDir dir("settings-agents-auto");
+    fs::create_directories(dir.path() / "work");
+    const Env env = Env::for_checkout(dir.path().string());
+    std::ofstream(env.conf) << "TONA_BACKEND='hip'\nTONA_SEQS='2'\nTONA_SEQS_AUTO='0'\n";
+    Config loaded = load_config(env);
+    EXPECT(!loaded.s.agents_auto && loaded.s.seqs == 2 && get_value(loaded, "agents") == "2");
+    EXPECT(set_value(loaded, "agents", "automatic").empty());
+    EXPECT(save_config(env, loaded).empty());
+    EXPECT(loaded.s.agents_auto && get_value(loaded, "agents") == "automatic");
+    const tona::install::Values vals = tona::install::read_values(env.conf);
+    EXPECT(vals.contains("TONA_SEQS_AUTO") && vals.at("TONA_SEQS_AUTO") == "1");
+    EXPECT(!vals.contains("TONA_SEQS"));
+
+    EXPECT(set_value(loaded, "agents", "1").empty());
+    EXPECT(save_config(env, loaded).empty());
+    const tona::install::Values fixed = tona::install::read_values(env.conf);
+    EXPECT(fixed.contains("TONA_SEQS_AUTO") && fixed.at("TONA_SEQS_AUTO") == "0");
+    EXPECT(fixed.contains("TONA_SEQS") && fixed.at("TONA_SEQS") == "1");
+
+    // Non-HIP keeps TONA_SEQS while toggling agents_auto
+    Env rel = Env::for_release((dir.path() / "rel").string());
+    rel.conf = (dir.path() / "rel.conf").string();
+    std::ofstream(rel.conf) << "TONA_BACKEND='cuda'\nTONA_SEQS='2'\nTONA_SEQS_AUTO='0'\n";
+    Config cuda = load_config(rel);
+    EXPECT(set_value(cuda, "agents", "automatic").empty() && save_config(rel, cuda).empty());
+    const tona::install::Values cuda_vals = tona::install::read_values(rel.conf);
+    EXPECT(cuda_vals.at("TONA_SEQS_AUTO") == "1" && cuda_vals.at("TONA_SEQS") == "2");
 }
 
 }  // namespace
@@ -287,5 +336,6 @@ int main() {
         test_settings_rejects_nan_and_inf();
         test_save_settings_creates_missing_api_key();
         test_mac_context_32k_and_auto_rejection();
+        test_agents_automatic_and_number();
     });
 }

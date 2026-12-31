@@ -3,9 +3,15 @@
 // HIP tower encoder against the CPU reference on the tiny hand-written tower (F32 weights): resident and streamed
 // placement, two image sizes. Row cosine and relative error stay far below the thresholds of the real tower because
 // both sides compute in F32; the gap is the order of summation. Needs the GPU, no model.
+#include <hip/hip_runtime.h>
+
 #include <cmath>
+#include <cstdio>
+#include <vector>
 
 #include "backends/hip/vision/encoder_hip.h"
+#include "media/image/gpu/tower_memory.h"
+#include "media/image/sha256.h"
 #include "media/image/tests/vision_fixture.h"
 #include "testing/test_support.h"
 
@@ -43,6 +49,29 @@ void compare(const std::vector<float>& a, const std::vector<float>& b, int width
 
 }  // namespace
 
+// The same image in memory lent for the call: the rows are those of the allocating path, and the range was used
+// (garbage written beyond what the encode touches stays; the sentinel after the range must survive)
+void check_lent(HipEncoder& enc, const Mmproj& m, const Image& img, const Plan& p, const std::vector<float>& want) {
+    const int64_t lent = tower_vram(m, p.tokens(), false).lent();
+    const size_t sentinel = 4096;
+    void* range = nullptr;
+    EXPECT(hipMalloc(&range, size_t(lent) + sentinel) == hipSuccess);
+    EXPECT(hipMemset(range, 0, size_t(lent) + sentinel) == hipSuccess);
+    enc.set_scratch(range, size_t(lent));
+    const std::vector<float> rows = enc.encode(img, p);
+    enc.set_scratch(nullptr, 0);
+    EXPECT(rows == want);
+    std::vector<uint8_t> host(size_t(lent) + sentinel);
+    EXPECT(hipMemcpy(host.data(), range, host.size(), hipMemcpyDeviceToHost) == hipSuccess);
+    bool touched = false, clean = true;
+    for (size_t i = 0; i < size_t(lent); i++) touched = touched || host[i] != 0;
+    for (size_t i = size_t(lent); i < host.size(); i++) clean = clean && host[i] == 0;
+    EXPECT(touched);
+    EXPECT(clean);
+    EXPECT(enc.resident_bytes() == 0);
+    (void)hipFree(range);
+}
+
 int main() {
     return tona::test::run("gpu_vision", [] {
         tona::test::TempDir tmp("gpuvision");
@@ -50,15 +79,23 @@ int main() {
         two.n_layer = 2;  // streamed placement holds one layer, resident both
         tona::test::write_tiny_mmproj(tmp.path() / "t.gguf", two);
         const Mmproj m((tmp.path() / "t.gguf").string());
-        size_t resident = 0;
         for (const TowerPlacement where : {TowerPlacement::Resident, TowerPlacement::Streamed}) {
             HipEncoder enc(m, where);
-            if (where == TowerPlacement::Resident) resident = enc.resident_bytes();
-            EXPECT(enc.resident_bytes() > 0 && (where == TowerPlacement::Resident || enc.resident_bytes() < resident));
+            // Streamed: the matrices and the buffers of an image exist only while it is encoded
+            const int64_t planned = tower_vram(m, 1, where == TowerPlacement::Resident).weights;
+            if (where == TowerPlacement::Resident)
+                EXPECT(int64_t(enc.resident_bytes()) == planned && enc.resident_bytes() > 0);
+            else
+                EXPECT(enc.resident_bytes() == 0);
             for (const int side : {8, 32}) {
                 const Image img = gradient(side, side);
                 const Plan p = plan_of(side, side);
-                compare(enc.encode(img, p), encode_ref(m, img, p), m.dims().proj_dim);
+                const std::vector<float> rows = enc.encode(img, p);
+                // Bit-exactness record for refactors of the encoder: the same digest before and after
+                printf("rows sha256 %s side %d %s\n", sha256_hex(rows.data(), rows.size() * sizeof(float)).c_str(),
+                       side, where == TowerPlacement::Resident ? "resident" : "streamed");
+                compare(rows, encode_ref(m, img, p), m.dims().proj_dim);
+                if (where == TowerPlacement::Streamed) check_lent(enc, m, img, p, rows);
             }
         }
     });

@@ -128,6 +128,8 @@ std::vector<float> NemotronHOracle::step(int32_t token, Trace* trace) {
 
     for (uint32_t l = 0; l < h_.n_layer; l++) {
         const NemotronLayer& L = m_.layers()[l];
+        // Test only (tona-check --layers): block l > 0 starts from the residual the backend had after block l - 1
+        if (trace && l > 0 && l <= trace->forced_residual.size()) R = trace->forced_residual[l - 1];
         std::vector<float> xn(R);
         rms_norm(xn.data(), (int64_t)xn.size(), h_.rms_eps, dequant_all(*L.attn_norm).data());
         std::vector<float> y;
@@ -144,6 +146,7 @@ std::vector<float> NemotronHOracle::step(int32_t token, Trace* trace) {
                 y = moe(l, xn, trace ? &chosen : nullptr);
                 break;
         }
+        apply_fault(l, y);
         for (size_t i = 0; i < R.size(); i++) R[i] += y[i];
         if (trace) {
             trace->residual.push_back(R);

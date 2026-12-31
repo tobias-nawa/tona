@@ -4,11 +4,11 @@
 #include <chrono>
 #include <cstring>
 
+#include "backends/cuda/diag/route_trace.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/offload.h"
 #include "backends/cuda/offload_split.h"
 #include "backends/cuda/prefetch_filter.h"
-#include "backends/cuda/route_trace.h"
 #include "base/env.h"
 
 namespace tona::cuda {
@@ -55,7 +55,8 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     ev_fill_done_.resize(h_.n_layer);
     caches_.reserve(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_per_layer());
+        caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_of(l));
+        w_.expert_seed().seed_cache(caches_.back(), l);
     }
     const size_t B = backend::BMAX;
     const size_t nu = h_.n_expert_used;
@@ -68,7 +69,7 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     h_work_.alloc(3 * work_cap_ * sizeof(int));
     h_cpu_fix_.alloc(B * d * sizeof(int64_t));
     la_.init(B, h_.n_expert);
-    pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", kPrefetchOrnith));
+    pf_max_ = static_cast<int>(env::integer("TONA_PREFETCH", kPrefetchOrnith));
     if (env::integer("TONA_CUDA_PREFETCH_GATE", 1) == 0) pf_gate_.disable();
     pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
     pf_mask_.assign(h_.n_expert, 0);
@@ -277,14 +278,14 @@ void OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, 
         const int e = plan.fill_exps[i];
         const int slot = plan.fill_slots[i];
         cuda_check(
-            cudaMemcpyAsync(dm.gate_exps.mut_ptr() + static_cast<int64_t>(slot) * he.gate_eb,
+            cudaMemcpyAsync(dm.gate_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.gate_exps.exp_bytes,
                             he.gate + static_cast<int64_t>(e) * he.gate_eb, he.gate_eb, cudaMemcpyHostToDevice, cst),
             "fill gate");
-        cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * he.up_eb,
+        cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.up_exps.exp_bytes,
                                    he.up + static_cast<int64_t>(e) * he.up_eb, he.up_eb, cudaMemcpyHostToDevice, cst),
                    "fill up");
         cuda_check(
-            cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * he.down_eb,
+            cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * dm.down_exps.exp_bytes,
                             he.down + static_cast<int64_t>(e) * he.down_eb, he.down_eb, cudaMemcpyHostToDevice, cst),
             "fill down");
         caches_[l].install(slot, e);
@@ -295,6 +296,12 @@ void OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, 
 }
 
 void OffloadEngine::sync_copies() { copy_stream_.sync(); }
+
+void OffloadEngine::evict_layers(int first, int count) {
+    sync_copies();
+    const int nl = static_cast<int>(caches_.size());
+    for (int l = std::max(0, first); l < std::min(nl, first + count); ++l) caches_[l].invalidate_all();
+}
 
 void OffloadEngine::evict_tail_layers(int n_tail) {
     sync_copies();

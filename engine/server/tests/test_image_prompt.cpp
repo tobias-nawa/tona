@@ -137,6 +137,30 @@ void test_rows(const Mmproj& m) {
 
     server::ImageRowCache bad(std::make_shared<ShortEncoder>(), d.proj_dim);
     EXPECT(tona::test::throws([&] { bad.begin(spans, imgs, ids.size()); }));
+
+    // Memory lent for an encode: asked for once per image that is encoded (not for a cached one), handed to the
+    // encoder for that call only and given back when the call is over
+    struct Watching final : ImageEncoder {
+        explicit Watching(const Mmproj& t) : inner(t) {}
+        std::vector<float> encode(const Image& im, const Plan& p) override { return inner.encode(im, p); }
+        void set_scratch(void* base, size_t bytes) override { seen.push_back(base ? int(bytes) : 0); }
+        CpuEncoder inner;
+        std::vector<int> seen;
+    };
+    auto watching = std::make_shared<Watching>(m);
+    server::ImageRowCache lent(watching, d.proj_dim, 4);
+    int loans = 0, open = 0;
+    char arena[8];
+    lent.set_lender(sizeof(arena), [&](size_t) { return ++loans, ++open, static_cast<void*>(arena); }, [&] { --open; });
+    lent.begin(spans, imgs, ids.size());
+    EXPECT(loans == 1 && open == 0 && watching->seen == std::vector<int>({int(sizeof(arena)), 0}));
+    lent.end();
+    lent.begin(spans, imgs, ids.size());  // cached rows: no loan
+    EXPECT(loans == 1 && open == 0);
+    lent.end();
+    server::ImageRowCache throwing(std::make_shared<ShortEncoder>(), d.proj_dim);
+    throwing.set_lender(sizeof(arena), [&](size_t) { return ++open, static_cast<void*>(arena); }, [&] { --open; });
+    EXPECT(tona::test::throws([&] { throwing.begin(spans, imgs, ids.size()); }) && open == 0);  // given back on error
 }
 
 Digest digest_u32(uint32_t v) {

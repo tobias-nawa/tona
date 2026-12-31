@@ -22,6 +22,8 @@
 #endif
 
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -39,6 +41,8 @@
 #include "client/control.h"
 #include "client/foreground.h"
 #include "core/sys.h"
+#include "media/audio/aac_helper.h"
+#include "media/audio/aac_proto.h"
 #include "setup.h"
 
 namespace {
@@ -162,10 +166,6 @@ int run_lifecycle(const std::string& word, const std::vector<std::string>& args,
     return rc;
 }
 
-bool is_lifecycle(const std::string& word) {
-    return is_service_command(word) || word == "autostart" || word == "update" || word == "uninstall";
-}
-
 int run_default(const std::vector<std::string>& args, const Env& env) {
     if (not_installed(env))
         return has_terminal() ? tona::install::run_setup({})
@@ -210,9 +210,16 @@ int run_app(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // The AAC helper mode (media/audio/aac_helper.h): first, before anything else is initialized. It ends without exit
+    // handlers: they would run under its limits and system call filter, after it has read the untrusted audio.
+    if (argc >= 2 && std::strcmp(argv[1], tona::audio::aac::kHelperArg) == 0)
+        std::_Exit(tona::audio::aac::aac_helper_main(argc, argv));
 #ifdef _WIN32
     // Prevent DLL search-order hijacking from the current working directory.
     (void)SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    // Microsoft Learn (SetErrorMode): every program calls this at startup, so that no error dialog nobody sees hangs a
+    // service, and a child (the AAC helper) inherits it: a DLL that fails to load ends the child at once.
+    SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 #endif
     try {
         return run_app(argc, argv);

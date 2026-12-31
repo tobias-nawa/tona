@@ -108,6 +108,10 @@ void stop_waits() {
     EXPECT(stop_verdict({30, 2, false, false}) == StopVerdict::wait);     // held: wall time without CPU time
     EXPECT(stop_verdict({10, 10, false, false}) == StopVerdict::hung);
     EXPECT(stop_verdict({60, 9.9, false, false}) == StopVerdict::wait);
+}
+
+// The pace of the stop poll: half the mean, or the mean less two deviations under a cap, never under the floor
+void stop_pace() {
     using tona::metal::SleepRule;
     using tona::metal::StopPace;
     StopPace p;
@@ -147,7 +151,10 @@ void attn_slice_sizer() {
     fixed.observe(0, 512, 0.9);
     EXPECT(!fixed.has_sample());
     EXPECT(fixed.next(32768, 2048) == 512);
+}
 
+void attn_slice_sizer_measured() {
+    using tona::metal::AttnSliceSizer;
     AttnSliceSizer s;
     EXPECT(s.next(0, 2048) == AttnSliceSizer::kMaxSlice);
     EXPECT(s.next(8192, 2048) == 512);
@@ -199,6 +206,10 @@ void mvg_mb2_policy() {
     EXPECT(mvg_use_mb2("Q6K", 512, 32, 8, 0));
     EXPECT(mvg_use_mb2("Q6K", 2048, 32, 8, 0));
     EXPECT(mvg_use_mb2("Q4K", 2048, 32, 8, 0));
+}
+
+void mvg_mb2_policy_narrow() {
+    using tona::metal::mvg_use_mb2;
     // Narrow Q4K / IQ* / Q80 use MB=2 at b=2 (slots <= 2 * n_used) and MB=4 at b=4
     EXPECT(mvg_use_mb2("Q4K", 512, 16, 8, 0));
     EXPECT(!mvg_use_mb2("Q4K", 512, 32, 8, 0));
@@ -236,10 +247,13 @@ int main() {
         buffer_windows_gap();
         arena_budget();
         stop_waits();
+        stop_pace();
         attn_slice_sizer();
+        attn_slice_sizer_measured();
         kolibri_score_batch_cap();
         prefill_chunk_sizing();
         mvg_mb2_policy();
+        mvg_mb2_policy_narrow();
         arena_governor_defaults();
     } catch (const std::exception& e) {
         printf("metal host: %s\n", e.what());

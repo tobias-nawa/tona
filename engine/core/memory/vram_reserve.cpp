@@ -70,12 +70,13 @@ int64_t AdaptiveVramReserve::compute_margin(int64_t other_bytes) const {
     return std::clamp(scaled, cfg_.margin_min_bytes, cfg_.margin_max_bytes);
 }
 
+// The reserve is the memory that stays free after the load, as room for the other programs to grow. It never exceeds
+// half the card (an explicit higher floor still wins) and, without a known card size, the largest margin.
 int64_t AdaptiveVramReserve::compute_cap() const {
-    const int64_t peak_bound = cfg_.floor_bytes + peak_other_bytes_ + compute_margin(peak_other_bytes_);
-    if (total_vram_bytes_ <= 0) return std::max(cfg_.floor_bytes, peak_bound);
+    if (total_vram_bytes_ <= 0) return std::max(cfg_.floor_bytes, cfg_.margin_max_bytes);
     const auto frac_cap =
         static_cast<int64_t>(std::llround(static_cast<double>(total_vram_bytes_) * cfg_.max_vram_fraction));
-    return std::max(cfg_.floor_bytes, std::min(frac_cap, peak_bound));
+    return std::max(cfg_.floor_bytes, frac_cap);
 }
 
 void AdaptiveVramReserve::update_peak(int64_t other_bytes, double now_s) {
@@ -141,7 +142,9 @@ int64_t AdaptiveVramReserve::observe(const VramObservation& obs) {
     }
     update_peak(other, obs.now_s);
     const int64_t cap = compute_cap();
-    const int64_t demand = other > 0 ? other + compute_margin(other) : 0;
+    // What the other programs hold is already missing from the free figure, so the headroom is their growth margin and
+    // not their use again (a card with 9 GB held by others keeps its remaining memory for Tona).
+    const int64_t demand = compute_margin(other);
     const int64_t target = std::clamp(std::max(cfg_.floor_bytes, demand), cfg_.floor_bytes, cap);
     if (target >= effective_reserve_bytes_) {
         effective_reserve_bytes_ = target;

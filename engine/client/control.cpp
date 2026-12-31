@@ -12,6 +12,7 @@
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
 #include "client/background.h"
+#include "client/reach.h"
 #include "client/settings.h"
 #include "client/views/term.h"
 #include "core/catalog.h"
@@ -103,7 +104,10 @@ public:
         uint64_t need = 0;
         for (const std::string& id : {model_id, drafter})
             if (!id.empty()) need += install::entry_split(id, env_.models_dir).download;
-        if (const std::string err = space_error(model_id, need, free_under(env_.models_dir)); !err.empty()) return err;
+        if (const std::string err = space_error(
+                model_id, need, env_.free_bytes ? env_.free_bytes(env_.models_dir) : free_under(env_.models_dir));
+            !err.empty())
+            return err;
         for (const std::string& id : {model_id, drafter}) {
             if (id.empty()) continue;
             const std::string err = env_.release ? fetch_release(id, line) : fetch_checkout(id, line);
@@ -193,6 +197,7 @@ std::string extract_switch_error(const std::string& body, int status) {
 
 LiveSwitchResult live_switch_model(const Env& env, const std::string& model_id) {
     httplib::Client cli("http://127.0.0.1:" + std::to_string(env.port));
+    fast_refusal(cli);
     cli.set_connection_timeout(2, 0);
     cli.set_read_timeout(180, 0);
     httplib::Headers headers;
@@ -200,6 +205,9 @@ LiveSwitchResult live_switch_model(const Env& env, const std::string& model_id) 
         headers.emplace("Authorization", "Bearer " + key);
     const std::string payload = nlohmann::json({{"model", model_id}}).dump();
     const auto res = cli.Post("/admin/switch", headers, payload, "application/json");
+    // An accepted connection or full accept queue with no answer is a busy server: a restart would cut its work
+    if (!res && reach_of(res, env.port) == Reach::Silent)
+        return {LiveSwitchStatus::Failed, "the server accepts connections but did not answer in 180 s: it is busy"};
     if (!res) return {LiveSwitchStatus::Unsupported, {}};
     if (res->status == 200) return {LiveSwitchStatus::Switched, {}};
     if (res->status == 404 || res->status == 405 || res->status == 501) return {LiveSwitchStatus::Unsupported, {}};

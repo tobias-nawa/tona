@@ -23,6 +23,7 @@ struct MiniOptions {
     uint32_t vision_type = 1;  // 0 F32, 1 F16
     int proj_dim_delta = 0;    // makes the projector output another width than the text model
     bool drop_text_tensor = false;
+    int head_dim = 16;  // 16, or 64 for the CUDA text kernel (heads = width / head_dim, half as many key/value heads)
     uint64_t seed = 1;
 };
 
@@ -105,17 +106,20 @@ struct TensorSink {
     }
 };
 
-inline void write_text_header(MiniGgufBuilder& b) {
+inline int mini_heads(int head_dim) { return MiniDims::kText / head_dim; }
+inline int mini_kv_heads(int head_dim) { return std::max(1, mini_heads(head_dim) / 2); }
+
+inline void write_text_header(MiniGgufBuilder& b, int head_dim) {
     b.kv_str("general.architecture", "qwen2vl");
     b.kv_u64("qwen2vl.block_count", MiniDims::kLayers);
     b.kv_u64("qwen2vl.context_length", 512);
     b.kv_u64("qwen2vl.embedding_length", MiniDims::kText);
     b.kv_u64("qwen2vl.feed_forward_length", MiniDims::kFf);
-    b.kv_u64("qwen2vl.attention.head_count", MiniDims::kHeads);
-    b.kv_u64("qwen2vl.attention.head_count_kv", MiniDims::kKvHeads);
+    b.kv_u64("qwen2vl.attention.head_count", mini_heads(head_dim));
+    b.kv_u64("qwen2vl.attention.head_count_kv", mini_kv_heads(head_dim));
     b.kv_f32("qwen2vl.rope.freq_base", 10000.0f);
     b.kv_f32("qwen2vl.attention.layer_norm_rms_epsilon", 1e-6f);
-    b.kv_i32_arr("qwen2vl.rope.dimension_sections", {2, 3, 3, 0});
+    b.kv_i32_arr("qwen2vl.rope.dimension_sections", {head_dim / 8, head_dim * 3 / 16, head_dim * 3 / 16, 0});
     auto toks = byte_tokens();
     for (const char* s :
          {"<|endoftext|>", "<|im_start|>", "<|im_end|>", "<|vision_start|>", "<|vision_end|>", "<|image_pad|>"}) {
@@ -135,10 +139,10 @@ inline void write_text(const std::string& path, const MiniOptions& o) {
     MiniGgufBuilder b;
     Lcg rng(o.seed);
     TensorSink t{b, rng};
-    write_text_header(b);
+    write_text_header(b, o.head_dim);
     t.matrix("token_embd.weight", MiniDims::kText, MiniDims::kVocab, o.text_type);
     t.vec("output_norm.weight", MiniDims::kText, 1.0f, 0.1f);
-    const uint64_t d = MiniDims::kText, kv = static_cast<uint64_t>(MiniDims::kKvHeads) * MiniDims::kHeadDim;
+    const uint64_t d = MiniDims::kText, kv = static_cast<uint64_t>(mini_kv_heads(o.head_dim)) * o.head_dim;
     for (int i = 0; i < MiniDims::kLayers; ++i) {
         const std::string p = "blk." + std::to_string(i) + ".";
         t.vec(p + "attn_norm.weight", d, 1.0f, 0.1f);

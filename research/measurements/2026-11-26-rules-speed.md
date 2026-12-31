@@ -257,3 +257,5 @@ would show a small loss; I did not run one.
   answer SHAs above are equal and stable, a weaker statement than R4.
 - A main arm of R8: the #17 arm met the expectation.
 - A perf attribution of the -0.12 %: it did not reproduce.
+
+> Note (#1637): `bench/needle` was changed after this was measured (neutral wording, one independent request per question, larger token limits, outcomes counted apart). Needle hit rates in this file are not comparable with runs of the changed test; the numbers above are unchanged.

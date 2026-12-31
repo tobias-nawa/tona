@@ -15,17 +15,8 @@ void NhOffloadEngine::prefetch_next(int moe_idx, int nb) {
     const NhDevMoe& dm = w_.layers()[w_.moe_blocks()[next]].moe;
     const NhHostMoeExps& he = dm.host_exps;
     cudaStream_t cst = copy_stream_.get();
-    const int issued = plan_prefetch_copies(
-        {cand, nb, Lookahead::kK, pf_rank_, pf_max_}, caches_[next], pf_mask_, pf_seen_, [&](int e, int slot) {
-            cuda_check(
-                cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * he.up_eb,
-                                he.up + static_cast<int64_t>(e) * he.up_eb, he.up_eb, cudaMemcpyHostToDevice, cst),
-                "nh prefetch up");
-            cuda_check(cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(slot) * he.down_eb,
-                                       he.down + static_cast<int64_t>(e) * he.down_eb, he.down_eb,
-                                       cudaMemcpyHostToDevice, cst),
-                       "nh prefetch down");
-        });
+    const int issued = plan_prefetch_copies({cand, nb, Lookahead::kK, pf_rank_, pf_max_}, caches_[next], pf_mask_,
+                                            pf_seen_, [&](int e, int slot) { copy_expert_ud(dm, he, e, slot, cst); });
     if (issued == 0) return;
     stats_.prefetched += issued;
     stats_.upload_bytes += static_cast<double>(issued) * static_cast<double>(he.up_eb + he.down_eb);

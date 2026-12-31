@@ -16,7 +16,8 @@
 
 namespace tona::server::schema {
 
-using nlohmann::json;
+// Ordered: the keys of a schema stay in the order the request declares them, and so do the keys of the answer
+using json = nlohmann::ordered_json;
 
 inline constexpr int kMaxDepth = 16;
 inline constexpr int kMaxCompileDepth = 32;
@@ -43,7 +44,7 @@ struct PropSpec {
 
 struct SchemaNode {
     std::vector<std::string> literals;   // Enum: sorted unique canonical JSON literals
-    std::vector<PropSpec> props;         // Object: deterministic sorted key_lit order
+    std::vector<PropSpec> props;         // Object: declared order, then required keys not declared (sorted)
     std::vector<uint16_t> alts;          // AnyOf: alternative node ids
     uint16_t item_node = kNoNode;        // Array: element schema node
     uint16_t additional_node = kNoNode;  // Object: schema for extra keys (kNoNode: forbidden)

@@ -379,12 +379,15 @@ func TestEngineDownAndBusy(t *testing.T) {
 	}
 	g2 := newRig(t, callStream([2]string{"delete_page", `{"path":"A"}`}))
 	mk(t, g2.notes, "", "A", strings.Repeat("x", askBytes+1))
-	started := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	defer func() { cancel(); close(release); <-done }()
 	go func() {
-		_ = g2.r.Run(context.Background(), "", "delete", func(event string, v any) {
+		defer close(done)
+		_ = g2.r.Run(ctx, "", "delete", func(event string, v any) {
 			if event == "confirm" {
 				close(started)
-				time.Sleep(100 * time.Millisecond)
+				<-release
 			}
 		})
 	}()

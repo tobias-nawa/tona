@@ -20,6 +20,7 @@
 #endif
 
 #include "base/io/httplib_include.h"
+#include "testing/free_port.h"
 #include "testing/qwen3_embed_fixture.h"
 #include "testing/test_support.h"
 #include "third_party/nlohmann/json.hpp"
@@ -92,15 +93,24 @@ void test_tona_embed_cli(const std::string& bin, const std::string& model, const
 }
 
 #ifndef _WIN32
-int pick_free_port() {
-    httplib::Server probe;
-    const int port = probe.bind_to_any_port("127.0.0.1");
-    probe.stop();
-    return port;
-}
+struct ChildGuard {
+    pid_t pid = -1;
+    int stop() {
+        if (pid <= 0) return -1;
+        kill(pid, SIGTERM);
+        int status = 0;
+        waitpid(pid, &status, 0);
+        pid = -1;
+        return status;
+    }
+    ~ChildGuard() { (void)stop(); }
+    ChildGuard(const ChildGuard&) = delete;
+    ChildGuard& operator=(const ChildGuard&) = delete;
+    explicit ChildGuard(pid_t p) : pid(p) {}
+};
 
 void test_tona_server_embed_mode(const std::string& bin, const std::string& model) {
-    const int port = pick_free_port();
+    const int port = tona::test::free_port();
     const std::string port_str = std::to_string(port);
     const pid_t child = fork();
     EXPECT(child >= 0);
@@ -112,9 +122,10 @@ void test_tona_server_embed_mode(const std::string& bin, const std::string& mode
         execv(bin.c_str(), argv.data());
         _exit(127);
     }
+    ChildGuard child_guard(child);
     httplib::Client cli("127.0.0.1", port);
     bool ready = false;
-    for (int i = 0; i < 100 && !ready; i++) {
+    for (int i = 0; i < 400 && !ready; i++) {
         auto r = cli.Get("/status");
         if (r && r->status == 200 && json::parse(r->body).value("ready", false)) ready = true;
         if (!ready) std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -126,14 +137,12 @@ void test_tona_server_embed_mode(const std::string& bin, const std::string& mode
         const json body = json::parse(emb->body);
         EXPECT(body["data"].size() == 2 && body["data"][0]["embedding"].size() == tona::test::embed::kD);
     }
-    kill(child, SIGTERM);
-    int status = 0;
-    waitpid(child, &status, 0);
+    const int status = child_guard.stop();
     EXPECT(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 
     // Invalid backend / drafter with embedding model -> non-zero exit (linger 0s)
     tona::test::set_env("TONA_ERROR_LINGER_S", "0");
-    const std::string bad_port = std::to_string(pick_free_port());
+    const std::string bad_port = std::to_string(tona::test::free_port());
     EXPECT(run_proc(bin, {model, "--host", "127.0.0.1", "--port", bad_port, "--backend", "hip"}) != 0);
     EXPECT(run_proc(bin,
                     {model, "--host", "127.0.0.1", "--port", bad_port, "--backend", "cpu", "--mtp", "fake.gguf"}) != 0);

@@ -1,5 +1,7 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
+from pathlib import Path
+
 import prior_art
 import pytest
 
@@ -186,3 +188,9 @@ def test_a_dependabot_pull_request_is_skipped(monkeypatch):
     monkeypatch.setenv("PR_AUTHOR", "dependabot[bot]")
     monkeypatch.setenv("PR_BODY", "Bumps the python group.")
     assert prior_art.main(["--files", "engine/server/x.cpp"]) == 0
+
+
+def test_model_work_lines_do_not_disturb_the_template_sections():
+    template = Path(__file__).resolve().parents[2] / ".github/PULL_REQUEST_TEMPLATE.md"
+    text = template.read_text(encoding="utf-8").replace("Model work: n/a ", "Model work: #1700\nOpen points: a/b\n<!--")
+    assert prior_art.prior_art_section(text) == prior_art.prior_art_section(template.read_text(encoding="utf-8"))

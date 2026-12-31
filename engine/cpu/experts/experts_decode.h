@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "cpu/always_inline.h"
 #include "gguf/quant_tables.h"
 #include "gguf/quant_tables_iq1s.h"
 #include "gguf/quant_tables_iq2xs.h"
@@ -19,9 +20,15 @@ namespace tona::cpu::detail {
 using namespace tona::tables;
 
 inline float fp16(const uint8_t* p) {
+#if defined(_MSC_VER) && !defined(__clang__)
+    uint16_t h;  // MSVC has no _Float16; the conversion is exact either way
+    std::memcpy(&h, p, 2);
+    return _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128(h)));
+#else
     _Float16 h;
     std::memcpy(&h, p, 2);
     return (float)h;
+#endif
 }
 inline uint32_t ld32(const uint8_t* p) {
     uint32_t v;
@@ -45,7 +52,7 @@ struct Dec {
 };
 
 // IQ3_XXS: 4 x 7 sign bits, the 8th of each group is the parity (an even number of negative values)
-[[gnu::always_inline]] inline uint32_t even_signs(uint32_t aux) {
+TONA_ALWAYS_INLINE uint32_t even_signs(uint32_t aux) {
     const uint32_t x = _pdep_u32(aux, 0x7f7f7f7f);
     uint32_t p = x ^ (x >> 4);
     p ^= p >> 2;
@@ -54,10 +61,10 @@ struct Dec {
 }
 
 template <uint32_t T>
-[[gnu::always_inline]] inline void decode(const uint8_t* row, int64_t sub, Dec& o);
+TONA_ALWAYS_INLINE void decode(const uint8_t* row, int64_t sub, Dec& o);
 
 template <>
-[[gnu::always_inline]] inline void decode<22>(const uint8_t* row, int64_t sub, Dec& o) {  // IQ2_S, 82 bytes per 256
+TONA_ALWAYS_INLINE void decode<22>(const uint8_t* row, int64_t sub, Dec& o) {  // IQ2_S, 82 bytes per 256
     const uint8_t* b = row + (sub / 8) * 82;
     const int64_t ib = sub % 8;
     // Index l of the two sub-blocks: byte l of qs, bits 2l, 2l+1 of qh as bits 8, 9, built as a vector and loaded one
@@ -80,7 +87,7 @@ template <>
 // IQ2_XXS, 66 bytes per 256: sub-block ib is 8 bytes at 2 + 8 ib (four grid indices, then four 7-bit sign indices and
 // the scale in bits 28..31). The pair (sub, sub + 1) is 16 contiguous bytes; sub is even.
 template <>
-[[gnu::always_inline]] inline void decode<16>(const uint8_t* row, int64_t sub, Dec& o) {
+TONA_ALWAYS_INLINE void decode<16>(const uint8_t* row, int64_t sub, Dec& o) {
     const uint8_t* q = row + (sub / 8) * 66 + 2 + 8 * (sub % 8);
     const uint8_t* r = q + 8;
     o.u = _mm512_set_epi64((long long)iq2xxs_grid[r[3]], (long long)iq2xxs_grid[r[2]], (long long)iq2xxs_grid[r[1]],
@@ -92,7 +99,7 @@ template <>
 // IQ2_XS, 74 bytes per 256: sub-block ib is four u16 at 2 + 8 ib (9-bit grid index, 7-bit sign index). The pair
 // (sub, sub + 1) is 16 contiguous bytes; sub is even.
 template <>
-[[gnu::always_inline]] inline void decode<17>(const uint8_t* row, int64_t sub, Dec& o) {
+TONA_ALWAYS_INLINE void decode<17>(const uint8_t* row, int64_t sub, Dec& o) {
     const uint8_t* q = row + (sub / 8) * 74 + 2 + 8 * (sub % 8);
     uint16_t v[8];
     std::memcpy(v, q, 16);
@@ -110,7 +117,7 @@ template <>
 // offset of the format is in scales_bias8 (kOffsetFormat). Index of value group l of sub-block ib: byte 4 ib + l of qs
 // and bits 3 l .. 3 l + 2 of qh[ib] as bits 8..10.
 template <>
-[[gnu::always_inline]] inline void decode<19>(const uint8_t* row, int64_t sub, Dec& o) {
+TONA_ALWAYS_INLINE void decode<19>(const uint8_t* row, int64_t sub, Dec& o) {
     const uint8_t* b = row + (sub / 8) * 50;
     const int64_t ib = sub % 8;
     long long g[8];
@@ -127,7 +134,7 @@ template <>
 // IQ1_M, 56 bytes per 256: 8 * (grid[j] +- 0.125) = 8 * grid[j] +- 1 in {-9, -7, -1, 1, 7, 9} with exact 0.125 scale
 // factor folded into scales8<29>, avoiding a per-8-value bias term.
 template <>
-[[gnu::always_inline]] inline void decode<29>(const uint8_t* row, int64_t sub, Dec& o) {
+TONA_ALWAYS_INLINE void decode<29>(const uint8_t* row, int64_t sub, Dec& o) {
     const uint8_t* b = row + (sub / 8) * 56;
     const int64_t ib = sub % 8;
     long long g[8], d8[8];
@@ -150,7 +157,7 @@ template <>
 }
 
 template <>
-[[gnu::always_inline]] inline void decode<18>(const uint8_t* row, int64_t sub, Dec& o) {  // IQ3_XXS, 98 bytes per 256
+TONA_ALWAYS_INLINE void decode<18>(const uint8_t* row, int64_t sub, Dec& o) {  // IQ3_XXS, 98 bytes per 256
     const uint8_t* b = row + (sub / 8) * 98;
     const int64_t ib = sub % 8;
     const uint8_t* q = b + 2 + 8 * ib;
@@ -166,7 +173,7 @@ template <>
 }
 
 template <>
-[[gnu::always_inline]] inline void decode<21>(const uint8_t* row, int64_t sub, Dec& o) {  // IQ3_S, 110 bytes per 256
+TONA_ALWAYS_INLINE void decode<21>(const uint8_t* row, int64_t sub, Dec& o) {  // IQ3_S, 110 bytes per 256
     const uint8_t* b = row + (sub / 8) * 110;
     const int64_t ib = sub % 8;
     const uint8_t* q = b + 2 + 8 * ib;
@@ -179,7 +186,7 @@ template <>
 }
 
 // 16 bytes with two 4-bit indices each (low = value k, high = value k + 16), looked up in kvalues_iq4nl
-[[gnu::always_inline]] inline __m256i iq4_values(const uint8_t* qs) {
+TONA_ALWAYS_INLINE __m256i iq4_values(const uint8_t* qs) {
     const __m128i q = _mm_loadu_si128(reinterpret_cast<const __m128i*>(qs));
     const __m128i m = _mm_set1_epi8(0x0f);
     const __m256i idx = _mm256_set_m128i(_mm_and_si128(_mm_srli_epi16(q, 4), m), _mm_and_si128(q, m));
@@ -187,28 +194,28 @@ template <>
     return _mm256_shuffle_epi8(tab, idx);
 }
 
-[[gnu::always_inline]] inline void iq4_pair(const uint8_t* q0, const uint8_t* q1, Dec& o) {
+TONA_ALWAYS_INLINE void iq4_pair(const uint8_t* q0, const uint8_t* q1, Dec& o) {
     const __m512i w = _mm512_inserti32x8(_mm512_castsi256_si512(iq4_values(q0)), iq4_values(q1), 1);
     o.u = _mm512_abs_epi8(w);
     o.neg = _mm512_movepi8_mask(w);
 }
 
 template <>
-[[gnu::always_inline]] inline void decode<20>(const uint8_t* row, int64_t sub, Dec& o) {  // IQ4_NL, 18 bytes per 32
+TONA_ALWAYS_INLINE void decode<20>(const uint8_t* row, int64_t sub, Dec& o) {  // IQ4_NL, 18 bytes per 32
     const uint8_t* b = row + sub * 18;
     iq4_pair(b + 2, b + 20, o);
 }
 
 template <>
-[[gnu::always_inline]] inline void decode<23>(const uint8_t* row, int64_t sub, Dec& o) {  // IQ4_XS, 136 bytes per 256
+TONA_ALWAYS_INLINE void decode<23>(const uint8_t* row, int64_t sub, Dec& o) {  // IQ4_XS, 136 bytes per 256
     const uint8_t* b = row + (sub / 8) * 136;
     const int64_t ib = sub % 8;
     iq4_pair(b + 8 + 16 * ib, b + 24 + 16 * ib, o);
 }
 
 template <>
-[[gnu::always_inline]] inline void decode<42>(const uint8_t* row, int64_t sub,
-                                              Dec& o) {  // Q2_0, 18 bytes per 64, value = q - 1
+TONA_ALWAYS_INLINE void decode<42>(const uint8_t* row, int64_t sub,
+                                   Dec& o) {  // Q2_0, 18 bytes per 64, value = q - 1
     const uint8_t* b = row + (sub / 2) * 18;
     // Byte j of 64-bit lane i takes the bits from 16 (i mod 4) + 2 j: value 8 i + j; lanes 0-3 from the first, 4-7
     // from the second 64-bit word
@@ -225,7 +232,7 @@ template <>
 // the next 32 the high ones), so the two sub-blocks of a pair are the two nibble planes of the same 32 bytes. Unsigned
 // values 0..15; the offset is in the scales (scales_bias8)
 template <>
-[[gnu::always_inline]] inline void decode<12>(const uint8_t* row, int64_t sub, Dec& o) {
+TONA_ALWAYS_INLINE void decode<12>(const uint8_t* row, int64_t sub, Dec& o) {
     const uint8_t* b = row + (sub / 8) * 144;
     const __m256i q = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + 16 + 32 * ((sub % 8) / 2)));
     const __m256i m = _mm256_set1_epi8(0x0f);
@@ -239,7 +246,7 @@ template <>
 // parts (value k of the sub-block part p in bits 2p, 2p + 1 of byte k). Unsigned values 0..63, offset -32 in the
 // scales. The sub-block pair (p, p + 1) with p even shares the 64 bytes of low parts and the 32 bytes of high parts.
 template <>
-[[gnu::always_inline]] inline void decode<14>(const uint8_t* row, int64_t sub, Dec& o) {
+TONA_ALWAYS_INLINE void decode<14>(const uint8_t* row, int64_t sub, Dec& o) {
     const uint8_t* b = row + (sub / 8) * 210;
     const int64_t ib = sub % 8;
     const int p = (int)(ib % 4);  // even: the pair is (p, p + 1)
@@ -257,20 +264,20 @@ template <>
 // Scales of the sub-blocks s0 ... s0 + 7 (nsub of them valid, the rest 0) per 16-value half, the same steps as
 // decode_q8 on the GPU (d * (float)k with integer k)
 template <uint32_t T>
-[[gnu::always_inline]] inline void scales8(const uint8_t* row, int64_t s0, int nsub, __m256& SL, __m256& SH);
+TONA_ALWAYS_INLINE void scales8(const uint8_t* row, int64_t s0, int nsub, __m256& SL, __m256& SH);
 
-[[gnu::always_inline]] inline __m256i nibbles8(const uint8_t* p) {  // nibbles of p[0..3], low one first
+TONA_ALWAYS_INLINE __m256i nibbles8(const uint8_t* p) {  // nibbles of p[0..3], low one first
     const __m256i v = _mm256_cvtepu8_epi32(_mm_shuffle_epi8(
         _mm_cvtsi32_si128((int)ld32(p)), _mm_setr_epi8(0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0)));
     return _mm256_and_si256(_mm256_srlv_epi32(v, _mm256_setr_epi32(0, 4, 0, 4, 0, 4, 0, 4)), _mm256_set1_epi32(0xf));
 }
-[[gnu::always_inline]] inline __m256 odd_scale(__m256i k, float d) {  // d · (float)(1 + 2k)
+TONA_ALWAYS_INLINE __m256 odd_scale(__m256i k, float d) {  // d · (float)(1 + 2k)
     return _mm256_mul_ps(_mm256_set1_ps(d),
                          _mm256_cvtepi32_ps(_mm256_add_epi32(_mm256_slli_epi32(k, 1), _mm256_set1_epi32(1))));
 }
 
 template <>
-[[gnu::always_inline]] inline void scales8<22>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
+TONA_ALWAYS_INLINE void scales8<22>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
     const uint8_t* b = row + (s0 / 8) * 82;
     const __m256i v = _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(b + 74)));
     const float d = fp16(b) * 0.125f;
@@ -278,7 +285,7 @@ template <>
     SH = odd_scale(_mm256_srli_epi32(v, 4), d);
 }
 template <>
-[[gnu::always_inline]] inline void scales8<17>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
+TONA_ALWAYS_INLINE void scales8<17>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
     const uint8_t* b = row + (s0 / 8) * 74;
     const __m256i v = _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(b + 66)));
     const float d = fp16(b) * 0.125f;
@@ -286,7 +293,7 @@ template <>
     SH = odd_scale(_mm256_srli_epi32(v, 4), d);
 }
 template <>
-[[gnu::always_inline]] inline void scales8<29>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
+TONA_ALWAYS_INLINE void scales8<29>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
     const uint8_t* b = row + (s0 / 8) * 56;
     uint16_t sc[4];
     std::memcpy(sc, b + 48, 8);
@@ -305,25 +312,25 @@ template <>
     SH = odd_scale(_mm256_setr_epi32(kh[0], kh[1], kh[2], kh[3], kh[4], kh[5], kh[6], kh[7]), d);
 }
 template <>
-[[gnu::always_inline]] inline void scales8<16>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
+TONA_ALWAYS_INLINE void scales8<16>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
     const uint8_t* b = row + (s0 / 8) * 66;
     // The second dword of each 8-byte group holds the scale; the 64 bytes are the block's own qs
     const __m512i v = _mm512_srli_epi64(_mm512_loadu_si512(b + 2), 32);
     SL = SH = odd_scale(_mm256_srli_epi32(_mm512_cvtepi64_epi32(v), 28), fp16(b) * 0.125f);
 }
 template <>
-[[gnu::always_inline]] inline void scales8<18>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
+TONA_ALWAYS_INLINE void scales8<18>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
     const uint8_t* b = row + (s0 / 8) * 98;
     const __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + 66));
     SL = SH = odd_scale(_mm256_srli_epi32(a, 28), fp16(b) * 0.25f);
 }
 template <>
-[[gnu::always_inline]] inline void scales8<21>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
+TONA_ALWAYS_INLINE void scales8<21>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
     const uint8_t* b = row + (s0 / 8) * 110;
     SL = SH = odd_scale(nibbles8(b + 106), fp16(b));
 }
 template <>
-[[gnu::always_inline]] inline void scales8<23>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
+TONA_ALWAYS_INLINE void scales8<23>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
     const uint8_t* b = row + (s0 / 8) * 136;
     const __m256i hi = _mm256_and_si256(
         _mm256_srlv_epi32(_mm256_set1_epi32(b[2] | (b[3] << 8)), _mm256_setr_epi32(0, 2, 4, 6, 8, 10, 12, 14)),
@@ -332,7 +339,7 @@ template <>
     SL = SH = _mm256_mul_ps(_mm256_set1_ps(fp16(b)), _mm256_cvtepi32_ps(_mm256_sub_epi32(ls, _mm256_set1_epi32(32))));
 }
 template <>
-[[gnu::always_inline]] inline void scales8<20>(const uint8_t* row, int64_t s0, int nsub, __m256& SL, __m256& SH) {
+TONA_ALWAYS_INLINE void scales8<20>(const uint8_t* row, int64_t s0, int nsub, __m256& SL, __m256& SH) {
     __m128i h = _mm_setzero_si128();
     const uint8_t* b = row + s0 * 18;
     auto u16 = [&](int64_t k) { return k < nsub ? (b[18 * k] | (b[18 * k + 1] << 8)) : 0; };
@@ -342,7 +349,7 @@ template <>
     SL = SH = _mm256_cvtph_ps(h);
 }
 template <>
-[[gnu::always_inline]] inline void scales8<42>(const uint8_t* row, int64_t s0, int nsub, __m256& SL, __m256& SH) {
+TONA_ALWAYS_INLINE void scales8<42>(const uint8_t* row, int64_t s0, int nsub, __m256& SL, __m256& SH) {
     const uint8_t* b = row + (s0 / 2) * 18;
     auto u16 = [&](int64_t k) { return 2 * k < nsub ? (b[18 * k] | (b[18 * k + 1] << 8)) : 0; };
     __m128i h = _mm_cvtsi32_si128(u16(0) | u16(1) << 16);
@@ -355,14 +362,13 @@ template <>
 // of the half (Q8Meta::s0, s1), as apply_q8 on the GPU. Scales and offsets of the sub-blocks s0 ... s0 + 7 (s0 a
 // multiple of 8, the block of 256 values), the same float steps as decode_q8 on the GPU.
 template <uint32_t T>
-[[gnu::always_inline]] inline void scales_bias8(const uint8_t* row, int64_t s0, __m256& SL, __m256& SH, __m256& BL,
-                                                __m256& BH);
+TONA_ALWAYS_INLINE void scales_bias8(const uint8_t* row, int64_t s0, __m256& SL, __m256& SH, __m256& BL, __m256& BH);
 
 // Q4_K: s = d * sc, b = -dmin * mn per sub-block; sc and mn are 6-bit values packed in 12 bytes (get_scale_min_k4),
 // unpacked as in ggml's AVX2 kernel: bytes 0..7 of u are sc, bytes 8..15 are mn
 template <>
-[[gnu::always_inline]] inline void scales_bias8<12>(const uint8_t* row, int64_t s0, __m256& SL, __m256& SH, __m256& BL,
-                                                    __m256& BH) {
+TONA_ALWAYS_INLINE void scales_bias8<12>(const uint8_t* row, int64_t s0, __m256& SL, __m256& SH, __m256& BL,
+                                         __m256& BH) {
     const uint8_t* b = row + (s0 / 8) * 144;
     uint32_t u[4] = {};
     std::memcpy(u, b + 4, 12);
@@ -380,8 +386,8 @@ template <>
 
 // Q6_K: s = d * sc (int8 per 16 values: sub-block k has sc[2k] and sc[2k + 1]), b = -32 * s
 template <>
-[[gnu::always_inline]] inline void scales_bias8<14>(const uint8_t* row, int64_t s0, __m256& SL, __m256& SH, __m256& BL,
-                                                    __m256& BH) {
+TONA_ALWAYS_INLINE void scales_bias8<14>(const uint8_t* row, int64_t s0, __m256& SL, __m256& SH, __m256& BL,
+                                         __m256& BH) {
     const uint8_t* b = row + (s0 / 8) * 210;
     const __m128i sc = _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(b + 192)),
                                         _mm_setr_epi8(0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15));
@@ -395,8 +401,8 @@ template <>
 // IQ1_S: s = d (1 + 2 k) with the 3-bit k of qh bits 12..14, b = s delta with delta = +-0.125 (qh bit 15), as
 // decode_q8<19>
 template <>
-[[gnu::always_inline]] inline void scales_bias8<19>(const uint8_t* row, int64_t s0, __m256& SL, __m256& SH, __m256& BL,
-                                                    __m256& BH) {
+TONA_ALWAYS_INLINE void scales_bias8<19>(const uint8_t* row, int64_t s0, __m256& SL, __m256& SH, __m256& BL,
+                                         __m256& BH) {
     const uint8_t* b = row + (s0 / 8) * 50;
     const __m256i qh = _mm256_cvtepu16_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(b + 34)));
     SL = SH = odd_scale(_mm256_and_si256(_mm256_srli_epi32(qh, 12), _mm256_set1_epi32(7)), fp16(b));

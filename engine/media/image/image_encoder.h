@@ -16,6 +16,9 @@ public:
     virtual ~ImageEncoder() = default;
     // plan.tokens() x proj_dim floats; called from the engine thread only
     virtual std::vector<float> encode(const Image& resized, const Plan& plan) = 0;
+    // Device memory lent by the backend for the next encode calls (null base: none): an encoder that streams its
+    // weights carves its matrices and its workspace from it instead of allocating. Engine thread only.
+    virtual void set_scratch(void* base, size_t bytes) { (void)base, (void)bytes; }
 };
 
 class CpuEncoder final : public ImageEncoder {

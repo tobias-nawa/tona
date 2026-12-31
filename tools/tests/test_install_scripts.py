@@ -394,7 +394,7 @@ def test_install_sh_wsl_flag_cuda_strips_flag_and_runs(tmp_path: Path) -> None:
     assert list(tmp_root.iterdir()) == []
 
 
-def test_install_sh_wsl_autodetect_rocm_and_darwin_rejection(tmp_path: Path) -> None:
+def test_install_sh_wsl_autodetect_rocm_and_darwin_rejection(tmp_path: Path, path_without) -> None:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     log = tmp_path / "run.log"
@@ -417,7 +417,7 @@ def test_install_sh_wsl_autodetect_rocm_and_darwin_rejection(tmp_path: Path) -> 
     r = subprocess.run(
         ["sh", str(INSTALL_SH)],
         env={
-            "PATH": f"{fake_bin}:{os.environ['PATH']}",
+            "PATH": f"{fake_bin}:{path_without('nvidia-smi')}",
             "TMPDIR": str(tmp_root),
             "TONA_PROC_VERSION": str(proc_ver),
             "TONA_DXG_DEV": str(dxg),

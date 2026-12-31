@@ -28,7 +28,7 @@ struct UnitSpec {
     std::string host;             // address to listen on; empty: the server default (this PC only)
     int port = 8662;
     int ctx = 262144;
-    int seqs = 2;
+    int seqs = 2;               // 0: not written, the engine offers the model's maximum
     int64_t idle_unload_s = 0;  // TONA_IDLE_UNLOAD_S / --idle-unload; 0: keep weights loaded
     double ram_gb = 0;          // TONA_RAM_GB and, as bytes, MemoryMax
     double vram_gb = 0;
@@ -43,6 +43,15 @@ struct UnitSpec {
     int gpu_index = 0;           // discrete GPU index for ROCR_VISIBLE_DEVICES on Linux
     int omp_threads = 6;         // macOS OMP_NUM_THREADS (perf-core count)
 };
+
+// The restart rule of the server on every platform: the systemd unit (Restart=on-failure, StartLimitBurst,
+// StartLimitIntervalSec, RestartSec) and the supervisor of `tona start --foreground` on macOS and Windows read these
+// three numbers. After a crash the server starts again `kRestartDelaySeconds` later; at most `kRestartBurst` starts
+// (the first one included) fit into `kRestartWindowSeconds`, then it stays stopped until `tona start`. The pause also
+// keeps a GPU that just hung from being reset in a loop.
+constexpr int kRestartBurst = 3;
+constexpr int kRestartWindowSeconds = 600;
+constexpr int kRestartDelaySeconds = 30;
 
 constexpr const char* kUnitName = "tona-server";
 constexpr const char* kAgentUnitName = "tona-agent";

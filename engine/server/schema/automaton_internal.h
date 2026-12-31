@@ -118,21 +118,27 @@ inline std::pair<uint16_t, uint16_t> narrow_enum(const std::vector<std::string>&
     return {static_cast<uint16_t>(nlo - lits.begin()), static_cast<uint16_t>(nhi - lits.begin())};
 }
 
+// Keys are in declared order, so the keys that share the bytes read so far are not next to each other. [lo, hi) holds
+// them and may hold others in between; props[lo] is the first of them, so its first `pos` bytes are the bytes read.
+// A key with `pos` bytes is complete only through its closing quote, so none is the prefix of another.
+inline bool key_continues(const std::vector<PropSpec>& props, size_t i, size_t ref, uint16_t pos, uint8_t c) {
+    const std::string& k = props[i].key_lit;
+    return k.size() > pos && static_cast<uint8_t>(k[pos]) == c && k.compare(0, pos, props[ref].key_lit, 0, pos) == 0;
+}
+
+// The first and one past the last key of [lo, hi) that goes on with `c` after the bytes read ({0, 0}: none)
 inline std::pair<uint16_t, uint16_t> narrow_props_byte(const std::vector<PropSpec>& props, uint16_t lo, uint16_t hi,
                                                        uint16_t pos, uint8_t c) {
     hi = static_cast<uint16_t>(std::min<size_t>(hi, props.size()));
-    while (lo < hi && props[lo].key_lit.size() <= pos) lo++;
     if (lo >= hi) return {0, 0};
-    const auto beg = props.begin() + lo, end = props.begin() + hi;
-    const auto cmp_lo = [pos](const PropSpec& p, uint8_t b) {
-        return p.key_lit.size() <= pos || static_cast<uint8_t>(p.key_lit[pos]) < b;
-    };
-    const auto cmp_hi = [pos](uint8_t b, const PropSpec& p) {
-        return p.key_lit.size() > pos && b < static_cast<uint8_t>(p.key_lit[pos]);
-    };
-    const uint16_t nlo = static_cast<uint16_t>(std::lower_bound(beg, end, c, cmp_lo) - props.begin());
-    const uint16_t nhi = static_cast<uint16_t>(std::upper_bound(props.begin() + nlo, end, c, cmp_hi) - props.begin());
-    return {nlo, nhi};
+    uint16_t first = hi, last = lo;
+    for (uint16_t i = lo; i < hi; i++) {
+        if (!key_continues(props, i, lo, pos, c)) continue;
+        if (first == hi) first = i;
+        last = i;
+    }
+    if (first == hi) return {0, 0};
+    return {first, static_cast<uint16_t>(last + 1)};
 }
 
 inline std::pair<uint16_t, uint16_t> narrow_obj_keys(const CompiledSchema& s, const SchemaNode& node, const Frame& f,

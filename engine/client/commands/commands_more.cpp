@@ -3,10 +3,13 @@
 // tona use, tona config, tona doctor and the real services
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <iostream>
 #include <ostream>
 
 #include "client/commands/commands.h"
 #include "client/commands/commands_internal.h"
+#include "client/commands/doctor_probe.h"
 #include "client/commands/help.h"
 #include "client/commands/service_cmd.h"
 #include "client/server_log.h"
@@ -162,8 +165,10 @@ int run_config(std::vector<std::string> args, const Env& env, Services& svc, Io&
 
 int run_doctor(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     const bool as_json = take_flag(args, "--json");
+    const bool answers = take_flag(args, "--answers");
     if (!args.empty()) return usage_error(*io.err, "doctor", "unexpected argument '" + args[0] + "'");
-    const std::vector<Check> checks = svc.doctor(load_settings(env));
+    // --answers asks the loaded model instead of looking at the machine: a server that runs is the precondition
+    const std::vector<Check> checks = answers && svc.answers ? svc.answers() : svc.doctor(load_settings(env));
     json out = json::array();
     bool warn = false;
     for (const Check& c : checks) {
@@ -237,12 +242,25 @@ int run_api(std::vector<std::string> args, const Env& env, Services& svc, Io& io
 Services system_services(const Env& env, Control& control) {
     Services svc;
     svc.control = &control;
-    svc.status = [env] { return fetch_server_view(following_running_server(env).url(), load_local_api_key(env)); };
+    // A server that accepts and does not answer (busy, loading) is waited for and then called busy, never "not running"
+    svc.status = [env] {
+        return fetch_server_view_waiting(following_running_server(env).url(), load_local_api_key(env), kStatusBusyWaitS,
+                                         kBusyWindowS, [](const std::string& line) { std::cerr << line << "\n"; });
+    };
     svc.catalog = [env] { return installed_catalog(env); };
     svc.offer = [] { return build_offer(); };
     svc.budget = [env] { return install::budget_of(install::detect(env.target().dir())); };
     svc.start_error = [env] { return last_start_error(env); };
     svc.doctor = [env](const install::Settings& s) { return run_checks(gather_facts(env, s)); };
+    svc.answers = [env] {
+        constexpr double kLimitS = 60;  // the longest an answer of this size may take on any supported machine
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto seconds = [t0] {
+            return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        };
+        return run_answer_checks(http_chat_call(following_running_server(env).url(), load_local_api_key(env), kLimitS),
+                                 seconds, kLimitS);
+    };
     svc.live_switch = [env](const std::string& id) { return live_switch_model(env, id); };
     return svc;
 }

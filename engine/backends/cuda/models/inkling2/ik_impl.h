@@ -3,9 +3,12 @@
 // Internal state of IkForward (ik_forward.cu, ik_visit.cu): weights on the device, the state of every visit slot, the
 // block list of the depth attention and the scratch vectors of one token.
 #pragma once
+
 #include <array>
+#include <climits>
 #include <map>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -18,9 +21,14 @@
 #include "backends/cuda/kernels/ik_moe.h"
 #include "backends/cuda/kernels/ik_rowgemm.h"
 #include "backends/cuda/kernels/matvec.h"
+#include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
+#include "backends/cuda/models/inkling2/ik_host_probe.h"
+#include "backends/cuda/models/inkling2/ik_host_ring.h"
 #include "backends/cuda/models/inkling2/ik_prof.h"
 #include "core/backend.h"
+#include "core/memory/state_block.h"
+#include "models/inkling/host_ring_split.h"
 #include "models/ref/ref_ops.h"
 
 namespace tona::cuda {
@@ -45,7 +53,9 @@ struct IkQuantX {
 
 // The state of one visit: convolution histories of K, V, the attention output and the MoE output, and the KV cache
 struct IkSlot {
-    DevBuf hist_k, hist_v, hist_o, hist_f, kc, vc;
+    DevBuf hist_k, hist_v, hist_o, hist_f, kc,
+        vc;                                     // global visit with the int8 cache: kc and vc stay empty, kv8 is used
+    DevBuf kv8;                                 // [max_ctx][kv8::row_bytes] (models/kv_int8.h)
     DevBuf trail_k, trail_v, trail_o, trail_f;  // [taps - 1 + 8][channels] for zero-replay partial commit
     bool local = false;
 };
@@ -70,11 +80,13 @@ struct IkCapGuard {
     }
 };
 
-// Split expert tensor: first vram_experts in VRAM, remainder in zero-copy mapped host RAM, indexed via ptrs[E].
+// Split expert tensor: the first vram_experts of the pick order in VRAM, the remainder in zero-copy mapped host RAM,
+// indexed by expert via ptrs[E].
 struct IkOffloadExp {
     DevBuf vram;
     PinnedBuf host;
     DevBuf ptrs;
+    inkling::ExpertSplit split;  // which experts are in VRAM and where, and the experts of the host block in its order
 };
 
 // Persistent Ada/Blackwell (sm_89+) FP8 E4M3 copy of a looped dense layer matrix (quantized once, reused across loops).
@@ -84,14 +96,15 @@ struct IkFp8Mat {
 
 struct IkForward::Impl {
     Impl(const Inkling2LoopModel& model, int64_t max_ctx, int max_pass, int vram_experts = -1,
-         std::vector<int> vram_experts_by_layer = {}, int wddm_flush_stride = 0);
+         std::vector<int> vram_experts_by_layer = {}, IkForwardFlags flags = {});
     ~Impl();
     void reset();
     void invalidate_graphs();
     void recover();
 
     // Weights
-    const DevBuf& raw(const TensorInfo& t);                               // the bytes of a tensor, uploaded once
+    const DevBuf& raw(const TensorInfo& t);  // the bytes of a tensor, uploaded once
+    void exp_host_range(const TensorInfo& t, const uint8_t*& lo, const uint8_t*& hi) const;  // the mapped block
     const uint8_t* const* exp_ptrs(uint32_t layer, const TensorInfo& t);  // null when layer's experts all fit in VRAM
     int vram_experts_for(uint32_t layer) const;
     bool all_experts_resident() const;
@@ -132,6 +145,7 @@ struct IkForward::Impl {
     std::vector<float> step(int32_t token, ref::Trace* tr);
     void run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr, bool force_wide = false);
     void warm_up();
+    void warm_graphs();
     struct TokSpan {
         int first, n;  // tokens of the pass
     };
@@ -146,6 +160,24 @@ struct IkForward::Impl {
     std::vector<DevBuf*> state_bufs();  // histories of every slot, then the rings of the local ones, in slot order
     std::vector<DevBuf*> hist_bufs();
     std::vector<IkSlot*> global_slots();
+    void
+    carve_kv();  // the global caches of all visits from one block of kv_rows positions each (kv_state names its parts)
+    // The experts that stay in host memory, through a device ring in the wide passes (ik_host_ring.cu)
+    size_t host_expert_bytes(uint32_t layer) const;
+    void ring_begin_pass();
+    void ring_plan();
+    double ring_link_rate();
+    double ring_direct_rate();
+    void ring_queue_copy(size_t unit);
+    void ring_before_visit(size_t vi);
+    void ring_end_pass();
+    void launch_experts_ringed(uint32_t type, kern::MatvecArgs a, const __half* xh, const TensorInfo& t, bool down);
+    bool ring_covers(const TensorInfo& t, bool down) const;
+    const uint8_t* const* ring_table(const TensorInfo& t, const IkRingUnit& u, int slot);
+    const uint8_t* const* ring_resident_table(const TensorInfo& t, const IkRingUnit& u);
+    const uint8_t* const* ring_store_table(const std::tuple<const void*, int, int>& key,
+                                           const std::vector<const uint8_t*>& tab);
+    IkHostRing ring;
     void forward_body();  // the visits and the head up to the logits on the device
     void capture_graph(CudaGraphExec& exec);
     CudaGraphExec* graph_for(int n, int n_log);
@@ -169,6 +201,12 @@ struct IkForward::Impl {
     const Inkling2Hparams& h;
     std::vector<Inkling2Visit> sched;
     int64_t max_ctx;
+    // The rows [row0, row0 + region_rows) of the global caches that the conversation that runs owns
+    // (IkForward::set_region)
+    int64_t row0 = 0, region_rows = 0;
+    // Values to skip in an F16 cache for the rows before the region (a ring is state, not rows)
+    size_t f16_shift(bool local) const { return local ? 0 : (size_t)row0 * (size_t)h.n_head_kv * h.head_dim; }
+    int64_t kv_rows = 0;  // positions the global caches hold now (fewer than max_ctx until IkForward::resize_kv)
     int64_t pos = 0;
     int nt = 1, n_logits = 1, tok_off = 0;  // tokens of the pass in flight, logits wanted, offset into the block states
     ref::Trace* trace = nullptr;
@@ -182,8 +220,12 @@ struct IkForward::Impl {
     int vram_experts = -1;
     std::vector<int> vram_experts_by_layer;
     size_t host_exp_bytes = 0;
+    backend::PickOrder
+        expert_order;  // which experts of a layer stay in VRAM: the most picked first (index order: none)
     std::unordered_map<std::string, DevBuf> scratch_;
     std::vector<IkSlot> slots;
+    DevBuf kv_block;  // the global caches of all visits, one section each; what the page reader may borrow
+    tona::backend::StateBlock kv_state{0};
     std::vector<DevBuf> blocks, bank;  // the residual block states and the bank of the loop messages
     int n_blocks = 0, n_bank = 0, prelude_blocks = 0;
     // One main stream plus three side streams for K/V/gate; once the first token has allocated every buffer, a token
@@ -195,11 +237,18 @@ struct IkForward::Impl {
     cudaStream_t st = nullptr;  // active non-owning stream (main_stream or a side stream during fork/join)
     void fork();                // the side streams start after the work queued on st so far
     void join(int k);           // st waits for the work queued on side stream k
-    std::map<int, CudaGraphExec> graph_narrow;  // narrow passes (n <= 8), keyed by n * 16 + n_log
-    std::map<int, CudaGraphExec> graph_wide;    // a chunk of a size on the list (0 logits), by tokens
-    int max_pass;                               // the widest pass: sizes buffers and the ring of the local layers
-    int wddm_flush_stride = 0;                  // >0 under WDDM watchdog: flush stream every N visits on wide pass
+    std::map<int64_t, CudaGraphExec> graph_narrow;  // narrow passes (n <= 8), keyed by row0, n * 16 + n_log
+    std::map<int64_t, CudaGraphExec> graph_wide;    // a chunk of a size on the list (0 logits), by row0 and tokens
+    int max_pass;                                   // the widest pass: sizes buffers and the ring of the local layers
+    int wddm_flush_stride = 0;                      // >0 under WDDM watchdog: flush stream every N visits on wide pass
+    int ring_parts_planned = 1;                     // parts per layer the plan reserved the ring for (lower limit)
     bool use_graph = true, warmed = false, capturing = false;
+    std::vector<int64_t> graph_starts;  // the region starts that hold narrow graphs (at most two: two conversations)
+    bool graph_start_ok();
+    bool sealed = false;  // after the load: a pass shape without a graph runs eagerly, none is captured (no allocation)
+    uint64_t sealed_allocs = 0;  // dev_alloc_count() at the seal
+    bool kv_int8 = false;        // the caches of the global visits are quantized rows (models/inkling/kv_format.h)
+    tona::kv8::StateFormat kv_fmt = tona::kv8::StateFormat::F16;  // which rows: int8, int4 (K4V4)
     bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
     DevBuf pos_dev, saved, hist_mark;
     PinnedBuf host_rows, host_taus, host_pos, host_logits;
@@ -207,11 +256,14 @@ struct IkForward::Impl {
     float* row_part(cudaStream_t s);
     DevBuf gpairs, gtasks, gcount;  // the GEMM work lists (ik_prefill.cu)
     std::vector<int64_t> feat_taps;
-    DevBuf feat_buf;  // [max_pass][feat_taps.size()][d] floats on device
+    int feat_rows = 0;  // rows of the last narrow pass in feat_buf
+    DevBuf feat_buf;    // [max_pass][feat_taps.size()][d] floats on device
     bool can_tail_only(const Inkling2Visit& v) const {
         return v.index == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() && nt > (int)h.conv;
     }
     IkProf prof;
+    IkHostProbe probe;         // TONA_IK_HOSTPROBE=1
+    IkProfWindow prof_window;  // TONA_IK_PROFWINDOW=<pos>:<passes>
     IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head, qx_head_wide;
 };
 

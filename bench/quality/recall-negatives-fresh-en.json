@@ -1,0 +1,38 @@
+{
+ "en": {
+  "general": [
+   "How long should a client wait before timing out an HTTP call to a flaky third-party API?",
+   "what's a sane way to do exponential backoff with jitter on retries?",
+   "Quick question: when does batching database writes actually help and when does it hurt?",
+   "Any rules of thumb for deciding what is worth caching in a small web service?",
+   "Is it better to round money amounts at each step or only once at the end of a calculation?",
+   "Explain cursor pagination vs offset pagination, I never remember the trade-offs.",
+   "Should timestamps in an API be ISO 8601 with a timezone, or unix epochs?",
+   "When is rebasing better than merging a feature branch?",
+   "how do you keep unit tests from becoming flaky when they touch the clock?",
+   "What makes a good variable name for a boolean flag?",
+   "Trying to understand when an index on a SQL column stops helping. Any general guidance?",
+   "Whats the usual advice for profiling a slow Python function before optimizing it?",
+   "How should a library surface errors, exceptions or result types?",
+   "Tips for doing a zero-downtime deploy of a stateless service?",
+   "What should I look for first when reviewing a big pull request from a teammate?"
+  ],
+  "new": [
+   "Add a GET /users/{id}/devices endpoint that returns the registered devices as JSON.",
+   "can you write a CSV importer for the supplier price list, columns sku, price, currency",
+   "Need a weekly report showing how many tickets were closed per team, as a markdown table.",
+   "There's a bug in the thumbnail module: portrait images come out stretched. Can you find it?",
+   "Rename the class FooManager to ConnectionPool across the whole codebase.",
+   "Write a unit test that checks parse_duration handles values like '1h30m' correctly.",
+   "Build a small CLI called dbsnap that dumps a table to a parquet file.",
+   "I want a migration that adds a nullable last_login column to the accounts table.",
+   "New feature: let users export their dashboard as a PDF with a header and page numbers.",
+   "The websocket client in chat.py never reconnects after a dropped connection, fix that.",
+   "Create a Dockerfile for the worker service, slim base image, non-root user.",
+   "Could you add a --dry-run flag to the cleanup script so it only prints what would be deleted?",
+   "Implement a rate limiter middleware for the Express app, 100 requests per minute per IP.",
+   "Please add support for reading YAML config files next to the existing JSON ones.",
+   "we need a health check route that also pings the redis instance and reports its latency"
+  ]
+ }
+}

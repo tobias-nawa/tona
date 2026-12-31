@@ -54,6 +54,7 @@ public:
 
     void put(const void* p, size_t bytes) {
         const char* c = static_cast<const char*>(p);
+        const size_t total = bytes;
         while (ok_ && bytes > 0) {
 #ifdef _WIN32
             const DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes, 0x7fffffffu));
@@ -71,6 +72,19 @@ public:
                 c += n, bytes -= static_cast<size_t>(n);
 #endif
         }
+        if (ok_) written_ += total;
+    }
+    // Gives back the page cache of what was written so far (Linux; macOS opens with F_NOCACHE): starts the write-back
+    // of the part since the last call and drops the part before it, so a long file does not push the model's pages out
+    void release() {
+#ifdef __linux__
+        if (!ok_ || written_ == synced_) return;
+        (void)::sync_file_range(fd_, static_cast<off_t>(synced_), static_cast<off_t>(written_ - synced_),
+                                SYNC_FILE_RANGE_WRITE);
+        (void)::posix_fadvise(fd_, static_cast<off_t>(dropped_), static_cast<off_t>(synced_ - dropped_),
+                              POSIX_FADV_DONTNEED);
+        dropped_ = synced_, synced_ = written_;
+#endif
     }
     bool ok() const { return ok_; }
 
@@ -81,6 +95,8 @@ private:
     int fd_ = -1;
 #endif
     bool ok_ = false;
+    size_t written_ = 0;
+    [[maybe_unused]] size_t synced_ = 0, dropped_ = 0;  // release()
 };
 
 }  // namespace tona::server

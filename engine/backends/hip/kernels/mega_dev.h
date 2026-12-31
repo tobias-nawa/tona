@@ -9,6 +9,7 @@
 
 #include <cstdint>
 
+#include "backends/hip/kernels/silu_dev.h"
 #include "backends/hip/kernels/yarn_dev.h"
 #include "cpu/detmath.h"
 
@@ -16,7 +17,6 @@ namespace tona::gpu {
 namespace {
 
 __device__ __forceinline__ float sigm(float x) { return 1.0f / (1.0f + __expf(-x)); }
-__device__ __forceinline__ float silu_f(float x) { return x / (1.0f + __expf(-x)); }
 
 // A logit as a selection sees it: NaN -> -FLT_MAX, +-inf -> +-FLT_MAX, finite values unchanged (host twin:
 // backend/nan_guard.h clean_one). Keeps indices valid and avoids inf - inf in the softmax.

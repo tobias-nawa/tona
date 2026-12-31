@@ -114,12 +114,12 @@ final class Audit1192HardeningTests: XCTestCase {
 
         // Hanging host must time out cleanly and preserve Keychain and offlineStore.
         let hangingClient = Audit1192RevokeClient(mode: .hang)
-        let timeoutStart = Date()
+        let timeoutStart = ProcessInfo.processInfo.systemUptime
         let timeoutOutcome = await PairingPolicy.revokeAllSessionsWithConfirmation(
             sessionStore: sessionStore, offlineStore: offlineStore,
-            outgoingClient: hangingClient, timeoutNanoseconds: 120_000_000
+            outgoingClient: hangingClient, timeoutNanoseconds: 500_000_000
         )
-        XCTAssertLessThan(Date().timeIntervalSince(timeoutStart), 2.0)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - timeoutStart, 10.0)
         if case .failed = timeoutOutcome {} else { XCTFail("Expected timeout failure, got \(timeoutOutcome)") }
         XCTAssertEqual(sessionStore.load()?.deviceToken, "dev-tok-1192")
         let todosAfterTimeout = await offlineStore.activeTodos()

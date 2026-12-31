@@ -9,6 +9,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "gguf/tokenizer.h"
 #include "server/generator.h"
@@ -17,6 +18,12 @@ namespace tona::server {
 
 // A fixed code-like text of about 350 tokens, no special-token markers: what the measured warm-up used
 std::string warm_up_text();
+
+// Backends whose first request is measured to pay a one-time start, whatever the model (registry names). HIP lists its
+// models through Backend::needs_warm_up(). To turn the warm-up on for a whole backend after the first-against-second
+// request measurement (docs/contribute/measurement.md#first-request-warm-up) shows a gap, add its name to
+// kWarmUpBackends in warm_up_text.cpp: one line.
+bool warm_up_backend(std::string_view backend_name);
 
 // TONA_WARMUP=0/1 decides; unset: follows Backend::needs_warm_up()
 bool warm_up_enabled(bool backend_needs_warm_up);

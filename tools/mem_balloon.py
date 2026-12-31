@@ -48,6 +48,17 @@ def swap_used() -> float:
     return (v.get("SwapTotal", 0) - v.get("SwapFree", 0)) * 1024.0
 
 
+def mem_available() -> float:
+    """Bytes the system can give out without paging (Linux MemAvailable); inf elsewhere."""
+    if sys.platform == "darwin":
+        return float("inf")
+    with open("/proc/meminfo") as f:
+        for line in f:
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024.0
+    return float("inf")
+
+
 class Balloon:
     def __init__(self, log, args):
         self.log, self.args = log, args
@@ -79,6 +90,8 @@ class Balloon:
             self.stop("critical memory pressure")
         if swap - self.swap0 > self.args.swap_brake_gb * 1e9:
             self.stop(f"swap grew more than {self.args.swap_brake_gb} GB")
+        if mem_available() < self.args.min_free_gb * 1e9:
+            self.stop(f"less than {self.args.min_free_gb} GB available")
         if now - self.t0 > self.args.limit_s:
             self.stop("time limit")
 
@@ -125,6 +138,9 @@ def main() -> int:
     ap.add_argument("--rest-s", type=float, default=30, help="pause after each release")
     ap.add_argument("--limit-s", type=float, default=45 * 60, help="hard end, whatever the phases")
     ap.add_argument("--swap-brake-gb", type=float, default=2.0)
+    ap.add_argument(
+        "--min-free-gb", type=float, default=0.0, help="Linux: end when MemAvailable is below this (0: off)"
+    )
     args = ap.parse_args()
     signal.signal(signal.SIGALRM, lambda *_: os._exit(3))  # the last resort: the kernel frees everything
     signal.alarm(int(args.limit_s) + 60)

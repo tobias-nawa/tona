@@ -8,6 +8,9 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/diag/route_wait.h"
+#include "backends/cuda/kv_cold.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/lookahead.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
@@ -15,7 +18,7 @@
 #include "backends/cuda/offload.h"
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/price_track.h"
-#include "backends/cuda/route_wait.h"
+#include "backends/cuda/vmm/kv_pages.h"
 #include "core/backend_types.h"
 #include "cpu/experts/experts.h"
 
@@ -28,11 +31,20 @@ struct NhRecurrentViews {
 };
 
 struct NhSeqState {
+    // Pages of the pool for the KV (vmm/kv_pages.h): ranges K0, V0, K1, V1 ... of this slot; null: DevBuf allocations
+    KvPages* kv_pages = nullptr;
+    std::vector<KvRange>* kv_ranges = nullptr;
     NhRecurrentViews live;
     NhRecurrentViews backup;
     NhRecurrentViews saved;
-    std::vector<DevBuf> kv_k;
+    std::vector<DevBuf> kv_k;  // the cells [0, min(max_ctx, kv_hot)) of each attention layer
     std::vector<DevBuf> kv_v;
+    std::vector<PinnedBuf> kv_k_cold;  // the cells from kv_hot on, mapped pinned host memory (kv_plan.h)
+    std::vector<PinnedBuf> kv_v_cold;
+    std::vector<int> kv_row8;  // per attention layer: bytes of an int8 row (models/kv_int8.h), 0: F16 tensors
+    int kv_row8_of(uint32_t i) const { return i < kv_row8.size() ? kv_row8[i] : 0; }
+    int64_t kv_hot = INT64_MAX;
+    int64_t kv_cap = 0;  // positions the VRAM tensors hold; grows in steps up to max_ctx (core/memory/kv_dynamic.h)
     int64_t pos = 0;
     int64_t snap_pos = 0;
     bool has_saved = false;
@@ -61,9 +73,22 @@ struct NhScratchSizes {
     size_t meta_bytes = 0;
 };
 
-NhSeqState make_nh_seq(const NemotronHparams& h, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st);
+NhSeqState make_nh_seq(const NemotronHparams& h, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st,
+                       KvPages* pages = nullptr, size_t slot = 0);
+bool nh_kv_pages_make(NhSeqState& s, const NhSeqLayout& l, int64_t max_ctx, KvPages* pages, size_t slot);
+bool nh_kv_pages_grow(NhSeqState& s, const NhSeqLayout& l, int64_t new_cap);
+bool nh_kv_pages_shrink(NhSeqState& s, const NhSeqLayout& l, int64_t cap);
+void release_nh_seq_kv(NhSeqState& s);
 void copy_nh_recurrent(const NhRecurrentViews& src, NhRecurrentViews& dst, cudaStream_t st);
 void clear_nh_seq(NhSeqState& s, cudaStream_t st);
+bool nh_kv_steps(const NhSeqLayout& l);  // the KV can grow in steps (every attention layer has the same cell size)
+// The KV tensors hold `needed_pos` positions: true when they were reallocated (graphs that hold their pointers are
+// stale). On an allocation failure the capacity stays and the layers stay consistent.
+bool ensure_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st);
+bool shrink_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t max_ctx);  // back to the first step
+std::vector<KvPlane> nh_kv_planes(const NhSeqState& s, const NhSeqLayout& layout);
+void stash_nh_seq_head(const NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, backend::HostSnap& out,
+                       cudaStream_t st);
 void stash_nh_seq(const NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, backend::HostSnap& out,
                   cudaStream_t st);
 void unstash_nh_seq(NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, const backend::HostSnap& in,
@@ -81,6 +106,9 @@ struct NhRouteCopy {
 
 class NhOffloadEngine {
 public:
+    // The copy stream has nothing queued: no copy reads a pinned expert (the tier may give a layer back)
+    bool copies_idle() const { return cudaStreamQuery(copy_stream_.get()) == cudaSuccess; }
+
     NhOffloadEngine(const NhWeights& w, const NemotronHparams& h);
     ~NhOffloadEngine();
 
@@ -105,8 +133,17 @@ public:
     void wait_promoted(int moe_idx, cudaStream_t compute_st);
     void run_cpu_misses(int moe_idx, int nb, const LayerWorkPlan& plan);
     void finish_layer(int moe_idx, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
+    // A page move changed the slots of MoE layer moe_idx: its cache follows (vmm/kv_pages.h); between two passes only
+    void resize_cache(int moe_idx, int slots) {
+        if (slots < caches_[moe_idx].n_slots())
+            caches_[moe_idx].shrink(slots);
+        else
+            caches_[moe_idx].grow(slots);
+    }
     void sync_copies();
     void evict_tail_layers(int n_tail);
+    // Drops the cache of `count` layers from `first` (the layers whose slots a loan takes)
+    void evict_layers(int first, int count);
     int lookup_slot(int moe_idx, int expert) const { return caches_[moe_idx].lookup(expert); }
 
     const int* d_tok_map() const { return d_work_.as<int>(); }
@@ -134,8 +171,8 @@ private:
     RouteWait route_wait_;  // TONA_ROUTE_WAIT=1 (route_wait.h)
     PriceTracker price_;    // the measured load of the CPU as a scale on its calibrated prices (price_track.h)
     PrefetchGate pf_gate_;  // the prefetch pauses while a copy costs more than a third of a layer (prefetch_gate.h)
-    int pf_max_ = 0;        // TONA_CUDA_PREFETCH: experts copied ahead per block (0: off)
-    int pf_rank_ = 8;       // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at
+    int pf_max_ = 0;        // TONA_PREFETCH: experts copied ahead per block (0: off)
+    int pf_rank_ = 8;       // TONA_PREFETCH_RANK: candidates per token that are looked at
     std::vector<uint8_t> pf_mask_, pf_seen_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;

@@ -26,11 +26,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-void touch_file(const fs::path& p, const std::string& content) {
-    fs::create_directories(p.parent_path());
-    std::ofstream(p) << content;
-}
-
 std::string read_file_from_start(std::FILE* f) {
     std::fflush(f);
     if (std::fseek(f, 0, SEEK_SET) != 0) return {};
@@ -144,6 +139,11 @@ void test_forward_and_drain_helpers() {
 }
 
 #ifndef _WIN32
+void touch_file(const fs::path& p, const std::string& content) {
+    fs::create_directories(p.parent_path());
+    std::ofstream(p) << content;
+}
+
 class StdoutCapture {
 public:
     explicit StdoutCapture(fs::path file) : file_(std::move(file)) {

@@ -16,14 +16,18 @@ with the demangled names of BUILD_B; the instruction lists must still be equal. 
 state them next to the result.
 """
 
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-LLVM = (
-    Path(__file__).resolve().parent.parent / "work/rocm-10.1/lib/python3.14/site-packages/_rocm_sdk_core/lib/llvm/bin"
+# TONA_LLVM_BIN overrides the toolchain of the build under test (a Windows build is checked with its own ROCm LLVM)
+LLVM = Path(
+    os.environ.get("TONA_LLVM_BIN")
+    or Path(__file__).resolve().parent.parent
+    / "work/rocm-10.1/lib/python3.14/site-packages/_rocm_sdk_core/lib/llvm/bin"
 )
 TARGET = "hipv4-amdgcn-amd-amdhsa--gfx1200"
 META_KEYS = (
@@ -38,15 +42,17 @@ META_KEYS = (
 
 
 def tool(name, *args):
-    return subprocess.run([str(LLVM / name), *args], check=True, capture_output=True, text=True).stdout
+    exe = LLVM / (name + ".exe" if os.name == "nt" else name)
+    return subprocess.run([str(exe), *args], check=True, capture_output=True, text=True).stdout
 
 
 def code_object(obj, tmp):
     """Extracts the gfx1200 code object from a HIP object file, or None if it has no device code."""
-    if ".hip_fatbin" not in tool("llvm-readelf", "-S", str(obj)):
+    # llvm-objdump reads ELF (Linux) and COFF (Windows) objects alike
+    if ".hip_fatbin" not in tool("llvm-objdump", "-h", str(obj)):
         return None
     fatbin, co = tmp / "fatbin.bin", tmp / f"{obj.name}.co"
-    tool("llvm-objcopy", "-O", "binary", "--only-section=.hip_fatbin", str(obj), str(fatbin))
+    tool("llvm-objcopy", f"--dump-section=.hip_fatbin={fatbin}", str(obj), str(tmp / "unused.obj"))
     tool(
         "clang-offload-bundler", "--unbundle", "--type=o", f"--input={fatbin}", f"--targets={TARGET}", f"--output={co}"
     )
@@ -83,12 +89,15 @@ def metadata(co):
 
 
 def built_objects(build):
-    """Object files the build still produces; stale ones from removed sources would shadow renamed kernels."""
+    """Object files the build still produces; stale ones from removed sources would shadow renamed kernels.
+    A directory without build.ninja (objects copied from a Windows build) is searched for *.obj and *.o."""
+    if not (Path(build) / "build.ninja").is_file():
+        return sorted([*Path(build).rglob("*.obj"), *Path(build).rglob("*.o")])
     out = subprocess.run(
         ["ninja", "-C", str(build), "-t", "targets", "all"], check=True, capture_output=True, text=True
     )
     objects = (Path(build) / line.split(":")[0] for line in out.stdout.splitlines())
-    return sorted(o for o in objects if o.suffix == ".o" and o.is_file())
+    return sorted(o for o in objects if o.suffix in (".o", ".obj") and o.is_file())
 
 
 def collect(build):
@@ -113,7 +122,11 @@ def demangled(table, rules):
     """The table with demangled names, rewritten by the rules (REGEX, REPLACEMENT)."""
     names = list(table)
     out = subprocess.run(
-        [str(LLVM / "llvm-cxxfilt")], input="\n".join(names), check=True, capture_output=True, text=True
+        [str(LLVM / ("llvm-cxxfilt.exe" if os.name == "nt" else "llvm-cxxfilt"))],
+        input="\n".join(names),
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.splitlines()
     for regex, replacement in rules:
         out = [re.sub(regex, replacement, name) for name in out]

@@ -18,6 +18,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import e2e_cpu
+import e2e_lifecycle
 import minisign_py
 
 PLAN = json.dumps({"room": {"ram_limit_gb": 48, "vram_limit_gb": 0}})
@@ -70,11 +71,11 @@ def test_sha256_and_ports(tmp_path: Path) -> None:
     f.write_bytes(b"abc")
     assert e2e_cpu.sha256_of(f) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     port = e2e_cpu.free_port()
-    assert not e2e_cpu.port_open(port)
+    assert not e2e_lifecycle.port_open(port)
     srv = ThreadingHTTPServer(("127.0.0.1", port), Answer)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        assert e2e_cpu.port_open(port)
+        assert e2e_lifecycle.port_open(port)
     finally:
         srv.shutdown()
         srv.server_close()
@@ -176,36 +177,16 @@ def test_run_returns_the_output_and_stops_on_a_failing_program(capsys: pytest.Ca
 
 def test_wait_ready_sees_a_ready_server(server, tmp_path: Path) -> None:
     srv, _ = server
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-    try:
-        e2e_cpu.wait_ready(srv.server_address[1], proc, tmp_path / "log")
-    finally:
-        proc.kill()
-        proc.wait()
+    e2e_lifecycle.wait_ready(srv.server_address[1], tmp_path / "log", 5)
 
 
-def test_wait_ready_reports_a_server_that_ended(tmp_path: Path) -> None:
-    log = tmp_path / "log"
-    log.write_text("it crashed")
-    proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.exit(5)"])
-    proc.wait()
-    with pytest.raises(SystemExit, match="ended with exit code 5 before it was ready:\nit crashed"):
-        e2e_cpu.wait_ready(e2e_cpu.free_port(), proc, log)
-
-
-def test_wait_ready_gives_up(server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_wait_ready_gives_up_and_shows_the_log(server, tmp_path: Path) -> None:
     srv, handler = server
     handler.ready = False
     log = tmp_path / "log"
-    log.write_text("")
-    monkeypatch.setattr(e2e_cpu, "READY_SECONDS", 1)
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-    try:
-        with pytest.raises(SystemExit, match="not ready after 1 s"):
-            e2e_cpu.wait_ready(srv.server_address[1], proc, log)
-    finally:
-        proc.kill()
-        proc.wait()
+    log.write_text("it crashed")
+    with pytest.raises(SystemExit, match="not ready after 1 s:\nit crashed"):
+        e2e_lifecycle.wait_ready(srv.server_address[1], log, 1)
 
 
 def test_chat_takes_a_real_answer_and_refuses_an_empty_one(server, capsys: pytest.CaptureFixture) -> None:
@@ -221,26 +202,10 @@ def test_chat_takes_a_real_answer_and_refuses_an_empty_one(server, capsys: pytes
     capsys.readouterr()
 
 
-def test_stop_ends_the_server_and_notices_one_that_stays(monkeypatch: pytest.MonkeyPatch) -> None:
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    e2e_cpu.stop(proc, e2e_cpu.free_port())
-    assert proc.poll() is not None
-    monkeypatch.setattr(e2e_cpu, "STOP_SECONDS", 1)
-    monkeypatch.setattr(e2e_cpu.signal, "SIGTERM", e2e_cpu.signal.SIGCONT, raising=False)
-    monkeypatch.setattr(e2e_cpu, "WINDOWS", False)
-    stubborn = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    with pytest.raises(SystemExit, match="did not end within 1 s"):
-        e2e_cpu.stop(stubborn, e2e_cpu.free_port())
-    stubborn.wait()
-
-
-def test_stop_notices_an_open_port(server, monkeypatch: pytest.MonkeyPatch) -> None:
-    srv, _ = server
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    monkeypatch.setattr(e2e_cpu, "port_open", lambda _port: True)
-    monkeypatch.setattr(e2e_cpu.time, "sleep", lambda _s: None)
-    with pytest.raises(SystemExit, match="is still open after the stop"):
-        e2e_cpu.stop(proc, srv.server_address[1])
+def test_wait_for_returns_when_the_condition_holds_and_names_what_did_not_happen(tmp_path: Path) -> None:
+    e2e_lifecycle.wait_for("a thing", lambda: True, 1, tmp_path / "log")
+    with pytest.raises(SystemExit, match="the port to be free did not happen within 0 s"):
+        e2e_lifecycle.wait_for("the port to be free", lambda: False, 0, tmp_path / "log")
 
 
 def test_environment_keeps_everything_inside_the_work_directory(tmp_path: Path) -> None:
@@ -324,9 +289,9 @@ def test_main_runs_the_steps_in_order(tmp_path: Path, monkeypatch: pytest.Monkey
     monkeypatch.setattr(e2e_cpu, "build", lambda *a: steps.append("build"))
     monkeypatch.setattr(e2e_cpu, "make_release", lambda *a: steps.append("release"))
     monkeypatch.setattr(e2e_cpu, "run", fake_run)
-    monkeypatch.setattr(e2e_cpu, "wait_ready", lambda *a: steps.append("ready"))
+    monkeypatch.setattr(e2e_lifecycle, "wait_ready", lambda *a: steps.append("ready"))
     monkeypatch.setattr(e2e_cpu, "chat", lambda *a: steps.append("chat"))
-    monkeypatch.setattr(e2e_cpu, "stop", lambda *a: steps.append("stop"))
+    monkeypatch.setattr(e2e_cpu, "lifecycle_stages", lambda *a: steps.append("lifecycle"))
     monkeypatch.setattr(e2e_cpu.subprocess, "Popen", FakeProc)
     monkeypatch.setattr(sys, "argv", ["e2e_cpu.py", "--work", str(work)])
     assert e2e_cpu.main() == 0
@@ -335,9 +300,10 @@ def test_main_runs_the_steps_in_order(tmp_path: Path, monkeypatch: pytest.Monkey
         "release",
         "tona setup --dry-run",
         "tona setup",
+        "tona start",
         "ready",
         "chat",
-        "stop",
+        "lifecycle",
         "tona setup",
         "tona uninstall",
     ]
@@ -361,3 +327,60 @@ def test_main_refuses_a_setup_that_installed_nothing(tmp_path: Path, monkeypatch
     monkeypatch.setattr(sys, "argv", ["e2e_cpu.py", "--work", str(tmp_path / "w")])
     with pytest.raises(SystemExit, match="did not report the installed release"):
         e2e_cpu.main()
+
+
+def test_main_stops_server_and_shuts_down_web_on_lifecycle_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = tmp_path / "work"
+    model = tmp_path / "m.gguf"
+    model.write_bytes(b"model")
+    exe = f"tona{e2e_cpu.EXE}"
+    stopped: list[list[str]] = []
+
+    def fake_run(cmd: list[str], env: dict[str, str], what: str, timeout: int = 300) -> str:
+        if what == "tona setup --dry-run":
+            return PLAN
+        if what == "tona setup":
+            installed = work / "install" / "current" / "bin"
+            installed.mkdir(parents=True, exist_ok=True)
+            (installed / exe).write_text("")
+            (installed / f"tona-server{e2e_cpu.EXE}").write_text("")
+            return "installed version " + e2e_cpu.VERSION
+        return ""
+
+    monkeypatch.setattr(e2e_cpu.mini_token_check, "build_model", lambda *_a: str(model))
+    monkeypatch.setattr(e2e_cpu, "build", lambda *a: None)
+    monkeypatch.setattr(e2e_cpu, "make_release", lambda *a: None)
+    monkeypatch.setattr(e2e_cpu, "run", fake_run)
+    monkeypatch.setattr(e2e_lifecycle, "wait_ready", lambda *a: (_ for _ in ()).throw(SystemExit("boom")))
+    monkeypatch.setattr(e2e_cpu.subprocess, "run", lambda cmd, **_kw: stopped.append(cmd))
+    monkeypatch.setattr(sys, "argv", ["e2e_cpu.py", "--work", str(work)])
+    with pytest.raises(SystemExit, match="boom"):
+        e2e_cpu.main()
+    assert stopped and stopped[0][-1] == "stop"
+
+
+def test_windows_alive_matches_exact_csv_pid(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(e2e_lifecycle, "WINDOWS", True)
+    csv_out = '"tona-server.exe","1234","Console","1","12,000 K"\n'
+    monkeypatch.setattr(
+        e2e_lifecycle.subprocess,
+        "run",
+        lambda *_a, **_kw: subprocess.CompletedProcess([], 0, stdout=csv_out),
+    )
+    assert e2e_lifecycle.alive(1234) is True
+    assert e2e_lifecycle.alive(12) is False
+
+
+def test_shutdown_was_whole_handles_empty_and_missing_logs(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    with pytest.raises(SystemExit, match="did not finish its shutdown"):
+        e2e_lifecycle.shutdown_was_whole(tmp_path / "missing.log")
+    empty = tmp_path / "empty.log"
+    empty.write_text("   \n")
+    with pytest.raises(SystemExit, match="did not finish its shutdown"):
+        e2e_lifecycle.shutdown_was_whole(empty)
+    ok = tmp_path / "ok.log"
+    ok.write_text("started\nStopped: clean\n")
+    e2e_lifecycle.shutdown_was_whole(ok)
+    assert "Stopped: clean" in capsys.readouterr().out

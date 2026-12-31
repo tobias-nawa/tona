@@ -4,11 +4,33 @@
 #include <cmath>
 
 #include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/qwen4exp/hc_planes.h"
 #include "backends/hip/models/qwen4exp/program.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 
 namespace tona::gpu {
+
+namespace {
+int64_t gr_up_lds_need(int64_t rank, bool two_planes) {
+    const int64_t one_plane = MEGA_BMAX * (rank + rank / 32 * (int64_t)sizeof(Q8Meta));
+    const int64_t p1_bytes = two_planes ? ((one_plane + 15) & ~int64_t{15}) : one_plane;
+    return p1_bytes + (two_planes ? one_plane : 0) + MEGA_BMAX * 32 * (int64_t)sizeof(float);
+}
+}  // namespace
+
+// Two int8 planes per activation need the fused steps (OP_GR_DOWN, OP_GR_UP_MIX), the only ones that read the second
+// plane: the shapes of their conditions (gr_down, gr_up) and the LDS of the up step with both planes. The model's own
+// entry in hc_planes.h says whether it takes them; TONA_MEGA_HC_PLANES=1 or 2 overrides it.
+bool Qwen4ExpProgram::hc_planes_fit(const Dims& dm, int64_t rank, const Gguf& file) {
+    const int planes =
+        (int)env::integer("TONA_MEGA_HC_PLANES",
+                          hc_planes_of(file.has("general.name") ? file.get_string("general.name") : std::string()));
+    if (env::flag("TONA_MEGA_NO_FUSE_GR") || planes < 2) return false;
+    const int64_t lds_need = gr_up_lds_need(rank, true);
+    return dm.hd_all % 64 == 0 && dm.hd_all >= 2048 && dm.hc == 4 && dm.d % 32 == 0 && rank % 32 == 0 &&
+           lds_need <= XSTAGE_BYTES;
+}
 
 void Qwen4ExpProgram::gr_down(const GatedResidual& S, float* inject_out, bool fuse_gr, PfGR* rec) {
     const int64_t r_in = (int64_t)S.down->dims[0], r_out = (int64_t)S.down->elements() / r_in;
@@ -17,7 +39,9 @@ void Qwen4ExpProgram::gr_down(const GatedResidual& S, float* inject_out, bool fu
     const int64_t n_inj = S.inject ? (int64_t)S.inject->elements() / r_in : 0;
     const void* winj = S.inject ? (fast_down ? g_.upload_q8_0(*S.inject) : g_.upload(*S.inject)) : nullptr;
     if (fast_down) {
-        pb_.op(OP_GR_DOWN, {(void*)wdown, (void*)winj, b_.qxn.q, b_.qxn.meta, b_.lo, inject_out},
+        pb_.op(OP_GR_DOWN,
+               {(void*)wdown, (void*)winj, b_.qxn.q, b_.qxn.meta, b_.lo, inject_out, nullptr, nullptr, b_.qxn2.q,
+                b_.qxn2.meta},
                {(int)r_in, (int)r_out, (int)n_inj}, {1.0f / dm_.hc});
     } else {
         pb_.mv_begin();
@@ -35,12 +59,12 @@ void Qwen4ExpProgram::gr_down(const GatedResidual& S, float* inject_out, bool fu
 void Qwen4ExpProgram::gr_up(const GatedResidual& S, int64_t r_out, bool fuse_gr, PfGR* rec) {
     const int64_t u_out = (int64_t)S.up->elements() / r_out;
     const void* wup = hc8_ ? g_.upload_q8_0(*S.up) : g_.upload(*S.up);
-    const int64_t lds_need = MEGA_BMAX * (r_out + r_out / 32 * (int64_t)sizeof(Q8Meta) + 32 * (int64_t)sizeof(float));
+    const int64_t lds_need = gr_up_lds_need(r_out, hc2_);
     const bool fast_up =
         hc8_ && fuse_gr && dm_.hc == 4 && dm_.d % 32 == 0 && r_out % 32 == 0 && lds_need <= XSTAGE_BYTES;
     if (fast_up) {
         pb_.op(OP_GR_UP_MIX, {(void*)wup, b_.lo, b_.xn, b_.mixed, b_.qmix.q, b_.qmix.meta},
-               {dm_.hc, dm_.d, (int)r_out});
+               {dm_.hc, dm_.d, (int)r_out, (int)hc2_});
     } else {
         // quantization of lo while gr.up loads it (TONA_FUSE_QUANT=0: a step of its own)
         static const bool fuse_q = env::integer("TONA_FUSE_QUANT", 1) != 0;
@@ -69,7 +93,7 @@ void Qwen4ExpProgram::gr(const GatedResidual& S, float* inject_out, PfGR* rec) {
 void Qwen4ExpProgram::combine(const float* yy, const float* inj, const GatedResidual* next) {
     pb_.op(OP_COMBINE_NORM,
            {b_.R[cur_], (void*)yy, (void*)inj, b_.R[cur_ ^ 1], next ? (void*)g_.upload_f32(*next->norm) : nullptr,
-            b_.xn, b_.qxn.q, b_.qxn.meta},
+            b_.xn, b_.qxn.q, b_.qxn.meta, b_.qxn2.q, b_.qxn2.meta},
            {dm_.hc, dm_.d}, {dm_.eps});
     cur_ ^= 1;
 }

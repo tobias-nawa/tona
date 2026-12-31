@@ -105,9 +105,14 @@ def main() -> int:
     if not explicit:
         fail_if_empty(files, "layers")
     problems = []
+    checked = 0
     for f in files:
-        problems += file_problems(root, f, (root / f).read_text(encoding="utf-8", errors="replace"), table)
-    return report("layers", problems, len(files), f"Include only what the module's row of {TABLE} lists.")
+        path = root / f
+        if not path.is_file():
+            continue
+        checked += 1
+        problems += file_problems(root, f, path.read_text(encoding="utf-8", errors="replace"), table)
+    return report("layers", problems, checked, f"Include only what the module's row of {TABLE} lists.")
 
 
 if __name__ == "__main__":

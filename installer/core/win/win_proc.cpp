@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/stop_event.h"
 #include "core/sys.h"
 
 #ifdef _WIN32
@@ -359,6 +360,13 @@ std::vector<uint32_t> process_ids_named(const std::string& exe_file) {
 bool terminate_process(uint32_t pid, int wait_ms) {
     HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pid);
     if (!h) return !process_alive(pid);
+    // The supervisor of the server is asked first, so that the server ends the way a SIGTERM ends it on Linux (it
+    // writes the expert profile and the queued prompt checkpoints); any other process is ended at once, as before
+    if (base::request_stop(pid) &&
+        WaitForSingleObject(h, static_cast<DWORD>(std::min(wait_ms, base::kAskedStopWaitMs))) == WAIT_OBJECT_0) {
+        CloseHandle(h);
+        return true;
+    }
     TerminateProcess(h, 1);
     const bool gone = WaitForSingleObject(h, static_cast<DWORD>(wait_ms)) == WAIT_OBJECT_0;
     CloseHandle(h);

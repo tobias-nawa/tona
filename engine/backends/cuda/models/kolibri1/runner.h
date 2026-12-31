@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/kolibri1/offload.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/kolibri1/prefill.h"
@@ -21,6 +22,7 @@
 #include "base/env.h"
 #include "base/stall.h"
 #include "core/backend.h"
+#include "core/memory/slot_life.h"
 #include "models/kolibri1/kolibri1.h"
 
 namespace tona::cuda::kolibri {
@@ -62,11 +64,13 @@ public:
     KolibriRunner& operator=(const KolibriRunner&) = delete;
 
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok);
-    void prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
+    void prefill(const int32_t* tokens, int n, std::vector<float>* nll, const std::function<bool()>* stop) {
         if (n <= 0) return;
         if (!prefill_) throw std::logic_error("CUDA kolibri1: batched prefill unavailable");
         slots_[cur_slot_].pending.clear();
+        ensure_kv_capacity(cur_slot_, slots_[cur_slot_].pos + n);
         if (offload_) offload_->sync_copies();
+        prefill_->set_stop(stop);
         prefill_->prefill(slots_[cur_slot_], offload_.get(), tokens, n, nll, stream_.get());
     }
     int prefill_chunk() const { return prefill_ ? prefill_->chunk_size() : 0; }
@@ -82,7 +86,16 @@ public:
         if (offload_) offload_->sync_copies();
         slots_[cur_slot_].reset(stream_.get());
         stream_.sync();
+        try {
+            if (slots_[cur_slot_].shrink_kv(h_, layout_)) graphs_[cur_slot_] = {};
+        } catch (...) {
+            graphs_[cur_slot_] = {};
+            throw;
+        }
     }
+    bool ensure_kv_capacity(int slot, int64_t needed_pos);  // true: reallocated (the graphs of the slot are reset)
+    bool kv_reserve(int64_t positions);                     // between passes: false when the memory is not there
+    bool kv_fits(int s, int64_t positions) const;           // read-only form of kv_reserve for the slot s
     void recover() {
         (void)cudaGetLastError();
         if (offload_) offload_->reset_caches();
@@ -103,8 +116,15 @@ public:
         stream_.sync();
     }
     void stash(backend::HostSnap& out) const { slots_[cur_slot_].stash(layout_, out, stream_.get()); }
+    void stash_head(backend::HostSnap& out) const { slots_[cur_slot_].stash_head(out, stream_.get()); }
+    std::vector<size_t> stash_plane_bytes() const { return kv_widths(layout_); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
+        kv_plane_read(slots_[cur_slot_].kv_planes(layout_).at(plane), row0, rows, scratch, stream_.get());
+        return scratch;
+    }
     size_t stash_bytes() const { return slots_[cur_slot_].stash_bytes(layout_); }
     void unstash(const backend::HostSnap& in) {
+        if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
         slots_[cur_slot_].unstash(layout_, in, stream_.get());
         stream_.sync();
     }
@@ -112,19 +132,33 @@ public:
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }
+    // use_slot allocates the storage of a slot that holds none yet; deactivate_slot gives it back (slot 0 stays)
     void use_slot(int s) {
         if (s < 0 || s >= static_cast<int>(slots_.size())) throw std::out_of_range("CUDA kolibri1: slot out of range");
+        life_.ensure(s, [&](int k) { return alloc_slot_storage(k); });
         cur_slot_ = s;
     }
+    bool slot_active(int s) const { return life_.active(s); }
+    bool deactivate_slot(int s);
     const KolibriSeqState& cur() const { return slots_[cur_slot_]; }
     const KolibriSeqState& at(int s) const { return slots_[s]; }
     const KolibriSeqLayout& layout() const { return layout_; }
-    size_t allocated_bytes() const { return alloc_bytes_; }
+    size_t allocated_bytes() const { return alloc_bytes_ + life_.total_held_bytes(); }
     int64_t router_nans() const { return nan_rows_ + (prefill_ ? prefill_->router_nans() : 0); }
     bool nan_reported() const { return nan_reported_; }
+    // Nothing is queued on the compute or the copy stream: no copy reads a pinned expert
+    bool host_reads_idle() const {
+        return cudaStreamQuery(stream_.get()) == cudaSuccess && (!offload_ || offload_->copies_idle());
+    }
+    void evict_layers(int first, int count) {
+        if (offload_) offload_->evict_layers(first, count);
+    }
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
+    size_t alloc_slot_storage(int s);
+    void free_slot_storage(int s);
+    bool any_pending_pass() const;
     size_t alloc_scratch();
     void run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits);
     void run_slot_kernels(KolibriSeqState& st, int nb);
@@ -154,6 +188,7 @@ private:
     bool use_graph_ = false;
     int attn_splits_ = 16;
     int cur_slot_ = 0;
+    backend::SlotLife life_;  // slots 1.. hold no storage until a conversation uses them
     size_t alloc_bytes_ = 0;
     int64_t nan_rows_ = 0;
     bool nan_reported_ = false;

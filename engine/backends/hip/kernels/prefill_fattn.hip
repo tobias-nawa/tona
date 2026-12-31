@@ -17,6 +17,8 @@ namespace {
 // tile runs the same scores, softmax and accumulate as the single tile did, over the same chunks in the same order, so
 // the result is bit-identical to MT = 1. A tile whose rows all lie before the chunk skips it: it would have added exact
 // zeros (and the single tile never reached those chunks).
+// spill-limit: k_fattn_prefill< vgpr=0 sgpr=12 scratch=0: scalar state of the row loop, measured with ROCm 7.2.1 on
+// gfx1101
 template <int HD, int G, int MT>
 __global__ void __launch_bounds__(fa::THREADS) k_fattn_prefill(FattnPrefillArgs a) {
     constexpr int TT = 16 / G;
@@ -83,6 +85,8 @@ __global__ void __launch_bounds__(fa::THREADS) k_fattn_prefill(FattnPrefillArgs 
 // with the token, and the last blocks then are the short ones. A chunk of CCB cells is staged for all waves; each wave
 // runs the 16-cell steps of its own tile in registers (fattn_wave.h) and skips the steps no row of it sees (it would
 // add exact zeros). Bit-identical to k_fattn_prefill.
+// spill-limit: k_fattn_prefill_wave vgpr=93 sgpr=0 scratch=368: output tile and softmax state exceed the 256 VGPR
+// budget
 template <int HD, int G, int W, int CCB>
 __global__ void __launch_bounds__(W * 32) k_fattn_prefill_wave(FattnPrefillArgs a) {
     constexpr int TT = 16 / G, THREADS = W * 32;
@@ -101,6 +105,7 @@ __global__ void __launch_bounds__(W * 32) k_fattn_prefill_wave(FattnPrefillArgs 
     const int64_t wave_last = t0 < a.n_tokens ? a.pos0 + std::min(t0 + TT, a.n_tokens) - 1 : -1;
     const int64_t row_pos = a.pos0 + tok;
     const fa::KvHead kv{a.kv, a.row, a.nkv, kvh, a.kv_cold, a.kv_hot};
+    if (a.zero_masked_v) fw::mask_tokens(s, TT, G);
     for (int64_t c0 = 0; c0 < n_keys; c0 += CCB) {
         const int cn = (int)std::min<int64_t>(CCB, n_keys - c0);
         lds_sync();
@@ -114,6 +119,7 @@ __global__ void __launch_bounds__(W * 32) k_fattn_prefill_wave(FattnPrefillArgs 
             float m = s.m, l = s.l, al;
             const fa::half8 pb = fw::softmax(fw::scores<HD, CCB>(s, Ks, sub, lane), valid, m, l, al, lane);
             s.m = m, s.l = l;
+            fw::mask_step(s, a.pos0 + t0, cb);
             fw::accumulate<HD, CCB>(s, Vt, sub, pb, al, lane);
         }
     }

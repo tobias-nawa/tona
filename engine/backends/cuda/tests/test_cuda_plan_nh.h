@@ -1,10 +1,13 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #pragma once
+
+#include "backends/cuda/tests/plan_lone_chat.h"
 // Nemotron-H (Bolt 74B) planner tests and resident/borrow mutual-exclusion invariants across all CUDA MoE planners.
 #include <cstdint>
 #include <vector>
 
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/plan.h"
@@ -45,6 +48,47 @@ inline void test_nh_8gb_borrow(const tona::WeightPlan& wp, const tona::NemotronH
     EXPECT(op.base.dense_fits && !op.base.resident);
     EXPECT(op.base.prefill_chunk == 2048 && op.base.borrow_prefill_scratch && op.base.prefill_scratch_bytes == 0);
     EXPECT(op.base.borrow_layers >= 1 && op.base.borrow_layers <= 40);
+}
+
+// A cache of 6.4 GB (262,144 cells of the Coder) does not fit a 7.5 GB card next to the weights: the KV splits
+inline void test_q4_kv_split(const tona::Hparams& hp, const tona::WeightPlan& wp, const Q4SeqLayout& sl,
+                             size_t mtp_wb) {
+    OffloadLimits lim;
+    lim.max_ctx = 262144;
+    lim.seqs = 1;
+    lim.free_vram = 7500ull * 1024 * 1024;
+    lim.free_ram_bytes = 96ull * 1024 * 1024 * 1024;
+    const auto plan_fn = [&](const OffloadLimits& l) { return plan_q4_offload_vram(wp, hp, sl, l, mtp_wb); };
+    const KvShape shape{1, 0, sl.kv_row(), sl.kv_row()};
+    EXPECT(!plan_fn(lim).dense_fits);
+    const OffloadPlan sp = plan_kv_split<OffloadPlan>(shape, lim, {}, plan_fn);
+    EXPECT(sp.dense_fits && sp.max_ctx == 262144 && sp.kv_hot > 0 && sp.kv_hot < 262144);
+    EXPECT(sp.kv_pinned_bytes == sl.kv_row() * static_cast<size_t>(262144 - sp.kv_hot));
+    lim.max_ctx = 16384;  // a context that fits is planned as before
+    const OffloadPlan fit = plan_kv_split<OffloadPlan>(shape, lim, {}, plan_fn);
+    EXPECT(fit.kv_pinned_bytes == 0 && fit.slots_per_layer == plan_fn(lim).slots_per_layer);
+    for (const size_t gib : {8, 12, 16, 24}) {  // the first chat keeps its start, MTP head and slots
+        OffloadLimits card = lim;
+        card.max_ctx = 262144;
+        card.free_vram = gib * 1024ull * 1024 * 1024 - 200ull * 1024 * 1024;
+        const auto split = [&](const OffloadLimits& l) { return plan_kv_split<OffloadPlan>(shape, l, {}, plan_fn); };
+        test_lone::expect_lone_chat_keeps(card, split);
+    }
+}
+
+inline void test_nh_lone_chat(const tona::WeightPlan& wp, const tona::NemotronHparams& h,
+                              const std::vector<tona::NemotronLayer>& layers, const NhSeqLayout& sl,
+                              const OffloadLimits& lim) {
+    for (const size_t gib : {8, 12, 16, 24}) {  // the first chat keeps its start and slots when a second one may come
+        OffloadLimits card = lim;
+        card.max_ctx = 262144;
+        card.free_vram = gib * 1024ull * 1024 * 1024 - 200ull * 1024 * 1024;
+        const KvShape shape{1, 0, sl.kv_row_bytes, sl.kv_row_bytes, 0, 16};
+        test_lone::expect_lone_chat_keeps(card, [&](const OffloadLimits& l) {
+            return plan_kv_split<NhOffloadPlan>(
+                shape, l, {}, [&](const OffloadLimits& x) { return plan_nh_offload_vram(wp, h, layers, sl, x); });
+        });
+    }
 }
 
 inline void test_nh_plan() {
@@ -108,6 +152,7 @@ inline void test_nh_plan() {
     const NhOffloadPlan op24 = plan_nh_offload_vram(wp, h, layers, sl, lim);
     EXPECT(op24.base.dense_fits && op24.base.resident && !op24.base.borrow_prefill_scratch);
     test_nh_resident_never_borrows(wp, h, layers, sl);
+    test_nh_lone_chat(wp, h, layers, sl, lim);
 
     const tona::backend::PassCosts pc = cuda_pass_costs_nemotron_h();
     for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pc.pass[i + 1] > pc.pass[i]);

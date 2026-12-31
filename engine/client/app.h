@@ -101,6 +101,7 @@ private:
     std::function<void()> after_job_;  // UI thread only: runs once the running background job has ended
     std::atomic<bool> start_pending_{false};
     std::atomic<int> server_down_{0};
+    std::atomic<int> slow_rounds_{0};  // rounds of refresh_slow that reached the wait or ended the thread (tests)
     std::mutex slow_mu_;
     std::condition_variable slow_cv_;
     std::thread slow_;

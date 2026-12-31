@@ -14,7 +14,7 @@ Options (defaults pre-selected, Esc to return)
 
 Where the downloaded models go (--models-dir). Enter changes the folder. The
 install folder is set with --install-dir.
-Press e for more engine tuning (RAM, VRAM, drafter, effort).
+Press e for more engine tuning (parallel agents, RAM, VRAM, drafter, effort).
 Type the folder for the models.
 
 

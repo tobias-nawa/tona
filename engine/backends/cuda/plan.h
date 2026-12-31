@@ -10,9 +10,15 @@
 #include <string>
 #include <vector>
 
+#include "backends/cuda/diag/watchdog_tracker.h"
+#include "backends/cuda/lru_cache.h"
+#include "backends/cuda/prefill/kv_cold_stage.h"
 #include "backends/cuda/prefill_scratch.h"
 #include "core/backend_types.h"
+#include "core/memory/host_leave.h"
+#include "core/memory/seq_kv_terms.h"
 #include "core/memory/vram_reserve.h"
+#include "models/kv_int8.h"
 #include "models/model_base.h"
 #include "models/qwen35moe/qwen35moe.h"
 
@@ -22,7 +28,6 @@ constexpr size_t kVramReserveBytes = 768ull * 1024 * 1024;          // headless 
 constexpr size_t kVramDisplayReserveBytes = 1024ull * 1024 * 1024;  // display GPU reserve
 constexpr size_t kDecodeScratchBytes = 32ull * 1024 * 1024;         // Runner Scratch + OffloadEngine (~20 MiB actual)
 constexpr int64_t kDefaultWaitMs = 100;                             // 20x below 2 s Windows WDDM TDR
-constexpr double kStallWindowSec = 60.0;
 
 inline std::string format_arch_name(int major, int minor) { return "cuda-sm" + std::to_string(major * 10 + minor); }
 
@@ -54,14 +59,19 @@ inline int wddm_flush_layers(int64_t wait_ms) { return static_cast<int>(std::cla
 struct SeqLayout {
     uint32_t n_dn = 0;
     uint32_t n_attn = 0;
-    size_t dn_state_one = 0;  // bytes of one DeltaNet layer state [v_heads, S, S] f32
-    size_t dn_conv_one = 0;   // bytes of one DeltaNet layer conv window [K-1, ch] f32
-    size_t recurrent = 0;     // all DeltaNet layers (state + conv) once
-    size_t kv_half_one = 0;   // bytes of one position of K (or V) in one attention layer (F16)
-    size_t kv_row() const { return static_cast<size_t>(n_attn) * 2 * kv_half_one; }
+    size_t dn_state_one = 0;     // bytes of one DeltaNet layer state [v_heads, S, S] f32
+    size_t dn_conv_one = 0;      // bytes of one DeltaNet layer conv window [K-1, ch] f32
+    size_t recurrent = 0;        // all DeltaNet layers (state + conv) once
+    size_t kv_half_one = 0;      // bytes of one position of K (or V) in one attention layer (F16)
+    int kv_row8 = 0;             // bytes of one int8 row (models/kv_int8.h) of one layer; 0: F16 tensors
+    int64_t kv_hot = INT64_MAX;  // cells of every attention layer in VRAM, the rest in pinned RAM (kv_plan.h)
+    // Bytes of one position in the K tensor and in the V tensor of one layer (int8: K holds the whole row, V nothing)
+    size_t kv_k_one() const { return kv_row8 > 0 ? static_cast<size_t>(kv_row8) : kv_half_one; }
+    size_t kv_v_one() const { return kv_row8 > 0 ? 0 : kv_half_one; }
+    size_t kv_row() const { return static_cast<size_t>(n_attn) * (kv_k_one() + kv_v_one()); }
 };
 
-inline SeqLayout compute_seq_layout(const Qwen35Hparams& h) {
+inline SeqLayout compute_seq_layout(const Qwen35Hparams& h, bool kv_int8 = false) {
     SeqLayout l;
     for (uint32_t i = 0; i < h.n_layer; ++i) {
         if (h.is_attn(i)) {
@@ -76,6 +86,8 @@ inline SeqLayout compute_seq_layout(const Qwen35Hparams& h) {
     l.dn_conv_one = static_cast<size_t>(h.dn_conv > 1 ? h.dn_conv - 1 : 0) * ch * sizeof(float);
     l.recurrent = static_cast<size_t>(l.n_dn) * (l.dn_state_one + l.dn_conv_one);
     l.kv_half_one = static_cast<size_t>(h.n_head_kv) * h.head_dim * sizeof(uint16_t);
+    if (kv_int8 && h.head_dim % tona::kv8::kGroup == 0)
+        l.kv_row8 = static_cast<int>(tona::kv8::row_bytes(static_cast<int>(h.n_head_kv), static_cast<int>(h.head_dim)));
     return l;
 }
 
@@ -111,27 +123,29 @@ constexpr int64_t cuda_default_reserve_mb(bool has_watchdog) {
     return has_watchdog ? 1024 : static_cast<int64_t>(kVramReserveBytes >> 20);
 }
 
-// Compute startup VRAM reserve from device telemetry: grows above the configured floor when desktop VRAM use is
-// observed, passes through at the floor on unified/integrated GPUs (GB10), TONA_DETERMINISTIC=1, or
-// TONA_VRAM_RESERVE_ADAPTIVE=0.
-inline backend::VramReserveSnapshot cuda_startup_reserve(size_t free_vram, size_t total_vram, bool has_watchdog,
-                                                         bool integrated) {
-    const int64_t def_mb = cuda_default_reserve_mb(has_watchdog);
+// Startup VRAM reserve from device telemetry: grows above the configured floor when desktop VRAM use is observed, stays
+// at the floor on unified/integrated GPUs (GB10), TONA_DETERMINISTIC=1, or TONA_VRAM_RESERVE_ADAPTIVE=0.
+inline backend::VramReserveSnapshot cuda_startup_reserve(size_t free_vram, size_t total_vram, bool watchdog,
+                                                         bool integrated,
+                                                         backend::Priority prio = backend::priority()) {
+    const int64_t def_mb = cuda_default_reserve_mb(watchdog);
     backend::VramReserveConfig cfg =
-        backend::VramReserveConfig::from_env(backend::priority(), static_cast<int64_t>(total_vram), integrated, def_mb);
+        backend::VramReserveConfig::from_env(prio, static_cast<int64_t>(total_vram), integrated, def_mb);
     cfg.floor_bytes = std::max<int64_t>(128ll << 20, cfg.floor_bytes);
     backend::AdaptiveVramReserve tracker(cfg);
     tracker.observe({cfg.total_vram_bytes, static_cast<int64_t>(free_vram), 0, 0.0});
     return tracker.snapshot();
 }
 
-inline size_t cuda_startup_reserve_bytes(size_t free_vram, size_t total_vram, bool has_watchdog, bool integrated) {
+inline size_t cuda_startup_reserve_bytes(size_t free_vram, size_t total_vram, bool has_watchdog, bool integrated,
+                                         backend::Priority prio = backend::priority()) {
     return static_cast<size_t>(
-        cuda_startup_reserve(free_vram, total_vram, has_watchdog, integrated).effective_reserve_bytes);
+        cuda_startup_reserve(free_vram, total_vram, has_watchdog, integrated, prio).effective_reserve_bytes);
 }
 
 struct OffloadLimits {
     int64_t max_ctx = 4096;
+    int64_t kv_hot = INT64_MAX;  // cells of every attention layer that sit in VRAM; more than max_ctx: all of them
     int seqs = 1;
     size_t free_vram = 0;
     size_t reserve_vram = kVramReserveBytes;
@@ -142,11 +156,15 @@ struct OffloadLimits {
     backend::Priority priority = backend::Priority::Balanced;
     int forced_slots = -1;  // >= 0 overrides computed slots_per_layer
     bool enable_mtp = true;
-    bool has_watchdog = false;        // Windows WDDM / display GPU timeout active
-    int requested_prefill_chunk = 0;  // 0 = auto, < 0 = disable chunked prefill
-    bool can_map_host = true;         // zero-copy pinned host tok_embd when offloaded
-    int sweep_override = 0;           // chunks per sweep, 0 = by the VRAM budget
-    int ring_depth = -1;              // expert prefetch ring: < 0 = auto, 0 = off, > 0 = forced depth
+    bool has_watchdog = false;                       // Windows WDDM / display GPU timeout active
+    int requested_prefill_chunk = 0;                 // 0 = auto, < 0 = disable chunked prefill
+    bool can_map_host = true;                        // zero-copy pinned host tok_embd when offloaded
+    int sweep_override = 0;                          // chunks per sweep, 0 = by the VRAM budget
+    int ring_depth = -1;                             // expert prefetch ring: < 0 = auto, 0 = off, > 0 = forced depth
+    int64_t seq_step = backend::kDefaultKvStepInit;  // cells each further conversation reserves (second_chat.h)
+    PlanEnv env;
+
+    backend::SeqCount count() const { return {seqs, seq_step}; }
 };
 
 struct OffloadPlan {
@@ -157,10 +175,20 @@ struct OffloadPlan {
     size_t prefill_scratch_bytes = 0;
     size_t prefill_pool_bytes = 0;
     size_t pinned_ram_bytes = 0;
+    size_t pin_expert_bytes = 0;  // expert bytes the pinned tier may hold at the start (pieces: less than all of them)
+    size_t kv_pinned_bytes = 0;   // the cold cells of the KV cache (kv_plan.h), not in pinned_ram_bytes
+    int64_t kv_hot = INT64_MAX;
+    int64_t max_ctx = 0;  // the context the plan holds: the request, less what the RAM allows (kv_plan.h)
     int slots_per_layer = 0;
+    std::string profile_path;  // expert profile (--profile); empty: TONA_EXPERT_PROFILE
     int n_expert = 0;
     int prefill_chunk = 0;
-    int borrow_layers = 0;
+    int borrow_layers = 0;       // tail layers whose expert VRAM prefill borrows: the pool and the early-copy banks
+    int borrow_pool_layers = 0;  // of those, the layers the pool alone covers
+    // Bytes a loan (Backend::lend_scratch) may ask for; layers beyond the prefill part hold them
+    size_t lend_bytes = 0;
+    int64_t stage_cells = 0;  // cold KV cells the prefill stages in VRAM (kv_cold_stage.h), inside the prefill pool
+    size_t stage_wanted_bytes = 0;  // what the staging would take where the loan is too small for it (it is then off)
     int ring_depth = 0;  // prefetch ring of the Coder prefill: buffers and experts in each (inside the prefill pool)
     int ring_experts = 0;
     int sweep_chunks = 1;  // chunks the prefill runs layer by layer (their residual streams stay in VRAM)
@@ -170,19 +198,21 @@ struct OffloadPlan {
     bool host_embd = false;
     bool borrow_prefill_scratch = false;
     bool mtp_enabled = false;
+    // Expert bytes the pinned tier holds at the start; 0 when the experts are resident or not pinned
+    size_t tier_pin_bytes() const { return resident || !pin_experts ? 0 : pin_expert_bytes; }
 };
 
 // Estimate VRAM needed for embedded MTP head (layer weights, truncated LM head, MTP KV, scratch).
-inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl, int seqs,
-                                int64_t max_ctx) {
+inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
+                                backend::SeqCount seqs, int64_t max_ctx, int64_t step_init = kv_step_init_env()) {
     if (h.n_mtp == 0 || wp.mtp == 0) return 0;
     constexpr size_t kTruncRows = 41500 + 8192;  // MtpList::Wide + default TONA_MTP_DYN
     const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
     const size_t trunc_head = std::min(static_cast<size_t>(h.vocab), kTruncRows) * head_rb;
-    const size_t mtp_kv = static_cast<size_t>(std::max(1, seqs)) * static_cast<size_t>(std::max<int64_t>(1, max_ctx)) *
-                          2 * sl.kv_half_one;
-    const size_t mtp_scratch = 16ull * 1024 * 1024;
-    return wp.mtp + trunc_head + mtp_kv + mtp_scratch;
+    const size_t mtp_kv = static_cast<size_t>(std::max<int64_t>(1, backend::counted_cells(seqs, max_ctx))) *
+                          (sl.kv_k_one() + sl.kv_v_one());
+    const size_t growth = kv_head_growth_peak_bytes(max_ctx, sl.kv_k_one(), step_init);  // see grow_kv_pair
+    return wp.mtp + trunc_head + mtp_kv + growth + (size_t{16} << 20);                   // scratch of the head
 }
 
 // Choose chunked Tensor-Core prefill size (0 disables chunked prefill). Under a display watchdog (WDDM 2 s TDR),
@@ -258,27 +288,39 @@ inline backend::PassCosts cuda_pass_costs_qwen35(bool offload, double bw_gbps = 
     return c;
 }
 
-// Host RAM kept unpinned for page cache, prompt stashing, and desktop apps: scales continuously with machine RAM and
-// TONA_PRIORITY (stash_reserve_gb_for) above the 4.5 GB floor (research/measurements/2026-10-27-ram-limit.md).
-inline size_t cuda_host_headroom_bytes(size_t total_ram_bytes, backend::Priority prio) {
-    constexpr size_t kMinHeadroom = 4500ull * 1000 * 1000;
-    if (total_ram_bytes == 0) return kMinHeadroom;
-    const double res_gb = backend::stash_reserve_gb_for(prio, static_cast<double>(total_ram_bytes) / 1e9);
-    return std::max(kMinHeadroom, res_gb > 0.0 ? static_cast<size_t>(res_gb * 1e9) : size_t{0});
+inline size_t cuda_host_headroom_bytes(size_t total_ram_bytes, backend::Priority prio,
+                                       double test_gb = backend::test_stash_reserve_gb()) {
+    return static_cast<size_t>(backend::host_headroom_bytes(static_cast<double>(total_ram_bytes), prio, test_gb));
 }
 
-inline void plan_host_tier(const WeightPlan& wp, const OffloadLimits& lim, OffloadPlan& p) {
+// Host RAM the pinned experts (or cold KV cells) may take (backend::host_pin_budget); `partial_pin`: the smaller floor
+inline size_t cuda_host_room_bytes(const OffloadLimits& lim, bool partial_pin) {
+    const double headroom =
+        static_cast<double>(cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority, lim.env.test_stash_reserve_gb));
+    return static_cast<size_t>(backend::host_pin_budget(static_cast<double>(lim.free_ram_bytes),
+                                                        static_cast<double>(lim.ram_cap_bytes), headroom,
+                                                        backend::host_own_bytes(partial_pin)));
+}
+
+// `pieces`: the model pins its experts layer by layer (HostExpsTier), so the tier starts with as many layers as the RAM
+// budget holds instead of none; the other models pin all experts or none
+inline void plan_host_tier(const WeightPlan& wp, const OffloadLimits& lim, OffloadPlan& p, bool pieces = false) {
     if (p.resident || wp.experts == 0) return;
-    const size_t headroom = cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority);
-    size_t avail_ram = lim.free_ram_bytes;
-    if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
-    if (avail_ram > headroom && wp.experts <= avail_ram - headroom) {
+    const size_t full_room = cuda_host_room_bytes(lim, false);
+    const size_t budget = wp.experts <= full_room || !pieces ? full_room : cuda_host_room_bytes(lim, true);
+    if (budget == 0) return;
+    if (wp.experts <= budget) {
         p.pin_experts = true;
+        p.pin_expert_bytes = wp.experts;
         p.pinned_ram_bytes = wp.experts;
-        if (lim.can_map_host && wp.embedding > 0 && wp.experts + wp.embedding <= avail_ram - headroom) {
+        if (lim.can_map_host && wp.embedding > 0 && wp.experts + wp.embedding <= budget) {
             p.host_embd = true;
             p.pinned_ram_bytes += wp.embedding;
         }
+    } else if (pieces) {
+        p.pin_experts = true;
+        p.pin_expert_bytes = budget;
+        p.pinned_ram_bytes = budget;
     }
 }
 
@@ -305,11 +347,7 @@ inline bool try_plan_resident(const WeightPlan& wp, size_t state_kv, size_t stat
     if (base + mtp_b + wp.experts <= p.usable_vram_bytes) return finish(base);
     // When a drafter or prefill pool barely pushes all-resident weights over VRAM, map tok_embd in zero-copy host RAM
     // so all experts and dedicated prefill scratch stay resident without borrowing tail expert VRAM.
-    const size_t headroom = cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority);
-    size_t avail_ram = lim.free_ram_bytes;
-    if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
-    const bool map_emb =
-        lim.can_map_host && wp.embedding > 0 && avail_ram > headroom && wp.embedding <= avail_ram - headroom;
+    const bool map_emb = lim.can_map_host && wp.embedding > 0 && wp.embedding <= cuda_host_room_bytes(lim, false);
     const size_t base_he = wp.dense + state_kv + kDecodeScratchBytes + static_pf;
     if (map_emb && base_he + mtp_b + wp.experts <= p.usable_vram_bytes) {
         p.host_embd = true;
@@ -351,6 +389,25 @@ inline void try_borrow_prefill_pool(const WeightPlan& wp, const Qwen35Hparams& h
     }
 }
 
+// Bytes of one streamed expert in a prefill staging bank: its three matrices at 256 B alignment, plus the slack
+// PrefillEngine::alloc_buffers adds for the three offsets
+inline size_t early_bank_stride(size_t expert_bytes) { return ((expert_bytes + 255) & ~size_t{255}) + 768; }
+
+// Two banks of the experts one ordinary layer streams (n_expert - slots) come after the pool in the borrowed tail:
+// the copy of layer L+1 fills one while layer L runs from the other. The tail layers are borrowed only while a prefill
+// runs, so no expert slot and no context is given up; the borrow stops at max_borrow layers, and the engine sizes the
+// banks from what the arena holds.
+inline void add_early_bank_layers(const WeightPlan& wp, const Qwen35Hparams& h, int slots, OffloadPlan& p) {
+    p.borrow_pool_layers = p.borrow_layers;
+    const size_t one_layer = static_cast<size_t>(slots) * wp.expert_bytes;
+    const size_t misses = static_cast<size_t>(std::max(0, p.n_expert - slots));
+    if (one_layer == 0 || misses == 0) return;
+    const int max_borrow = std::max(1, static_cast<int>(h.n_layer / 4));
+    const size_t need = p.prefill_pool_bytes + 2 * misses * early_bank_stride(wp.expert_bytes);
+    p.borrow_layers = std::min(max_borrow, static_cast<int>((need + one_layer - 1) / one_layer));
+    p.borrow_layers = std::max(p.borrow_layers, p.borrow_pool_layers);
+}
+
 inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& h, size_t base_fixed,
                                      const OffloadLimits& lim, OffloadPlan& p) {
     const size_t per_slot = static_cast<size_t>(h.n_layer) * wp.expert_bytes;
@@ -358,6 +415,14 @@ inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& 
     // Borrowing overwrites tail expert VRAM during chunked prefill and relies on the offload engine to evict and
     // refill those slots; never borrow when all experts are resident (offload_ is absent).
     try_borrow_prefill_pool(wp, h, lim, slots, p);
+    // The cold KV scratch (prefill/kv_cold_stage.h) is one more term of the pool the loan holds, else off
+    const bool stage_in =
+        p.stage_wanted_bytes > 0 && p.borrow_prefill_scratch &&
+        loan_takes_stage(p.stage_wanted_bytes, static_cast<size_t>(slots) * wp.expert_bytes,
+                         std::max(1, static_cast<int>(h.n_layer / 4)), p.prefill_pool_bytes, p.borrow_layers);
+    p.stage_wanted_bytes = stage_in ? 0 : p.stage_wanted_bytes;
+    p.stage_cells = stage_in ? p.stage_cells : 0;
+    if (p.borrow_prefill_scratch) add_early_bank_layers(wp, h, slots, p);
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
         p.prefill_scratch_bytes = p.prefill_pool_bytes;
         p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes + p.mtp_vram_bytes;
@@ -370,30 +435,59 @@ inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& 
     p.resident = (slots >= p.n_expert);
 }
 
+// Bytes the arena of the borrowed tail layers holds at least (Weights::alloc_borrow_arena adds the 256-byte alignment
+// of each matrix): the room a lender has for the image encoder; 0 where prefill borrows nothing
+inline size_t borrow_arena_min_bytes(const OffloadPlan& p, size_t expert_bytes) {
+    if (!p.borrow_prefill_scratch || p.resident || p.borrow_layers <= 0 || p.slots_per_layer <= 0) return 0;
+    return static_cast<size_t>(p.borrow_layers) * static_cast<size_t>(p.slots_per_layer) * expert_bytes;
+}
+
+// Bytes the lendable block can reach: the slots of all layers, since layers behind the prefill part join it on request
+// (cache_rule/lend_block.h). The prefill part keeps what the plan chose; no other limit holds, because nothing of a
+// layer in the block is lost but its cached experts, and those refill by misses. 0 where prefill borrows nothing.
+inline size_t lend_arena_max_bytes(const OffloadPlan& p, size_t expert_bytes, size_t n_layer) {
+    if (!p.borrow_prefill_scratch || p.resident || p.borrow_layers <= 0 || p.slots_per_layer <= 0) return 0;
+    return n_layer * static_cast<size_t>(p.slots_per_layer) * expert_bytes;
+}
+
 inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
                                      const OffloadLimits& lim) {
     OffloadPlan p;
     p.n_expert = static_cast<int>(h.n_expert);
-    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
-    const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row());
+    const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);
+    const size_t state_first = 3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row();
+    const size_t extra_kv = static_cast<size_t>(lim.count().extra()) * 3 * sl.recurrent +
+                            static_cast<size_t>(backend::counted_cells(lim.count(), std::max<int64_t>(1, vram_cells)) -
+                                                std::max<int64_t>(1, vram_cells)) *
+                                sl.kv_row();
+    const size_t state_kv = state_first + extra_kv;
+    p.kv_hot = lim.kv_hot;
+    p.max_ctx = lim.max_ctx;
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
 
+    p.stage_cells = cold_stage_cells(lim.max_ctx, lim.kv_hot);
+    p.stage_wanted_bytes = static_cast<size_t>(p.stage_cells) * (sl.kv_k_one() + sl.kv_v_one());
     p.prefill_chunk = choose_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     p.prefill_pool_bytes = estimate_prefill_pool_bytes(h, p.prefill_chunk, wp.expert_bytes);
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
-    const size_t mtp_b = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.seqs, lim.max_ctx) : 0;
+    const size_t mtp_b =
+        lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.count(), lim.max_ctx, lim.env.kv_step_init) : 0;
     if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
 
-    plan_host_tier(wp, lim, p);
+    plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
-    const size_t base_fixed = emb_vram + wp.dense + state_kv + kDecodeScratchBytes;
-    if (mtp_b > 0 && base_fixed + mtp_b <= usable) {
+    // The first conversation decides alone whether the MTP head fits; the others' bytes are reserved after it, as far
+    // as they fit (core/memory/seq_kv_terms.h), so a second conversation never takes the head or the start away
+    const size_t first_fixed = emb_vram + wp.dense + state_first + kDecodeScratchBytes;
+    const size_t mtp_first = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, {1}, lim.max_ctx, lim.env.kv_step_init) : 0;
+    if (mtp_first > 0 && first_fixed + mtp_first <= usable) {
         p.mtp_enabled = true;
-        p.mtp_vram_bytes = mtp_b;
+        p.mtp_vram_bytes = mtp_first;
     }
+    const size_t extra = extra_kv + (p.mtp_enabled ? mtp_b - mtp_first : 0);
+    const size_t base_fixed = first_fixed + backend::reserved_extra(first_fixed + p.mtp_vram_bytes, extra, usable);
     p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;
     p.dense_fits = p.fixed_vram_bytes <= usable;
@@ -402,95 +496,5 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     resolve_borrow_and_slots(wp, h, base_fixed, lim, p);
     return p;
 }
-
-// Per-layer fixed-capacity LRU slot cache mapping expert IDs [0..n_expert) to VRAM slots [0..n_slots).
-class LruCache {
-public:
-    LruCache() = default;
-    LruCache(int n_expert, int n_slots) { reset(n_expert, n_slots); }
-
-    void reset(int n_expert, int n_slots) {
-        n_expert_ = n_expert;
-        n_slots_ = std::clamp(n_slots, 0, n_expert);
-        exp_to_slot_.assign(n_expert_, -1);
-        slot_to_exp_.assign(n_slots_, -1);
-        slot_stamp_.assign(n_slots_, 0);
-        stamp_ = 0;
-        empty_count_ = 0;
-        for (int s = 0; s < n_slots_; ++s) {
-            exp_to_slot_[s] = s;
-            slot_to_exp_[s] = s;
-            slot_stamp_[s] = ++stamp_;
-        }
-    }
-
-    void invalidate_all() {
-        std::fill(exp_to_slot_.begin(), exp_to_slot_.end(), -1);
-        std::fill(slot_to_exp_.begin(), slot_to_exp_.end(), -1);
-        std::fill(slot_stamp_.begin(), slot_stamp_.end(), 0);
-        stamp_ = 0;
-        empty_count_ = n_slots_;
-    }
-
-    int lookup(int exp_id) const { return (exp_id >= 0 && exp_id < n_expert_) ? exp_to_slot_[exp_id] : -1; }
-
-    void touch_slot(int slot) {
-        if (slot >= 0 && slot < n_slots_) slot_stamp_[slot] = ++stamp_;
-    }
-
-    // Pick least-recently-used slot whose current expert is not pinned in pinned_exp[0..n_expert)
-    // and not already reserved in taken_slots[0..n_slots).
-    int pick_victim(const std::vector<uint8_t>& pinned_exp, const std::vector<uint8_t>* taken_slots = nullptr) const {
-        int best = -1;
-        uint64_t best_stamp = UINT64_MAX;
-        for (int s = 0; s < n_slots_; ++s) {
-            if (taken_slots && s < static_cast<int>(taken_slots->size()) && (*taken_slots)[s]) continue;
-            const int e = slot_to_exp_[s];
-            if (e >= 0 && e < static_cast<int>(pinned_exp.size()) && pinned_exp[e]) continue;
-            if (slot_stamp_[s] < best_stamp) {
-                best_stamp = slot_stamp_[s];
-                best = s;
-            }
-        }
-        return best;
-    }
-
-    void install(int slot, int exp_id) {
-        if (slot < 0 || slot >= n_slots_ || exp_id < 0 || exp_id >= n_expert_) return;
-        const int old = slot_to_exp_[slot];
-        if (old < 0 && empty_count_ > 0) --empty_count_;
-        if (old >= 0 && old < n_expert_) exp_to_slot_[old] = -1;
-        slot_to_exp_[slot] = exp_id;
-        exp_to_slot_[exp_id] = slot;
-        slot_stamp_[slot] = ++stamp_;
-    }
-
-    int n_expert() const { return n_expert_; }
-    int n_slots() const { return n_slots_; }
-    bool has_empty() const { return empty_count_ > 0; }
-    int slot_expert(int slot) const { return slot_to_exp_[slot]; }
-
-private:
-    int n_expert_ = 0;
-    int n_slots_ = 0;
-    int empty_count_ = 0;
-    std::vector<int> exp_to_slot_;
-    std::vector<int> slot_to_exp_;
-    std::vector<uint64_t> slot_stamp_;
-    uint64_t stamp_ = 0;
-};
-
-// Track GPU timeout aborts: two timeouts within kStallWindowSec (60 s) signal fatal stall (EXIT_GPU_STALLED).
-struct WatchdogTracker {
-    bool has_prev = false;
-    double prev_sec = 0.0;
-
-    bool record_timeout(double now_sec) {
-        if (has_prev && (now_sec - prev_sec) <= kStallWindowSec) return true;
-        has_prev = true;
-        prev_sec = now_sec;
-        return false;
-    }
-};
 
 }  // namespace tona::cuda

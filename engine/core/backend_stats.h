@@ -20,6 +20,7 @@ struct Stats {
                 0;  // experts computed by the CPU (counted per pass and layer); refilled; dropped (TONA_MISS_DROP)
     double cpu_s = 0, fill_s = 0;                                     // CPU: compute experts; read for refilling
     int64_t prefetched = 0, prefetch_used = 0, prefetch_checked = 0;  // prefetched; of those used; checked
+    int64_t prefetch_waits = 0, prefetch_slow_waits = 0;              // settle waits; of those over 50 ms
     double prefetch_wait_s = 0;                                       // CPU: wait for prefetching
     int64_t mtp_passes = 0, mtp_stale = 0;  // MTP passes; entries without a known h (computed with 0)
     int64_t mtp_dyn = 0;                    // rows loaded into the truncated head on demand
@@ -33,8 +34,11 @@ struct Stats {
     int64_t oea_swapped = 0, oea_short = 0;  // OEA: experts beyond the own top-k taken; slots left empty
     // TONA_TOKHIST: union experts of single-sequence passes by pass width and by number of tokens using them
     int64_t tokhist[9][9] = {};
-    int64_t nan_rows = 0;       // tokens whose router logits held a NaN or inf (decode selection)
-    bool nan_reported = false;  // the warning of this request has been printed
+    int64_t ram_released_layers = 0,
+            ram_regrown_layers = 0;  // pinned expert layers given back to the system; taken again
+    int64_t ram_released_bytes = 0;  // pinned bytes given back so far (sum)
+    int64_t nan_rows = 0;            // tokens whose router logits held a NaN or inf (decode selection)
+    bool nan_reported = false;       // the warning of this request has been printed
 };
 
 }  // namespace tona::backend

@@ -56,6 +56,7 @@ __global__ void k_route(Route a) {
         for (int r = 0; r < a.n_used; r++) {
             a.idx[(int64_t)blockIdx.x * a.n_used + r] = sel[r];
             a.w[(int64_t)blockIdx.x * a.n_used + r] = score[sel[r]] / (sum + a.eps) * a.scale;
+            if (a.count) atomicAdd(&a.count[sel[r]], 1u);
         }
     }
 }

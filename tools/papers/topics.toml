@@ -4,7 +4,7 @@
 # query:        arXiv search expression (all:/ti:/abs:/cat: with AND/OR), combined with the date window by scan.py
 # categories:   optional arXiv categories, ANDed with the query
 # github_terms: search terms for GitHub issues (one query per term and repo) and keywords that tag PRs and issues
-version = 1
+version = 2
 
 [[topic]]
 id = "moe-offload"
@@ -82,3 +82,24 @@ title = "Tool-calling quality of quantized and local models"
 query = '(abs:"tool calling" OR abs:"tool use" OR abs:"function calling" OR abs:"coding agent" OR abs:"coding agents") AND (abs:quantization OR abs:quantized OR abs:"low-bit" OR abs:compression OR abs:pruning OR abs:"small model" OR abs:"local model" OR abs:"open-weight")'
 categories = ["cs.LG", "cs.CL", "cs.SE", "cs.AI"]
 github_terms = ["tool call", "function calling", "tool_calls", "parser", "chat template", "reasoning parser"]
+
+[[topic]]
+id = "repetition-loops"
+title = "Repetition and degenerate loops in generation, loop detection"
+query = '(abs:"repetition loop" OR abs:"repetition loops" OR abs:"degenerate repetition" OR abs:"repetitive generation" OR abs:"endless repetition" OR abs:"repetition problem" OR abs:"repetition detection" OR abs:"repeating loops" OR abs:"degenerate loops") AND (abs:LLM OR abs:LLMs OR abs:"language model" OR abs:"language models" OR abs:decoding OR abs:quantization OR abs:inference)'
+categories = ["cs.LG", "cs.CL", "cs.AI"]
+github_terms = ["repetition loop", "infinite loop generation", "repeat penalty", "loop detection"]
+
+[[topic]]
+id = "conversation-memory"
+title = "Long-conversation memory: compaction, summarization, retrieval, multilingual matching"
+query = '(abs:"context compaction" OR abs:"context compression" OR abs:"conversation memory" OR abs:"long-term memory" OR abs:"agent memory" OR abs:"memory for agents" OR abs:"dialogue summarization" OR abs:"session memory" OR abs:"context management" OR abs:"cross-lingual retrieval" OR abs:"multilingual retrieval") AND (abs:LLM OR abs:LLMs OR abs:agent OR abs:agents OR abs:"language model" OR abs:"language models")'
+categories = ["cs.LG", "cs.CL", "cs.AI", "cs.IR"]
+github_terms = ["context compaction", "conversation memory", "agent memory", "long-term memory"]
+
+[[topic]]
+id = "quantized-activations"
+title = "Quantized activations in low-rank and gated residual products"
+query = '(abs:"activation quantization" OR abs:"activation quantisation" OR abs:"W4A8" OR abs:"W8A8" OR abs:"W4A4" OR abs:"low-rank" OR abs:"low rank") AND (abs:"gated" OR abs:residual OR abs:LoRA OR abs:adapter OR abs:"outlier") AND (abs:LLM OR abs:LLMs OR abs:"language model" OR abs:"language models")'
+categories = ["cs.LG", "cs.CL", "cs.AR", "cs.AI"]
+github_terms = ["activation quantization", "W4A8", "low-rank", "smoothquant"]

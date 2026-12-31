@@ -74,6 +74,7 @@ struct NvidiaRow {
     int64_t total_mib = 0, used_mib = 0;
     std::string arch;         // "sm120" from compute_cap "12.0"; empty when the driver does not report it
     uint32_t pci_device = 0;  // from pci.device_id "0x2BB510DE" (device in the high half); 0 when not reported
+    bool headless = false;    // display_active "Disabled": no screen hangs on the card; false when not reported
 };
 
 // "12.0" -> "sm120"
@@ -102,33 +103,37 @@ inline std::string win32_os_name(std::string product, const std::string& build) 
 }
 
 // The query of nvidia-smi that nvidia_rows reads (args only so callers can specify /usr/lib/wsl/lib/nvidia-smi)
-inline constexpr const char* kNvidiaQueryFlag = "--query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id";
+inline constexpr const char* kNvidiaQueryFlag =
+    "--query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id,display_active";
 inline constexpr const char* kNvidiaQueryOldFlag = "--query-gpu=name,memory.total,memory.used";
 inline constexpr const char* kNvidiaFormatFlag = "--format=csv,noheader,nounits";
 inline constexpr const char* kNvidiaQueryArgs =
-    "--query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id --format=csv,noheader,nounits";
+    "--query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id,display_active --format=csv,noheader,nounits";
 // The same without the two fields that drivers before 2020 do not know
 inline constexpr const char* kNvidiaQueryOldArgs =
     "--query-gpu=name,memory.total,memory.used --format=csv,noheader,nounits";
 inline constexpr const char* kNvidiaQuery =
-    "nvidia-smi --query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id --format=csv,noheader,nounits";
+    "nvidia-smi --query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id,display_active "
+    "--format=csv,noheader,nounits";
 inline constexpr const char* kNvidiaQueryOld =
     "nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader,nounits";
 
-// Output of nvidia-smi with kNvidiaQuery (the last two columns may be missing)
+// Output of nvidia-smi with kNvidiaQuery (the last three columns may be missing)
 inline std::vector<NvidiaRow> nvidia_rows(const std::string& csv) {
     std::vector<NvidiaRow> rows;
     std::istringstream in(csv);
     for (std::string line; std::getline(in, line);) {
         if (trim(line).empty()) continue;
         std::istringstream cols(line);
-        std::string name, total, used, cap, id;
+        std::string name, total, used, cap, id, display;
         std::getline(cols, name, ',');
         std::getline(cols, total, ',');
         std::getline(cols, used, ',');
         std::getline(cols, cap, ',');
         std::getline(cols, id, ',');
-        rows.push_back({trim(name), num(trim(total)), num(trim(used)), sm_name(trim(cap)), pci_device_of(trim(id))});
+        std::getline(cols, display, ',');
+        rows.push_back({trim(name), num(trim(total)), num(trim(used)), sm_name(trim(cap)), pci_device_of(trim(id)),
+                        trim(display) == "Disabled"});
     }
     return rows;
 }

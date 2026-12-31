@@ -13,8 +13,8 @@ from array import array
 from dataclasses import dataclass
 
 N_EXPERT = 256  # the Coder; the default of set_experts
-_STATE = {"n": N_EXPERT}
-N_USED = 10  # experts chosen per token
+_STATE = {"n": N_EXPERT, "used": 10}
+N_USED = 10  # experts chosen per token of the Coder; set_used changes it
 N_PREDICT = 16  # experts taken per token from the prediction for the next layer
 
 
@@ -25,6 +25,11 @@ def set_experts(n: int) -> None:
 
 def n_experts() -> int:
     return _STATE["n"]
+
+
+def set_used(n: int) -> None:
+    """Experts chosen per token of the traced model (8 for Ornith)."""
+    _STATE["used"] = n
 
 
 @dataclass(frozen=True)
@@ -43,7 +48,7 @@ def top_k(values, k: int) -> list[int]:
 def layer_pass(layer: int, router: list[array], pred: list[array]) -> LayerPass:
     """Union by the top-10 of the router logits (softmax keeps the order), candidates by how many tokens name an
     expert in their top-16 of the prediction, ties by the best logit."""
-    union = dict.fromkeys(e for row in router for e in top_k(row, N_USED))
+    union = dict.fromkeys(e for row in router for e in top_k(row, _STATE["used"]))
     count: dict[int, int] = {}
     best: dict[int, float] = {}
     for row in pred:
@@ -83,3 +88,36 @@ def load_passes(path: str) -> list[list[LayerPass]]:
             passes.append([])
         passes[-1].append(lp)
     return passes
+
+
+def read_text_trace(path: str) -> list[list[LayerPass]]:
+    """A TONA_ROUTE_TRACE file of the CUDA engine (backends/cuda/route_trace.h): one line per layer of a pass,
+    "pass layer nb slots id:h|m ...". The union is the distinct ids of the line in order; no candidates are read
+    (record with TONA_PREFETCH=0 so the demand misses are the unhidden ones)."""
+    passes: dict[int, list[LayerPass]] = {}
+    with open(path) as f:
+        for line in f:
+            head, _, _cand = line.partition("|")
+            fields = head.split()
+            if len(fields) < 4:
+                continue
+            number, layer, nb = int(fields[0]), int(fields[1]), int(fields[2])
+            ids = [int(x.split(":")[0]) for x in fields[4:]]
+            passes.setdefault(number, []).append(LayerPass(layer, nb, tuple(dict.fromkeys(ids)), ()))
+    return [passes[k] for k in sorted(passes)]
+
+
+def text_trace_counts(path: str) -> tuple[int, int]:
+    """The engine's own hits and misses on the unions of a text trace (what the cache did while recording), as a
+    check of the replay: (hits, misses)."""
+    hits = misses = 0
+    with open(path) as f:
+        for line in f:
+            fields = line.partition("|")[0].split()
+            seen: dict[int, str] = {}
+            for x in fields[4:]:
+                e, _, state = x.partition(":")
+                seen.setdefault(int(e), state)
+            hits += sum(v == "h" for v in seen.values())
+            misses += sum(v == "m" for v in seen.values())
+    return hits, misses

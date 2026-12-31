@@ -23,6 +23,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -34,6 +35,8 @@ class Audit779ConcurrencyTest {
     @Test
     fun concurrent401ResponsesCoalesceIntoSingleAuthRefresh() = runTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val pool = Executors.newCachedThreadPool()
+        server.executor = pool
         val authHits = AtomicInteger(0)
         val arrivalLatch = CountDownLatch(4)
         server.createContext("/api/models") { ex ->
@@ -44,7 +47,7 @@ class Audit779ConcurrencyTest {
                 ex.responseBody.use { it.write(body.toByteArray()) }
             } else {
                 arrivalLatch.countDown()
-                arrivalLatch.await(2, TimeUnit.SECONDS)
+                arrivalLatch.await(5, TimeUnit.SECONDS)
                 ex.sendResponseHeaders(401, -1)
                 ex.close()
             }
@@ -74,6 +77,7 @@ class Audit779ConcurrencyTest {
             assertEquals("tona_session=cookie-new", client.currentCookie())
         } finally {
             server.stop(0)
+            pool.shutdownNow()
         }
     }
 
@@ -154,7 +158,7 @@ class Audit779ConcurrencyTest {
     @Test
     fun offlineWorkspaceStoreCoalescesNonOutboxSavesWhileKeepingDurableSavesImmediate() {
         val dir = tempFolder.newFolder("coalesce_store")
-        val store = OfflineWorkspaceStore(dir, coalesceDelayMs = 150L)
+        val store = OfflineWorkspaceStore(dir, coalesceDelayMs = 500L)
         repeat(10) { idx ->
             store.scheduleSave(WorkspaceSnapshot(clientId = "c", syncCursor = idx.toLong()))
         }
@@ -165,6 +169,7 @@ class Audit779ConcurrencyTest {
 
         // Durable save cancels any older scheduled write and persists immediately.
         store.scheduleSave(WorkspaceSnapshot(clientId = "c", syncCursor = 5L))
+        assertTrue("Scheduled save should register a pending flush", store.hasPendingFlush())
         store.save(
             WorkspaceSnapshot(
                 clientId = "c",
@@ -172,9 +177,9 @@ class Audit779ConcurrencyTest {
                 outbox = listOf(SyncOperation("op-1", SyncOpKind.TODO_UPSERT, "t1", 100L)),
             ),
         )
+        assertFalse("Durable save must cancel any pending coalesced flush", store.hasPendingFlush())
         assertEquals(2, store.diskWriteCount())
-        // Negative check: waits past the write coalesce delay to prove the cancelled write never lands.
-        Thread.sleep(220L)
+        store.flushPending()
         assertEquals("Cancelled scheduled write must not overwrite durable save", 2, store.diskWriteCount())
         assertEquals(20L, OfflineWorkspaceStore(dir).load().syncCursor)
     }

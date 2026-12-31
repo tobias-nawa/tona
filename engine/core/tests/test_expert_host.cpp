@@ -19,6 +19,7 @@
 #include "core/experts/expert_order.h"
 #include "core/experts/expert_profile.h"
 #include "core/experts/expert_split.h"
+#include "core/experts/pick_order.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -286,6 +287,32 @@ void test_profile(const std::string& dir) {
     EXPECT(backend::experts_by_count(nullptr, 4) == (std::vector<int>{0, 1, 2, 3}));
 }
 
+// Experts ordered by their picks: without counts the index order and a uniform share, with counts the most picked first
+// and a coldest-n share below n / experts when the picks are skewed; a shipped profile is used only for its own model
+// file and never promises a lower loss than the held-out text showed.
+void test_pick_order() {
+    const backend::PickOrder flat = backend::make_pick_order(2, 8, nullptr);
+    EXPECT(!flat.profiled && flat.hot_first[0][0] == 0 && flat.hot_first[1][7] == 7);
+    EXPECT(std::abs(flat.share_of_coldest(2.0) - 0.25) < 1e-9);
+    std::vector<uint32_t> counts(16, 1);
+    counts[3] = 100, counts[8 + 5] = 100;
+    const backend::PickOrder o = backend::make_pick_order(2, 8, counts.data());
+    EXPECT(o.profiled && o.hot_first[0][0] == 3 && o.hot_first[1][0] == 5);
+    EXPECT(o.share_of_coldest(0) == 0.0 && std::abs(o.share_of_coldest(8) - 1.0) < 1e-9);
+    EXPECT(o.share_of_coldest(4) < 0.5 * 4 / 8);
+    backend::ShippedExpertProfile ship;
+    ship.key = {2, 8, 12, 64, 32};
+    ship.counts = counts;
+    ship.held_out_cold_share.assign(9, 0.0);
+    for (int n = 1; n <= 8; n++) ship.held_out_cold_share[(size_t)n] = (double)n / 8.0;
+    const auto quiet = [](const std::string&) {};
+    EXPECT(backend::default_pick_order(ship.key, ship, quiet).profiled);
+    EXPECT(std::abs(backend::default_pick_order(ship.key, ship, quiet).share_of_coldest(4) - 0.5) < 1e-9);
+    backend::ExpertProfileKey other = ship.key;
+    other.type = 13;
+    EXPECT(!backend::default_pick_order(other, ship, quiet).profiled);
+}
+
 // Regression test (#802): ExpertOrder and ClassLru must be move-only so std::vector reallocation can never copy raw
 // std::list::iterator entries (Windows MSVC STL std::move_if_noexcept UAF crash).
 void test_expert_order_vector_reallocation() {
@@ -342,6 +369,7 @@ int main() {
         for (uint32_t s = 1; s <= 6; s++) assign_run(s % 2 == 0, s);
         test_assign_slots_no_self_evict_and_overflow();
         test_expert_order_vector_reallocation();
+        test_pick_order();
         test::TempDir dir("expert-host");
         test_profile(dir.path().string());
     });

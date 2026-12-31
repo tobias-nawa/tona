@@ -4,9 +4,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <functional>
 #include <stdexcept>
 
 #include "base/env.h"
+#include "models/kv_int8.h"
+#include "models/kv_row_ref.h"
 
 namespace tona::ref {
 
@@ -33,7 +37,32 @@ void jitter(std::vector<float>& row, int32_t token) {
 
 }  // namespace
 
-Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m) : m_(m), h_(m.hp()) { reset(); }
+namespace {
+// TONA_REF_KV8: unset or 0 off, int4 or k8v4 a packed row, anything else the int8 row
+bool packed_row_from_env(kv8::RowFormat& f) {
+    const char* e = env::text("TONA_REF_KV8");
+    if (e && std::strcmp(e, "int4") == 0) return f = kv8::kInt4, true;
+    if (e && std::strcmp(e, "k8v4") == 0) return f = kv8::kK8V4, true;
+    return false;
+}
+}  // namespace
+
+Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m) : Inkling2Oracle(m, env::flag("TONA_REF_KV8")) {
+    kv8::RowFormat f;
+    if (packed_row_from_env(f)) row_ = f;
+}
+
+Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m, kv8::RowFormat row) : Inkling2Oracle(m, true) { row_ = row; }
+
+Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m, bool kv8) : m_(m), h_(m.hp()), kv8_(kv8) {
+    if (kv8_ && h_.head_dim % kv8::kGroup != 0)
+        throw std::invalid_argument("the int8 KV cache needs a head size that is a multiple of 32");
+    reset();
+}
+
+void Inkling2Oracle::round_global_kv(Vec& k, Vec& v) const {
+    kv8::round_trip_row(k.data(), v.data(), (int)h_.n_head_kv, (int)h_.head_dim, row_);
+}
 
 void Inkling2Oracle::reset() {
     pos_ = 0;
@@ -146,6 +175,7 @@ std::vector<float> Inkling2Oracle::attention(uint32_t slot, uint32_t ip, const s
         for (auto* vec : {&q, &k, &v})
             for (auto& x : *vec) x = round_f16(x);  // llama.cpp's flash attention takes Q, and keeps K and V, in F16
     if (!emu) round_kv_f16(k, v);
+    if (kv8_ && !L.local) round_global_kv(k, v);  // the rings of the local layers stay F16 on the GPU
     S.k.insert(S.k.end(), k.begin(), k.end());
     S.v.insert(S.v.end(), v.begin(), v.end());
 
@@ -164,7 +194,20 @@ std::vector<float> Inkling2Oracle::moe(uint32_t ip, const Vec& x, Trace* trace) 
     const Inkling2Layer& L = m_.layers()[ip];
     const MoeWeights& w = L.moe;
     const Vec logits = mv(*w.router, x);
-    const Routing route = route_sigmoid_eps(logits, weights(*w.router_bias).data(), h_.n_used, 1e-20f, h_.expert_scale);
+    Routing route = route_sigmoid_eps(logits, weights(*w.router_bias).data(), h_.n_used, 1e-20f, h_.expert_scale);
+    if (trace) {
+        const float* bias = weights(*w.router_bias).data();
+        std::vector<float> key(logits.size());
+        for (size_t e = 0; e < key.size(); e++) key[e] = sigmoid(logits[e]) + bias[e];
+        std::vector<float> sorted = key;
+        std::partial_sort(sorted.begin(), sorted.begin() + h_.n_used + 1, sorted.end(), std::greater<float>());
+        trace->router_margin.push_back(sorted[h_.n_used - 1] - sorted[h_.n_used]);
+        trace->router_key.push_back(std::move(key));
+    }
+    if (trace && trace->experts.size() < trace->forced_experts.size()) {
+        trace->routed_experts.push_back(route.experts);
+        route = route_forced(logits, trace->forced_experts[trace->experts.size()], 1e-20f, h_.expert_scale);
+    }
     const int64_t ff = h_.expert_ff, d = h_.d;
     Vec out(d, 0.0f), gu(2 * ff), act(ff), y(d);
     for (size_t i = 0; i < route.experts.size(); i++) {
@@ -174,6 +217,8 @@ std::vector<float> Inkling2Oracle::moe(uint32_t ip, const Vec& x, Trace* trace) 
         for (int64_t j = 0; j < d; j++) out[j] += route.weights[i] * y[j];
     }
     if (trace) trace->experts.push_back(route.experts);
+    if (fault_on() && (int64_t)ip == env::integer("TONA_REF_FAULT_LAYER", -1))  // test-only, see ref_ops.h
+        for (float& v : out) v *= (float)env::number("TONA_REF_FAULT_SCALE", 1.0);
     return out;
 }
 

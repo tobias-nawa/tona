@@ -7,11 +7,13 @@
 #pragma once
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "backends/metal/attn_slice.h"
 #include "backends/metal/device.h"
 #include "backends/metal/matmul.h"
+#include "backends/metal/models/qwen4exp/ple_ahead.h"
 #include "backends/metal/models/qwen4exp/seq.h"
 #include "backends/metal/switches.h"
 #include "backends/metal/weights.h"
@@ -33,7 +35,8 @@ struct Scratch {
     Buf tscore, bits;                                  // prefill: indexer scores and block bitmaps per token
     Buf ple_stage;                                     // the n-gram rows of the pass, copied from the mapping
     Buf glist;                                         // the experts the pass uses (moe_group), for mvg
-    Buf k_tmp, v_tmp, idx_k_tmp;                       // batched multi-sequence decode KV / indexer K staging
+    Buf k_tmp, v_tmp;  // K and V in f32 before they go to the cache: batched decode, or every pass with a half cache
+    Buf idx_k_tmp;     // [nb][idx dim] raw indexer keys of the pass (the pool reads them, then the ring keeps the last)
 };
 
 // Inputs of the DeltaNet recurrence of nb tokens: qkv [nb][ch], alpha and beta [nb][v heads]
@@ -59,6 +62,9 @@ struct PassIn {
     bool mix_head = false;                          // gated read of the head without logits (for head())
     const BatchSlot* batch = nullptr;
     int n_batch = 0;  // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
+    const int32_t* next =
+        nullptr;  // prefill: the next chunk's tokens, whose n-gram rows are copied ahead (ple_ahead.h)
+    int next_nb = 0;
 };
 
 // One MTP pass: entries [pos, pos + nb) of the MTP head (engine/backends/hip/runtime/mega_build_mtp.cpp). The caller
@@ -109,9 +115,15 @@ public:
     int cap() const { return cap_; }
     // Profiling (profile.h): called at every part boundary, returns the encoder of the next part
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
-    uint64_t attend_pos = 0;
-    uint32_t attend_tok = 0;
+    // Prefill slices in encoding order, one per command buffer of the attention or of the indexer's score and select:
+    // the sizers learn from each buffer's GPU time with its own position and size
+    struct SliceRec {
+        uint64_t pos;
+        uint32_t tok;
+    };
+    std::vector<SliceRec> attend_slices, select_slices;
     AttnSliceSizer& attn_sizer() { return attn_sizer_; }
+    AttnSliceSizer& select_sizer() { return select_sizer_; }
     uint32_t layers() const { return h_.n_layer; }
     // MTP (pass_mtp.mm): its buffers, written by the caller before mtp()
     MtpBufs& mtp_bufs() { return mb_; }
@@ -124,6 +136,10 @@ public:
     const int32_t* route_ids() const { return s_.ids.i32(); }
     const float* route_weights() const { return s_.ew.f32(); }
     Buf residual() const { return s_.R; }  // [nb][hc][d] of the last pass of the target: its h
+    // Ends a copy of the next chunk's rows (an abort, the end of a prefill)
+    void stop_ple_ahead() {
+        if (ple_ahead_) ple_ahead_->stop();
+    }
     // Read-ahead of the n-gram rows of seq[from, to) (seq from its start or with the n-gram's predecessors) for the
     // next target pass, while the MTP head drafts it (backend/ple_prefetch.h)
     void prefetch_rows(const int32_t* seq, int64_t from, int64_t to);
@@ -131,6 +147,7 @@ public:
     // After commit(m < nb) restored the DeltaNet state (restore_after): the recurrence of the first m tokens again
     void replay_dn(id<MTLComputeCommandEncoder> enc, SeqState& st, int m);
     int mtp_part() const { return std::min(MTP_PART, cap_); }
+    bool kv_fp16() const { return kv_fp16_; }
 
 private:
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
@@ -152,6 +169,8 @@ private:
     void deltanet(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
     void dn_recur(Dispatch& d, const Layer& L, int i, Recurrent& r, const DnIn& in, const Buf& out);
     void qsa_kv(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
+    void raw_keys(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
+    void kv_store(Dispatch& d, int i, SeqState& st, int64_t pos, int row0, int nb);
     void qsa(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
     void qsa_attend(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
     void qsa_select(Dispatch& d, int i, SeqState& st, const PassIn& in);
@@ -159,6 +178,8 @@ private:
     void moe(Dispatch& d, const Layer& L, int nb);
     void group(Dispatch& d, uint32_t n_expert, uint32_t slots);
     void shared_expert(Dispatch& d, const Layer& L, int nb);
+    std::vector<int32_t> next_rows(const PassIn& in) const;
+    void stage_rows(const PassIn& in, const std::vector<int32_t>& rows, backend::PleStats::Copy& timed);
     void write_inputs(const PassIn& in);
     void append_positions(int slot, int64_t pos, int nb, int row0);
     void write_positions(int64_t pos, int nb);  // RoPE tables, completed blocks, tails of the indexer cells
@@ -179,10 +200,13 @@ private:
     uint32_t gemm_split_ = 0;
     bool pending_combine_ = false;
     bool mma_ = mma_from_env();
+    bool kv_fp16_ = kv_fp16_from_env();          // TONA_METAL_KV_FP16: K and V caches in IEEE half
+    bool qsa_gather_ = qsa_gather_from_env();    // TONA_METAL_QSA_GATHER: attend_g in prefill
     int mma_tokens_ = mma_tokens_from_env();     // most tokens of one MMA dispatch
     bool mv5_ = mv5_from_env();                  // TONA_METAL_MV5
     uint32_t mvg_split_ = mvg_split_from_env();  // TONA_METAL_MVG_SPLIT
     AttnSliceSizer attn_sizer_{attn_slice_from_env()};
+    AttnSliceSizer select_sizer_;          // the indexer's cost grows with the position like the attention's
     uint32_t cell_cap_;                    // indexer cells one token can have
     Buf attn_part_;                        // decode attention: [head][part][hd | max | sum] (attend_part)
     uint32_t pool_cap_;                    // indexer blocks one token can have, rounded up to whole tiles of 32
@@ -190,6 +214,7 @@ private:
     backend::PleStats ple_stats_;          // TONA_PLE_STATS
     double rows_s_ = 0, positions_s_ = 0;  // TONA_GPU_GAPS
     Scratch s_;
+    std::unique_ptr<PleAhead> ple_ahead_;  // after s_: its thread ends before the scratch goes
     struct BlockDone {
         int slot = 0;
         int64_t pos = 0;

@@ -11,6 +11,8 @@
 #include <string>
 #include <utility>
 
+#include "media/audio/aac_system.h"
+#include "media/audio/container_decode.h"
 #include "media/audio/opus_decode.h"
 
 namespace tona::audio {
@@ -98,17 +100,9 @@ AudioContainer detect_by_extension(std::string_view filename) {
 }
 
 AudioError make_unsupported_error(AudioContainer container) {
-    const std::string label = container_name(container);
-#if defined(__APPLE__) || defined(_WIN32)
     return {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
-            "Unsupported audio format (" + label +
-                "). Built-in decoding supports WAV, MP3, FLAC, OGG Vorbis, OGG Opus, M4A, AAC, and MP4."};
-#else
-    return {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
-            "Unsupported audio format (" + label +
-                "). Built-in decoding on Linux supports WAV, MP3, FLAC, OGG Vorbis, and OGG Opus. Convert this file "
-                "to WAV, MP3, FLAC, OGG Vorbis, or OGG Opus before transcribing."};
-#endif
+            "Unsupported audio format (" + std::string(container_name(container)) + "). Built-in decoding supports " +
+                readable_formats_text() + ". Convert this file to one of them before transcribing."};
 }
 
 }  // namespace
@@ -117,6 +111,29 @@ AudioContainer detect_audio_container(std::string_view bytes, std::string_view f
     const AudioContainer magic = detect_by_magic(bytes);
     if (magic != AudioContainer::Unknown) return magic;
     return detect_by_extension(filename);
+}
+
+std::vector<ReadableFormat> readable_formats() {
+#if defined(__APPLE__)
+    const bool aac = true;  // AudioToolbox
+#else
+    const bool aac = aac_system_available();
+#endif
+    return {{"WAV", true},         {"MP3", true},
+            {"FLAC", true},        {"OGG Vorbis", true},
+            {"OGG Opus", true},    {"AIFF", true},
+            {"CAF", true},         {"WebM with Opus", true},
+            {"ALAC in M4A", true}, {"AAC in ADTS, M4A, and MP4", aac}};
+}
+
+std::string readable_formats_text() {
+    std::string text;
+    for (const ReadableFormat& f : readable_formats()) {
+        if (!f.available) continue;
+        if (!text.empty()) text += ", ";
+        text += f.name;
+    }
+    return text;
 }
 
 const char* container_name(AudioContainer container) {
@@ -174,14 +191,24 @@ AudioResult<std::vector<float>> decode_native_audio(std::string_view bytes, cons
             return decode_opus_pcm16k(bytes, max_output_samples);
         case AudioContainer::Mp3:
             return decode_mp3_pcm16k(bytes, max_output_samples);
+        case AudioContainer::AiffCaf: {
+            // The in-process reader is the same on every platform; macOS and Windows keep their OS decoder for the
+            // codecs it does not read (for example u-law AIFF-C) and for any file it refuses.
+            AudioResult<std::vector<float>> own = decode_aiff_caf_pcm16k(bytes, max_output_samples);
+            if (own.ok() || own.error.kind != AudioErrorKind::UnsupportedFormat) return own;
+            return decode_platform_pcm16k(bytes, filename, container, max_output_samples);
+        }
         case AudioContainer::Mp4M4a:
+            // ALAC is read in-process everywhere (Media Foundation has no ALAC decoder); AAC goes to the platform.
+            if (mp4_holds_alac(bytes)) return decode_mp4_pcm16k(bytes, max_output_samples);
+            return decode_platform_pcm16k(bytes, filename, container, max_output_samples);
         case AudioContainer::AacAdts:
-        case AudioContainer::AiffCaf:
             return decode_platform_pcm16k(bytes, filename, container, max_output_samples);
         case AudioContainer::Wav:
             res.error = {AudioErrorKind::InvalidInput, "invalid_wav", "Input is not a valid RIFF/WAVE file"};
             return res;
         case AudioContainer::WebmMkv:
+            return decode_webm_pcm16k(bytes, max_output_samples);
         case AudioContainer::Unknown:
             res.error = make_unsupported_error(container);
             return res;

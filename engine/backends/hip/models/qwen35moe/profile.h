@@ -23,6 +23,7 @@ template <Q6Layout L>
 struct Qwen35MoeProfile {
     static constexpr Q6Layout q6 = L;
     static constexpr int max_experts = MEGA_MAX_EXPERTS;
+    static_assert(mailbox_matches_profile(max_experts, ArchId::Qwen35Moe, MEGA_MAX_EXPERTS), "host mailbox width");
 
     template <int NB>
     static __device__ __forceinline__ bool dispatch(const MegaOp& op, const Ctx& c) {

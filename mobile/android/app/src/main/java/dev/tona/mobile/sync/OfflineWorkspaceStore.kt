@@ -50,6 +50,10 @@ class OfflineWorkspaceStore(
 
     internal fun diskWriteCount(): Int = writeCount.get()
 
+    internal fun hasPendingFlush(): Boolean = synchronized(flushLock) {
+        pendingSnapshot != null || pendingFlushTask?.let { !it.isCancelled && !it.isDone } == true
+    }
+
     fun load(): WorkspaceSnapshot = synchronized(lock) {
         val pending = synchronized(flushLock) { pendingSnapshot }
         if (pending != null) return pending

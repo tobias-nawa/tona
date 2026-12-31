@@ -8,15 +8,20 @@
 #include "backends/cuda/kernels/deltanet.h"
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/ops.h"
+#include "backends/cuda/kv_layout_widths.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/q35_shape_check.h"
+#include "backends/cuda/vmm/pool_helpers.h"
 #include "base/env.h"
 
 namespace tona::cuda {
 
-Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs,
-               bool enable_mtp)
-    : dev_(dev), w_(w), h_(m.hp()), layout_(compute_seq_layout(h_)), max_ctx_(max_ctx) {
+Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, const RunnerLimits& lim)
+    : dev_(dev), w_(w), h_(m.hp()), layout_(compute_seq_layout(h_, lim.kv_int8)), max_ctx_(lim.max_ctx) {
+    const int seqs = lim.seqs;
+    const bool enable_mtp = lim.enable_mtp;
+    layout_.kv_hot = lim.kv_hot;
     q35_check_shapes(h_);
     kern::upload_quant_tables();
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
@@ -38,7 +43,16 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
     calibrate_dense_splits(h_.n_head, h_.n_head_kv, h_.head_dim);  // before the scratch is sized for the count
     sc_ = alloc_scratch(h_, kern::attn_splits(), sizeof(kern::StepParams), sizeof(kern::Q8Meta), stream_.get());
     slots_.reserve(seqs);
-    for (int s = 0; s < seqs; ++s) slots_.push_back(make_seq(h_, layout_, max_ctx_, stream_.get()));
+    life_.init(seqs);
+    slots_.resize(seqs);
+    if (SlotPool* pool = w_.slot_pool_mut()) {
+        kv_pages_ = std::make_unique<KvPages>(
+            *pool, [this] { quiesce_for_pages(); },
+            [this](size_t l, int n) {
+                if (offload_) offload_->resize_cache(static_cast<uint32_t>(l), n);
+            });
+    }
+    slots_[0] = make_seq(h_, layout_, max_ctx_, stream_.get(), kv_pages_.get(), 0);
     if (w_.resident()) {
         graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX);
     } else {
@@ -62,14 +76,13 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
     fw_pos_.assign(seqs, 0);
     fw_nb_.assign(seqs, 0);
     if (enable_mtp && h_.n_mtp > 0) {
-        mtp_ = std::make_unique<MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_}, stream_.get());
+        mtp_ = std::make_unique<MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_, layout_.kv_row8 > 0},
+                                           stream_.get());
         trunk_h_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.d * sizeof(float));
     }
-    size_t init_kv_bytes = 0;
-    for (int s = 0; s < seqs; ++s) init_kv_bytes += slot_kv_bytes(s);
     alloc_bytes_ = sc_.total_bytes + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() +
-                   (offload_ ? offload_->allocated_bytes() : 0) + (mtp_ ? mtp_->allocated_bytes() : 0) +
-                   trunk_h_.bytes() + static_cast<size_t>(seqs) * (3 * layout_.recurrent) + init_kv_bytes;
+                   (offload_ ? offload_->allocated_bytes() : 0) + trunk_h_.bytes();
+    life_.set_base_bytes(3 * layout_.recurrent + slot_kv_bytes(0) + (mtp_ ? mtp_->allocated_bytes() : 0));
     stream_.sync();
 }
 
@@ -151,6 +164,40 @@ bool Runner::ensure_kv_capacity(int slot_idx, int64_t needed_pos) {
     return true;
 }
 
+bool Runner::kv_reserve(int64_t positions) {
+    const int s = cur_slot_;
+    const bool ok = backend::kv_try_reserve(
+        [&] { return positions <= slots_[s].kv_cap && (!mtp_ || positions <= mtp_->slot_kv_cap(s)); },
+        [&] {
+            ensure_kv_capacity(s, positions);
+            if (mtp_) mtp_->ensure_kv(s, positions, stream_.get());
+        });
+    if (!ok) (void)cudaGetLastError();  // the failed cudaMalloc must not surface in the next pass
+    return ok;
+}
+
+bool Runner::kv_fits(int s, int64_t positions) const {
+    if (s < 0 || s >= seqs()) return true;
+    const bool cold = !life_.active(s);  // a parked chat that comes back needs its rows at once, not the first step
+    const SeqState& st = slots_[s];
+    const size_t non_kv = (cold ? 3 * layout_.recurrent : 0) + (mtp_ ? mtp_->kv_fits_bytes(s, positions) : 0);
+    if (kv_pages_) {
+        SlotPool* pool = w_.slot_pool_mut();
+        if (!pool) return false;
+        const int64_t new_cells =
+            paged_kv_target_cells(cold ? 0 : st.kv_cap, layout_.kv_hot, max_ctx_, kv_step_init_env(), positions);
+        const std::vector<size_t> k_cells(layout_.n_attn, layout_.kv_k_one());
+        const std::vector<size_t> v_cells(layout_.n_attn, layout_.kv_v_one());
+        if (!kv_pages_delta_fits(*pool, cold ? nullptr : st.kv_ranges, k_cells, v_cells, new_cells)) return false;
+        return backend::kv_bytes_fit(non_kv, [] { return device_free_vram(); });
+    }
+    const backend::KvGrowTerms t{
+        cold ? 0 : st.kv_cap, layout_.kv_hot,    max_ctx_, kv_step_init_env(), static_cast<int>(layout_.n_attn),
+        layout_.kv_k_one(),   layout_.kv_v_one()};
+    const size_t need = backend::kv_grow_vram_bytes(t, positions) + non_kv;
+    return backend::kv_bytes_fit(need, [] { return device_free_vram(); });
+}
+
 void Runner::reset() {
     clear_seq(slots_[cur_slot_], stream_.get());
     try {
@@ -179,12 +226,15 @@ void Runner::recover() {
 void Runner::save_state() {
     SeqState& s = slots_[cur_slot_];
     if (s.pending_nb != 0) throw std::logic_error("CUDA backend: save_state with uncommitted pass");
+    if (mtp_) mtp_->ensure_kv(cur_slot_, s.pos, stream_.get());
     copy_recurrent(s.live, s.saved, stream_.get());
     if (mtp_) mtp_->on_save(cur_slot_, stream_.get());
     stream_.sync();
     s.has_saved = true;
     s.snap_pos = s.pos;
     s.snap_tokens = s.tokens;
+    s.snap_rope_delta = s.rope_delta;
+    s.snap_has_image = s.has_image;
 }
 
 void Runner::load_state() {
@@ -195,33 +245,140 @@ void Runner::load_state() {
     stream_.sync();
     s.pos = s.snap_pos;
     s.tokens = s.snap_tokens;
+    s.rope_delta = s.snap_rope_delta;
+    s.has_image = s.snap_has_image;
     s.pending_nb = 0;
     fw_nb_[cur_slot_] = 0;
 }
 
-void Runner::stash(backend::HostSnap& out) const { stash_seq(slots_[cur_slot_], layout_, out, stream_.get()); }
+// The trunk's planes, then the K and V of the head: the order of stash_plane_bytes()
+std::vector<KvPlane> Runner::stash_planes(int64_t rows) const {
+    std::vector<KvPlane> planes = seq_kv_planes(slots_[cur_slot_], layout_);
+    if (mtp_) {
+        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, rows);
+        planes.insert(planes.end(), head.begin(), head.end());
+    }
+    return planes;
+}
+
+// The saved h and the tracker's integers behind the recurrent state
+void Runner::stash_head_part(backend::HostSnap& out) const {
+    const backend::HeadStashShape head = head_shape();
+    if (!head.present()) return;
+    out.state.resize(layout_.recurrent + head.fixed());
+    mtp_->stash_saved(cur_slot_, out.state.data() + layout_.recurrent, stream_.get());
+    cuda_check(cudaStreamSynchronize(stream_.get()), "stash head state sync");
+}
+
+void Runner::stash(backend::HostSnap& out) const {
+    const SeqState& s = slots_[cur_slot_];
+    stash_seq_head(s, layout_, out, stream_.get());
+    stash_head_part(out);
+    out.kv.resize(static_cast<size_t>(s.snap_pos) * (layout_.kv_row() + head_shape().row()));
+    kv_planes_read(stash_planes(s.snap_pos), static_cast<size_t>(s.snap_pos), out.kv.data(), stream_.get());
+    if (mtp_)
+        backend::zero_unwritten_head_rows(out.kv.data(), static_cast<size_t>(s.snap_pos), layout_.kv_row(),
+                                          head_shape(), mtp_->saved_valid(cur_slot_));
+}
+
+void Runner::stash_head(backend::HostSnap& out) const {
+    stash_seq_head(slots_[cur_slot_], layout_, out, stream_.get());
+    stash_head_part(out);
+}
+
+std::vector<size_t> Runner::stash_plane_bytes() const {
+    return backend::planes_with_head(kv_widths(layout_), head_shape());
+}
+
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
+    kv_plane_read(stash_planes(slots_[cur_slot_].snap_pos).at(plane), row0, rows, scratch, stream_.get());
+    if (mtp_ && plane >= kv_widths(layout_).size())  // a plane of the head
+        backend::zero_unwritten_rows(scratch, row0, rows, stash_plane_bytes().at(plane), mtp_->saved_valid(cur_slot_));
+    return scratch;
+}
 
 size_t Runner::stash_bytes() const {
     const SeqState& s = slots_[cur_slot_];
     if (!s.has_saved) return 0;
-    return layout_.recurrent + static_cast<size_t>(s.snap_pos) * layout_.kv_row();
+    return backend::stash_bytes_with(layout_.recurrent, static_cast<size_t>(s.snap_pos), layout_.kv_row(), 0,
+                                     head_shape());
 }
 
 void Runner::unstash(const backend::HostSnap& in) {
-    if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
-    unstash_seq(slots_[cur_slot_], layout_, in, max_ctx_, stream_.get());
-    fw_nb_[cur_slot_] = 0;
-    if (mtp_) {
-        mtp_->on_unstash(cur_slot_, stream_.get());
-        stream_.sync();
+    const bool fits = snap_fits(in);
+    if (fits) {
+        ensure_kv_capacity(cur_slot_, in.pos);
+        if (mtp_) mtp_->ensure_kv(cur_slot_, in.pos, stream_.get());
     }
+    unstash_seq(slots_[cur_slot_], layout_, in, {max_ctx_, head_shape()}, stream_.get());
+    fw_nb_[cur_slot_] = 0;
+    if (!mtp_) return;
+    const bool with_head =
+        backend::classify_snapshot(in.state.size(), in.kv_size(), static_cast<size_t>(in.pos), layout_.recurrent,
+                                   layout_.kv_row(), head_shape()) == backend::HeadIn::kHead;
+    if (with_head) {
+        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, in.pos);
+        kv_planes_write(head, static_cast<size_t>(in.pos),
+                        in.kv_data() + static_cast<size_t>(in.pos) * layout_.kv_row(), stream_.get(),
+                        in.kv_view != nullptr);
+        mtp_->unstash_saved(cur_slot_, in.state.data() + layout_.recurrent, in.pos, stream_.get());
+    } else {
+        mtp_->on_unstash(cur_slot_, stream_.get());
+    }
+    stream_.sync();
 }
 
-bool Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_seq(layout_, in, max_ctx_); }
+bool Runner::snap_fits(const backend::HostSnap& in) const {
+    return snap_fits_seq(layout_, in, {max_ctx_, head_shape()});
+}
 
 void Runner::use_slot(int s) {
     if (s < 0 || s >= seqs()) throw std::logic_error("CUDA backend: slot index out of range");
+    life_.ensure(s, [&](int k) { return alloc_slot_storage(k); });
     cur_slot_ = s;
+}
+
+// The recurrent states, the KV of the first step and the MTP head of slot s: what one more conversation costs
+size_t Runner::alloc_slot_storage(int s) {
+    try {
+        slots_[s] = make_seq(h_, layout_, max_ctx_, stream_.get(), kv_pages_.get(), static_cast<size_t>(s));
+        size_t bytes = 3 * layout_.recurrent + slot_kv_bytes(s);
+        if (mtp_) bytes += mtp_->alloc_slot(s, stream_.get());
+        stream_.sync();
+        return bytes;
+    } catch (...) {  // out of memory: nothing stays held by the half-made slot
+        free_slot_storage(s);
+        (void)cudaGetLastError();
+        throw;
+    }
+}
+
+void Runner::free_slot_storage(int s) {
+    (void)cudaStreamSynchronize(stream_.get());  // non-throwing: safe when called from catch (...)
+    invalidate_slot_graphs(s);
+    for (int m = 0; m < backend::BMAX - 1 && !graphs_replay_.empty(); ++m)
+        graphs_replay_[static_cast<size_t>(s) * (backend::BMAX - 1) + m].reset();
+    if (mtp_) mtp_->free_slot(s);
+    release_seq_kv(slots_[s]);
+    slots_[s] = SeqState{};
+    fw_nb_[s] = 0;
+}
+
+void Runner::require_ready_slot(int s) const {
+    if (!life_.active(s)) throw std::logic_error("CUDA backend: forward on a slot without storage");
+    if (slots_[s].pending_nb != 0) throw std::logic_error("CUDA backend: forward without commit");
+}
+
+bool Runner::any_pending_pass() const {
+    for (const SeqState& s : slots_)
+        if (s.pending_nb != 0) return true;
+    return false;
+}
+
+bool Runner::deactivate_slot(int s) {
+    if (!life_.release(s, any_pending_pass(), [&](int k) { free_slot_storage(k); })) return false;
+    if (cur_slot_ == s) cur_slot_ = 0;
+    return true;
 }
 
 void Runner::invalidate_pass_window(int slot) { fw_nb_[slot] = 0; }
@@ -255,5 +412,16 @@ void Runner::mtp_keep_logits(bool on) {
 }
 
 const float* Runner::mtp_logits() const { return mtp_ ? mtp_->logits(cur_slot_) : nullptr; }
+
+}  // namespace tona::cuda
+
+namespace tona::cuda {
+
+// Pages move only with every kernel and copy finished: the compute stream, the side stream and the copy stream
+void Runner::quiesce_for_pages() {
+    stream_.sync();
+    side_stream_.sync();
+    if (offload_) offload_->sync_copies();
+}
 
 }  // namespace tona::cuda

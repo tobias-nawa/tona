@@ -203,6 +203,7 @@ void Q4Runner::encode_qsa_proj(int slot_idx, uint32_t l, uint32_t qsa_idx, int n
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
+    bind_kv_cold(slots_[slot_idx], qsa_idx, pa);
     kern::k_attn_prep_q<<<dim3(nh, nb), 256, 0, st>>>(pa);
     kern::k_attn_prep_kv<<<dim3(nkv, nb), 256, 0, st>>>(pa);
 }
@@ -257,6 +258,7 @@ void Q4Runner::encode_qsa(int slot_idx, uint32_t l, uint32_t qsa_idx, int nb) {
                                sc_.max_cells,
                                static_cast<int>(h_.idx_block),
                                static_cast<int>(h_.idx_top_k)};
+    bind_kv_cold(slots_[slot_idx], qsa_idx, da);
     if (hd == 256 && (nh / nkv) <= 32) {
         kern::k_qsa_sparse_split_256<256, 16><<<dim3(da.splits, nkv, nb), (nh / nkv) * 32, 0, st>>>(da);
         kern::AttnDecodeArgs ca{nullptr,

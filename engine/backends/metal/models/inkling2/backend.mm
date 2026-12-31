@@ -8,13 +8,19 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/auto_ctx.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/inkling2/runner.h"
+#include "backends/metal/pool_check.h"
 #include "backends/metal/switches.h"
 #include "base/env.h"
 #include "core/host_logits.h"
+#include "core/memory/kv_pool.h"
+#include "core/memory/memory_refusal.h"
 #include "models/inkling/inkling2_loop.h"
+#include "models/inkling/kv_format.h"
+#include "models/inkling/vram_geometry.h"
 
 namespace tona::metal {
 
@@ -62,18 +68,31 @@ class Inkling2Backend final : public backend::Backend {
 public:
     Inkling2Backend(const Inkling2LoopModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
+          ctx_(start_ctx("Inkling", dev_, (int64_t)w_.mapped_bytes(), o.max_ctx > 0 ? o.max_ctx : 8192,
+                         [&](int64_t c) {
+                             return std::make_unique<ink::Runner>(
+                                 dev_, w_, m,
+                                 ink::RunnerCfg{c, seqs_from_env(o.drafter != nullptr),
+                                                chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize), o.drafter});
+                         })),
           run_(dev_, w_, m,
-               {o.max_ctx > 0 ? o.max_ctx : 8192, seqs_from_env(o.drafter != nullptr),
-                chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize), o.drafter}),
-          max_ctx_(o.max_ctx > 0 ? o.max_ctx : 8192),
+               {ctx_, seqs_from_env(o.drafter != nullptr), chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize),
+                o.drafter}),
+          max_ctx_(ctx_),
           vocab_(m.hp().vocab_real) {
         if (o.mtp) unsupported("an MTP head file");
         run_.set_batch_multi(batch_multi_from_env());
         dev_.keepalive_reads(w_.buffers());
+        dev_.dequant_scratch(kDequantGemmLimitBytes);  // the prefill GEMM would allocate it at the first prompt
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated() + run_.dspark_bytes();
-        info_.kv_bytes =
-            (uint64_t)run_.seqs() * (2 * run_.layout().ring_bytes + (uint64_t)max_ctx_ * run_.layout().kv_row());
+        info_.unified_heap_bytes = dev_.allocated();
+        refuse_if_pool_short({"Inkling", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
+                              dev_.others_in_use()});
+        kv_pool_.init(run_.seqs(), backend::priority());
+        sync_kv_pool();
+        info_.kv_bytes = (uint64_t)run_.seqs() * 2 * run_.layout().ring_bytes + kv_pool_.vram_kv_bytes();
+        info_.kv_format = tona::kv8::state_name(inkling::kv_format_for(m.hp()));
     }
 
     backend::Info info() const override { return info_; }
@@ -88,6 +107,7 @@ public:
         const float* lg = run_.forward(slots, n, k, tok);
         stats_.launches += k;
         stats_.nan_rows = run_.router_nans();
+        sync_kv_pool();
         return lg;
     }
 
@@ -95,10 +115,20 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal inkling2 prefill");
-        if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
+        run_.set_stop(&prefill_abort());
+        if (run_.chunk() > 0) {
+            try {
+                run_.prefill(tokens, n, nll);
+            } catch (const backend::PrefillAborted&) {
+                sync_kv_pool();  // the chunks done hold their rows
+                throw;
+            }
+            return sync_kv_pool();
+        }
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
         for (int i = 0; i < n; i += ink::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(ink::BMAX, n - i);
             const float* lg = run_.forward(&slot, &nb, 1, tokens + i);
             for (int t = 0; nll && t < nb && i + t + 1 < n; t++)
@@ -112,11 +142,15 @@ public:
     void reset() override {
         run_.reset();
         draft_toks_.clear(), draft_probs_.clear();
+        sync_kv_pool();
     }
-    void recover() override {
-        run_.reset();
-        draft_toks_.clear(), draft_probs_.clear();
+    void recover() override { reset(); }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_.kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
     }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
     int64_t pos() const override { return run_.cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return run_.cur().tokens; }
@@ -131,9 +165,16 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_.at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_.stash(s); }
     size_t stash_bytes() const override { return run_.stash_bytes(); }
+    bool stash_in_pieces() const override { return run_.stash_in_pieces(); }
+    std::vector<size_t> stash_plane_bytes() const override { return run_.stash_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override { run_.stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t, uint8_t*) const override {
+        return run_.stash_kv_rows(plane, row0);  // shared memory: read where it lies, no copy
+    }
     void unstash(const backend::HostSnap& s) override {
         run_.unstash(s);
         draft_toks_.clear(), draft_probs_.clear();
+        sync_kv_pool();
     }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.state_bytes(); }
@@ -169,13 +210,19 @@ public:
     int32_t mtp_token(size_t) const override { return -1; }
 
 private:
+    void sync_kv_pool() {
+        for (int s = 0; s < run_.seqs(); s++) kv_pool_.set_slot_state(s, true, run_.kv_bytes(s), 0);
+    }
+
     Device dev_;
     Weights w_;
+    int64_t ctx_;  // before run_: the context run_ is built for
     ink::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;
     backend::Info info_;
     backend::Stats stats_;
+    backend::KvPool kv_pool_;
     int32_t draft_anchor_ = 0;
     std::vector<int32_t> draft_toks_;
     std::vector<float> draft_probs_;

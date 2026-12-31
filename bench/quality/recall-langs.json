@@ -1,0 +1,606 @@
+{
+ "note": "Sentences written for the recall bench (test data only, never training data). Facts 0 to 11 of fact set 1 in German, French, Spanish and Italian: subj, thing, alt_subj, alt_thing, form_subj, form_thing. Mixed: German chat with English code words, English verbs with German endings and slang. Smoke: one short fact per language for scripts the bench only checks for breakage.",
+ "templates": {
+  "de": {
+   "user": "Wichtig für {subj}: {thing} liegt bei {value}. Das gilt ab jetzt. Mach danach bitte mit dem Code weiter.",
+   "decision": "Wir legen fest: {thing} bei {subj} beträgt {value}.",
+   "ask": "Was hatten wir als {thing} für {subj} vereinbart?",
+   "task": "Stell {thing} bei {subj} bitte auf den früheren Wert zurück.",
+   "generic": "Allgemein gefragt: Was ist ein sinnvoller Wert für {thing} bei einem kleinen Dienst?"
+  },
+  "fr": {
+   "user": "Pour {subj} : {thing} vaut {value}. Garde-le ainsi. Puis continue la tâche.",
+   "decision": "Décision : {thing} pour {subj} sera {value}.",
+   "ask": "Quelle valeur avions-nous retenue pour {thing} de {subj} ?",
+   "task": "Remets {thing} de {subj} à la valeur convenue, s'il te plaît.",
+   "generic": "En général, quelle valeur raisonnable pour {thing} dans un petit service ?"
+  },
+  "es": {
+   "user": "Para {subj}: {thing} es {value}. Mantenlo así. Luego sigue con la tarea.",
+   "decision": "Decisión: {thing} de {subj} será {value}.",
+   "ask": "¿Qué valor habíamos fijado para {thing} de {subj}?",
+   "task": "Vuelve a poner {thing} de {subj} en el valor acordado, por favor.",
+   "generic": "En general, ¿qué valor razonable tiene {thing} en un servicio pequeño?"
+  },
+  "it": {
+   "user": "Per {subj}: {thing} vale {value}. Lascialo così. Poi continua con il compito.",
+   "decision": "Decisione: {thing} per {subj} sarà {value}.",
+   "ask": "Quale valore avevamo fissato per {thing} di {subj}?",
+   "task": "Riporta {thing} di {subj} al valore concordato, per favore.",
+   "generic": "In generale, quale valore sensato per {thing} in un piccolo servizio?"
+  }
+ },
+ "facts": {
+  "de": [
+   [
+    "Rechnungsexport",
+    "Wiederholungslimit",
+    "Rechnungsausgabe",
+    "maximale Versuche",
+    "Rechnungsexporte",
+    "Wiederholungslimits"
+   ],
+   [
+    "Prüfprotokoll",
+    "Aufbewahrungsdauer",
+    "Kontrolljournal",
+    "Speicherfrist",
+    "Prüfprotokolle",
+    "Aufbewahrungsdauern"
+   ],
+   [
+    "Stapelimport",
+    "Blockgröße",
+    "Massenlader",
+    "Portionslänge",
+    "Stapelimporte",
+    "Blockgrößen"
+   ],
+   [
+    "Berichtscache",
+    "Ablaufzeit",
+    "Zusammenfassungsspeicher",
+    "Gültigkeitsspanne",
+    "Berichtscaches",
+    "Ablaufzeiten"
+   ],
+   [
+    "Kursdatei",
+    "Download-Zeitlimit",
+    "Wechselkurstabelle",
+    "Abrufschranke",
+    "Kursdateien",
+    "Download-Zeitlimits"
+   ],
+   [
+    "CSV-Parser",
+    "strenger Modus",
+    "Tabellenleser",
+    "pedantischer Schalter",
+    "CSV-Parsern",
+    "strenge Modi"
+   ],
+   [
+    "Datenspeicher",
+    "Sicherungsplan",
+    "Repositorium",
+    "Archivroutine",
+    "Datenspeichern",
+    "Sicherungspläne"
+   ],
+   [
+    "Kommandozeile",
+    "Standardausgabeformat",
+    "Konsolenprogramm",
+    "Voreinstellung der Darstellung",
+    "Kommandozeilen",
+    "Standardausgabeformate"
+   ],
+   [
+    "Journal",
+    "Rundungsmodus",
+    "Buchungsbuch",
+    "Cent-Behandlung",
+    "Journale",
+    "Rundungsmodi"
+   ],
+   [
+    "Regelwerk",
+    "maximale Rekursionstiefe",
+    "Richtlinienprüfer",
+    "Verschachtelungsgrenze",
+    "Regelwerke",
+    "maximale Rekursionstiefen"
+   ],
+   [
+    "Kontenabgleich",
+    "Abfrageintervall",
+    "Kontospiegel",
+    "Aktualisierungstakt",
+    "Kontenabgleiche",
+    "Abfrageintervalle"
+   ],
+   [
+    "Zahlungsanbieter",
+    "Schlüsselname",
+    "Kartenverarbeiter",
+    "Zugangsbezeichnung",
+    "Zahlungsanbietern",
+    "Schlüsselnamen"
+   ]
+  ],
+  "fr": [
+   [
+    "export des factures",
+    "limite de nouvelles tentatives",
+    "sortie de facturation",
+    "nombre maximal d'essais",
+    "exports des factures",
+    "limites de nouvelles tentatives"
+   ],
+   [
+    "journal d'audit",
+    "durée de conservation",
+    "registre de contrôle",
+    "délai de stockage",
+    "journaux d'audit",
+    "durées de conservation"
+   ],
+   [
+    "import par lots",
+    "taille de bloc",
+    "chargeur en masse",
+    "longueur de portion",
+    "imports par lots",
+    "tailles de bloc"
+   ],
+   [
+    "cache des rapports",
+    "délai d'expiration",
+    "mémoire des synthèses",
+    "durée de validité",
+    "caches des rapports",
+    "délais d'expiration"
+   ],
+   [
+    "fichier des taux",
+    "délai de téléchargement",
+    "table de change",
+    "échéance de récupération",
+    "fichiers des taux",
+    "délais de téléchargement"
+   ],
+   [
+    "analyseur CSV",
+    "mode strict",
+    "lecteur de tableaux",
+    "interrupteur pointilleux",
+    "analyseurs CSV",
+    "modes stricts"
+   ],
+   [
+    "dépôt de données",
+    "planning de sauvegarde",
+    "référentiel",
+    "routine d'archivage",
+    "dépôts de données",
+    "plannings de sauvegarde"
+   ],
+   [
+    "ligne de commande",
+    "format de sortie par défaut",
+    "outil en console",
+    "présentation standard",
+    "lignes de commande",
+    "formats de sortie par défaut"
+   ],
+   [
+    "journal comptable",
+    "mode d'arrondi",
+    "livre de comptes",
+    "traitement des centimes",
+    "journaux comptables",
+    "modes d'arrondi"
+   ],
+   [
+    "moteur de règles",
+    "profondeur maximale de récursion",
+    "évaluateur de politiques",
+    "plafond d'imbrication",
+    "moteurs de règles",
+    "profondeurs maximales de récursion"
+   ],
+   [
+    "synchronisation des comptes",
+    "intervalle d'interrogation",
+    "miroir des comptes",
+    "cadence de rafraîchissement",
+    "synchronisations des comptes",
+    "intervalles d'interrogation"
+   ],
+   [
+    "passerelle de paiement",
+    "nom de la clé d'API",
+    "processeur de cartes",
+    "libellé de l'identifiant",
+    "passerelles de paiement",
+    "noms de la clé d'API"
+   ]
+  ],
+  "es": [
+   [
+    "exportación de facturas",
+    "límite de reintentos",
+    "volcado de facturación",
+    "máximo de intentos",
+    "exportaciones de facturas",
+    "límites de reintentos"
+   ],
+   [
+    "registro de auditoría",
+    "período de retención",
+    "diario de revisión",
+    "duración del almacenamiento",
+    "registros de auditoría",
+    "períodos de retención"
+   ],
+   [
+    "importación por lotes",
+    "tamaño de bloque",
+    "cargador masivo",
+    "longitud de porción",
+    "importaciones por lotes",
+    "tamaños de bloque"
+   ],
+   [
+    "caché de informes",
+    "tiempo de caducidad",
+    "memoria de resúmenes",
+    "plazo de validez",
+    "cachés de informes",
+    "tiempos de caducidad"
+   ],
+   [
+    "archivo de tasas",
+    "tiempo de descarga",
+    "tabla de cambio",
+    "plazo de obtención",
+    "archivos de tasas",
+    "tiempos de descarga"
+   ],
+   [
+    "analizador CSV",
+    "modo estricto",
+    "lector de tablas",
+    "interruptor meticuloso",
+    "analizadores CSV",
+    "modos estrictos"
+   ],
+   [
+    "almacén de datos",
+    "plan de copias de seguridad",
+    "repositorio",
+    "rutina de archivo",
+    "almacenes de datos",
+    "planes de copias de seguridad"
+   ],
+   [
+    "línea de comandos",
+    "formato de salida predeterminado",
+    "herramienta de consola",
+    "presentación estándar",
+    "líneas de comandos",
+    "formatos de salida predeterminados"
+   ],
+   [
+    "libro diario",
+    "modo de redondeo",
+    "registro contable",
+    "tratamiento de céntimos",
+    "libros diarios",
+    "modos de redondeo"
+   ],
+   [
+    "motor de reglas",
+    "profundidad máxima de recursión",
+    "evaluador de políticas",
+    "techo de anidamiento",
+    "motores de reglas",
+    "profundidades máximas de recursión"
+   ],
+   [
+    "sincronización de cuentas",
+    "intervalo de consulta",
+    "espejo de cuentas",
+    "cadencia de actualización",
+    "sincronizaciones de cuentas",
+    "intervalos de consulta"
+   ],
+   [
+    "pasarela de pago",
+    "nombre de la clave de API",
+    "procesador de tarjetas",
+    "etiqueta de credencial",
+    "pasarelas de pago",
+    "nombres de la clave de API"
+   ]
+  ],
+  "it": [
+   [
+    "esportazione delle fatture",
+    "limite di nuovi tentativi",
+    "estrazione di fatturazione",
+    "numero massimo di prove",
+    "esportazioni delle fatture",
+    "limiti di nuovi tentativi"
+   ],
+   [
+    "registro di controllo",
+    "periodo di conservazione",
+    "diario di verifica",
+    "durata di archiviazione",
+    "registri di controllo",
+    "periodi di conservazione"
+   ],
+   [
+    "importazione a blocchi",
+    "dimensione del blocco",
+    "caricatore di massa",
+    "lunghezza della porzione",
+    "importazioni a blocchi",
+    "dimensioni del blocco"
+   ],
+   [
+    "cache dei rapporti",
+    "tempo di scadenza",
+    "memoria dei riepiloghi",
+    "intervallo di validità",
+    "cache dei rapporti",
+    "tempi di scadenza"
+   ],
+   [
+    "file dei tassi",
+    "timeout di download",
+    "tabella dei cambi",
+    "scadenza di recupero",
+    "file dei tassi",
+    "timeout di download"
+   ],
+   [
+    "parser CSV",
+    "modalità rigorosa",
+    "lettore di tabelle",
+    "interruttore pedante",
+    "parser CSV",
+    "modalità rigorose"
+   ],
+   [
+    "archivio dati",
+    "piano di backup",
+    "repository",
+    "routine di archiviazione",
+    "archivi dati",
+    "piani di backup"
+   ],
+   [
+    "riga di comando",
+    "formato di output predefinito",
+    "strumento da console",
+    "presentazione standard",
+    "righe di comando",
+    "formati di output predefiniti"
+   ],
+   [
+    "giornale contabile",
+    "modalità di arrotondamento",
+    "libro mastro",
+    "gestione dei centesimi",
+    "giornali contabili",
+    "modalità di arrotondamento"
+   ],
+   [
+    "motore di regole",
+    "profondità massima di ricorsione",
+    "valutatore di politiche",
+    "tetto di annidamento",
+    "motori di regole",
+    "profondità massime di ricorsione"
+   ],
+   [
+    "sincronizzazione dei conti",
+    "intervallo di interrogazione",
+    "specchio dei conti",
+    "cadenza di aggiornamento",
+    "sincronizzazioni dei conti",
+    "intervalli di interrogazione"
+   ],
+   [
+    "gateway di pagamento",
+    "nome della chiave API",
+    "elaboratore di carte",
+    "etichetta delle credenziali",
+    "gateway di pagamento",
+    "nomi della chiave API"
+   ]
+  ]
+ },
+ "mixed": [
+  [
+   "Wir haben den Branch release-2.4 gestern gemerged, der Hotfix für den Login ist drin.",
+   "Welcher Hotfix ist im Branch release-2.4 gemerged?",
+   "Was haben wir beim Merge von release-2.4 gemergt?",
+   "Ist der Login-Bugfix schon in der Release-Linie gelandet?"
+  ],
+  [
+   "Das Feature Dark Mode deployen wir erst nach dem Freeze, vorher wird nur gefixt.",
+   "Wann deployen wir das Dark-Mode-Feature?",
+   "Wurde das Dark Mode Feature schon deployt?",
+   "Wann geht der dunkle Modus live?"
+  ],
+  [
+   "Der Cache-Timeout bleibt bei 30 Sekunden, sonst flippen die Tests.",
+   "Wie hoch war der Cache-Timeout?",
+   "Welchen Timeout hatten wir für den Cache festgelegt?",
+   "Nach wie vielen Sekunden verfällt der Zwischenspeicher?"
+  ],
+  [
+   "Ich hab den Config-Bug in settings_loader gefixt, der Parser hat Kommentare gefressen.",
+   "Welcher Bug in settings_loader war das?",
+   "Was hatten wir an settings_loader gefixt?",
+   "Warum hat die Konfiguration Kommentare verschluckt?"
+  ],
+  [
+   "Bro, der Build ist komplett cooked, der Linker spinnt seit dem Update.",
+   "Was war mit dem Build los?",
+   "Warum spinnt der Linker?",
+   "Weshalb ging die Kompilierung nach dem Upgrade kaputt?"
+  ],
+  [
+   "Lass uns die Migration erst auf Staging testen, dann auf Prod rollouten.",
+   "Wo testen wir die Migration zuerst?",
+   "Wann rollen wir die Migration auf Prod aus?",
+   "Auf welcher Umgebung probieren wir die Datenbankumstellung zuerst?"
+  ],
+  [
+   "Wir committen nur noch squash, keine Merge-Commits mehr im main.",
+   "Welche Commit-Regel gilt für main?",
+   "Haben wir nicht entschieden, nur noch Squash zu committen?",
+   "Dürfen wir Zusammenführungs-Commits auf main pushen?"
+  ],
+  [
+   "Das Retry-Limit im Uploader ist 5, mehr ist spammy für den Server.",
+   "Wie war das Retry-Limit im Uploader?",
+   "Wie oft retryt der Uploader?",
+   "Wie viele Wiederholungsversuche macht das Hochladen?"
+  ],
+  [
+   "Die API-Keys liegen im Vault, nicht in der .env, das ist jetzt Pflicht.",
+   "Wo liegen die API-Keys?",
+   "Warum keine Keys in der env-Datei?",
+   "Wo sind die Zugangsschlüssel abgelegt?"
+  ],
+  [
+   "Das Logging stellen wir auf JSON um, damit das Monitoring es parsen kann.",
+   "Welches Logformat nehmen wir?",
+   "Wer parst die JSON-Logs?",
+   "In welchem Format schreiben wir die Protokolle?"
+  ],
+  [
+   "Wir skippen die flaky Tests bis Freitag, dann wird gefixt.",
+   "Welche flaky Tests skippen wir?",
+   "Bis wann haben wir die Tests geskippt?",
+   "Welche wackeligen Prüfungen lassen wir bis zum Wochenende aus?"
+  ],
+  [
+   "Der Pull Request ist approved, nur das Rebasen fehlt noch.",
+   "Ist der Pull Request approved?",
+   "Muss ich noch rebasen?",
+   "Was fehlt dem PR vor dem Zusammenführen?"
+  ]
+ ],
+ "smoke": {
+  "pl": [
+   [
+    "Dla eksportu faktur limit ponowień wynosi 7. Zostaw tak.",
+    "Jaki był limit ponowień dla eksportu faktur?",
+    "Jakie limity ponowień mamy dla eksportów faktur?"
+   ],
+   [
+    "Okres przechowywania dziennika audytu to 90 dni.",
+    "Jaki jest okres przechowywania dziennika audytu?",
+    "Jak długo przechowujemy dzienniki audytu?"
+   ],
+   [
+    "Rozmiar partii importu wsadowego wynosi 500 wierszy.",
+    "Jaki rozmiar partii importu wsadowego ustaliliśmy?",
+    "Jak duże są partie importów wsadowych?"
+   ]
+  ],
+  "tr": [
+   [
+    "Fatura dışa aktarımı için yeniden deneme sınırı 7'dir.",
+    "Fatura dışa aktarımının yeniden deneme sınırı neydi?",
+    "Faturaların dışa aktarımında kaç yeniden deneme var?"
+   ],
+   [
+    "Denetim günlüğünün saklama süresi 90 gündür.",
+    "Denetim günlüğünün saklama süresi neydi?",
+    "Denetim günlüklerini ne kadar saklıyoruz?"
+   ],
+   [
+    "Toplu içe aktarmanın blok boyutu 500 satırdır.",
+    "Toplu içe aktarma blok boyutu nedir?",
+    "Toplu içe aktarmaların blok boyutları nedir?"
+   ]
+  ],
+  "ru": [
+   [
+    "Для экспорта счетов лимит повторных попыток равен 7.",
+    "Какой был лимит повторных попыток для экспорта счетов?",
+    "Сколько повторных попыток у экспортов счетов?"
+   ],
+   [
+    "Срок хранения журнала аудита составляет 90 дней.",
+    "Какой срок хранения журнала аудита?",
+    "Как долго хранятся журналы аудита?"
+   ],
+   [
+    "Размер блока пакетного импорта равен 500 строк.",
+    "Какой размер блока пакетного импорта?",
+    "Какие размеры блоков у пакетных импортов?"
+   ]
+  ],
+  "ja": [
+   [
+    "請求書エクスポートの再試行上限は7回です。",
+    "請求書エクスポートの再試行上限はいくつでしたか？",
+    "請求書をエクスポートするときの再試行は何回まで？"
+   ],
+   [
+    "監査ログの保存期間は90日です。",
+    "監査ログの保存期間は？",
+    "監査ログはどれくらい保存しますか？"
+   ],
+   [
+    "バッチインポートのブロックサイズは500行です。",
+    "バッチインポートのブロックサイズは？",
+    "ブロックの大きさはどう決めた？"
+   ]
+  ],
+  "zh": [
+   [
+    "发票导出的重试上限是7次。",
+    "发票导出的重试上限是多少？",
+    "导出发票时最多重试几次？"
+   ],
+   [
+    "审计日志的保留期限是90天。",
+    "审计日志的保留期限是多久？",
+    "审计日志保留多长时间？"
+   ],
+   [
+    "批量导入的块大小是500行。",
+    "批量导入的块大小是多少？",
+    "批量导入时每块多大？"
+   ]
+  ]
+ },
+ "new_topic": {
+  "de": [
+   "Füge der Einstellungsseite der Weboberfläche einen Schalter für den dunklen Modus hinzu.",
+   "Erkläre den Unterschied zwischen einem Mutex und einem Semaphor."
+  ],
+  "fr": [
+   "Ajoute un interrupteur de mode sombre à la page des réglages de l'interface web.",
+   "Explique la différence entre un mutex et un sémaphore."
+  ],
+  "es": [
+   "Añade un interruptor de modo oscuro a la página de ajustes de la interfaz web.",
+   "Explica la diferencia entre un mutex y un semáforo."
+  ],
+  "it": [
+   "Aggiungi un interruttore per la modalità scura alla pagina delle impostazioni dell'interfaccia web.",
+   "Spiega la differenza tra un mutex e un semaforo."
+  ]
+ }
+}

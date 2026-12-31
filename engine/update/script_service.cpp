@@ -125,7 +125,13 @@ ScriptService release_script_service(const Layout& layout, const std::string& st
     return s;
 }
 
-bool script_service_alive(const ScriptService& s) { return process_running(read_pid(s.pid_file)); }
+bool script_service_alive(const ScriptService& s) {
+    // The process of the pid file is the supervisor of `tona start --foreground`, which stays while it waits to start a
+    // crashed server again: the server is down then, as a unit in "auto-restart" is
+    std::error_code ec;
+    if (fs::exists(fs::path(s.pid_file).parent_path() / "server.restarting", ec)) return false;
+    return process_running(read_pid(s.pid_file));
+}
 
 namespace {
 

@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "backends/cuda/kernels/attn.h"
+#include "backends/cuda/kernels/mrope.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/q4_idx_ring.h"
 
@@ -35,10 +36,12 @@ __device__ __forceinline__ float q4_blk_rms_inv(const float* x, int d, float eps
     return inv;
 }
 
-__device__ __forceinline__ void q4_rope_vec(float* s_x, const double* inv_freq, int rope_dims, int pos, float mscale) {
+// axes: the (t, h, w) of the position (M-RoPE, kernels/mrope.h), or null for pos on every pair
+__device__ __forceinline__ void q4_rope_vec(float* s_x, const double* inv_freq, int rope_dims, int pos, float mscale,
+                                            const int32_t* axes = nullptr) {
     const int half = rope_dims / 2;
     for (int i = threadIdx.x; i < half; i += blockDim.x) {
-        const double ang = static_cast<double>(pos) * inv_freq[i];
+        const double ang = static_cast<double>(mrope_pair_pos(i, axes, pos)) * inv_freq[i];
         const double c = cos(ang) * static_cast<double>(mscale);
         const double s = sin(ang) * static_cast<double>(mscale);
         const double x0 = static_cast<double>(s_x[i]);
@@ -62,6 +65,9 @@ struct QsaIdxUpdateArgs {
     float mscale;
     float eps;
     int ring_cap = 0;
+    // [nb][3]: the (t, h, w) of the first member of the block that token b completes (an image prompt), else null:
+    // the block rotates at its first cache index plus the delta of the step
+    const int32_t* pool_axes = nullptr;
 };
 
 // Sequential raw indexer key ring update + block pooling + RMSNorm + RoPE (1 warp-aligned block <= 256 threads).
@@ -89,7 +95,8 @@ static __global__ void k_qsa_idx_update(QsaIdxUpdateArgs a) {
             const float inv = q4_blk_rms_inv(s_x, a.idim, a.eps);
             if (active) s_x[tid] = s_x[tid] * inv * (a.k_norm ? a.k_norm[tid] : 1.0f);
             __syncthreads();
-            q4_rope_vec(s_x, a.inv_freq, a.rope_dims, b0, a.mscale);
+            q4_rope_vec(s_x, a.inv_freq, a.rope_dims, b0 + a.step->rope_delta, a.mscale,
+                        a.pool_axes ? a.pool_axes + 3 * b : nullptr);
             if (active) a.pool[static_cast<int64_t>(b0 / a.blk) * a.idim + tid] = s_x[tid];
             __syncthreads();
         }
@@ -106,6 +113,7 @@ struct QsaIdxQArgs {
     int rope_dims;
     float mscale;
     float eps;
+    const int32_t* axes = nullptr;  // [nb][3] (t, h, w) of every token of an image prompt; null: pos + delta
 };
 
 // RMSNorm + RoPE on indexer Q heads in-place. Grid: (idx_heads, nb), block = q4_qsa_idx_threads(idim).
@@ -121,7 +129,8 @@ static __global__ void k_qsa_idx_q_prep(QsaIdxQArgs a) {
     const float inv = q4_blk_rms_inv(s_x, a.idim, a.eps);
     if (active) s_x[tid] = s_x[tid] * inv * (a.q_norm ? a.q_norm[tid] : 1.0f);
     __syncthreads();
-    q4_rope_vec(s_x, a.inv_freq, a.rope_dims, a.step->pos + b, a.mscale);
+    q4_rope_vec(s_x, a.inv_freq, a.rope_dims, a.step->pos + b + a.step->rope_delta, a.mscale,
+                a.axes ? a.axes + 3 * b : nullptr);
     if (active) qh[tid] = s_x[tid];
 }
 
@@ -319,182 +328,6 @@ static __global__ void k_qsa_topk_blocks(QsaScoreArgs a) {
     if (tid == 0) a.n_cells[b] = top_blks * a.blk + tail_cnt;
 }
 
-struct QsaSparseAttnArgs {
-    const float* q;        // [nb, n_head, HD]
-    const __half* kv_k;    // [max_ctx, n_kv, HD]
-    const __half* kv_v;    // [max_ctx, n_kv, HD]
-    const int32_t* cells;  // [nb, max_cells]
-    const int32_t* n_cells;
-    const StepParams* step;
-    float* part_o;   // [nb, n_head, splits, HD] (nullptr for single-block prefill)
-    float* part_ml;  // [nb, n_head, splits, 2]
-    float* out;      // [nb, n_head, HD]
-    int n_head;
-    int n_kv;
-    int head_dim;
-    int max_cells;
-    int blk;
-    int top_k;
-    int splits = qsa_splits();
-};
-
-template <int HD, int TileC>
-__device__ __forceinline__ void stage_sparse_tile(const QsaSparseAttnArgs& a, const int32_t* cptr, int kvh, int base,
-                                                  int cnt, __half (&s_k)[TileC][HD], __half (&s_v)[TileC][HD]) {
-    constexpr int kVecs = HD / 8;
-    for (int idx = threadIdx.x; idx < cnt * kVecs; idx += blockDim.x) {
-        const int t = idx / kVecs;
-        const int v = idx % kVecs;
-        const int pos = cptr ? cptr[base + t] : (base + t);
-        const int64_t row_off = (static_cast<int64_t>(pos) * a.n_kv + kvh) * HD + v * 8;
-        *reinterpret_cast<uint4*>(&s_k[t][v * 8]) = *reinterpret_cast<const uint4*>(a.kv_k + row_off);
-        *reinterpret_cast<uint4*>(&s_v[t][v * 8]) = *reinterpret_cast<const uint4*>(a.kv_v + row_off);
-    }
-}
-
-// Sparse-cell split-K GQA decode (HD = 256, fixed split count for width bit-identity).
-template <int HD, int TileC>
-__global__ void k_qsa_sparse_split_256(QsaSparseAttnArgs a) {
-    constexpr int kElems = HD / 32;
-    const int split = blockIdx.x;
-    const int kvh = blockIdx.y;
-    const int b = blockIdx.z;
-    const int group = a.n_head / a.n_kv;
-    const int warp = threadIdx.x / 32;
-    const int lane = threadIdx.x & 31;
-    const int qh = kvh * group + warp;
-
-    const int pos = a.step->pos + b;
-    const bool sparse = ((pos + 1) / a.blk) > (a.top_k / a.blk);
-    const int total = sparse ? a.n_cells[b] : (pos + 1);
-    const int per_split = (total + a.splits - 1) / a.splits;
-    const int c0 = split * per_split;
-    const int c1 = min(total, c0 + per_split);
-    const int64_t slot = (static_cast<int64_t>(b) * a.n_head + qh) * a.splits + split;
-    if (c0 >= c1) {
-        if (lane == 0) {
-            a.part_ml[slot * 2] = -INFINITY;
-            a.part_ml[slot * 2 + 1] = 0.0f;
-        }
-        return;
-    }
-
-    const float qscale = rsqrtf(static_cast<float>(HD));
-    float qr[kElems];
-    float acc[kElems];
-    const float* qptr = a.q + (static_cast<int64_t>(b) * a.n_head + qh) * HD + lane * kElems;
-#pragma unroll
-    for (int i = 0; i < kElems; ++i) {
-        qr[i] = qptr[i] * qscale;
-        acc[i] = 0.0f;
-    }
-    __shared__ __half s_k[TileC][HD];
-    __shared__ __half s_v[TileC][HD];
-    float m_max = -INFINITY;
-    float l_sum = 0.0f;
-    const int32_t* cptr = sparse ? (a.cells + static_cast<int64_t>(b) * a.max_cells) : nullptr;
-
-    for (int base = c0; base < c1; base += TileC) {
-        const int cnt = min(TileC, c1 - base);
-        stage_sparse_tile<HD, TileC>(a, cptr, kvh, base, cnt, s_k, s_v);
-        __syncthreads();
-        for (int t = 0; t < cnt; ++t) {
-            gqa_accum_row(reinterpret_cast<const __half2*>(&s_k[t][lane * 8]),
-                          reinterpret_cast<const __half2*>(&s_v[t][lane * 8]), qr, m_max, l_sum, acc);
-        }
-        __syncthreads();
-    }
-    float* po = a.part_o + slot * HD + lane * kElems;
-#pragma unroll
-    for (int i = 0; i < kElems; ++i) po[i] = acc[i];
-    if (lane == 0) {
-        a.part_ml[slot * 2] = m_max;
-        a.part_ml[slot * 2 + 1] = l_sum;
-    }
-}
-
-// Sparse-cell prefill GQA (HD = 256): grid = (n_tok, n_kv), blockDim = group * 32. Attends <= 2051 cells per token.
-template <int HD, int TileC>
-__global__ void k_qsa_sparse_prefill_256(QsaSparseAttnArgs a) {
-    const int b = blockIdx.x;
-    const int kvh = blockIdx.y;
-    const int group = a.n_head / a.n_kv;
-    const int warp = threadIdx.x / 32;
-    const int lane = threadIdx.x & 31;
-    const int qh = kvh * group + warp;
-    const float qscale = rsqrtf(static_cast<float>(HD));
-
-    float qr[8];
-    float acc[8];
-    const float* qptr = a.q + (static_cast<int64_t>(b) * a.n_head + qh) * HD + lane * 8;
-#pragma unroll
-    for (int i = 0; i < 8; ++i) {
-        qr[i] = qptr[i] * qscale;
-        acc[i] = 0.0f;
-    }
-    const int pos = a.step->pos + b;
-    const bool sparse = ((pos + 1) / a.blk) > (a.top_k / a.blk);
-    const int total = sparse ? a.n_cells[b] : (pos + 1);
-    const int32_t* cptr = sparse ? (a.cells + static_cast<int64_t>(b) * a.max_cells) : nullptr;
-    __shared__ __half s_k[TileC][HD];
-    __shared__ __half s_v[TileC][HD];
-    float m_max = -INFINITY;
-    float l_sum = 0.0f;
-
-    for (int base = 0; base < total; base += TileC) {
-        const int cnt = min(TileC, total - base);
-        stage_sparse_tile<HD, TileC>(a, cptr, kvh, base, cnt, s_k, s_v);
-        __syncthreads();
-        for (int t = 0; t < cnt; ++t) {
-            gqa_accum_row(reinterpret_cast<const __half2*>(&s_k[t][lane * 8]),
-                          reinterpret_cast<const __half2*>(&s_v[t][lane * 8]), qr, m_max, l_sum, acc);
-        }
-        __syncthreads();
-    }
-    const float inv = (l_sum > 0.0f) ? (1.0f / l_sum) : 0.0f;
-    float* op = a.out + (static_cast<int64_t>(b) * a.n_head + qh) * HD + lane * 8;
-#pragma unroll
-    for (int i = 0; i < 8; ++i) op[i] = acc[i] * inv;
-}
-
-// General fallback for non-256 head_dim (e.g. synthetic mini qwen4exp models).
-static __global__ void k_qsa_sparse_gen(QsaSparseAttnArgs a) {
-    const int qh = blockIdx.x;
-    const int b = blockIdx.y;
-    if (qh >= a.n_head || threadIdx.x != 0) return;
-    const int hd = a.head_dim;
-    const int kvh = qh / (a.n_head / a.n_kv);
-    const int pos = a.step->pos + b;
-    const bool sparse = ((pos + 1) / a.blk) > (a.top_k / a.blk);
-    const int total = sparse ? a.n_cells[b] : (pos + 1);
-    const int32_t* cptr = sparse ? (a.cells + static_cast<int64_t>(b) * a.max_cells) : nullptr;
-    const float qscale = rsqrtf(static_cast<float>(hd));
-    const float* qp = a.q + (static_cast<int64_t>(b) * a.n_head + qh) * hd;
-    float* op = a.out + (static_cast<int64_t>(b) * a.n_head + qh) * hd;
-    float m_max = -INFINITY;
-    float l_sum = 0.0f;
-    for (int i = 0; i < hd; ++i) op[i] = 0.0f;
-    for (int idx = 0; idx < total; ++idx) {
-        const int c = cptr ? cptr[idx] : idx;
-        const int64_t off = (static_cast<int64_t>(c) * a.n_kv + kvh) * hd;
-        float dot = 0.0f;
-        for (int i = 0; i < hd; ++i) dot += qp[i] * __half2float(a.kv_k[off + i]);
-        dot *= qscale;
-        float p = 0.0f;
-        if (dot > m_max) {
-            const float alpha = (m_max == -INFINITY) ? 0.0f : expf(m_max - dot);
-            l_sum = l_sum * alpha + 1.0f;
-            for (int i = 0; i < hd; ++i) op[i] *= alpha;
-            m_max = dot;
-            p = 1.0f;
-        } else {
-            p = expf(dot - m_max);
-            l_sum += p;
-        }
-        for (int i = 0; i < hd; ++i) op[i] = fmaf(p, __half2float(a.kv_v[off + i]), op[i]);
-    }
-    const float inv = (l_sum > 0.0f) ? (1.0f / l_sum) : 0.0f;
-    for (int i = 0; i < hd; ++i) op[i] *= inv;
-}
-
 }  // namespace tona::cuda::kern
+
+#include "backends/cuda/kernels/q4_qsa_attn.h"

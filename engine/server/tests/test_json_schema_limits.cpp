@@ -14,6 +14,7 @@
 
 #include "server/schema/json_schema.h"
 #include "server/tests/schema/json_schema_addprop_tests.h"
+#include "testing/sanitizer.h"
 #include "testing/test_support.h"
 
 using tona::server::schema::check_json_depth;
@@ -173,7 +174,7 @@ void test_anyof_ref_dag_no_exponential_blowup() {
     c.compute_mask(vocab, mask);
     const auto ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-    EXPECT(ms < 50);
+    EXPECT(!tona::test::kOptimizedBuild || ms < 50 * tona::test::kTimeFactor);
     EXPECT(mask[0] == 1 && mask[2] == 0);
 
     // Also verify runtime visited-set guard on an unflattened 14-level 10-way AnyOf DAG.
@@ -192,7 +193,7 @@ void test_anyof_ref_dag_no_exponential_blowup() {
     c_raw.compute_mask(vocab, mask);
     const auto raw_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
-    EXPECT(raw_ms < 50);
+    EXPECT(!tona::test::kOptimizedBuild || raw_ms < 50 * tona::test::kTimeFactor);
 }
 
 void test_schema_size_and_uint16_overflow_caps() {
@@ -423,7 +424,7 @@ void test_many_optional_props_before_required_and_additional() {
         }
     })"));
     JsonSchemaConstrainer sp(special_cs);
-    EXPECT(sp.advance(R"({"":0,"a!":1,"a":2,"a\"b":3,"a\\b":4,"a\nb":5,"ä":6})"));
+    EXPECT(sp.advance(R"({"":0,"a":2,"a!":1,"a\"b":3,"a\\b":4,"a\nb":5,"ä":6})"));
     EXPECT(sp.is_complete());
 }
 

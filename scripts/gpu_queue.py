@@ -157,7 +157,9 @@ def draw(qdir: Path, label: str, kind: str = "exclusive") -> Path:
         f.truncate()
         f.write(str(num))
     path = qdir / f"{num:010d}-{os.getpid()}.ticket"
-    path.write_text(f"{label}\n{time.time():.0f}\n{kind}\n")
+    # Keep the ticket label single-line so multiline command arguments never shift line 3 (`kind`).
+    clean_label = " ".join(label.splitlines())
+    path.write_text(f"{clean_label}\n{time.time():.0f}\n{kind}\n")
     return path
 
 

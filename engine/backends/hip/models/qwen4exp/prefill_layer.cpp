@@ -10,6 +10,7 @@
 #include "backends/hip/kernels/prefill_run.h"
 #include "backends/hip/models/qwen4exp/prefill_step.h"
 #include "backends/hip/runtime/mega_extra.h"
+#include "backends/hip/runtime/mega_tap.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 
@@ -136,7 +137,7 @@ bool PrefillRun::Step<Qwen4ExpPrefillTag>::qsa_layer(const PfLayer& F, bool tail
     launch_ring_store({b.rk, F.attn.idx.raw_ring, n, pos0, D.idim, MEGA_RAW_RING}, st);
     if (tail) return false;  // KV, pool and indexer ring stand, the rest is never read
     select_blocks(F, b);
-    const float scale = 1.0f / std::sqrt((float)hd);
+    const float scale = 1.0f / std::sqrt((float)hd) * tap_attn_fault();
     if (hd == 256 && nh / nkv <= 16 && !flags_.attn_scalar) {
         static const bool dense_fa = tona::env::integer("TONA_QSA_DENSE_FA", 1) != 0;
         const int64_t first_sel = (int64_t)D.topk + D.blk - 1;
@@ -233,6 +234,14 @@ void PrefillRun::Step<Qwen4ExpPrefillTag>::body(uint32_t l, int j) {
         r_.moe(l, j);
         combine(X.inj_f);
     }
+    tap_layer(l);
+}
+
+// TONA_TAP_OUT (test): the open combine goes into R, then the streams of the chunk's tokens go to the host
+void PrefillRun::Step<Qwen4ExpPrefillTag>::tap_layer(uint32_t l) {
+    if (!M.tap_) return;
+    flush();
+    M.tap_->prefill_layer((int)l, (int)M.h_.n_layer, pos0, n, B.R, st);
 }
 
 QsaBufs carve_qsa(Carve& p, const PfDims& D, int C, int64_t sstride) {

@@ -58,7 +58,9 @@ inline void write_tensors(GgufWriter& w, const Spec& tensors, const ValMap& over
     }
 }
 
-inline std::string write_tiny_bolt(const TempDir& dir, const std::string& file, const ValMap& ov = {}) {
+// special: token ids that get another text and the type user-defined (found by their text inside a prompt)
+inline std::string write_tiny_bolt(const TempDir& dir, const std::string& file, const ValMap& ov = {},
+                                   const std::vector<std::pair<int, std::string>>& special = {}) {
     Spec s{{"token_embd.weight", {D, VOCAB}},
            {"output_norm.weight", {D}},
            {"output.weight", {D, VOCAB}},
@@ -82,6 +84,7 @@ inline std::string write_tiny_bolt(const TempDir& dir, const std::string& file, 
     std::vector<int32_t> ttypes(VOCAB, 1);
     for (uint64_t i = 0; i < VOCAB; i++) toks.push_back("t" + std::to_string(i));
     toks[11] = "<|im_end|>", ttypes[11] = 3;
+    for (const auto& [id, text] : special) toks[(size_t)id] = text, ttypes[(size_t)id] = 4;
 
     GgufWriter w;
     w.header(s.size(), 34);

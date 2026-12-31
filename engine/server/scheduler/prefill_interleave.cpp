@@ -12,6 +12,7 @@
 #include "base/nan_guard.h"
 #include "base/progress.h"
 #include "core/image_rows.h"
+#include "server/cache/image_tags.h"
 #include "server/engine.h"
 #include "server/http_util.h"
 
@@ -41,7 +42,7 @@ void push_segment(std::vector<PrefillSegment>& segs, const std::vector<int32_t>&
     segs.push_back(seg);
 }
 
-bool eligible_interleave(const Job& j) { return !j.warm && j.spans.empty() && !j.cancel; }
+bool eligible_interleave(const Job& j) { return !j.warm && !j.idle && j.spans.empty() && !j.cancel; }
 
 size_t pick_prefill_idx(const std::vector<std::shared_ptr<Job>>& jobs, size_t rr) {
     int best_prio = 3;
@@ -63,8 +64,7 @@ void recover_prefill_session(Generator& gen, PrefillSession& s) {
 }
 
 void recover_admit_failure(Generator& gen, const std::vector<int>& busy) {
-    const int cur_slot = gen.backend().slot();
-    if (std::find(busy.begin(), busy.end(), cur_slot) != busy.end()) return;
+    if (std::find(busy.begin(), busy.end(), gen.backend().slot()) != busy.end()) return;
     try {
         gen.recover();
     } catch (const std::exception& re) {
@@ -74,7 +74,7 @@ void recover_admit_failure(Generator& gen, const std::vector<int>& busy) {
 
 }  // namespace
 
-PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
+PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, const std::vector<int>& busy, size_t hint) {
     tona::nan::new_epoch();
     PrefillSession s;
     s.t0 = Clock::now();
@@ -88,10 +88,11 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
     s.prompt = prompt;
 
     Source src = find_source(prompt);
-    const CheckpointPlan plan = plan_checkpoints(prompt, src.len);
+    const CheckpointPlan plan = plan_checkpoints(prompt, src.len, hint);
     load_disk_checkpoint(prompt, src, s.info);
-    const bool after_ckpt = src.pick == 2 && stash_[src.stash].ckpt;
-    const size_t from = restore_source(src, s.info);
+    const bool after_ckpt = src.pick == 3 || (src.pick == 2 && stash_[src.stash].ckpt);
+    const bool after_fork = after_head(src);
+    const size_t from = restore_source(src, s.info, prompt.size(), busy);
     s.info.reused = from;
     if (from == prompt.size()) {
         s.last_logits = snap_logits();
@@ -104,11 +105,12 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
     const CheckpointThresholds th = checkpoint_thresholds();
     struct Ck {
         size_t at, min;
-        bool tail;
+        CkKind kind;
     };
-    std::array<Ck, 3> cks{{{plan.fork, th.fork_min, false},
-                           {last_message_start(prompt, from), th.last_msg_min, false},
-                           {plan.tail, th.tail_min, true}}};
+    std::array<Ck, 4> cks{{{plan.fork, th.fork_min, CkKind::fork},
+                           {last_message_start(prompt, from), head_floor(th, from, after_fork), CkKind::fork},
+                           {plan.hint, th.tail_min, CkKind::hint},
+                           {plan.tail, th.tail_min, CkKind::tail}}};
     std::sort(cks.begin(), cks.end(), [](const Ck& a, const Ck& b) { return a.at < b.at; });
 
     const bool pf_on = backend_.prefill_chunk() > 0;
@@ -117,7 +119,8 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
     for (const Ck& c : cks) {
         if (c.at && c.at >= cur + c.min) {
             PrefillSegment seg;
-            seg.from = cur, seg.to = c.at, seg.save_ckpt = true, seg.ckpt_tail = c.tail;
+            seg.from = cur, seg.to = c.at, seg.save_ckpt = true, seg.ckpt_tail = c.kind == CkKind::tail,
+            seg.ckpt_hint = c.kind == CkKind::hint;
             push_segment(s.segs, prompt, seg, pf_min, pf_on);
             cur = c.at;
         }
@@ -160,25 +163,22 @@ void Generator::finish_prefill_segment(PrefillSession& s) {
             backend_.mtp_fill(-1);
         i += static_cast<size_t>(nb);
     }
-    if (seg.save_ckpt) {
+    if (seg.save_ckpt || seg.save_seam || seg.save_final) {
+        slot_rewinds(backend_.slot(), true);
         backend_.save_state();
-        snap_logits().clear();
+        if (seg.save_final)
+            snap_logits() = last_logits_;
+        else
+            snap_logits().clear();
+    }
+    if (seg.save_ckpt) {
         const auto ts = Clock::now();
-        stash_current(true, seg.ckpt_tail);
-        if (!seg.ckpt_tail) {
-            for (const Stashed& e : stash_)
-                if (e.ckpt && e.tokens().size() == seg.to) disk_write(e);
-        }
+        stash_current(true, seg.ckpt_tail, seg.ckpt_hint);
+        if (!seg.ckpt_tail && !seg.ckpt_hint) ckpt_to_disk(seg.to);
         trim_stash();
         s.info.swap_ms += ms_since(ts);
         s.info.ckpt = seg.to;
         if (seg.ckpt_tail) s.info.tail = true;
-    } else if (seg.save_seam) {
-        backend_.save_state();
-        snap_logits().clear();
-    } else if (seg.save_final) {
-        backend_.save_state();
-        snap_logits() = last_logits_;
     }
     ++s.seg_idx;
     if (s.seg_idx >= s.segs.size()) {
@@ -221,24 +221,29 @@ void Generator::abort_prefill(PrefillSession& s, bool recover) {
     const int slot = s.slot;
     s.slot = -1;
     s.finished = true;
-    if (slot >= 0) snap_logits_[slot].clear();
+    if (slot >= 0) snap_logits_[slot].clear(), chat.slot[slot] = {};
     if (recover) {
         if (slot >= 0) {
             pending_[static_cast<size_t>(slot)] = 0;
             try {
                 backend_.use_slot(slot);
             } catch (const std::exception&) {
+                slot_rewinds(-1);
                 backend_.recover();
+                for (ChatSlot& cs : chat.slot) cs = {};
                 throw;
             }
         } else {
             pending() = 0;
         }
+        slot_rewinds(-1);
         backend_.recover();
+        for (ChatSlot& cs : chat.slot) cs = {};
         return;
     }
     if (slot >= 0) {
         backend_.use_slot(slot);
+        slot_rewinds(slot);
         backend_.reset();
         pending() = 0;
     }
@@ -250,17 +255,21 @@ bool Generator::stash_prefill_progress(PrefillSession& s) {
     if (seg.prefill_done == 0 || seg.prefill_done >= seg.prefill_total) return false;
     backend_.use_slot(s.slot);
     if (backend_.tokens().size() < checkpoint_thresholds().stash_min) return false;
+    slot_rewinds(s.slot, true);
     backend_.save_state();
     snap_logits().clear();
     if (backend_.stash_bytes() == 0) return false;
-    stash_current(true, false);
+    if (!stash_current(true, false)) return false;
     trim_stash();
-    const bool kept = std::any_of(stash_.begin(), stash_.end(),
-                                  [&](const Stashed& e) { return e.tokens() == backend_.snap_tokens(); });
+    const auto want_imgs = image_tags_upto(slot_images(), backend_.snap_tokens().size());
+    const bool kept = std::any_of(stash_.begin(), stash_.end(), [&](const Stashed& e) {
+        return e.tokens() == backend_.snap_tokens() && e.images() == want_imgs;
+    });
     if (!kept) return false;
+    slot_rewinds(s.slot);
     backend_.reset();
     pending() = 0;
-    snap_logits_[s.slot].clear();
+    snap_logits_[s.slot].clear(), chat.slot[s.slot] = {};
     s.slot = -1;
     s.finished = true;
     return true;
@@ -290,6 +299,8 @@ void Engine::prune_cancelled_prefills() {
             continue;
         }
         const int slot = it->session.slot;
+        if (slot >= 0) gen_.backend().use_slot(slot);
+        log_stopped(*it->job, slot >= 0 ? (size_t)std::max<int64_t>(0, gen_.backend().pos()) : 0);
         gen_.abort_prefill(it->session);
         if (slot >= 0) std::erase(prefilling_slots_, slot);
         it->job->error = "cancelled";
@@ -315,25 +326,26 @@ void Engine::admit_interleaved_prefills() {
             std::lock_guard lk(mu_);
             if (quit_) return;
             auto it = std::find_if(q_.begin(), q_.end(), [](const auto& j) { return j->cancel.load(); });
-            if (it == q_.end()) {
-                // Best priority first, as admit() would pick. A best job that cannot interleave (images, warm-up)
-                // stops interleaved admission: it must not wait behind lower-priority text jobs (admit_pending).
+            if (it == q_.end()) {  // non-interleavable best job stops admission so it never waits behind text jobs
                 it = next_job(q_, !act_.empty() || !parked_.empty() || !prefills_.empty());
                 if (it != q_.end() && !eligible_interleave(**it)) it = q_.end();
             }
             if (it == q_.end()) break;
             jp = *it;
-            q_.erase(it);
-            cur_.push_back(jp);
         }
+        if (!claim_queued(jp)) return;
         if (jp->cancel) {
-            jp->error = "cancelled";
-            close(*jp);
+            jp->error = "cancelled", close(*jp);
             continue;
         }
         const std::vector<int> busy = busy_slots();
         try {
-            PrefillSession sess = gen_.begin_prefill(jp->prompt, busy);
+            struct BgGuard {
+                Generator& g;
+                ~BgGuard() { g.set_background(false); }
+            } bg{gen_};
+            gen_.set_background(jp->idle), gen_.chat.next = jp->mark;
+            PrefillSession sess = gen_.begin_prefill(jp->prompt, busy, jp->ckpt_at);
             jp->live_t0 = tona::progress::now();
             tona::progress::prefill(0, 0);
             jp->live_state = 1;
@@ -345,14 +357,23 @@ void Engine::admit_interleaved_prefills() {
             }
             prefilling_slots_.push_back(sess.slot);
             prefills_.push_back({std::move(jp), std::move(sess)});
+        } catch (const RoomBusy&) {
+            jp->live_state = 0, room_blocked_ = true;
+            std::lock_guard lk(mu_);
+            std::erase(cur_, jp), q_.push_front(std::move(jp));
+            return;
         } catch (const std::exception& e) {
-            fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
-            if (!jp->prompt.empty() && static_cast<int64_t>(jp->prompt.size()) < gen_.max_ctx())
-                recover_admit_failure(gen_, busy);
-            jp->error = e.what();
-            close(*jp);
+            admit_failed(*jp, e, busy);
         }
     }
+}
+
+void Engine::admit_failed(Job& j, const std::exception& e, const std::vector<int>& busy) {
+    if (dynamic_cast<const RoomBusy*>(&e)) return room_blocked_ = true, requeue_job(j);
+    if (dynamic_cast<const SlotUnavailable*>(&e)) return requeue_job(j);
+    fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
+    if (!j.prompt.empty() && static_cast<int64_t>(j.prompt.size()) < gen_.max_ctx()) recover_admit_failure(gen_, busy);
+    j.error = e.what(), close(j);
 }
 
 bool Engine::maybe_rotate_prefill(size_t idx) {
@@ -403,7 +424,13 @@ void Engine::step_interleaved_prefill() {
     const double budget_ms = interleave_slice_budget_ms(yield_ms_, explicit_yield_ms_, act_.size(), prefills_.size());
     double took = 0.0;
     try {
+        const Job& j = *prefills_[idx].job;
+        const backend::ScopedPrefillAbort stop(gen_.backend(), [&j] { return j.cancel.load(); });
         took = gen_.step_prefill(prefills_[idx].session, budget_ms);
+    } catch (const backend::PrefillAborted&) {
+        prune_cancelled_prefills();  // the job is cancelled: its slot is reset, the job closed as cancelled
+        run_interleaved_decode(0.0, budget_ms);
+        return;
     } catch (const std::exception& e) {
         fprintf(stderr, "%s Prefill slice failed: %s\n", hms().c_str(), e.what());
         ActivePrefill failed = std::move(prefills_[idx]);
@@ -448,32 +475,6 @@ void Engine::cleanup_prefills() {
         close(*p.job);
     }
     prefills_.clear();
-}
-
-void Engine::prune_cancelled_parked() {
-    if (parked_.empty()) return;
-    std::vector<std::shared_ptr<Job>> gone;
-    std::erase_if(parked_, [&](ParkedAct& p) {
-        if (!p.act->job->cancel) return false;
-        gone.push_back(p.act->job);
-        return true;
-    });
-    if (gone.empty()) return;
-    {
-        std::lock_guard lk(mu_);
-        parked_n_ = static_cast<int>(parked_.size());
-    }
-    for (const auto& jp : gone) close(*jp);
-}
-
-void Engine::cleanup_parked() {
-    for (auto& p : parked_) {
-        p.act->job->error = "shutdown";
-        close(*p.act->job);
-    }
-    parked_.clear();
-    std::lock_guard lk(mu_);
-    parked_n_ = 0;
 }
 
 }  // namespace tona::server

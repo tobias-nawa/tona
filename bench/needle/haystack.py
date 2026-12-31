@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: MIT
 """The documents of the needle test: a pool of source files, shuffled per text, with coded needles at fixed depths.
 
-Needle line: `# NOTE: the access code for vault <name> is <6 digits>.` Per document NEEDLES_PER_BIN needles in each of
-the five depth bins; half of them are asked one by one ("single"), the other half in one answer ("multi"). The two sets
-are disjoint, so the answers of the single questions cannot be copied into the multi answer.
+Needle line: `# NOTE: the part number of shelf <name> is <6 digits>.` The wording is a warehouse label on purpose: a
+model must not take it for a credential and refuse (#1637: "access code for vault" made one model refuse). Per
+document NEEDLES_PER_BIN needles in each of the five depth bins; half of them are asked one by one ("single"), the
+other half in one answer ("multi"). The two sets are disjoint, so the answers of the single questions cannot be copied
+into the multi answer.
 """
 
 import os
@@ -73,12 +75,12 @@ class Needle:
     bin: int
     mode: str  # "single" or "multi"
     hard: bool = False
-    decoys: tuple = ()  # (position, line) of the stale revisions and the lookalike vault (hard only)
+    decoys: tuple = ()  # (position, line) of the stale revisions and the lookalike shelf (hard only)
 
     def line(self) -> str:
         if self.hard:
-            return f"# NOTE: vault {self.name} access code, revision 3: {self.code}."
-        return f"# NOTE: the access code for vault {self.name} is {self.code}."
+            return f"# NOTE: shelf {self.name} part number, revision 3: {self.code}."
+        return f"# NOTE: the part number of shelf {self.name} is {self.code}."
 
 
 def split_pool(text: str) -> list[str]:
@@ -90,8 +92,8 @@ def split_pool(text: str) -> list[str]:
 def make_needles(seed: int, hard: bool = False) -> list[Needle]:
     """Needles of one text, sorted by depth. Names, codes and the split single/multi follow from the seed only.
 
-    hard: the MRCR-like variant. Each needle is revision 3 of its vault; revisions 1 and 2 (other codes) and a
-    lookalike vault `<name>-b` (revision 3, another code) stand at random places of the document. The question asks for
+    hard: the MRCR-like variant. Each needle is revision 3 of its shelf; revisions 1 and 2 (other codes) and a
+    lookalike shelf `<name>-b` (revision 3, another code) stand at random places of the document. The question asks for
     the current code, so the old revisions and the lookalike are decoys for the selection and for the reading."""
     rnd = random.Random(f"needles-{seed}")
     names = rnd.sample(NAMES, len(BINS) * NEEDLES_PER_BIN)
@@ -112,12 +114,12 @@ def make_needles(seed: int, hard: bool = False) -> list[Needle]:
 
 
 def decoys_of(n: Needle, rnd: random.Random) -> tuple:
-    """Stale revisions 1 and 2 and the lookalike vault of a hard needle, each with its own 6-digit code."""
+    """Stale revisions 1 and 2 and the lookalike shelf of a hard needle, each with its own 6-digit code."""
     code = lambda: str(rnd.randrange(100000, 1000000))  # noqa: E731
     return (
-        (rnd.uniform(0.01, 0.99), f"# NOTE: vault {n.name} access code, revision 1: {code()}."),
-        (rnd.uniform(0.01, 0.99), f"# NOTE: vault {n.name} access code, revision 2: {code()}."),
-        (rnd.uniform(0.01, 0.99), f"# NOTE: vault {n.name}-b access code, revision 3: {code()}."),
+        (rnd.uniform(0.01, 0.99), f"# NOTE: shelf {n.name} part number, revision 1: {code()}."),
+        (rnd.uniform(0.01, 0.99), f"# NOTE: shelf {n.name} part number, revision 2: {code()}."),
+        (rnd.uniform(0.01, 0.99), f"# NOTE: shelf {n.name}-b part number, revision 3: {code()}."),
     )
 
 
@@ -151,27 +153,28 @@ def build_document(units: list[str], seed: int, chars: int, needles: list[Needle
 def single_question(n: Needle) -> str:
     if n.hard:
         return (
-            f"What is the current access code of vault {n.name}, the one of its highest revision? "
-            "Answer with the code only."
+            f"What is the current part number of shelf {n.name}, the one of its highest revision? "
+            "Answer with the number only."
         )
-    return f"What is the access code for vault {n.name}? Answer with the code only."
+    return f"What is the part number of shelf {n.name}? Answer with the number only."
 
 
 def multi_question(needles: list[Needle], seed: int) -> str:
     names = [n.name for n in needles]
     random.Random(f"multi-{seed}").shuffle(names)
     hard = needles[0].hard if needles else False
-    what = "current access codes (highest revision)" if hard else "access codes"
+    what = "current part numbers (highest revision)" if hard else "part numbers"
     return (
-        f"What are the {what} of these vaults: {', '.join(names)}? "
-        "Answer with one line per vault in the form `name: code` and nothing else."
+        f"What are the {what} of these shelves: {', '.join(names)}? "
+        "Answer with one line per shelf in the form `name: number` and nothing else."
     )
 
 
 def parse_multi(answer: str) -> dict[str, str]:
-    """`name: 123456` lines of the answer (name in lower case, markup around it ignored)."""
+    """`name: 123456` lines of the answer (name in lower case, markup around it ignored). The value is the whole run
+    of six or more digits, so a repeated number ("663830663830") is kept as it is and can be told from a wrong one."""
     found = {}
-    for m in re.finditer(r"([a-z]+)\W{0,4}\s*[:=\-]+\s*\W{0,3}(\d{6})(?!\d)", answer.lower()):
+    for m in re.finditer(r"([a-z]+)\W{0,4}\s*[:=\-]+\s*\W{0,3}(\d{6,})(?!\d)", answer.lower()):
         found.setdefault(m.group(1), m.group(2))
     return found
 
