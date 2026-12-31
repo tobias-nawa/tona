@@ -13,9 +13,11 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/gemm/moe_tc_weights.h"
-#include "backends/cuda/kernels/ik_expert_gemm.h"
 
 namespace tona::cuda {
+
+struct IkGemmTask;
+struct IkxArgs;
 
 bool ikx_launch_silu(uint32_t type, int bm, const IkxArgs& a, int n_tasks, cudaStream_t st);
 bool ikx_launch_silu_only(uint32_t type, int bm, const IkxArgs& a, int n_tasks, cudaStream_t st);

@@ -5,13 +5,20 @@
 #include <algorithm>
 #include <cmath>
 
+#include "backends/cuda/kernels/ik_attn.h"
 #include "backends/cuda/kernels/ik_attn_tc.h"
+#include "backends/cuda/kernels/ik_conv.h"
+#include "backends/cuda/kernels/ik_head.h"
+#include "backends/cuda/kernels/ik_moe.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
 
 namespace tona::cuda {
 
 namespace {
+
+static_assert(static_cast<int>(kIkShapeMaxExperts) == kIkMaxExperts);
+static_assert(static_cast<int>(kIkShapeMaxUsed) == kIkMaxUsed);
 
 bool tensor_needs_q8_fallback(const TensorInfo* t, int k) {
     return t && ik_type_needs_q8(t->type) && !ik_experts_use_gemm(t->type, k, (int)t->dims[1]);

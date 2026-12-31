@@ -15,9 +15,9 @@ add_library(tona_backend_cuda STATIC
     host_read.cu
     weights.cu
     vmm/weights_pool.cu
-    vmm/page_pool.cu
-    vmm/slot_pool.cu
-    vmm/kv_pages.cu
+    vmm/page_pool.cpp
+    vmm/slot_pool.cpp
+    vmm/kv_pages.cpp
     vmm/seq_pages.cu
     seq.cu
     offload.cu
@@ -28,12 +28,33 @@ add_library(tona_backend_cuda STATIC
     prefill_early.cu
     prefill/prefill_nll.cu
     prefill/prefill_yield.cu
+    gemm/dense_gemm.cu
     gemm/grouped_experts.cu
     gemm/expert_ring.cu
     gemm/ikx_gate_up.cu
     gemm/ikx_mixed.cu
     gemm/ikx_relu2.cu
     gemm/ikx_down.cu
+    kernels/tu/attn.cu
+    kernels/tu/decode_fast.cu
+    kernels/tu/dequant_q8_launch.cu
+    kernels/tu/deltanet.cu
+    kernels/tu/draft_ops.cu
+    kernels/tu/flash_attn_tc.cu
+    kernels/tu/ik_mix.cu
+    kernels/tu/lc_ops.cu
+    kernels/tu/matvec_iq.cu
+    kernels/tu/matvec_std.cu
+    kernels/tu/matvec_wide.cu
+    kernels/tu/moe_ops.cu
+    kernels/tu/nh_fattn_128.cu
+    kernels/tu/nh_ops.cu
+    kernels/tu/ops.cu
+    kernels/tu/prefill_dequant.cu
+    kernels/tu/prefill_ops.cu
+    kernels/tu/q4_ops.cu
+    kernels/tu/q4_qsa_attn.cu
+    kernels/tu/q4_qsa_ops.cu
     models/qwen35moe/runner.cu
     models/qwen35moe/runner_state.cu
     models/qwen35moe/mtp_slots.cu

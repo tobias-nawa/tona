@@ -13,17 +13,8 @@
 
 namespace tona::cuda {
 
-static __global__ void k_tap_scale(float* __restrict__ x, float f, int n) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) x[i] *= f;
-}
-
 // The attention scale multiplies q . k, so scaling the queries after their norm and rotation scales every score
-inline void tap_fault_queries(float* q, int n, cudaStream_t st) {
-    const float f = backend::tap_attn_fault_scale();
-    if (f == 1.0f || n <= 0) return;
-    k_tap_scale<<<(n + 255) / 256, 256, 0, st>>>(q, f, n);
-}
+void tap_fault_queries(float* q, int n, cudaStream_t st);
 
 // The n rows of `width` floats at `dev`: the residual of the tokens at pos0 ... pos0 + n - 1
 struct TapRows {

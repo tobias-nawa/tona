@@ -16,9 +16,10 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/kernels/matvec_q8_rows.h"
 #include "backends/cuda/kernels/matvec_rows.h"
+#include "backends/cuda/kernels/matvec_wide.h"
+#include "backends/cuda/kernels/tu/matvec_impl.h"
 #include "gguf/gguf.h"
 
 namespace {

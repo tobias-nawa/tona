@@ -19,14 +19,14 @@ int qsa_score_mode() { return env::integer("TONA_CUDA_QSA_SCORE", 1); }
 
 void score_double(const kern::QsaScoreArgs& sa, int n_tok, int n_pool_max, cudaStream_t st) {
     kern::launch_qsa_score_blocks(sa, n_pool_max, n_tok, st);
-    kern::k_qsa_topk_blocks<<<n_tok, 256, 0, st>>>(sa);
+    kern::launch_qsa_topk_blocks(sa, n_tok, st);
 }
 
 void score_tiled(const kern::QsaScoreArgs& sa, int n_tok, int n_pool_max, cudaStream_t st) {
     kern::k_qsa_score_tiled<<<dim3((n_pool_max + kern::kQsaTile - 1) / kern::kQsaTile,
                                    (n_tok + kern::kQsaTile - 1) / kern::kQsaTile),
                               256, 0, st>>>(sa, n_tok, n_pool_max);
-    kern::k_qsa_topk_blocks<<<n_tok, 256, 0, st>>>(sa);
+    kern::launch_qsa_topk_blocks(sa, n_tok, st);
 }
 
 // The selected cells of every token, sorted, and their counts

@@ -400,8 +400,8 @@ void KolibriRunner::run_slot_kernels(KolibriSeqState& st, int nb) {
     cuda_check(cudaMemsetAsync(sc_.nan_rows.raw(), 0, sizeof(int), s), "kolibri nan zero");
     const int d = static_cast<int>(h_.d);
     const DevMat& emb = w_.tok_embd();
-    kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, s>>>(emb.ptr(), emb.type, emb.row_bytes, d,
-                                                            sc_.step.as<kern::StepParams>(), sc_.r.as<float>());
+    kern::launch_embed({emb.ptr(), emb.type, emb.row_bytes, d, sc_.step.as<kern::StepParams>(), sc_.r.as<float>(), nb},
+                       s);
     const SandwichNormArgs first{sc_.r.as<float>(),
                                  nullptr,
                                  nullptr,

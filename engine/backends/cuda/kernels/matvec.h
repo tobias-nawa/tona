@@ -1,471 +1,128 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Deterministic CUDA dense and GPU-indexed expert matvec kernels (NB = 1..8) for all 14 supported GGUF types.
-// Dense kernels keep fixed per-lane sub-block stride and butterfly reduction for bit-identity across NB = 1..8.
-// Indexed-expert kernels read expert IDs directly from GPU memory so CUDA Graphs never re-capture as routing changes.
+// Thin host-callable declaration header for deterministic CUDA dense and expert matvec kernels
+// (kernels/tu/matvec_{wide,std,iq}.cu). Contains zero __global__ kernels so callers do not recompile matvec TUs.
 #pragma once
-#include <cuda_bf16.h>
-#include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <atomic>
 #include <cstdint>
-#include <stdexcept>
-#include <string>
 
 #include "backends/cuda/kernels/dequant_q8.h"
-#include "backends/cuda/kernels/dequant_q8_iq1.h"
-#include "backends/cuda/kernels/dequant_q8_staged.h"
-#include "backends/cuda/kernels/matvec_exp_fast.h"
-#include "backends/cuda/kernels/matvec_exp_host.h"
-#include "backends/cuda/kernels/matvec_kquant_smem.h"
-#include "backends/cuda/kernels/matvec_warp.h"
-#include "backends/cuda/kernels/matvec_wide.h"
 #include "backends/cuda/kernels/subwarp_mask.h"
+#include "base/env.h"
 
 namespace tona::cuda::kern {
 
-// Indexed expert matvec: L = 8 lanes per row matches tona::cpu::experts_ffn_fix bit-for-bit across all K.
-template <uint32_t T, int L>
-__global__ void k_matvec_q8_exp(MatvecArgs a) {
-    constexpr int kRowsPerWarp = 32 / L;
-    const int lane = threadIdx.x & 31;
-    const int j = lane & (L - 1);
-    const int row = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * kRowsPerWarp + (lane / L);
-    if (row >= a.out_rows) return;
-    const int work_idx = blockIdx.y;
-    const int exp_id = a.exp_ids[work_idx];
-    const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
-    const uint8_t* row_ptr = exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes;
-    const int subs = a.k / 32;
-    const int8_t* xb = a.xq + static_cast<int64_t>(x_idx) * a.k;
-    const Q8Meta* mb = a.meta + static_cast<int64_t>(x_idx) * subs;
-    float acc = 0.0f;
-    for (int sub0 = j; sub0 < subs; sub0 += 2 * L) {
-        Dec32 o0{};
-        Dec32 o1{};
-        decode_sub_q8<T>(row_ptr, sub0, o0);
-        const bool has1 = (sub0 + L < subs);
-        if (has1) decode_sub_q8<T>(row_ptr, sub0 + L, o1);
-        int32_t xi0[8];
-        load_x_sub(xb, sub0, xi0);
-        acc = apply_sub_q8<T>(o0, xi0, mb[sub0], acc);
-        if (has1) {
-            int32_t xi1[8];
-            load_x_sub(xb, sub0 + L, xi1);
-            acc = apply_sub_q8<T>(o1, xi1, mb[sub0 + L], acc);
-        }
-    }
-    const uint32_t mask = subwarp_lane_mask(L, lane);
-#pragma unroll
-    for (int off = L / 2; off > 0; off >>= 1) acc += __shfl_xor_sync(mask, acc, off);
-    if (j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
+struct MatvecArgs {
+    const uint8_t* w;
+    const int8_t* xq;
+    const Q8Meta* meta;
+    const float* xf;
+    float* y;
+    const int* exp_ids;     // nullptr for dense; [n_work] device slot/expert IDs
+    const int* work_x_idx;  // optional [n_work] input vector index; nullptr uses work_idx / x_div
+    int64_t row_bytes;
+    int64_t exp_bytes;
+    int k;
+    int out_rows;
+    int n_used;  // 1 for dense; n_expert_used for resident experts
+    int nb;
+    int x_div;                                 // input vector index = blockIdx.y / x_div when work_x_idx == nullptr
+    int n_work;                                // > 0 overrides nb * n_used grid.y for sparse offload hit worklists
+    const uint8_t* const* exp_ptrs = nullptr;  // optional [n_expert] device pointer table (zero-copy offload)
+    const uint8_t* host_lo = nullptr;          // the mapped host block of the experts: a pick inside [lo, hi) is staged
+    const uint8_t* host_hi = nullptr;
+};
+
+struct ExpPairArgs {
+    MatvecArgs a0;
+    const uint8_t* w1;
+    float* y1;
+    int64_t row_bytes1;
+    int64_t exp_bytes1;
+    int out_rows1;
+};
+
+__device__ __forceinline__ const uint8_t* exp_base(const MatvecArgs& a, int exp_id) {
+    return a.exp_ptrs ? a.exp_ptrs[exp_id] : a.w + static_cast<int64_t>(exp_id) * a.exp_bytes;
 }
 
 template <int L, int NB>
-__global__ void k_matvec_f32(MatvecArgs a) {
-    constexpr int kRowsPerWarp = 32 / L;
-    const int lane = threadIdx.x & 31;
-    const int j = lane & (L - 1);
-    const int row = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * kRowsPerWarp + (lane / L);
-    if (row >= a.out_rows) return;
-    const float* wrow = reinterpret_cast<const float*>(a.w + static_cast<int64_t>(row) * a.row_bytes);
-    float acc[NB];
+__device__ __forceinline__ void reduce_lanes(float (&acc)[NB]) {
+    const uint32_t mask = subwarp_lane_mask(L, threadIdx.x & 31);
 #pragma unroll
-    for (int b = 0; b < NB; ++b) acc[b] = 0.0f;
-    for (int i = j; i < a.k; i += L) {
-        const float wv = wrow[i];
+    for (int b = 0; b < NB; ++b) {
 #pragma unroll
-        for (int b = 0; b < NB; ++b) acc[b] = fmaf(wv, a.xf[b * a.k + i], acc[b]);
-    }
-    reduce_lanes<L, NB>(acc);
-    if (j == 0) {
-#pragma unroll
-        for (int b = 0; b < NB; ++b) a.y[b * a.out_rows + row] = acc[b];
+        for (int off = L / 2; off > 0; off >>= 1) acc[b] += __shfl_xor_sync(mask, acc[b], off);
     }
 }
 
-template <int L>
-__global__ void k_matvec_f32_exp(MatvecArgs a) {
-    constexpr int kRowsPerWarp = 32 / L;
-    const int lane = threadIdx.x & 31;
-    const int j = lane & (L - 1);
-    const int row = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * kRowsPerWarp + (lane / L);
-    if (row >= a.out_rows) return;
-    const int work_idx = blockIdx.y;
-    const int exp_id = a.exp_ids[work_idx];
-    const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
-    const float* wrow = reinterpret_cast<const float*>(exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes);
-    const float* xb = a.xf + static_cast<int64_t>(x_idx) * a.k;
-    float acc = 0.0f;
-    for (int i = j; i < a.k; i += L) acc = fmaf(wrow[i], xb[i], acc);
-    const uint32_t mask = subwarp_lane_mask(L, lane);
-#pragma unroll
-    for (int off = L / 2; off > 0; off >>= 1) acc += __shfl_xor_sync(mask, acc, off);
-    if (j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
+__device__ __forceinline__ void load_x_sub(const int8_t* xb, int sub, int32_t (&xi)[8]) {
+    const uint4* xp = reinterpret_cast<const uint4*>(xb + sub * 32);
+    const uint4 v0 = xp[0];
+    const uint4 v1 = xp[1];
+    xi[0] = static_cast<int32_t>(v0.x);
+    xi[1] = static_cast<int32_t>(v0.y);
+    xi[2] = static_cast<int32_t>(v0.z);
+    xi[3] = static_cast<int32_t>(v0.w);
+    xi[4] = static_cast<int32_t>(v1.x);
+    xi[5] = static_cast<int32_t>(v1.y);
+    xi[6] = static_cast<int32_t>(v1.z);
+    xi[7] = static_cast<int32_t>(v1.w);
 }
 
-template <bool IsBf16, int L, int NB>
-__global__ void k_matvec_f16(MatvecArgs a) {
-    constexpr int kRowsPerWarp = 32 / L;
-    const int lane = threadIdx.x & 31;
-    const int j = lane & (L - 1);
-    const int row = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * kRowsPerWarp + (lane / L);
-    if (row >= a.out_rows) return;
-    const uint16_t* wrow = reinterpret_cast<const uint16_t*>(a.w + static_cast<int64_t>(row) * a.row_bytes);
-    float acc[NB];
-#pragma unroll
-    for (int b = 0; b < NB; ++b) acc[b] = 0.0f;
-    for (int i = j; i < a.k; i += L) {
-        const float wv = IsBf16 ? bf16_bits_to_f32(wrow[i]) : fp16_bits_to_f32(wrow[i]);
-#pragma unroll
-        for (int b = 0; b < NB; ++b) acc[b] = fmaf(wv, a.xf[b * a.k + i], acc[b]);
-    }
-    reduce_lanes<L, NB>(acc);
-    if (j == 0) {
-#pragma unroll
-        for (int b = 0; b < NB; ++b) a.y[b * a.out_rows + row] = acc[b];
-    }
+inline bool wide_mv_enabled() {
+    static const bool on = env::integer("TONA_CUDA_WIDE_MV", 1) != 0;
+    return on;
 }
 
-template <bool IsBf16, int L>
-__global__ void k_matvec_f16_exp(MatvecArgs a) {
-    constexpr int kRowsPerWarp = 32 / L;
-    const int lane = threadIdx.x & 31;
-    const int j = lane & (L - 1);
-    const int row = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * kRowsPerWarp + (lane / L);
-    if (row >= a.out_rows) return;
-    const int work_idx = blockIdx.y;
-    const int exp_id = a.exp_ids[work_idx];
-    const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
-    const uint16_t* wrow =
-        reinterpret_cast<const uint16_t*>(exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes);
-    const float* xb = a.xf + static_cast<int64_t>(x_idx) * a.k;
-    float acc = 0.0f;
-    for (int i = j; i < a.k; i += L) {
-        const float wv = IsBf16 ? bf16_bits_to_f32(wrow[i]) : fp16_bits_to_f32(wrow[i]);
-        acc = fmaf(wv, xb[i], acc);
-    }
-    const uint32_t mask = subwarp_lane_mask(L, lane);
-#pragma unroll
-    for (int off = L / 2; off > 0; off >>= 1) acc += __shfl_xor_sync(mask, acc, off);
-    if (j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
+inline bool is_q4k_aligned(const MatvecArgs& a) {
+    return (a.k & 255) == 0 && (reinterpret_cast<uintptr_t>(a.w) & 15u) == 0 && (a.row_bytes & 15) == 0 &&
+           (!a.exp_ids || (a.exp_bytes & 15) == 0);
 }
 
-template <uint32_t T, int NB>
-inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
-    const int threads = matvec_block_threads();
-    if (a.k <= 512) {
-        constexpr int L = 8;
-        const int rows_blk = (threads / 32) * (32 / L);
-        k_matvec_q8<T, L, NB><<<(a.out_rows + rows_blk - 1) / rows_blk, threads, 0, st>>>(a);
-    } else {
-        constexpr int L = 16;
-        const int rows_blk = (threads / 32) * (32 / L);
-        k_matvec_q8<T, L, NB><<<(a.out_rows + rows_blk - 1) / rows_blk, threads, 0, st>>>(a);
-    }
+inline bool is_q6k_aligned(const MatvecArgs& a) {
+    return (a.k & 511) == 0 && (reinterpret_cast<uintptr_t>(a.w) & 3u) == 0 && (a.row_bytes & 3) == 0 &&
+           (!a.exp_ids || (a.exp_bytes & 3) == 0);
 }
 
-template <uint32_t T>
-inline bool dispatch_q8_exp_fast(const MatvecArgs& a, int nw, cudaStream_t st) {
-    if constexpr (T == 12) {
-        if (!is_q4k_aligned(a)) return false;
-        if (a.k >= 1024) {
-            k_q4k_exp_w32_coal<<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
-            return true;
-        }
-        if (a.k >= 256) {
-            k_q4k_exp_l8_coal<<<dim3((a.out_rows + 15) / 16, nw), 128, 0, st>>>(a);
-            return true;
-        }
-    }
-    if constexpr (T == 14) {
-        if (!is_q6k_aligned(a)) return false;
-        if (wide_mv_enabled())
-            k_q6k_exp_smem_2r<<<dim3((a.out_rows + 7) / 8, nw), 128, 0, st>>>(a);
-        else
-            k_q6k_exp_smem<<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
-        return true;
-    }
-    return false;
+inline bool is_f16_v8_aligned(const MatvecArgs& a) {
+    return !a.exp_ids && (a.k & 7) == 0 && a.k >= 128 && (reinterpret_cast<uintptr_t>(a.w) & 15u) == 0 &&
+           (reinterpret_cast<uintptr_t>(a.xf) & 15u) == 0;
 }
 
-template <uint32_t T>
-inline void dispatch_q8_exp(const MatvecArgs& a, int nw, cudaStream_t st) {
-    if (dispatch_q8_exp_fast<T>(a, nw, st) || dispatch_exp_host<T>(a, nw, st)) return;
-    if constexpr (is_sb256_exp_w32<T>()) {
-        if ((a.k & 255) == 0 && a.k >= 1024) {
-            constexpr int R = exp_w32_rows<T>();
-            if (R > 1 && (T == 16 || nw > 8) && wide_mv_enabled())
-                k_matvec_q8_exp_w32_rows<T, R><<<dim3((a.out_rows + 4 * R - 1) / (4 * R), nw), 128, 0, st>>>(a);
-            else
-                k_matvec_q8_exp_w32<T><<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
-            return;
-        }
-    }
-    if constexpr (T == 42) {
-        if (wide_mv_enabled() && nw > 8) {
-            constexpr int R = 4;
-            k_matvec_q8_exp_l8_rows<42, R><<<dim3((a.out_rows + 16 * R - 1) / (16 * R), nw), 128, 0, st>>>(a);
-            return;
-        }
-    }
-    // Always L = 8 lanes/row for expert matvecs so GPU and CPU experts_ffn_fix sum in the exact same order.
-    const int threads = matvec_block_threads();
-    const int rows_blk = (threads / 32) * 4;
-    dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, nw);
-    k_matvec_q8_exp<T, 8><<<grid, threads, 0, st>>>(a);
+// Threads per block of the quantized matvecs; the per-row reduction order does not depend on it. More, smaller blocks
+// keep all SMs busy on small matrices: 64 measured best on the 128-SM RTX 4090, 128 on the 36..48-SM parts.
+inline int matvec_block_threads() {
+    static const int threads = [] {
+        int dev = 0;
+        int sms = 0;
+        cudaGetDevice(&dev);
+        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
+        return sms >= 100 ? 64 : 128;
+    }();
+    return threads;
 }
 
-template <uint32_t T>
-inline bool dispatch_q8_dense_fast(const MatvecArgs& a, cudaStream_t st) {
-    if constexpr (T == 12) {
-        if (a.k >= 512 && is_q4k_aligned(a)) {
-            dispatch_q4k_dense(a, st);
-            return true;
-        }
-    }
-    if constexpr (T == 14) {
-        if (is_q6k_aligned(a)) {
-            dispatch_q6k_dense(a, st);
-            return true;
-        }
-        if (wide_mv_enabled() && a.nb > 1 && is_q6k_l16_smem_aligned(a)) {
-            dispatch_q6k_dense_l16_smem(a, st);
-            return true;
-        }
-    }
-    return false;
+// True when launch_matvec takes a coalesced dense kernel for this matrix; callers that fuse launches must then keep
+// the same kernel so that the reduction order does not depend on the batch width.
+inline bool q8_dense_fast_applies(uint32_t type, const MatvecArgs& a) {
+    if (a.exp_ids) return false;
+    return (type == 12 && a.k >= 512 && is_q4k_aligned(a)) || (type == 14 && is_q6k_aligned(a));
 }
 
-template <uint32_t T>
-inline void dispatch_q8(const MatvecArgs& a, cudaStream_t st) {
-    if (a.exp_ids) {
-        const int nw = (a.n_work > 0) ? a.n_work : (a.nb * a.n_used);
-        if (nw > 0) dispatch_q8_exp<T>(a, nw, st);
-        return;
-    }
-    if (dispatch_q8_dense_fast<T>(a, st)) return;
-    switch (a.nb) {
-        case 1:
-            dispatch_q8_lanes<T, 1>(a, st);
-            return;
-        case 2:
-            dispatch_q8_lanes<T, 2>(a, st);
-            return;
-        case 3:
-            dispatch_q8_lanes<T, 3>(a, st);
-            return;
-        case 4:
-            dispatch_q8_lanes<T, 4>(a, st);
-            return;
-        case 5:
-            dispatch_q8_lanes<T, 5>(a, st);
-            return;
-        case 6:
-            dispatch_q8_lanes<T, 6>(a, st);
-            return;
-        case 7:
-            dispatch_q8_lanes<T, 7>(a, st);
-            return;
-        default:
-            dispatch_q8_lanes<T, 8>(a, st);
-            return;
-    }
-}
+// Launches of the staged host-row expert kernels so far (a test asserts that host experts took this path).
+std::atomic<long>& host_rows_launches();
 
-template <int NB>
-inline void dispatch_f32_nb(const MatvecArgs& a, cudaStream_t st) {
-    const int threads = 256;
-    if ((a.k & 3) == 0 && a.k >= 128) {
-        constexpr int L = 32;
-        const int rows_blk = threads / 32;
-        k_matvec_f32_v4<L, NB><<<(a.out_rows + rows_blk - 1) / rows_blk, threads, 0, st>>>(a);
-        return;
-    }
-    constexpr int L = 16;
-    const int rows_blk = (threads / 32) * (32 / L);
-    k_matvec_f32<L, NB><<<(a.out_rows + rows_blk - 1) / rows_blk, threads, 0, st>>>(a);
-}
+// Internal TU dispatchers called by launch_matvec.
+bool launch_matvec_wide(uint32_t type, const MatvecArgs& a, cudaStream_t st);
+void launch_matvec_f16(bool is_bf16, const MatvecArgs& a, cudaStream_t st);
+bool launch_matvec_std(uint32_t type, const MatvecArgs& a, cudaStream_t st);
+bool launch_matvec_iq(uint32_t type, const MatvecArgs& a, cudaStream_t st);
 
-inline void dispatch_f32(const MatvecArgs& a, cudaStream_t st) {
-    if (a.exp_ids) {
-        const int nw = (a.n_work > 0) ? a.n_work : (a.nb * a.n_used);
-        if (nw <= 0) return;
-        const int threads = 256;
-        const int rows_blk = (threads / 32) * 2;
-        dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, nw);
-        k_matvec_f32_exp<16><<<grid, threads, 0, st>>>(a);
-        return;
-    }
-    switch (a.nb) {
-        case 1:
-            dispatch_f32_nb<1>(a, st);
-            return;
-        case 2:
-            dispatch_f32_nb<2>(a, st);
-            return;
-        case 3:
-            dispatch_f32_nb<3>(a, st);
-            return;
-        case 4:
-            dispatch_f32_nb<4>(a, st);
-            return;
-        case 5:
-            dispatch_f32_nb<5>(a, st);
-            return;
-        case 6:
-            dispatch_f32_nb<6>(a, st);
-            return;
-        case 7:
-            dispatch_f32_nb<7>(a, st);
-            return;
-        default:
-            dispatch_f32_nb<8>(a, st);
-            return;
-    }
-}
-
-template <bool IsBf16>
-inline void dispatch_f16_exp(const MatvecArgs& a, int rows_blk, int threads, cudaStream_t st) {
-    const int nw = (a.n_work > 0) ? a.n_work : (a.nb * a.n_used);
-    if (nw <= 0) return;
-    dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, nw);
-    k_matvec_f16_exp<IsBf16, 16><<<grid, threads, 0, st>>>(a);
-}
-
-template <bool IsBf16>
-inline void dispatch_f16(const MatvecArgs& a, cudaStream_t st) {
-    if (is_f16_v8_aligned(a)) {
-        if (a.nb == 1 && a.out_rows >= 2048 && a.k <= 512 && (a.out_rows & 3) == 0) {
-            dispatch_f16_v8_rows<IsBf16, 1>(a, st);
-            return;
-        }
-        dispatch_f16_v8<IsBf16>(a, st);
-        return;
-    }
-    const int threads = 256;
-    const int rows_blk = (threads / 32) * 2;
-    if (a.exp_ids) {
-        dispatch_f16_exp<IsBf16>(a, rows_blk, threads, st);
-        return;
-    }
-    const int blocks = (a.out_rows + rows_blk - 1) / rows_blk;
-    switch (a.nb) {
-        case 1:
-            k_matvec_f16<IsBf16, 16, 1><<<blocks, threads, 0, st>>>(a);
-            return;
-        case 2:
-            k_matvec_f16<IsBf16, 16, 2><<<blocks, threads, 0, st>>>(a);
-            return;
-        case 3:
-            k_matvec_f16<IsBf16, 16, 3><<<blocks, threads, 0, st>>>(a);
-            return;
-        case 4:
-            k_matvec_f16<IsBf16, 16, 4><<<blocks, threads, 0, st>>>(a);
-            return;
-        case 5:
-            k_matvec_f16<IsBf16, 16, 5><<<blocks, threads, 0, st>>>(a);
-            return;
-        case 6:
-            k_matvec_f16<IsBf16, 16, 6><<<blocks, threads, 0, st>>>(a);
-            return;
-        case 7:
-            k_matvec_f16<IsBf16, 16, 7><<<blocks, threads, 0, st>>>(a);
-            return;
-        default:
-            k_matvec_f16<IsBf16, 16, 8><<<blocks, threads, 0, st>>>(a);
-            return;
-    }
-}
-
-inline bool launch_matvec_std(uint32_t type, const MatvecArgs& a, cudaStream_t st) {
-    switch (type) {
-        case 0:
-            dispatch_f32(a, st);
-            return true;
-        case 1:
-            dispatch_f16<false>(a, st);
-            return true;
-        case 30:
-            dispatch_f16<true>(a, st);
-            return true;
-        case 8:
-            dispatch_q8<8>(a, st);
-            return true;
-        case 12:
-            dispatch_q8<12>(a, st);
-            return true;
-        case 13:
-            dispatch_q8<13>(a, st);
-            return true;
-        case 14:
-            dispatch_q8<14>(a, st);
-            return true;
-        default:
-            return false;
-    }
-}
-
-inline bool launch_matvec_iq(uint32_t type, const MatvecArgs& a, cudaStream_t st) {
-    switch (type) {
-        case 16:
-            dispatch_q8<16>(a, st);
-            return true;
-        case 17:
-            dispatch_q8<17>(a, st);
-            return true;
-        case 18:
-            dispatch_q8<18>(a, st);
-            return true;
-        case 19:
-            dispatch_q8<19>(a, st);
-            return true;
-        case 20:
-            dispatch_q8<20>(a, st);
-            return true;
-        case 21:
-            dispatch_q8<21>(a, st);
-            return true;
-        case 22:
-            dispatch_q8<22>(a, st);
-            return true;
-        case 23:
-            dispatch_q8<23>(a, st);
-            return true;
-        case 29:
-            dispatch_q8<29>(a, st);
-            return true;
-        case 40:
-            dispatch_q8<40>(a, st);
-            return true;
-        case 42:
-            dispatch_q8<42>(a, st);
-            return true;
-        default:
-            return false;
-    }
-}
-
-inline void launch_matvec(uint32_t type, const MatvecArgs& a, cudaStream_t st) {
-    if (launch_matvec_wide(type, a, st) || launch_matvec_std(type, a, st) || launch_matvec_iq(type, a, st)) return;
-    throw std::runtime_error("CUDA matvec: unsupported ggml type " + std::to_string(type));
-}
-
-inline void launch_f16_matvec_pair(uint32_t ta, const MatvecArgs& a, uint32_t tb, const MatvecArgs& b,
-                                   cudaStream_t st) {
-    const bool small_nb = (a.nb == 1) || (a.nb <= 4 && (a.out_rows <= 256 || b.out_rows <= 256));
-    if (ta == tb && (ta == 1 || ta == 30) && a.k == b.k && a.nb == b.nb && a.xf == b.xf && small_nb &&
-        is_f16_v8_aligned(a) && is_f16_v8_aligned(b)) {
-        const F16PairArgs p{a, b.w, b.y, b.out_rows, b.row_bytes};
-        if (ta == 30) {
-            dispatch_f16_v8_pair<true>(p, st);
-        } else {
-            dispatch_f16_v8_pair<false>(p, st);
-        }
-        return;
-    }
-    launch_matvec(ta, a, st);
-    launch_matvec(tb, b, st);
-}
+void launch_matvec(uint32_t type, const MatvecArgs& a, cudaStream_t st);
+void launch_f16_matvec_pair(uint32_t ta, const MatvecArgs& a, uint32_t tb, const MatvecArgs& b, cudaStream_t st);
+bool launch_sb256_exp_w32_pair(uint32_t t0, uint32_t t1, const ExpPairArgs& p, cudaStream_t st);
 
 }  // namespace tona::cuda::kern

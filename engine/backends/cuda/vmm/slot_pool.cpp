@@ -1,9 +1,10 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The expert slots of the layers on pages of the pool (slot_pool.h).
+#include "backends/cuda/vmm/slot_pool.h"
+
 #include <algorithm>
 
-#include "backends/cuda/vmm/slot_pool.h"
 #include "core/memory/page_split.h"
 
 namespace tona::cuda {

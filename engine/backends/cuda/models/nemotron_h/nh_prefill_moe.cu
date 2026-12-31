@@ -54,11 +54,11 @@ void NhPrefillEngine::run_one_expert(const NhDevMoe& dm, const ExpPtrs& ep, cons
     const int eff = static_cast<int>(dm.expert_ff);
     const int32_t* tidx = m_.all_idx + bk.offset;
     const float* tw = m_.all_w + bk.offset;
-    kern::k_moe_gather_f16<<<dim3((lat + 255) / 256, nt), 256, 0, st>>>(m_.xl16, tidx, m_.a_f16, lat, nt);
+    kern::launch_moe_gather_f16(m_.xl16, tidx, m_.a_f16, lat, nt, st);
     gemm_raw({dm.up_exps.type, ep.u, dm.up_exps.row_bytes, eff, lat}, m_.a_f16, m_.y0, nt, st);
-    kern::k_relu_sq_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(m_.y0, m_.a_f16, nt * eff);
+    kern::launch_relu_sq_to_f16(m_.y0, m_.a_f16, nt * eff, st);
     gemm_raw({dm.down_exps.type, ep.d, dm.down_exps.row_bytes, lat, eff}, m_.a_f16, m_.y0, nt, st);
-    kern::k_moe_scatter_add<<<dim3((lat + 255) / 256, nt), 256, 0, st>>>(m_.y0, tidx, tw, m_.moe_acc, lat, nt);
+    kern::launch_moe_scatter_add({m_.y0, tidx, tw, m_.moe_acc, lat, nt}, st);
 }
 
 // The experts of one call (VRAM slots or a staged batch) through the grouped kernels; false: not taken
@@ -147,19 +147,19 @@ void NhPrefillEngine::run_one_expert_slice(const NhDevMoe& dm, const ExpJob& job
     float* y_s = m_.y0 + static_cast<size_t>(s_idx) * max_slice_a;
     const int32_t* tidx = m_.all_idx + bk.offset;
     const float* tw = m_.all_w + bk.offset;
-    kern::k_moe_gather_f16<<<dim3((lat + 255) / 256, nt), 256, 0, wst>>>(m_.xl16, tidx, a_s, lat, nt);
+    kern::launch_moe_gather_f16(m_.xl16, tidx, a_s, lat, nt, wst);
     const __half* uw16 = (dm.up_exps.type == 1) ? reinterpret_cast<const __half*>(job.ep.u) : w_s;
     if (dm.up_exps.type != 1) {
         kern::launch_dequant_to_f16({dm.up_exps.type, job.ep.u, w_s, dm.up_exps.row_bytes, eff, lat}, wst);
     }
     dense_gemm(f16_mat(uw16, eff, lat), a_s, y_s, nt, wst, nullptr);
-    kern::k_relu_sq_to_f16<<<(nt * eff + 255) / 256, 256, 0, wst>>>(y_s, a_s, nt * eff);
+    kern::launch_relu_sq_to_f16(y_s, a_s, nt * eff, wst);
     const __half* dw16 = (dm.down_exps.type == 1) ? reinterpret_cast<const __half*>(job.ep.d) : w_s;
     if (dm.down_exps.type != 1) {
         kern::launch_dequant_to_f16({dm.down_exps.type, job.ep.d, w_s, dm.down_exps.row_bytes, lat, eff}, wst);
     }
     dense_gemm(f16_mat(dw16, lat, eff), a_s, y_s, nt, wst, nullptr);
-    kern::k_moe_scatter_add_atomic<<<dim3((lat + 255) / 256, nt), 256, 0, wst>>>(y_s, tidx, tw, m_.moe_acc, lat, nt);
+    kern::launch_moe_scatter_add_atomic({y_s, tidx, tw, m_.moe_acc, lat, nt}, wst);
 }
 
 void NhPrefillEngine::run_experts_parallel(const NhDevMoe& dm, const std::vector<ExpJob>& jobs, cudaStream_t st) {
@@ -207,7 +207,7 @@ void NhPrefillEngine::run_moe_layer(uint32_t l, int n_tok, NhOffloadEngine* offl
     gemm_mat(dm.router, m_.xn16, m_.router, n_tok, st);
     kern::SigmoidRouterArgs ra{m_.router, dm.router_bias.as<float>(),    m_.exp_ids, m_.exp_w,
                                m_.nan,    static_cast<int>(dm.n_expert), nu,         h_.expert_scale};
-    kern::k_router_sigmoid_topk<<<n_tok, 256, 0, st>>>(ra);
+    kern::launch_router_sigmoid_topk(ra, n_tok, st);
     const size_t total_nu = static_cast<size_t>(n_tok) * nu;
     cuda_check(cudaMemcpyAsync(h_exp_ids_.as<int>(), m_.exp_ids, total_nu * sizeof(int), cudaMemcpyDeviceToHost, st),
                "nh pf d2h ids");
@@ -216,14 +216,14 @@ void NhPrefillEngine::run_moe_layer(uint32_t l, int n_tok, NhOffloadEngine* offl
 
     if (dm.latent_down.ptr()) {
         gemm_mat(dm.latent_down, m_.xn16, m_.xl, n_tok, st);
-        kern::k_f32_to_f16<<<(n_tok * lat + 255) / 256, 256, 0, st>>>(m_.xl, m_.xl16, n_tok * lat);
+        kern::launch_f32_to_f16(m_.xl, m_.xl16, n_tok * lat, st);
     } else {
         cuda_check(cudaMemcpyAsync(m_.xl16, m_.xn16, static_cast<size_t>(n_tok) * d * sizeof(__half),
                                    cudaMemcpyDeviceToDevice, st),
                    "nh pf xl16");
     }
     gemm_mat(dm.shexp_up, m_.xn16, m_.y0, n_tok, st);
-    kern::k_relu_sq_to_f16<<<(n_tok * sff + 255) / 256, 256, 0, st>>>(m_.y0, m_.a_f16, n_tok * sff);
+    kern::launch_relu_sq_to_f16(m_.y0, m_.a_f16, n_tok * sff, st);
     gemm_mat(dm.shexp_down, m_.a_f16, m_.sh_down, n_tok, st);
     cuda_check(cudaMemsetAsync(m_.moe_acc, 0, static_cast<size_t>(n_tok) * lat * sizeof(int64_t), st), "nh pf zero");
     cuda_check(cudaStreamSynchronize(st), "nh pf sync route");
@@ -296,7 +296,7 @@ void NhPrefillEngine::compute_chunk_nll(int n_tok, int global_off, int total_n, 
                                         std::vector<float>& nll, cudaStream_t st) {
     const int d = static_cast<int>(h_.d);
     const int vocab = static_cast<int>(h_.vocab);
-    kern::k_rmsnorm_to_f16<<<n_tok, 256, 0, st>>>(m_.R, w_.output_norm().as<float>(), m_.xn16, nullptr, d, h_.rms_eps);
+    kern::launch_rmsnorm_to_f16({m_.R, w_.output_norm().as<float>(), m_.xn16, nullptr, d, h_.rms_eps}, n_tok, st);
     const size_t avail_f = static_cast<size_t>(m_.y0 - m_.sh_down);
     const int fit_t = static_cast<int>(avail_f / static_cast<size_t>(vocab));
     const int sub_t = std::min(n_tok, std::max(1, std::min(16, fit_t)));

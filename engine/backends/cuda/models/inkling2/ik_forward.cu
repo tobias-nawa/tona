@@ -8,7 +8,11 @@
 #include <stdexcept>
 
 #include "backends/cuda/gemm/dense_gemm.h"
+#include "backends/cuda/kernels/ik_conv.h"
+#include "backends/cuda/kernels/ik_draft_ops.h"
 #include "backends/cuda/kernels/ik_gemm.h"
+#include "backends/cuda/kernels/ik_head.h"
+#include "backends/cuda/kernels/ik_rowgemm.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
 #include "models/inkling/kv_format.h"
@@ -20,8 +24,6 @@ constexpr int kBlockPool = 16, kBankPool = 8;
 static_assert(static_cast<int>(kIkShapeMaxTaps) == kIkMaxTaps);
 static_assert(static_cast<int>(kIkShapeMaxStates) == kIkMaxStates);
 static_assert(static_cast<int>(kIkShapeMaxDim) == kIkMixPer * 32);
-static_assert(static_cast<int>(kIkShapeMaxExperts) == kIkMaxExperts);
-static_assert(static_cast<int>(kIkShapeMaxUsed) == kIkMaxUsed);
 static_assert(kIkGemmShapeBk == kIkGemmBk);
 }  // namespace
 

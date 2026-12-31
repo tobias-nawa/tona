@@ -104,7 +104,7 @@ void prefill_case(int64_t pos0, int n_tok, int64_t hot) {
             if (tc) {
                 kern::launch_gqa_prefill_tc_256(a, nullptr);
             } else {
-                kern::k_gqa_prefill_256<16><<<dim3(n_tok, kNkv), (kNh / kNkv) * 32, 0, nullptr>>>(a);
+                kern::launch_gqa_prefill_256(a, nullptr);
             }
             cuda_check(cudaDeviceSynchronize(), "prefill");
             (split ? got : ref) = download_f(out, out_n);
@@ -155,7 +155,7 @@ void write_case(int64_t pos0, int n_tok, int64_t hot) {
             a.kv_v_cold = vp.cold.dev_as<__half>();
             a.kv_hot = hot;
         }
-        kern::k_attn_prep_kv<<<dim3(kNkv, n_tok), 256, 0, nullptr>>>(a);
+        kern::launch_attn_prep_kv(a, n_tok, nullptr);
         cuda_check(cudaDeviceSynchronize(), "write");
     }
     for (const KvPair* p : {&kp, &vp}) {
@@ -206,10 +206,10 @@ void bolt_decode_case(int64_t ctx, int64_t hot) {
                 a.kv_hot = hot;
             }
             if (plain) {
-                kern::k_gqa_plain_gen<<<dim3(kBNh, nb), 32, 0, nullptr>>>(a);
+                kern::launch_gqa_plain_gen(a, nb, nullptr);
             } else {
-                kern::k_gqa_split_128<16><<<dim3(a.splits, kBNkv, nb), (kBNh / kBNkv) * 32, 0, nullptr>>>(a);
-                kern::k_gqa_combine_128<<<dim3(kBNh, nb), 128, 0, nullptr>>>(a);
+                kern::launch_gqa_split_128(a, nb, nullptr);
+                kern::launch_gqa_combine_128(a, nb, nullptr);
             }
             cuda_check(cudaDeviceSynchronize(), "bolt decode");
             (split ? got : ref) = download_f(out, out_n);
@@ -246,7 +246,7 @@ void bolt_prefill_and_store_case(int64_t pos0, int n_tok, int64_t hot) {
             a.kv_v_cold = wv.cold.dev_as<__half>();
             a.kv_hot = hot;
         }
-        kern::k_kv_store_plain<<<dim3(kBNkv, n_tok), 128, 0, nullptr>>>(a);
+        kern::launch_kv_store_plain(a, n_tok, nullptr);
         cuda_check(cudaDeviceSynchronize(), "bolt store");
     }
     for (const KvPair* p : {&wk, &wv}) {

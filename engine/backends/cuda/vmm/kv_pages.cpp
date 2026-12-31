@@ -1,10 +1,11 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The KV cache of a sequence on pages of the pool (kv_pages.h).
+#include "backends/cuda/vmm/kv_pages.h"
+
 #include <algorithm>
 #include <cstdio>
 
-#include "backends/cuda/vmm/kv_pages.h"
 #include "core/memory/page_take.h"
 
 namespace tona::cuda {

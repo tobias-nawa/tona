@@ -57,7 +57,7 @@ void NhRunner::launch_norm_q8(const float* norm_w, int nb, cudaStream_t st) {
                                 nb, st);
         return;
     }
-    kern::k_rmsnorm<<<nb, 256, 0, st>>>(sc_.R.as<float>(), norm_w, sc_.xn.as<float>(), d, h_.rms_eps);
+    kern::launch_rmsnorm({sc_.R.as<float>(), norm_w, sc_.xn.as<float>(), d, h_.rms_eps}, nb, st);
 }
 
 void NhRunner::exec_block_pre(int slot_idx, uint32_t l, int nb) {

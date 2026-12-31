@@ -1,12 +1,12 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The driver calls of the pool of device memory pages (page_pool.h).
+#include "backends/cuda/vmm/page_pool.h"
+
 #include <cuda.h>
 #include <cuda_runtime.h>
 
 #include <cstdio>
-
-#include "backends/cuda/vmm/page_pool.h"
 
 namespace tona::cuda {
 namespace {

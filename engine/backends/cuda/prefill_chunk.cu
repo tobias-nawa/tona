@@ -38,10 +38,9 @@ void PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, MtpEngin
                             d,
                             n_tok,
                             h_.rms_eps};
-    kern::k_mtp_in_batch<<<dim3(2, n_tok), 256, 0, st>>>(ia);
+    kern::launch_mtp_in_batch(ia, st);
     gemm_mat(dm.eh_proj, m_.a_f16, m_.y0, n_tok, st);
-    kern::k_rmsnorm_to_f16<<<n_tok, 256, 0, st>>>(m_.y0, dm.layer.attn_norm.as<float>(), m_.xn_f16, nullptr, d,
-                                                  h_.rms_eps);
+    kern::launch_rmsnorm_to_f16({m_.y0, dm.layer.attn_norm.as<float>(), m_.xn_f16, nullptr, d, h_.rms_eps}, n_tok, st);
     float* mtp_k = reinterpret_cast<float*>(m_.moe_acc);
     float* mtp_v = mtp_k + static_cast<int64_t>(n_tok) * nkv * hd;
     gemm_mat(at.k, m_.xn_f16, mtp_k, n_tok, st);
@@ -69,7 +68,7 @@ void PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, MtpEngin
                           w_.rope_mscale(),
                           h_.rms_eps};
     pa.kv_row8 = mtp.slot_kv_row8();
-    kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
+    kern::launch_attn_prep_kv(pa, n_tok, st);
     mtp.finish_prefill_kv(slot, pos0 + n_tok, m_.H + static_cast<int64_t>(n_tok - 1) * d, st);
 }
 
@@ -77,8 +76,7 @@ void PrefillEngine::compute_chunk_nll(int n_tok, int global_off, int total_n, co
                                       std::vector<float>& nll, cudaStream_t st) {
     const int d = static_cast<int>(h_.d);
     const int vocab = static_cast<int>(h_.vocab);
-    kern::k_rmsnorm_to_f16<<<n_tok, 256, 0, st>>>(m_.H, w_.output_norm().as<float>(), m_.xn_f16, nullptr, d,
-                                                  h_.rms_eps);
+    kern::launch_rmsnorm_to_f16({m_.H, w_.output_norm().as<float>(), m_.xn_f16, nullptr, d, h_.rms_eps}, n_tok, st);
     // Reuse [m_.xn_f32 .. m_.y0) inside the workspace (dead during NLL, disjoint from m_.y0) to avoid cudaMalloc.
     const size_t avail_f = static_cast<size_t>(m_.y0 - m_.xn_f32);
     const int fit_t = static_cast<int>(avail_f / static_cast<size_t>(vocab));
@@ -140,8 +138,8 @@ void PrefillEngine::embed_chunk(const PrefillReq& req, int off, int nt, int64_t 
     cuda_check(
         cudaMemcpyAsync(m_.toks, chunk_toks, static_cast<size_t>(nt) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
         "pf toks");
-    kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
-        {w_.tok_embd().ptr(), w_.tok_embd().type, w_.tok_embd().row_bytes, d, m_.toks, nt, m_.H});
+    kern::launch_embed_batch({w_.tok_embd().ptr(), w_.tok_embd().type, w_.tok_embd().row_bytes, d, m_.toks, nt, m_.H},
+                             st);
     cur_axes_ = nullptr;
     if (req.rows) {
         embed_image_rows(req, off, nt, st);

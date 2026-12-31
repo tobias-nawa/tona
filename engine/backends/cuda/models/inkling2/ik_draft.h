@@ -3,13 +3,13 @@
 // Inkling-2-Mini DSpark speculative drafter on CUDA (3-layer non-causal GQA backbone with per-layer target feature
 // mixing + RNN Markov head). Shares the target model's token embedding (host lookup) and LM head (Q5_K in VRAM).
 #pragma once
+#include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
 #include <cstdint>
 #include <vector>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/kernels/ik_draft_ops.h"
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/kv_plane_widths.h"
 #include "gguf/gguf.h"
@@ -27,6 +27,7 @@ struct IkDraftReq {
 
 class IkDrafter {
 public:
+    static constexpr int kDraftHd = 128;  // equals kIkDraftHd (ik_draft_ops.h)
     IkDrafter(const Gguf& draft, const Inkling2LoopModel& target, int64_t max_ctx);
 
     const std::vector<int64_t>& target_layers() const { return taps_; }
@@ -72,10 +73,10 @@ private:
 
     // The cache of a layer for the conversation that runs: a global layer from the first row of its region
     __half* kc_of(const Layer& L) const {
-        return L.kc.as<__half>() + (L.ring > 0 ? 0 : (size_t)(row0_ * nkv_ * kIkDraftHd));
+        return L.kc.as<__half>() + (L.ring > 0 ? 0 : (size_t)(row0_ * nkv_ * kDraftHd));
     }
     __half* vc_of(const Layer& L) const {
-        return L.vc.as<__half>() + (L.ring > 0 ? 0 : (size_t)(row0_ * nkv_ * kIkDraftHd));
+        return L.vc.as<__half>() + (L.ring > 0 ? 0 : (size_t)(row0_ * nkv_ * kDraftHd));
     }
     Mat upload_mat(const TensorInfo& t);
     DevBuf upload_f32(const TensorInfo& t);

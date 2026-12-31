@@ -18,11 +18,6 @@
 
 namespace tona::cuda::kern {
 
-inline bool wide_mv_enabled() {
-    static const bool on = env::integer("TONA_CUDA_WIDE_MV", 1) != 0;
-    return on;
-}
-
 // f(std::integral_constant<int, nb>) for nb = 1..8
 template <typename F>
 inline void by_nb(int nb, F&& f) {
@@ -114,7 +109,7 @@ inline bool launch_wide_f16(const MatvecArgs& a, cudaStream_t st) {
 }
 
 // true: the matvec ran on a wide or multi-row kernel
-inline bool launch_matvec_wide(uint32_t type, const MatvecArgs& a, cudaStream_t st) {
+inline bool launch_matvec_wide_impl(uint32_t type, const MatvecArgs& a, cudaStream_t st) {
     if (a.exp_ids || a.nb < 2 || a.nb > 8 || !wide_mv_enabled()) return false;
     switch (type) {
         case 40:

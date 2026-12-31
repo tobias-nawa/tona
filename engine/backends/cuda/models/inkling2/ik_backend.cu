@@ -11,7 +11,6 @@
 #include "backends/cuda/cache_rule/state_block_copy.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
-#include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/host_read.h"
 #include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"

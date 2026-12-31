@@ -26,12 +26,12 @@ void PrefillEngine::run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const E
     const int eff = static_cast<int>(h_.expert_ff);
     const int32_t* tidx = m_.all_idx + bk.offset;
     const float* tw = m_.all_w + bk.offset;
-    kern::k_moe_gather_f16<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.xn_f16, tidx, m_.a_f16, d, nt);
+    kern::launch_moe_gather_f16(m_.xn_f16, tidx, m_.a_f16, d, nt, st);
     gemm_raw({moe.gate_exps.type, ep.g, moe.gate_exps.row_bytes, eff, d}, m_.a_f16, m_.y0, nt, st);
     gemm_raw({moe.up_exps.type, ep.u, moe.up_exps.row_bytes, eff, d}, m_.a_f16, m_.y1, nt, st);
-    kern::k_silu_mul_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(m_.y0, m_.y1, m_.a_f16, nt * eff);
+    kern::launch_silu_mul_to_f16(m_.y0, m_.y1, m_.a_f16, nt * eff, st);
     gemm_raw({moe.down_exps.type, ep.d, moe.down_exps.row_bytes, d, eff}, m_.a_f16, m_.y0, nt, st);
-    kern::k_moe_scatter_add<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.y0, tidx, tw, m_.moe_acc, d, nt);
+    kern::launch_moe_scatter_add({m_.y0, tidx, tw, m_.moe_acc, d, nt}, st);
 }
 
 void PrefillEngine::run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, int sidx) {
@@ -50,15 +50,15 @@ void PrefillEngine::run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, c
     const int32_t* tidx = m_.all_idx + bk.offset;
     const float* tw = m_.all_w + bk.offset;
 
-    kern::k_moe_gather_f16<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.xn_f16, tidx, af, d, nt);
+    kern::launch_moe_gather_f16(m_.xn_f16, tidx, af, d, nt, st);
     kern::launch_dequant_to_f16({moe.gate_exps.type, ep.g, wf, moe.gate_exps.row_bytes, eff, d}, st);
     dense_gemm(f16_mat(wf, eff, d), af, y0, nt, st, nullptr);
     kern::launch_dequant_to_f16({moe.up_exps.type, ep.u, wf, moe.up_exps.row_bytes, eff, d}, st);
     dense_gemm(f16_mat(wf, eff, d), af, y1, nt, st, nullptr);
-    kern::k_silu_mul_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(y0, y1, af, nt * eff);
+    kern::launch_silu_mul_to_f16(y0, y1, af, nt * eff, st);
     kern::launch_dequant_to_f16({moe.down_exps.type, ep.d, wf, moe.down_exps.row_bytes, d, eff}, st);
     dense_gemm(f16_mat(wf, d, eff), af, y0, nt, st, nullptr);
-    kern::k_moe_scatter_add_atomic<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(y0, tidx, tw, m_.moe_acc, d, nt);
+    kern::launch_moe_scatter_add_atomic({y0, tidx, tw, m_.moe_acc, d, nt}, st);
 }
 
 bool PrefillEngine::moe_tc_eligible(const DevMoe& moe, size_t n_vram_exps) const {
@@ -326,7 +326,7 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
 
     gemm_mat(moe.router, m_.xn_f16, m_.router, n_tok, st);
     kern::RouterArgs ra{m_.router, m_.exp_ids, m_.exp_w, m_.nan, static_cast<int>(h_.n_expert), n_used};
-    kern::k_router_topk<<<n_tok, 32, 0, st>>>(ra);
+    kern::launch_router_topk(ra, n_tok, st);
     const size_t total_nu = static_cast<size_t>(n_tok) * n_used;
     cuda_check(cudaMemcpyAsync(h_exp_ids_.as<int>(), m_.exp_ids, total_nu * sizeof(int), cudaMemcpyDeviceToHost, st),
                "pf d2h ids");
@@ -334,7 +334,7 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
                "pf d2h w");
     gemm_mat(moe.shexp_gate, m_.xn_f16, m_.y0, n_tok, st);
     gemm_mat(moe.shexp_up, m_.xn_f16, m_.y1, n_tok, st);
-    kern::k_silu_mul_to_f16<<<(n_tok * sff + 255) / 256, 256, 0, st>>>(m_.y0, m_.y1, m_.a_f16, n_tok * sff);
+    kern::launch_silu_mul_to_f16(m_.y0, m_.y1, m_.a_f16, n_tok * sff, st);
     gemm_mat(moe.shexp_down, m_.a_f16, m_.sh_down, n_tok, st);
     cuda_check(cudaMemsetAsync(m_.moe_acc, 0, static_cast<size_t>(n_tok) * d * sizeof(int64_t), st), "pf zero acc");
     prof_.mark(st, "moe_route_shexp");
@@ -368,8 +368,8 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
     prof_.mark(st, "host_rest");
     pre_active_ = false;
     stage_host_ = false;
-    kern::k_moe_prefill_finish<<<n_tok, 256, 0, st>>>(m_.H, m_.moe_acc, m_.sh_down, moe.shexp_gate_inp.as<float>(),
-                                                      m_.xn_f32, d);
+    kern::launch_moe_prefill_finish({m_.H, m_.moe_acc, m_.sh_down, moe.shexp_gate_inp.as<float>(), m_.xn_f32, d}, n_tok,
+                                    st);
     prof_.mark(st, "moe_finish");
     ++visit_;
 }

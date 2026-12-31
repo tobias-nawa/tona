@@ -132,10 +132,10 @@ void Q4PrefillEngine::run_sweep(const Q4PrefillReq& req, int s0, backend::Prefil
     for (int c = 0; c < sw_.n_chunks; ++c) {
         const int nt = std::min(T, sw_.span - c * T);
         m_.R = m_.R0 + c * sw_.r_stride;
-        kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
-            {w_.tok_embd().ptr(), w_.tok_embd().type, w_.tok_embd().row_bytes, d, m_.toks + c * T, nt, m_.mixed});
+        kern::launch_embed_batch(
+            {w_.tok_embd().ptr(), w_.tok_embd().type, w_.tok_embd().row_bytes, d, m_.toks + c * T, nt, m_.mixed}, st);
         if (req.rows) embed_image_rows(req, c, nt, st);
-        kern::k_bcast_hc<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.mixed, m_.R, d, hc, nt);
+        kern::launch_bcast_hc(m_.mixed, m_.R, d, hc, nt, st);
     }
     sweep_end_step_ = step_ + h_.n_layer - 1;
     const bool pipe = pipelined_ && sw_.n_chunks > 1 && !env::integer("TONA_PF_DEBUG_SEQ", 0);

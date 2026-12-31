@@ -237,10 +237,10 @@ void PrefillEngine::run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_id
         m_.dn_qkv, dn.conv1d.as<float>(), seq.live.dn_conv[dn_idx], m_.dn_conv, ch, static_cast<int>(h_.dn_conv),
         n_tok};
     if (n_tok >= 32) {
-        kern::k_dn_conv_silu_batch<<<dim3((ch + 255) / 256, (n_tok + 15) / 16), 256, 0, st>>>(ca);
-        kern::k_dn_conv_save_state<<<(ch + 255) / 256, 256, 0, st>>>(ca);
+        kern::launch_dn_conv_silu_batch(ca, st);
+        kern::launch_dn_conv_save_state(ca, st);
     } else {
-        kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>(ca);
+        kern::launch_dn_conv_silu(ca, st);
     }
 
     prof_.mark(st, "dn_conv");
@@ -251,8 +251,7 @@ void PrefillEngine::run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_id
     kern::DnL2Args la{
         m_.dn_conv, dn_q, dn_k, dn_v, kd, vd, static_cast<int>(h_.dn_k_heads), static_cast<int>(h_.dn_head_dim),
         h_.rms_eps};
-    const int split_blks = 2 * static_cast<int>(h_.dn_k_heads) + (vd + 127) / 128;
-    kern::k_dn_split_l2norm<<<dim3(split_blks, n_tok), 128, 0, st>>>(la);
+    kern::launch_dn_split_l2norm(la, n_tok, st);
 
     float* dn_out = m_.dn_conv;
     kern::DeltaNetArgs dna{dn_q,
@@ -272,19 +271,19 @@ void PrefillEngine::run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_id
                            n_tok,
                            h_.rms_eps};
     if (h_.dn_head_dim == 128) {
-        kern::k_deltanet_prefill_128_fast<<<dim3(vh, 8), 128, 0, st>>>(dna);
-        kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(
-            {dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh, 128, h_.rms_eps, false});
+        kern::launch_deltanet_prefill_128_fast(dna, st);
+        kern::launch_dn_norm_gate_batch({dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh, 128, h_.rms_eps, false},
+                                        n_tok, st);
     } else {
-        kern::k_deltanet_gen<<<vh, 32, 0, st>>>(dna);
+        kern::launch_deltanet_gen(dna, st);
     }
 
     prof_.mark(st, "dn_delta");
     const int dn_n = n_tok * vd;
-    kern::k_f32_to_f16<<<(dn_n + 255) / 256, 256, 0, st>>>(dn_out, m_.a_f16, dn_n);
+    kern::launch_f32_to_f16(dn_out, m_.a_f16, dn_n, st);
     gemm_mat(dn.ssm_out, m_.a_f16, m_.dn_qkv, n_tok, st);
     const int rn = n_tok * static_cast<int>(h_.d);
-    kern::k_add_residual<<<(rn + 255) / 256, 256, 0, st>>>(m_.H, m_.dn_qkv, rn);
+    kern::launch_add_residual(m_.H, m_.dn_qkv, rn, st);
     prof_.mark(st, "dn_gemm_out");
 }
 
@@ -326,8 +325,8 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
                           h_.rms_eps};
     pa.axes = cur_axes_;
     bind_cold(seq, attn_idx, pa);
-    kern::k_attn_prep_q<<<dim3(nh, n_tok), 256, 0, st>>>(pa);
-    kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
+    kern::launch_attn_prep_q(pa, n_tok, st);
+    kern::launch_attn_prep_kv(pa, n_tok, st);
     tap_fault_queries(m_.at_q, n_tok * nh * hd, st);
 
     prof_.mark(st, "at_prep");
@@ -346,7 +345,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
         if (flash_tc_) {
             kern::launch_gqa_prefill_tc_256(afa, st);
         } else {
-            kern::k_gqa_prefill_256<16><<<dim3(n_tok, nkv), (nh / nkv) * 32, 0, st>>>(afa);
+            kern::launch_gqa_prefill_256(afa, st);
         }
     } else {
         kern::AttnDecodeArgs da{m_.at_q,
@@ -361,7 +360,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
                                 hd,
                                 n_tok};
         bind_cold(seq, attn_idx, da);
-        kern::k_gqa_gen<<<dim3(nh, n_tok), 32, 0, st>>>(da);
+        kern::launch_gqa_gen(da, n_tok, st);
     }
 
     prof_.mark(st, "at_flash");
@@ -371,11 +370,11 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
 void PrefillEngine::attn_out_proj(const DevAttn& at, float* attn_out, int n_tok, cudaStream_t st) {
     const int aq = static_cast<int>(h_.n_head * h_.head_dim);
     const int an = n_tok * aq;
-    kern::k_attn_gate<<<(an + 255) / 256, 256, 0, st>>>(attn_out, m_.at_gate, an);
-    kern::k_f32_to_f16<<<(an + 255) / 256, 256, 0, st>>>(attn_out, m_.a_f16, an);
+    kern::launch_attn_gate(attn_out, m_.at_gate, an, st);
+    kern::launch_f32_to_f16(attn_out, m_.a_f16, an, st);
     gemm_mat(at.o, m_.a_f16, m_.at_q, n_tok, st);
     const int rn = n_tok * static_cast<int>(h_.d);
-    kern::k_add_residual<<<(rn + 255) / 256, 256, 0, st>>>(m_.H, m_.at_q, rn);
+    kern::launch_add_residual(m_.H, m_.at_q, rn, st);
     prof_.mark(st, "at_gate_o");
 }
 
@@ -383,16 +382,16 @@ void PrefillEngine::attn_out_proj(const DevAttn& at, float* attn_out, int n_tok,
 void PrefillEngine::run_layer(const PrefillReq& req, uint32_t l, int nt, int64_t pos0, cudaStream_t st) {
     SeqState& seq = *req.seq;
     const int d = static_cast<int>(h_.d);
-    kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].attn_norm.as<float>(), m_.xn_f16, nullptr, d,
-                                               h_.rms_eps);
+    kern::launch_rmsnorm_to_f16({m_.H, w_.layers()[l].attn_norm.as<float>(), m_.xn_f16, nullptr, d, h_.rms_eps}, nt,
+                                st);
     prof_.mark(st, "norm");
     if (w_.layers()[l].kind == Qwen35LayerKind::DeltaNet) {
         run_deltanet_layer(seq, l, dn_idx_map_[l], nt, st);
     } else {
         run_attn_layer(seq, l, attn_idx_map_[l], nt, pos0, st);
     }
-    kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].post_attn_norm.as<float>(), m_.xn_f16, m_.xn_f32, d,
-                                               h_.rms_eps);
+    kern::launch_rmsnorm_to_f16({m_.H, w_.layers()[l].post_attn_norm.as<float>(), m_.xn_f16, m_.xn_f32, d, h_.rms_eps},
+                                nt, st);
     prof_.mark(st, "norm");
     run_moe_layer(l, nt, req.offload, st);
 }

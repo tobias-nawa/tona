@@ -41,12 +41,12 @@ inline void q4_gr_norm_down(const Q4GrLaunch& g, cudaStream_t st) {
     const bool has_inj = (g.inj_out && g.gr.inject.ptr());
     const bool need_q8 = !q4_is_float_mat_type(g.gr.down.type) || (has_inj && !q4_is_float_mat_type(g.gr.inject.type));
     if (need_q8 && d <= 2048 && (d & 31) == 0) {
-        kern::k_hc_norm_q8<<<dim3(hc, g.nb), 256, 0, st>>>({g.R_buf, g.gr.norm.as<float>(), g.sc.xn.as<float>(),
-                                                            g.sc.xq.as<int8_t>(), g.sc.xmeta.as<kern::Q8Meta>(), d,
-                                                            g.h.rms_eps});
+        kern::launch_hc_norm_q8({g.R_buf, g.gr.norm.as<float>(), g.sc.xn.as<float>(), g.sc.xq.as<int8_t>(),
+                                 g.sc.xmeta.as<kern::Q8Meta>(), d, g.h.rms_eps},
+                                hc, g.nb, st);
     } else {
-        kern::k_hc_norm<<<dim3(hc, g.nb), 256, 0, st>>>(g.R_buf, g.gr.norm.as<float>(), g.sc.xn.as<float>(), nullptr, d,
-                                                        g.h.rms_eps);
+        kern::launch_hc_norm({g.R_buf, g.gr.norm.as<float>(), g.sc.xn.as<float>(), nullptr, d, hc, g.h.rms_eps}, g.nb,
+                             st);
         if (need_q8)
             kern::launch_quantize_q8(g.sc.xn.as<float>(), g.sc.xq.as<int8_t>(), g.sc.xmeta.as<kern::Q8Meta>(), hc * d,
                                      g.nb, st);
@@ -71,11 +71,10 @@ inline void q4_encode_gr(const Q4GrLaunch& g, cudaStream_t st) {
     const float inv_hc = 1.0f / static_cast<float>(hc);
     if (!q4_is_float_mat_type(g.gr.up.type) && (rank & 31) == 0) {
         const int tot_subs = g.nb * (rank >> 5);
-        kern::k_hc_silu_div_q8<<<(tot_subs + 3) / 4, 128, 0, st>>>(g.sc.hc_lo.as<float>(), g.sc.xq.as<int8_t>(),
-                                                                   g.sc.xmeta.as<kern::Q8Meta>(), tot_subs, inv_hc);
+        kern::launch_hc_silu_div_q8(g.sc.hc_lo.as<float>(), g.sc.xq.as<int8_t>(), g.sc.xmeta.as<kern::Q8Meta>(),
+                                    tot_subs, inv_hc, st);
     } else {
-        kern::k_hc_silu_div<<<(g.nb * rank + 255) / 256, 256, 0, st>>>(g.sc.hc_lo.as<float>(), nullptr, g.nb * rank,
-                                                                       inv_hc);
+        kern::launch_hc_silu_div(g.sc.hc_lo.as<float>(), nullptr, g.nb * rank, inv_hc, st);
         if (!q4_is_float_mat_type(g.gr.up.type))
             kern::launch_quantize_q8(g.sc.hc_lo.as<float>(), g.sc.xq.as<int8_t>(), g.sc.xmeta.as<kern::Q8Meta>(), rank,
                                      g.nb, st);
@@ -83,12 +82,12 @@ inline void q4_encode_gr(const Q4GrLaunch& g, cudaStream_t st) {
     kern::launch_matvec(g.gr.up.type,
                         q4_dense_mv(g.gr.up, g.sc, g.sc.hc_lo.as<float>(), g.sc.hc_gate.as<float>(), g.nb), st);
     if ((d & 31) == 0) {
-        kern::k_hc_mix_gate_q8<<<dim3((d + 255) / 256, g.nb), 256, 0, st>>>(
-            {g.sc.xn.as<float>(), g.sc.hc_gate.as<float>(), g.sc.mixed.as<float>(), g.sc.xq.as<int8_t>(),
-             g.sc.xmeta.as<kern::Q8Meta>(), d, hc});
+        kern::launch_hc_mix_gate_q8({g.sc.xn.as<float>(), g.sc.hc_gate.as<float>(), g.sc.mixed.as<float>(),
+                                     g.sc.xq.as<int8_t>(), g.sc.xmeta.as<kern::Q8Meta>(), d, hc},
+                                    g.nb, st);
     } else {
-        kern::k_hc_mix_gate<<<dim3((d + 255) / 256, g.nb), 256, 0, st>>>(g.sc.xn.as<float>(), g.sc.hc_gate.as<float>(),
-                                                                         g.sc.mixed.as<float>(), nullptr, d, hc);
+        kern::launch_hc_mix_gate(
+            {g.sc.xn.as<float>(), g.sc.hc_gate.as<float>(), g.sc.mixed.as<float>(), nullptr, d, hc}, g.nb, st);
         kern::launch_quantize_q8(g.sc.mixed.as<float>(), g.sc.xq.as<int8_t>(), g.sc.xmeta.as<kern::Q8Meta>(), d, g.nb,
                                  st);
     }

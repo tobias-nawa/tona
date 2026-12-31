@@ -113,12 +113,12 @@ void Q4PrefillEngine::run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const
     const int eff = static_cast<int>(h_.expert_ff);
     const int32_t* tidx = m_.all_idx + bk.offset;
     const float* tw = m_.all_w + bk.offset;
-    kern::k_moe_gather_f16<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.mixed16, tidx, m_.a_f16, d, nt);
+    kern::launch_moe_gather_f16(m_.mixed16, tidx, m_.a_f16, d, nt, st);
     gemm_raw({moe.gate_exps.type, ep.g, moe.gate_exps.row_bytes, eff, d}, m_.a_f16, m_.y0, nt, st);
     gemm_raw({moe.up_exps.type, ep.u, moe.up_exps.row_bytes, eff, d}, m_.a_f16, m_.y1, nt, st);
-    kern::k_silu_mul_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(m_.y0, m_.y1, m_.a_f16, nt * eff);
+    kern::launch_silu_mul_to_f16(m_.y0, m_.y1, m_.a_f16, nt * eff, st);
     gemm_raw({moe.down_exps.type, ep.d, moe.down_exps.row_bytes, d, eff}, m_.a_f16, m_.y0, nt, st);
-    kern::k_moe_scatter_add<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.y0, tidx, tw, m_.moe_acc, d, nt);
+    kern::launch_moe_scatter_add({m_.y0, tidx, tw, m_.moe_acc, d, nt}, st);
 }
 
 // The experts of one call (VRAM slots or a staged batch) through the grouped kernels; false: not taken, the caller runs
@@ -204,7 +204,7 @@ void Q4PrefillEngine::moe_route(const DevMoe& moe, int n_tok, cudaStream_t st) {
     const int sff = static_cast<int>(h_.shexp_ff);
     gemm_mat(moe.router, m_.mixed16, m_.router, n_tok, st);
     kern::RouterArgs ra{m_.router, m_.exp_ids, m_.exp_w, m_.nan, static_cast<int>(h_.n_expert), n_used};
-    kern::k_router_topk<<<n_tok, 32, 0, st>>>(ra);
+    kern::launch_router_topk(ra, n_tok, st);
     const size_t total_nu = static_cast<size_t>(n_tok) * n_used;
     cuda_check(
         cudaMemcpyAsync(lane_[cur_].h_ids.as<int>(), m_.exp_ids, total_nu * sizeof(int), cudaMemcpyDeviceToHost, st),
@@ -214,7 +214,7 @@ void Q4PrefillEngine::moe_route(const DevMoe& moe, int n_tok, cudaStream_t st) {
         "q4 pf d2h w");
     gemm_mat(moe.shexp_gate, m_.mixed16, m_.y0, n_tok, st);
     gemm_mat(moe.shexp_up, m_.mixed16, m_.y1, n_tok, st);
-    kern::k_silu_mul_to_f16<<<(n_tok * sff + 255) / 256, 256, 0, st>>>(m_.y0, m_.y1, m_.a_f16, n_tok * sff);
+    kern::launch_silu_mul_to_f16(m_.y0, m_.y1, m_.a_f16, n_tok * sff, st);
     gemm_mat(moe.shexp_down, m_.a_f16, m_.sh_down, n_tok, st);
     cuda_check(cudaEventRecord(lane_[cur_].routed, st), "q4 pf routed rec");
 }
@@ -338,14 +338,13 @@ void Q4PrefillEngine::run_mtp_kv_batch(int slot, const int32_t* toks, int n_tok,
         gemm_mat(dm.eh_proj, m_.a_f16, mtp_R, sub * hc, st);
         // Mix MTP R -> m_.mixed16 using Phase C disjoint scratch: norm into m_.xn, lo into m_.router, gate into
         // m_.moe_acc.
-        kern::k_hc_norm<<<dim3(hc, sub), 256, 0, st>>>(mtp_R, dm.layer.gr_attn.norm.as<float>(), m_.xn, m_.a_f16, d,
-                                                       h_.rms_eps);
+        kern::launch_hc_norm({mtp_R, dm.layer.gr_attn.norm.as<float>(), m_.xn, m_.a_f16, d, hc, h_.rms_eps}, sub, st);
         gemm_mat(dm.layer.gr_attn.down, m_.a_f16, m_.router, sub, st);
-        kern::k_hc_silu_div<<<(sub * static_cast<int>(h_.hc_rank) + 255) / 256, 256, 0, st>>>(
-            m_.router, m_.a_f16, sub * static_cast<int>(h_.hc_rank), 1.0f / static_cast<float>(hc));
+        kern::launch_hc_silu_div(m_.router, m_.a_f16, sub * static_cast<int>(h_.hc_rank), 1.0f / static_cast<float>(hc),
+                                 st);
         float* gate_f = reinterpret_cast<float*>(m_.moe_acc);
         gemm_mat(dm.layer.gr_attn.up, m_.a_f16, gate_f, sub, st);
-        kern::k_hc_mix_gate<<<dim3((d + 255) / 256, sub), 256, 0, st>>>(m_.xn, gate_f, m_.mixed, m_.mixed16, d, hc);
+        kern::launch_hc_mix_gate({m_.xn, gate_f, m_.mixed, m_.mixed16, d, hc}, sub, st);
 
         float* mtp_k = reinterpret_cast<float*>(m_.moe_acc);
         float* mtp_v = mtp_k + static_cast<int64_t>(sub) * nkv * hd;
@@ -391,7 +390,7 @@ void Q4PrefillEngine::run_mtp_kv_batch(int slot, const int32_t* toks, int n_tok,
                               dm.rope_mscale,
                               h_.rms_eps};
         pa.kv_row8 = mtp.slot_kv_row8();
-        kern::k_attn_prep_kv<<<dim3(nkv, sub), 256, 0, st>>>(pa);
+        kern::launch_attn_prep_kv(pa, sub, st);
     }
     mtp.finish_prefill_kv(slot, pos0 + n_tok, m_.R + static_cast<int64_t>(n_tok - 1) * hc * d, st);
 }

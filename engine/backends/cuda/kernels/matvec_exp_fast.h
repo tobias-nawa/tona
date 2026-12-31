@@ -371,15 +371,6 @@ __global__ void k_matvec_q8_exp_w32_rows(MatvecArgs a) {
     if (g == 0) store_exp_rows<R>(a, acc, row0, work_idx);
 }
 
-struct ExpPairArgs {
-    MatvecArgs a0;
-    const uint8_t* w1;
-    float* y1;
-    int64_t row_bytes1;
-    int64_t exp_bytes1;
-    int out_rows1;
-};
-
 // Paired 1-warp-per-row expert matvec (gate + up on the same xq/meta, blockIdx.z = 0/1); bit-identical to two
 // k_matvec_q8_exp_w32 launches.
 template <uint32_t T>
@@ -435,7 +426,7 @@ __global__ void k_matvec_q8_exp_w32_pair(ExpPairArgs p) {
     }
 }
 
-inline bool launch_sb256_exp_w32_pair(uint32_t t0, uint32_t t1, const ExpPairArgs& p, cudaStream_t st) {
+inline bool launch_sb256_exp_w32_pair_impl(uint32_t t0, uint32_t t1, const ExpPairArgs& p, cudaStream_t st) {
     if (t0 != t1 || !p.a0.exp_ids || (p.a0.k & 255) != 0 || p.a0.k < 1024) return false;
     const int nw = (p.a0.n_work > 0) ? p.a0.n_work : (p.a0.nb * p.a0.n_used);
     if (nw <= 0) return true;

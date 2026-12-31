@@ -220,8 +220,7 @@ void KolibriPrefillEngine::run_dense_ffn(const KolibriDevLayer& dl, int n, cudaS
         proj(dl.dense_gate, xb, dg_.as<float>(), cnt, s);
         proj(dl.dense_up, xb, du_.as<float>(), cnt, s);
         const int total = cnt * ff;
-        kern::k_silu_mul_to_f16<<<(total + 255) / 256, 256, 0, s>>>(dg_.as<float>(), du_.as<float>(), q_.as<__half>(),
-                                                                    total);
+        kern::launch_silu_mul_to_f16(dg_.as<float>(), du_.as<float>(), q_.as<__half>(), total, s);
         proj(dl.dense_down, q_.as<__half>(), y_.as<float>() + static_cast<int64_t>(b0) * d, cnt, s);
     }
 }
@@ -252,8 +251,7 @@ void KolibriPrefillEngine::run_shared_expert(const KolibriDevMoe& dm, int n, cud
     const int sh_ff = static_cast<int>(h_.shexp_ff);
     proj(dm.shexp_gate, x16_.as<__half>(), dg_.as<float>(), n, s);
     proj(dm.shexp_up, x16_.as<__half>(), du_.as<float>(), n, s);
-    kern::k_silu_mul_to_f16<<<(n * sh_ff + 255) / 256, 256, 0, s>>>(dg_.as<float>(), du_.as<float>(), q_.as<__half>(),
-                                                                    n * sh_ff);
+    kern::launch_silu_mul_to_f16(dg_.as<float>(), du_.as<float>(), q_.as<__half>(), n * sh_ff, s);
     proj(dm.shexp_down, q_.as<__half>(), sh_d_.as<float>(), n, s);
 }
 
@@ -438,8 +436,7 @@ void KolibriPrefillEngine::prefill(KolibriSeqState& st, KolibriOffload* offload,
                    "kolibri pf toks h2d");
         cuda_check(cudaMemsetAsync(nan_dev_.raw(), 0, sizeof(int), s), "kolibri pf nan zero");
 
-        kern::k_embed_batch<<<dim3((d + 255) / 256, m), 256, 0, s>>>(
-            {emb.ptr(), emb.type, emb.row_bytes, d, toks_.as<int32_t>(), m, r_.as<float>()});
+        kern::launch_embed_batch({emb.ptr(), emb.type, emb.row_bytes, d, toks_.as<int32_t>(), m, r_.as<float>()}, s);
         k_kolibri_sandwich_f16<<<m, 256, 0, s>>>(
             {r_.as<float>(), nullptr, nullptr, w_.layers()[0].attn_norm.as<float>(), x16_.as<__half>(), d, h_.rms_eps});
 

@@ -14,7 +14,6 @@
 #include "backends/cuda/host_rows_switch.h"
 #include "backends/cuda/kernels/matvec_dense_fast.h"
 #include "backends/cuda/kernels/matvec_exp_fast.h"
-#include "backends/cuda/kernels/matvec_wide.h"
 
 namespace tona::cuda::kern {
 
@@ -34,12 +33,6 @@ constexpr int exp_w32_rows() {
     if constexpr (T == 16 || T == 17 || T == 18 || T == 19 || T == 22 || T == 29) return 4;
     if constexpr (T == 21 || T == 13 || T == 23) return 2;
     return 1;
-}
-
-// Launches of the staged kernels so far (a test asserts that its host experts really took this path)
-inline std::atomic<long>& host_rows_launches() {
-    static std::atomic<long> n{0};
-    return n;
 }
 
 // The shared memory a block needs for the rows of one expert (row_bytes in bytes): the rows,

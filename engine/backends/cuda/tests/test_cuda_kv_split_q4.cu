@@ -29,15 +29,15 @@ struct Bufs {
 
 void launch(const Shape& sh, bool prefill, int nb, kern::QsaSparseAttnArgs& a, Bufs& b) {
     if (sh.hd == 256 && prefill) {
-        kern::k_qsa_sparse_prefill_256<256, 16><<<dim3(nb, sh.nkv), (sh.nh / sh.nkv) * 32, 0, nullptr>>>(a);
+        kern::launch_qsa_sparse_prefill_256(a, nb, nullptr);
     } else if (sh.hd == 256) {
-        kern::k_qsa_sparse_split_256<256, 16><<<dim3(a.splits, sh.nkv, nb), (sh.nh / sh.nkv) * 32, 0, nullptr>>>(a);
+        kern::launch_qsa_sparse_split_256(a, nb, nullptr);
         kern::AttnDecodeArgs ca{
             nullptr, nullptr, nullptr, nullptr, b.po.as<float>(), b.pm.as<float>(), b.out.as<float>(),
             sh.nh,   sh.nkv,  sh.hd,   nb,      a.splits};
-        kern::k_gqa_combine_256<<<dim3(sh.nh, nb), 256, 0, nullptr>>>(ca);
+        kern::launch_gqa_combine_256(ca, nb, nullptr);
     } else {
-        kern::k_qsa_sparse_gen<<<dim3(sh.nh, nb), 32, 0, nullptr>>>(a);
+        kern::launch_qsa_sparse_gen(a, nb, nullptr);
     }
 }
 

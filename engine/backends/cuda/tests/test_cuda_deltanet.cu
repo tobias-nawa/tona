@@ -10,7 +10,7 @@
 #include <random>
 #include <vector>
 
-#include "backends/cuda/kernels/deltanet.h"
+#include "backends/cuda/kernels/tu/deltanet_impl.h"
 
 namespace {
 

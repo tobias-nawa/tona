@@ -139,7 +139,7 @@ inline void launch_qsa_score_blocks(const QsaScoreArgs& sa, int n_pool_max, int 
     if (sa.idx_heads == 4 && sa.idim == 128) {
         k_qsa_score_blocks_h4<<<dim3((n_pool_max + 7) / 8, nb), 32, 0, st>>>(sa);
     } else {
-        k_qsa_score_blocks<<<dim3((n_pool_max + 255) / 256, nb), 256, 0, st>>>(sa);
+        launch_qsa_score_blocks_gen(sa, n_pool_max, nb, st);
     }
 }
 
@@ -193,7 +193,7 @@ inline void launch_qsa_idx_update_batch(const QsaIdxUpdateArgs& ua, int64_t pos0
     const int64_t end_blk = (pos0 + n_tok) / ua.blk;
     const int n_blocks = static_cast<int>(end_blk - first_blk);
     if (n_blocks <= 1) {
-        k_qsa_idx_update<<<1, threads, 0, st>>>(ua);
+        launch_qsa_idx_update(ua, st);
         return;
     }
     k_qsa_idx_update_pool<<<n_blocks, threads, 0, st>>>(ua);

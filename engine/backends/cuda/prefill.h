@@ -15,7 +15,6 @@
 #include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/gemm/grouped_experts.h"
 #include "backends/cuda/gemm/moe_tc_weights.h"
-#include "backends/cuda/kernels/moe_tc_gemm.h"
 #include "backends/cuda/mtp.h"
 #include "backends/cuda/offload.h"
 #include "backends/cuda/prefill/kv_cold_stage_run.h"
@@ -30,6 +29,10 @@
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::cuda {
+
+namespace kern {
+struct MoeTcTask;
+}
 
 struct ExpBucket {
     std::vector<int32_t> toks;

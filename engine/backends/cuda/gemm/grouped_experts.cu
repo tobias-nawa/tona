@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "backends/cuda/gemm/grouped_experts.h"
+#include "backends/cuda/kernels/ik_expert_gemm.h"
 #include "base/env.h"
 
 namespace tona::cuda {
