@@ -28,7 +28,7 @@
     "json-output": {
       "state": "done",
       "evidence": [
-        "engine/server/tests/test_json_schema.cpp"
+        "engine/server/tests/schema/test_json_schema.cpp"
       ]
     },
     "tokenizer": {

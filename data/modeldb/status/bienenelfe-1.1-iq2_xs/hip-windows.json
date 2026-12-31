@@ -3,7 +3,7 @@
     "warm-up": {
       "state": "done",
       "evidence": [
-        "engine/server/tests/test_warm_up.cpp"
+        "engine/server/tests/prompt_cache/test_warm_up.cpp"
       ]
     },
     "expert-placement": {
