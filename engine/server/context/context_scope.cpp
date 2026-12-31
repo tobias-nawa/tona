@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "base/io/httplib_include.h"
 #include "base/project_key.h"
 #include "base/sha256.h"
 #include "context/chat_tag.h"

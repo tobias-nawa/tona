@@ -147,6 +147,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -163,12 +164,12 @@ jobs:
         run: |
           useradd --create-home ci
           chown -R ci "$GITHUB_WORKSPACE"
-          runuser -u ci -- env HOME=/home/ci ctest --test-dir build/engine -L unit --output-on-failure --no-tests=error
+          runuser -u ci -- env HOME=/home/ci ctest --test-dir build/engine -L unit -j "$(nproc)" --output-on-failure --no-tests=error
       - name: ccache statistics
         if: ${{ !cancelled() }}
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -199,6 +200,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -222,7 +224,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -254,6 +256,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -273,12 +276,12 @@ jobs:
         run: |
           useradd --create-home ci
           chown -R ci "$GITHUB_WORKSPACE"
-          runuser -u ci -- env HOME=/home/ci LD_LIBRARY_PATH=/opt/openssl4/lib ctest --test-dir build/openssl4 -L unit --output-on-failure --no-tests=error
+          runuser -u ci -- env HOME=/home/ci LD_LIBRARY_PATH=/opt/openssl4/lib ctest --test-dir build/openssl4 -L unit -j "$(nproc)" --output-on-failure --no-tests=error
       - name: ccache statistics
         if: ${{ !cancelled() }}
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -355,6 +358,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -376,7 +380,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -408,6 +412,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -431,7 +436,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -464,6 +469,7 @@ jobs:
       - name: Packages
         run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config ccache
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /home/runner/.cache/ccache
@@ -477,7 +483,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /home/runner/.cache/ccache
@@ -521,6 +527,7 @@ jobs:
           echo "${JUST_SHA256}  $RUNNER_TEMP/just.tgz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/just.tgz" -C /usr/local/bin just
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /home/runner/.cache/ccache
@@ -557,7 +564,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /home/runner/.cache/ccache
@@ -622,6 +629,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     container: registry.fedoraproject.org/fedora:44@sha256:a329903517f5dbd709721cba0cb1b6d0cc05f01b9e5feb59c2b6bbe9eb083ade
     env:
       # ccache through CMake's launcher variables (see "Compiler cache" in the header)
@@ -632,12 +640,13 @@ jobs:
       CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
-        run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel python3 python3-pip shadow-utils util-linux procps-ng jq
+        run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel python3 python3-pip shadow-utils util-linux procps-ng jq nodejs
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the changed lines of a pull request need its base commit
           persist-credentials: false
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -687,7 +696,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /opt/ccache
@@ -761,6 +770,7 @@ jobs:
       # ccache through CMake's launcher variables (see "Compiler cache" in the header)
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CMAKE_OBJCXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /Users/runner/.cache/ccache
       CCACHE_COMPILERCHECK: content
       CCACHE_MAXSIZE: 500M
@@ -771,6 +781,7 @@ jobs:
       - name: Packages
         run: brew install openssl@3 ninja ccache
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /Users/runner/.cache/ccache
@@ -789,12 +800,12 @@ jobs:
       - name: Build
         run: cmake --build build/mtl
       - name: Unit tests
-        run: ctest --test-dir build/mtl -L unit --output-on-failure --no-tests=error
+        run: ctest --test-dir build/mtl -L unit -j "$(sysctl -n hw.ncpu)" --output-on-failure --no-tests=error
       - name: Installer
         run: |
           cmake -S installer -B build/installer -G Ninja -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
           cmake --build build/installer
-          ctest --test-dir build/installer --output-on-failure --no-tests=error
+          ctest --test-dir build/installer -j "$(sysctl -n hw.ncpu)" --output-on-failure --no-tests=error
       - name: Compile macOS AppIcon Assets.car
         run: |
           python3 -I tools/gen_app_icons.py --appiconset build/Assets.xcassets/AppIcon.appiconset
@@ -814,7 +825,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /Users/runner/.cache/ccache
@@ -938,6 +949,7 @@ jobs:
           "CCACHE_MAXSIZE=500M" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "CCACHE_DIR=$(Join-Path $env:RUNNER_TEMP 'ccache')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\ccache
@@ -957,7 +969,7 @@ jobs:
       - name: Unit tests
         if: matrix.part == 'tests'
         shell: pwsh
-        run: ctest --test-dir build/win-eng -L unit --output-on-failure --no-tests=error
+        run: ctest --test-dir build/win-eng -L unit -j 4 --output-on-failure --no-tests=error
       - name: Mini-model token check (MSVC)
         if: matrix.part == 'tests'
         # The CPU reference built by MSVC must choose the same tokens as the GCC build on the three mini models.
@@ -1008,7 +1020,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build/win-inst -- -k 0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir build/win-inst --output-on-failure --no-tests=error
+          ctest --test-dir build/win-inst -j 4 --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: End to end without a GPU (cpu backend)
         if: matrix.part == 'e2e'
@@ -1022,7 +1034,7 @@ jobs:
         shell: pwsh
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\ccache
@@ -1174,6 +1186,7 @@ jobs:
           "CCACHE_MAXSIZE=500M" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "CCACHE_DIR=$(Join-Path $env:RUNNER_TEMP 'ccache')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\ccache
@@ -1194,13 +1207,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Unit tests (no device)
         shell: pwsh
-        run: ctest --test-dir build/win-cuda -L unit --output-on-failure --no-tests=error
+        run: ctest --test-dir build/win-cuda -L unit -j 4 --output-on-failure --no-tests=error
       - name: ccache statistics
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\ccache
@@ -1320,6 +1333,7 @@ jobs:
       - name: Packages
         run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config ccache
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /home/runner/.cache/ccache
@@ -1344,7 +1358,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /home/runner/.cache/ccache
@@ -1407,6 +1421,7 @@ jobs:
           "CCACHE_MAXSIZE=500M" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "CCACHE_DIR=$(Join-Path $env:RUNNER_TEMP 'ccache')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\ccache
@@ -1423,7 +1438,7 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           printf '## [0.0.1] - 2026-01-01\n\n- dry run\n' > "$RUNNER_TEMP/changelog-dry.md"
-          scripts/release-build-windows.sh "$RUNNER_TEMP/assets" --version 0.0.1 --changelog-file "$RUNNER_TEMP/changelog-dry.md" --work "$RUNNER_TEMP/work"
+          scripts/release-build-windows.sh "$RUNNER_TEMP/assets" --version 0.0.1 --changelog-file "$RUNNER_TEMP/changelog-dry.md" --work "$RUNNER_TEMP/work" --cuda-archs "89"
           ls -l "$RUNNER_TEMP/assets"
       - name: The assets are what the release promises
         run: |
@@ -1445,7 +1460,7 @@ jobs:
         shell: pwsh
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\ccache
@@ -1505,6 +1520,7 @@ jobs:
           "CCACHE_MAXSIZE=500M" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "CCACHE_DIR=$(Join-Path $env:RUNNER_TEMP 'ccache')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\ccache
@@ -1546,7 +1562,7 @@ jobs:
         shell: pwsh
         run: ccache --show-stats
       - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.restore-ccache.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\ccache

@@ -372,13 +372,16 @@ set_tests_properties(speed offer offer_catalog desktop_launcher flow setup_recom
 
 # Every test program that links the installer code gets the same port probe (tests/port_guard.h): none reads the state
 # of the ports of the machine it runs on. A new test is covered without a line of its own.
+add_library(tona_port_guard OBJECT tests/port_guard.cpp)
+target_include_directories(tona_port_guard PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(tona_port_guard PRIVATE ${TONA_WARN_FLAGS})
 get_directory_property(_tona_targets BUILDSYSTEM_TARGETS)
 foreach(_t IN LISTS _tona_targets)
     get_target_property(_type ${_t} TYPE)
     get_target_property(_libs ${_t} LINK_LIBRARIES)
     # test programs only (test_*, and tui_main of the pty test): a product program must keep the real probe
     if(_type STREQUAL "EXECUTABLE" AND _t MATCHES "^(test_|tui_main$)" AND _libs MATCHES "tona_install_core|tona_setup")
-        target_sources(${_t} PRIVATE tests/port_guard.cpp)
+        target_sources(${_t} PRIVATE $<TARGET_OBJECTS:tona_port_guard>)
     endif()
 endforeach()
 

@@ -76,7 +76,9 @@ fi
 
 if [ "$use_host" -eq 1 ]; then
     echo "== Local build (host)"
-    TONA_JOBS=${TONA_JOBS:-4} "$here/release-build.sh" "$build/local" --version "${tag#v}" --work "$build/scratch" >"$work/build.log" ||
+    CCACHE_DISABLE=1 CMAKE_C_COMPILER_LAUNCHER="" CMAKE_CXX_COMPILER_LAUNCHER="" \
+        CMAKE_CUDA_COMPILER_LAUNCHER="" CMAKE_HIP_COMPILER_LAUNCHER="" CMAKE_OBJCXX_COMPILER_LAUNCHER="" \
+        TONA_JOBS=${TONA_JOBS:-4} "$here/release-build.sh" "$build/local" --version "${tag#v}" --work "$build/scratch" >"$work/build.log" ||
         { tail -20 "$work/build.log" >&2; die "local build failed, log: $work/build.log"; }
 else
     runtime=""

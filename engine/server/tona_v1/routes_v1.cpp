@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "base/io/httplib_include.h"
 #include "base/progress.h"
 #include "media/audio/service.h"
 #include "server/http_util.h"

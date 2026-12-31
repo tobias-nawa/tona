@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <format>
 
+#include "base/io/httplib_include.h"
 #include "base/utf8_sanitize.h"
 
 namespace tona::server {

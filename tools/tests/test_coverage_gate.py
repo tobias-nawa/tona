@@ -238,9 +238,24 @@ def test_measure_cpp_passes_raised_suspicious_hits_threshold(monkeypatch, tmp_pa
 
     monkeypatch.setattr(coverage_gate, "ROOT", tmp_path)
     monkeypatch.setattr(coverage_gate, "run", fake_run)
-    coverage_gate.measure_cpp(tmp_path / "out", jobs=2)
+    coverage_gate.measure_cpp(tmp_path / "out", jobs=6)
+    cmake_cmd = next(c for c in cmds if c and c[0] == "cmake" and "-S" in c)
+    assert "-DTONA_BACKEND_HIP=OFF" in cmake_cmd
     gcovr_cmd = next(c for c in cmds if c and c[0] == "gcovr")
     assert "--gcov-suspicious-hits-threshold=100000000000" in gcovr_cmd
+    j_idx = gcovr_cmd.index("-j")
+    assert gcovr_cmd[j_idx + 1] == "6"
+
+
+def test_main_run_executes_python_before_cpp(gate_env, monkeypatch):
+    order = []
+    py_xml = cobertura(gate_env / "p.xml", 10, 9)
+    cpp_xml = cobertura(gate_env / "c.xml", 10, 8)
+    monkeypatch.setattr(coverage_gate, "measure_python", lambda out: order.append("py") or py_xml)
+    monkeypatch.setattr(coverage_gate, "measure_cpp", lambda out, jobs: order.append("cpp") or cpp_xml)
+    monkeypatch.setattr(coverage_gate, "gate", lambda cpp, py, base, out, summary: 0)
+    assert coverage_gate.main(["run", "--out", str(gate_env / "out")]) == 0
+    assert order == ["py", "cpp"]
 
 
 def test_measure_python_pins_pyproject_config(monkeypatch, tmp_path):

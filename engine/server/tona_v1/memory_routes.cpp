@@ -4,6 +4,7 @@
 
 #include <filesystem>
 
+#include "base/io/httplib_include.h"
 #include "base/project_key.h"
 #include "context/memory/memory_filters.h"
 #include "server/context/context_hook.h"

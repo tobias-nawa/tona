@@ -221,9 +221,9 @@ baseline target="llamacpp-hip":
 # The unit tests with AddressSanitizer and UndefinedBehaviorSanitizer (CI job `engine-sanitizers`)
 [group('deep')]
 sanitize:
-    scripts/build-lock.sh work/build/sanitize cmake -S engine -B work/build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTONA_SANITIZE=ON -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/sanitize cmake -S engine -B work/build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTONA_SANITIZE=ON -DTONA_BACKEND_HIP=OFF -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
     scripts/build-lock.sh work/build/sanitize cmake --build work/build/sanitize
-    ctest --test-dir work/build/sanitize -L unit --output-on-failure
+    ctest --test-dir work/build/sanitize -L unit -j "$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)" --output-on-failure
 
 # Fuzz all 10 parser targets (api, gguf, minisig, image, schema, wav, audio, checkpoint, parse, app; libFuzzer/ASan/UBSan and Go fuzz): seconds per target, optionally the targets; one folder per target in work/fuzz, crashes in <target>/findings
 [group('deep')]
@@ -324,14 +324,14 @@ _free-port:
 # Unit tests without model and GPU (no toolchain): the tests CI runs in `engine-cpu-tests`
 [private]
 _test-cpu:
-    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_BACKEND_HIP=OFF -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
     scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu
-    ctest --test-dir work/build/cpu -L unit --output-on-failure
+    ctest --test-dir work/build/cpu -L unit -j "$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)" --output-on-failure
 
 # CPU token check on the mini models, built from the committed headers (exact logits run in CI job `mini-tokens`; local `just test` checks tokens only so other GCC/libm versions pass). 4 threads as on the CI runner: with every thread of a busy 32-thread machine the spinning OpenMP team takes minutes instead of 26 s
 [private]
 _mini-check:
-    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_BACKEND_HIP=OFF -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
     scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu --target tona-ref tona-check
     OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/mini_token_check.py compare --tokens-only --build work/build/cpu
     python3 tools/cpu_backend_check.py --build work/build/cpu
@@ -342,7 +342,7 @@ _mini-check:
 _test-installer:
     scripts/build-lock.sh work/build/installer-test cmake -S installer -B work/build/installer-test -G Ninja >/dev/null
     scripts/build-lock.sh work/build/installer-test cmake --build work/build/installer-test
-    ctest --test-dir work/build/installer-test --output-on-failure
+    ctest --test-dir work/build/installer-test -j "$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)" --output-on-failure
 
 # Browser tests of tona-app (app/uitest): pinned Chromium, screenshots against the baselines; `just test-ui --update` rewrites them (not part of `just test`: it downloads a browser)
 [group('every day')]

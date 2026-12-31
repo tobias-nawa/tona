@@ -14,12 +14,15 @@
 #include <string_view>
 #include <vector>
 
-#include "base/io/httplib_include.h"
 #include "media/image/image_tokens.h"
 #include "models/chat/chat.h"
 #include "server/api.h"
 #include "server/cache/chat_tags.h"
 #include "server/generator.h"
+
+namespace httplib {
+struct Request;
+}
 
 namespace tona::server {
 

@@ -129,12 +129,18 @@ set_target_properties(tona_backend_cuda PROPERTIES
     CUDA_SEPARABLE_COMPILATION OFF)
 # Host compiler flags of the CUDA sources: GCC/Clang warnings on Linux; MSVC with the engine's source and preprocessor
 # switches on Windows (docs/use/windows.md). The directory option reset above keeps the engine's host flags away from nvcc.
+# --threads=0 compiles multi-arch PTX/SASS targets in parallel inside nvcc without altering generated code.
 if(MSVC)
     target_compile_options(tona_backend_cuda PRIVATE
-        $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=/W3,/utf-8,/bigobj,/Zc:preprocessor,/D_CRT_SECURE_NO_WARNINGS>)
+        $<$<COMPILE_LANGUAGE:CUDA>:-O3;--threads=0;-Xcompiler=/W3,/utf-8,/bigobj,/Zc:preprocessor,/D_CRT_SECURE_NO_WARNINGS>)
 else()
     target_compile_options(tona_backend_cuda PRIVATE
-        $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=-Wall,-Wextra,-fPIC>)
+        $<$<COMPILE_LANGUAGE:CUDA>:-O3;--threads=0;-Xcompiler=-Wall,-Wextra,-fPIC>)
+endif()
+if(NOT TONA_RELEASE)
+    # Parallel PTX optimization in non-release CI/dev builds (CUDA 12.8+); release builds keep default single-TU codegen.
+    target_compile_options(tona_backend_cuda PRIVATE
+        $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<VERSION_GREATER_EQUAL:$<CUDA_COMPILER_VERSION>,12.8>>:--split-compile=0>)
 endif()
 
 # The plain C++ sources (register.cpp, pin/host_exps_tier.cpp): the directory option reset above removed the engine's host flags for it too

@@ -16,8 +16,8 @@ add_executable(tona-ref-dump ${CMAKE_CURRENT_LIST_DIR}/tona_ref_dump.cpp)
 target_link_libraries(tona-ref-dump PRIVATE tona_cpu)
 add_executable(tona-layer-skip ${CMAKE_CURRENT_LIST_DIR}/tona_layer_skip.cpp)
 target_link_libraries(tona-layer-skip PRIVATE tona_cpu)
-add_executable(tona-sfx-policy ${CMAKE_CURRENT_LIST_DIR}/tona_sfx_policy.cpp ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
-target_link_libraries(tona-sfx-policy PRIVATE tona_model)
+add_executable(tona-sfx-policy ${CMAKE_CURRENT_LIST_DIR}/tona_sfx_policy.cpp)
+target_link_libraries(tona-sfx-policy PRIVATE tona_server_lib tona_model)
 add_executable(tona-loop-scan ${CMAKE_CURRENT_LIST_DIR}/tona_loop_scan.cpp)
 target_link_libraries(tona-loop-scan PRIVATE tona_model)
 target_include_directories(tona-loop-scan PRIVATE ${PROJECT_SOURCE_DIR})
@@ -35,9 +35,8 @@ target_link_libraries(tona-reader-pages PRIVATE tona_mineru_pipeline tona_mineru
                       tona_backends ${TONA_THREAD_LIB})
 
 # Server and backend tools: plain C++ across all platforms; compiled-in backends link through tona_backends
-add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
-target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_context tona_backend tona_qwen3_embed
-    tona_backends ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+add_executable(tona-server ${CMAKE_CURRENT_LIST_DIR}/tona_server.cpp)
+target_link_libraries(tona-server PRIVATE tona_server_lib tona_backends)
 
 if(NOT APPLE OR TONA_BACKEND_METAL)
     add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp
@@ -94,9 +93,8 @@ if(TARGET tona-check)
         --build $<TARGET_FILE_DIR:tona-check> --models ${CMAKE_BINARY_DIR}/mini-models --only coder,ornith --steps 2
         --prompt "f(x)")
     # it also writes the mini models that bench_mini reads. PROCESSORS: its team of 4 threads spins while it waits, which
-    # slows neighbors on the same cores. The prompt has four tokens: every token is computed several times; at -O0 with
-    # gcov (plus the MTP prompt-switch check) it exceeds 1500 s on CI runners.
-    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 3000 PROCESSORS 4 FIXTURES_SETUP mini_models)
+    # slows neighbors on the same cores. COST schedules it first under parallel ctest so it never forms a tail.
+    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 3000 COST 2000 PROCESSORS 4 FIXTURES_SETUP mini_models)
 endif()
 
 # tona-bench's prompt and picks stay inside the tokenizer's tokens; then the bench itself on the mini Coder, on the cpu

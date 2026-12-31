@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "base/io/httplib_include.h"
 #include "server/http_util.h"
 #include "testing/test_support.h"
 

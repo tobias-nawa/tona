@@ -46,6 +46,7 @@ include(${PROJECT_SOURCE_DIR}/../installer/kv_plan_sources.cmake)
 tona_unit_test(setup_plan_matrix
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_setup_plan_matrix.cpp ${TONA_KV_PLAN_SOURCES}
     LIBS tona_backend tona_model)
+set_tests_properties(setup_plan_matrix PROPERTIES COST 400)
 target_include_directories(test_setup_plan_matrix PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
 tona_unit_test(kv_cold_stage SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_kv_cold_stage.cpp LIBS tona_backend)
 tona_unit_test(cold_stage_plan

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "base/io/httplib_include.h"
 #include "context/chat_tag.h"
 #include "server/context/context_hook.h"
 

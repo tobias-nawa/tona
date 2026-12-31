@@ -83,6 +83,7 @@ tona_unit_test(ledger_dup
 tona_unit_test(lookback_shape
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_shape.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
+set_tests_properties(lookback_shape PROPERTIES COST 400)
 
 tona_unit_test(lookback_longtext
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_longtext.cpp

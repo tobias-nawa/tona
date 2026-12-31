@@ -23,6 +23,7 @@
 #include <utility>
 
 #include "base/env.h"
+#include "base/io/httplib_include.h"
 #include "base/stop_event.h"
 
 namespace tona::server {

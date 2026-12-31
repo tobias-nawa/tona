@@ -160,7 +160,7 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends g++-14 ninja-build libssl-dev
       - run: cmake -S installer -B build/installer -G Ninja
       - run: cmake --build build/installer
-      - run: ctest --test-dir build/installer --output-on-failure
+      - run: ctest --test-dir build/installer -j "$(nproc)" --output-on-failure
 
   dependency-review:
     # Block PRs introducing high-severity CVEs or disallowed copyleft licences in Go/npm/Python/Action manifests.

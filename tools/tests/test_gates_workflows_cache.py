@@ -151,3 +151,45 @@ def test_no_job_restores_the_cache_of_another_job(name):
     text = path.read_text(encoding="utf-8")
     assert any(kind == "key" for _, kind, _ in cache_names(text))
     assert foreign_restores(text) == []
+
+
+@pytest.mark.parametrize(
+    ("wf_name", "body"),
+    [
+        (
+            "release.yml",
+            with_job(
+                "    runs-on: ubuntu-latest\n    steps:\n"
+                "      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9\n"
+                "        with:\n          path: /opt/ccache\n          key: k"
+            ),
+        ),
+        (
+            "release-mobile.yml",
+            with_job(
+                "    runs-on: ubuntu-latest\n    env:\n      CMAKE_CXX_COMPILER_LAUNCHER: ccache\n"
+                "    steps:\n      - run: true"
+            ),
+        ),
+    ],
+)
+def test_release_workflows_reject_actions_cache_and_compiler_cache(repo, monkeypatch, capsys, wf_name, body):
+    rel = f".github/workflows/{wf_name}"
+    write(repo, rel, body)
+    assert run(monkeypatch, rel) == 1
+    assert workflows_cache.MSG_RELEASE_CACHE in capsys.readouterr().err
+    assert any(workflows_cache.MSG_RELEASE_CACHE in m for _, m in workflows._check_text(rel, body))
+
+
+def test_release_workflows_allow_disabled_compiler_cache_scrub(repo, monkeypatch):
+    text = (
+        "name: release\non:\n  push:\n    tags: ['v*']\npermissions: {}\n"
+        "env:\n  CCACHE_DISABLE: '1'\n  CMAKE_CXX_COMPILER_LAUNCHER: ''\n"
+        "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+    )
+    rel = ".github/workflows/release.yml"
+    write(repo, rel, text)
+    assert run(monkeypatch, rel) == 0
+    problems: list[tuple[str, str]] = []
+    workflows_cache.check_yaml_step(rel, {"uses": "actions/cache/restore@abc"}, problems)
+    assert [tag for tag, _ in problems] == ["release-cache"]

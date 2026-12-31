@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "base/io/httplib_include.h"
 #include "media/audio/format.h"
 #include "media/audio/service.h"
 

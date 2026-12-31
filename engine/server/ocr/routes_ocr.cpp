@@ -8,6 +8,7 @@
 #include <string>
 
 #include "base/env.h"
+#include "base/io/httplib_include.h"
 #include "base/progress.h"
 #include "media/image/image_decode.h"
 #include "server/ocr/card_host.h"

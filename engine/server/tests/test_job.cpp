@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "base/io/httplib_include.h"
 #include "server/job.h"
 #include "testing/test_support.h"
 
