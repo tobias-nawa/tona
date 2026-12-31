@@ -375,3 +375,62 @@ func TestChatEmptyCanvasReadShowsNoStep(t *testing.T) {
 		t.Errorf("non-empty canvas: %v", ran)
 	}
 }
+
+type stubKnowledge struct {
+	blocks map[string]string
+}
+
+func (s stubKnowledge) QueryContextBlock(_ context.Context, query string, _ int) (string, error) {
+	for k, v := range s.blocks {
+		if strings.Contains(query, k) {
+			return v, nil
+		}
+	}
+	return "", nil
+}
+
+// Per-turn workspace knowledge retrieval must attach to the latest user turn rather than mutating the system message,
+// so the leading system+tools KV-cache prefix stays byte-identical across turns and chats.
+func TestChatRunnerKnowledgePreservesSystemPromptKVPrefix(t *testing.T) {
+	r := &ChatRunner{
+		Knowledge: stubKnowledge{blocks: map[string]string{
+			"factorial": "- Factorial (topic): Python helper",
+			"invoice":   "- Invoice (topic): EUR 42.00",
+		}},
+	}
+	turn1History := []engine.Message{{Role: "user", Content: "Write factorial in Python."}}
+	c1 := r.buildConversation(context.Background(), turn1History)
+	turn2History := []engine.Message{
+		{Role: "user", Content: "Write factorial in Python."},
+		{Role: "assistant", Content: "def factorial(n): ..."},
+		{Role: "user", Content: "Add a docstring."},
+	}
+	c2 := r.buildConversation(context.Background(), turn2History)
+	if c1[0].Role != "system" || c1[0].Content != c2[0].Content {
+		t.Fatalf("system prompt changed between turns:\nturn1=%q\nturn2=%q", c1[0].Content, c2[0].Content)
+	}
+	if strings.Contains(c1[0].Content, "Workspace knowledge graph") {
+		t.Fatalf("knowledge graph leaked into system message: %q", c1[0].Content)
+	}
+	if !strings.Contains(c1[1].Content, "Factorial (topic)") {
+		t.Fatalf("expected knowledge block on turn1 user message, got %q", c1[1].Content)
+	}
+	if strings.Contains(turn1History[0].Content, "Workspace knowledge graph") {
+		t.Fatalf("buildConversation mutated caller history slice: %q", turn1History[0].Content)
+	}
+	if strings.Contains(c2[3].Content, "Workspace knowledge graph") {
+		t.Fatalf("unexpected knowledge block on non-matching turn2: %q", c2[3].Content)
+	}
+	// Multimodal user turn appends a text part without mutating caller Parts.
+	origParts := []engine.ContentPart{{Type: "text", Text: "Check invoice"}}
+	mm := []engine.Message{{Role: "user", Parts: origParts}}
+	cm := r.buildConversation(context.Background(), mm)
+	if len(origParts) != 1 || len(cm[1].Parts) != 2 || !strings.Contains(cm[1].Parts[1].Text, "Invoice (topic)") {
+		t.Fatalf("multimodal knowledge attach mismatch: orig=%v got=%v", origParts, cm[1].Parts)
+	}
+	// Paired mobile device requests must not receive desktop workspace knowledge.
+	cp := r.buildConversation(WithPairedDevice(context.Background()), turn1History)
+	if strings.Contains(cp[1].Content, "Workspace knowledge graph") {
+		t.Fatalf("paired device leaked desktop knowledge: %q", cp[1].Content)
+	}
+}
