@@ -124,6 +124,7 @@ def test_without_arguments_and_no_sources_is_an_error(repo, monkeypatch):
         "engine/backends/cuda/models/kolibri1/nvfp4_dev.h",
         "engine/backends/cuda/models/qwen4exp/q4_dense_mv.h",
         "engine/backends/metal/kernels/decode.metal",
+        "engine/backends/metal/kernels/models/kolibri.metal",
         "engine/backends/metal/kernels/params.h",
     ],
 )

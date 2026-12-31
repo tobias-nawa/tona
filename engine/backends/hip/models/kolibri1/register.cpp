@@ -25,8 +25,12 @@ void check_shapes(const ModelBase& m, const backend::ExpertLayout& experts) {
     kolibri1_check_shapes(model_as<Kolibri1Model>(m), experts);
 }
 
+bool supports_image_rows(const ModelBase&, bool) { return false; }
+
 }  // namespace
 
-void register_kolibri1() { add_arch({ArchId::Kolibri1, program, kernels, check_shapes, kolibri1_prefill_sequence}); }
+void register_kolibri1() {
+    add_arch({ArchId::Kolibri1, program, kernels, check_shapes, kolibri1_prefill_sequence, supports_image_rows});
+}
 
 }  // namespace tona::gpu

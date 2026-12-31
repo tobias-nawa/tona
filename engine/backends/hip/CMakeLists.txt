@@ -29,8 +29,8 @@ endif()
 find_package(OpenMP REQUIRED COMPONENTS CXX)
 include(${PROJECT_SOURCE_DIR}/openmp_pragmas.cmake)  # tona_openmp_for_pragmas(): -fopenmp for HIP sources with a pragma
 
-# Fedora's /usr/include/hip (7.1) must never be picked up
-set(TONA_HIP_ISYSTEM -isystem $ENV{ROCM_PATH}/include)
+# Fedora's /usr/include/hip (7.1) must never be picked up; SHELL: keeps -isystem paired with its path against CMake deduplication
+set(TONA_HIP_ISYSTEM "SHELL:-isystem \"$ENV{ROCM_PATH}/include\"")
 
 set(TONA_GPU_CPP_SOURCES
     runtime/mega_dump.cpp runtime/mega_launch.cpp
@@ -123,8 +123,8 @@ target_sources(tona_gpu PRIVATE ${CMAKE_BINARY_DIR}/hip_register_models.cpp)
 
 target_include_directories(tona_gpu PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_definitions(tona_gpu PUBLIC $<$<COMPILE_LANGUAGE:CXX>:__HIP_PLATFORM_AMD__>)
-target_compile_options(tona_gpu PUBLIC $<$<COMPILE_LANGUAGE:HIP,CXX>:${TONA_HIP_ISYSTEM}>)
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+target_compile_options(tona_gpu PUBLIC "$<$<COMPILE_LANGUAGE:HIP,CXX>:${TONA_HIP_ISYSTEM}>")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_options(
         tona_gpu PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/platform/hip_host_prefix.h>")
 endif()
@@ -176,7 +176,7 @@ endif()
 # HIP encoder of the vision tower against the CPU reference
 add_library(tona_vision_hip STATIC vision/encoder_hip.hip)
 target_include_directories(tona_vision_hip PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_options(tona_vision_hip PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
+target_compile_options(tona_vision_hip PUBLIC "$<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>")
 target_link_libraries(tona_vision_hip PUBLIC tona_vision)
 target_link_libraries(tona_gpu PUBLIC tona_vision_hip)
 if(WIN32)
@@ -261,7 +261,7 @@ set_tests_properties(gpu_route PROPERTIES LABELS gpu)
 
 add_library(tona_gpu_probe_route STATIC probe/route_sig_step.hip)
 target_include_directories(tona_gpu_probe_route PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_options(tona_gpu_probe_route PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
+target_compile_options(tona_gpu_probe_route PUBLIC "$<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>")
 target_compile_definitions(tona_gpu_probe_route PRIVATE CHAIN_WAVES=${TONA_CHAIN_WAVES})
 target_link_libraries(tona_gpu_probe_route PUBLIC tona_gpu)
 tona_hip_exe(test_gpu_route_sig tests/test_gpu_route_sig.hip)
@@ -309,7 +309,7 @@ add_library(tona_gpu_probes STATIC
     probe/fattn_kernels.hip probe/resnorm_kernels.hip probe/hc_kernels.hip probe/quant_matvec_kernels.hip
     probe/inkling_quant_kernels.hip probe/mamba_kernels.hip probe/latent_moe_kernels.hip)
 target_include_directories(tona_gpu_probes PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_options(tona_gpu_probes PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
+target_compile_options(tona_gpu_probes PUBLIC "$<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>")
 target_compile_definitions(tona_gpu_probes PRIVATE CHAIN_WAVES=${TONA_CHAIN_WAVES})
 target_link_libraries(tona_gpu_probes PUBLIC tona_gpu)
 

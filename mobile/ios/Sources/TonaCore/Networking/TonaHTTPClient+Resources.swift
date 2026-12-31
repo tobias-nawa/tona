@@ -188,14 +188,14 @@ extension TonaHTTPClient {
 
     public func saveNotePage(path: String, text: String, rev: String) async throws -> NotePage {
         struct Body: Encodable {
-            let Path: String
-            let Text: String
-            let Rev: String
+            let path: String
+            let text: String
+            let rev: String
         }
         let req = try makeJSONRequest(
             path: "/api/notes/page",
             method: "PUT",
-            body: Body(Path: path, Text: text, Rev: rev)
+            body: Body(path: path, text: text, rev: rev)
         )
         return try await sendJSON(req)
     }

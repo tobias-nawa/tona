@@ -157,7 +157,7 @@ void test_small_8gb_vs_large_32gb_caps() {
 // video, a call, an IDE). The free memory the engine sees already excludes what they hold, so the reserve is only the
 // room for their growth: max(floor, 15 % of their use clamped to 256 to 512 MiB). With the default floor that is the
 // floor for every use; a card with 9 GB held leaves Tona the rest. The situations are those of the planner matrix
-// (engine/backends/cuda/tests/test_inkling_plan_matrix.cpp, #1630).
+// (engine/backends/cuda/tests/inkling/test_inkling_plan_matrix.cpp, #1630).
 void test_reserve_on_cards_with_memory_held_by_others() {
     struct Case {
         int64_t card, held, floor, want_reserve;

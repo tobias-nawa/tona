@@ -33,7 +33,7 @@ KERNEL_HEADER = re.compile(
     r"hip/(?:kernels/(?:[^/]+/)?|models/[^/]+/)(?:mega_op_[^/]+|matvec_[^/]+|mega_kernel)\.h"
     r"|cuda/(?:kernels/(?:[^/]+/)?|models/[^/]+/kernels/)[^/]+\.(?:h|cuh)"
     r"|cuda/models/[^/]+/(?:[^/]*kernels[^/]*|[^/]*_(?:mv|dev)|gemm|attn|ops)\.(?:h|cuh)"
-    r"|metal/kernels/[^/]+\.(?:h|metal)"
+    r"|metal/kernels/(?:models/)?[^/]+\.(?:h|metal)"
     r")$"
 )
 # The model module a kernel header belongs to: it may include its own module, never another

@@ -7,6 +7,7 @@
 #include <hip/hip_runtime.h>
 
 #include <cstdint>
+#include <mutex>
 #include <stdexcept>
 
 #include "backends/hip/kernels/matvec/matvec_host.h"
@@ -78,22 +79,22 @@ void make_mask_tables(uint64_t (&m8)[256], uint64_t (&m3)[128]) {
 }
 
 void upload_tables() {
-    static bool done = false;
-    if (done) return;
-    using namespace tona::tables;
-    auto up = [](const void* sym, const void* src, size_t n) {
-        if (hipMemcpyToSymbol(sym, src, n) != hipSuccess) throw std::runtime_error("hipMemcpyToSymbol failed");
-    };
-    up(HIP_SYMBOL(d_iq2s_grid), iq2s_grid, sizeof iq2s_grid);
-    up(HIP_SYMBOL(d_iq3xxs_grid), iq3xxs_grid, sizeof iq3xxs_grid);
-    up(HIP_SYMBOL(d_iq3s_grid), iq3s_grid, sizeof iq3s_grid);
-    up(HIP_SYMBOL(d_ksigns), ksigns_iq2xs, sizeof ksigns_iq2xs);
-    up(HIP_SYMBOL(d_kvalues), kvalues_iq4nl, sizeof kvalues_iq4nl);
-    uint64_t m8[256], m3[128];
-    make_mask_tables(m8, m3);
-    up(HIP_SYMBOL(d_kmask8), m8, sizeof m8);
-    up(HIP_SYMBOL(d_kmask3), m3, sizeof m3);
-    done = true;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        using namespace tona::tables;
+        auto up = [](const void* sym, const void* src, size_t n) {
+            if (hipMemcpyToSymbol(sym, src, n) != hipSuccess) throw std::runtime_error("hipMemcpyToSymbol failed");
+        };
+        up(HIP_SYMBOL(d_iq2s_grid), iq2s_grid, sizeof iq2s_grid);
+        up(HIP_SYMBOL(d_iq3xxs_grid), iq3xxs_grid, sizeof iq3xxs_grid);
+        up(HIP_SYMBOL(d_iq3s_grid), iq3s_grid, sizeof iq3s_grid);
+        up(HIP_SYMBOL(d_ksigns), ksigns_iq2xs, sizeof ksigns_iq2xs);
+        up(HIP_SYMBOL(d_kvalues), kvalues_iq4nl, sizeof kvalues_iq4nl);
+        uint64_t m8[256], m3[128];
+        make_mask_tables(m8, m3);
+        up(HIP_SYMBOL(d_kmask8), m8, sizeof m8);
+        up(HIP_SYMBOL(d_kmask3), m3, sizeof m3);
+    });
 }
 
 }  // namespace

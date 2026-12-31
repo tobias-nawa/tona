@@ -13,8 +13,8 @@ TOPK_DEV_REL = "engine/backends/hip/kernels/ops/topk_dev.h"
 MATVEC_BARRIER_REL = "engine/backends/hip/kernels/matvec/matvec_barrier.h"
 FP8_GEMM_REL = "engine/backends/cuda/kernels/fp8_gemm.h"
 MTP_OPS_REL = "engine/backends/cuda/kernels/mtp_ops.h"
-PREFILL_OPS_REL = "engine/backends/cuda/kernels/prefill_ops.h"
-Q4_QSA_OPS_REL = "engine/backends/cuda/kernels/q4_qsa_ops.h"
+PREFILL_OPS_REL = "engine/backends/cuda/kernels/tu/prefill_ops.cu"
+Q4_QSA_OPS_REL = "engine/backends/cuda/kernels/tu/q4_qsa_ops.cu"
 DEQUANT_STAGED_REL = "engine/backends/cuda/kernels/dequant_q8_staged.h"
 
 

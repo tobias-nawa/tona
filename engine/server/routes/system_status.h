@@ -21,6 +21,9 @@ struct GpuStatus {
     bool unified = false;
 };
 
+// Picks the primary GPU between two probes (larger reported VRAM wins; falls back to whichever succeeded).
+GpuStatus pick_primary_gpu(const GpuStatus& a, bool has_a, const GpuStatus& b, bool has_b);
+
 // Formats GPU and RAM telemetry into the /status and /tona/v1/capabilities JSON payload.
 json format_system_status(const GpuStatus& gpu, uint64_t ram_total, uint64_t ram_avail);
 

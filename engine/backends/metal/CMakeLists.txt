@@ -26,8 +26,8 @@ set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::metal)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
 set(TONA_METAL_KERNELS all.metal params.h models/params_mineru.h decode.metal decode_dot.metal decode_dot_k.metal decode_dot_bolt.metal decode_dot_iq.metal matvec.metal matvec_mma.metal gemm_load.metal gemm_load_iq.metal gemm_moe.metal gemm.metal dequant_f16.metal moe_table.metal ops.metal models/deltanet.metal models/qsa.metal models/qsa_prefill.metal models/qsa_gather.metal moe.metal
-    models/ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal attend_prefill_f16.metal attend_prefill_g4_k64.metal models/mamba2.metal mamba2_ssd.metal models/dflash.metal
-    models/lilicorr.metal kolibri.metal models/kolibri_attn.metal models/kolibri_prefill.metal models/inkling.metal models/inkling_attend_q.metal models/inkling_kv.metal models/inkling_prefill.metal models/dspark.metal models/ministral3.metal models/ministral3_kv8.metal kv_q8.metal kv_tile.metal attend_group_q8.metal
+    models/ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal attend_prefill_f16.metal attend_prefill_g4_k64.metal models/mamba2.metal models/mamba2_ssd.metal models/dflash.metal
+    models/lilicorr.metal models/kolibri.metal models/kolibri_attn.metal models/kolibri_prefill.metal models/inkling.metal models/inkling_attend_q.metal models/inkling_kv.metal models/inkling_prefill.metal models/dspark.metal models/ministral3.metal models/ministral3_kv8.metal kv_q8.metal kv_tile.metal attend_group_q8.metal
     models/granite_docling.metal models/granite_docling_vision.metal models/mineru_text.metal models/mineru_tower.metal)
 list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
 set(TONA_METAL_GEN ${CMAKE_CURRENT_BINARY_DIR}/metal-gen)

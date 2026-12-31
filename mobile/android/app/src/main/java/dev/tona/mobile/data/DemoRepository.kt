@@ -284,6 +284,7 @@ object DemoRepository {
         chats: List<ChatThread>,
         docs: List<DocumentItem>,
         notes: List<NoteItem>,
+        todos: List<TodoItem> = emptyList(),
     ): List<SearchHitItem> {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return emptyList()
@@ -306,6 +307,14 @@ object DemoRepository {
                 it.messages.any { m -> m.text.lowercase().contains(q) }
         }.forEach {
             hits.add(SearchHitItem("chat", it.id, it.title, it.updated))
+        }
+        todos.filter {
+            it.title.lowercase().contains(q) ||
+                it.listName.lowercase().contains(q) ||
+                it.steps.any { s -> s.text.lowercase().contains(q) }
+        }.forEach {
+            val snippet = listOf(it.listName, it.due).filter(String::isNotBlank).joinToString(" · ")
+            hits.add(SearchHitItem("todo", it.id, it.title, snippet))
         }
         return hits
     }

@@ -368,7 +368,7 @@ std::filesystem::path find_metal_kernel(const char* dir_arg, const char* filenam
 }
 
 void test_m2_ssd_prefill_diag_barrier(const char* kernel_dir) {
-    const auto path = find_metal_kernel(kernel_dir, "mamba2_ssd.metal");
+    const auto path = find_metal_kernel(kernel_dir, "models/mamba2_ssd.metal");
     std::ifstream f(path);
     EXPECT(f.is_open());
     if (!f.is_open()) return;

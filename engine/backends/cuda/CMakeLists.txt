@@ -2,7 +2,19 @@
 # SPDX-License-Identifier: MIT
 # CUDA backend (NVIDIA sm_80, sm_86, sm_89, sm_120), included by engine/CMakeLists.txt with -DTONA_BACKEND_CUDA=ON
 # (off by default). One static library; the programs link it through tona_backends (backends/module.cmake).
+# Keep the engine's host C++ compile options (warnings, -march, hardening, -ffile-prefix-map, /pathmap, sanitizers)
+# for all C++ translation units and test targets in this directory without letting bare host flags leak to nvcc.
+get_directory_property(_cuda_parent_opts COMPILE_OPTIONS)
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "")
+foreach(_opt IN LISTS _cuda_parent_opts)
+    if(_opt MATCHES "^\\$<\\$<COMPILE_LANGUAGE:CXX>:")
+        add_compile_options("${_opt}")
+    elseif(_opt MATCHES "COMPILE_LANGUAGE:(HIP|C)>")
+        # Skip C- and HIP-only parent options in the CUDA directory
+    elseif(NOT _opt STREQUAL "")
+        add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:${_opt}>")
+    endif()
+endforeach()
 set(TONA_CUDA_ARCHS "80;86;89;120" CACHE STRING "CUDA SM architectures for tona_backend_cuda")
 set(CMAKE_CUDA_ARCHITECTURES ${TONA_CUDA_ARCHS})
 set(CMAKE_CUDA_STANDARD 20)
@@ -150,21 +162,13 @@ set_target_properties(tona_backend_cuda PROPERTIES
     CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}"
     CUDA_SEPARABLE_COMPILATION OFF)
 # Host compiler flags of the CUDA sources: GCC/Clang warnings on Linux; MSVC with the engine's source and preprocessor
-# switches on Windows (docs/use/windows.md). The directory option reset above keeps the engine's host flags away from nvcc.
+# switches on Windows (docs/use/windows.md). The directory options above are scoped to CXX so host flags stay away from nvcc.
 if(MSVC)
     target_compile_options(tona_backend_cuda PRIVATE
         $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=/W3,/utf-8,/bigobj,/Zc:preprocessor,/D_CRT_SECURE_NO_WARNINGS>)
 else()
     target_compile_options(tona_backend_cuda PRIVATE
         $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=-Wall,-Wextra,-fPIC>)
-endif()
-
-# The plain C++ host sources in tona_backend_cuda: the directory option reset above removed the engine's host flags
-if(MSVC)
-    target_compile_options(tona_backend_cuda PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:/W4;/utf-8;/EHsc;/bigobj;/Zc:preprocessor;/D_CRT_SECURE_NO_WARNINGS;/D_WIN32_WINNT=0x0A00>)
-else()
-    target_compile_options(tona_backend_cuda PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror>)
 endif()
 
 # One page through the page reader on the CPU path and on the card: text comparison and stage times; needs the GPU and

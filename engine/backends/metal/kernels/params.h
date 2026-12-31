@@ -295,7 +295,7 @@ struct LcScoreParams {
     float scale;
 };
 
-// Kolibri 1.1 kernels (kernels/kolibri.metal)
+// Kolibri 1.1 kernels (kernels/models/kolibri.metal)
 TONA_CONST uint KOLIBRI_NVFP4_HEAD_BYTES = 72;  // 64 nibble bytes + 8 E4M3 scale bytes (head_dim = 128)
 TONA_CONST uint KOLIBRI_SINK = 8;
 TONA_CONST uint KOLIBRI_RECENT = 128;

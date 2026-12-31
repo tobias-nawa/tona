@@ -69,8 +69,7 @@ bool macos_listener_on(int port) {
 bool local_listener_exists([[maybe_unused]] int port) {
 #ifdef __APPLE__
     return macos_listener_on(port);
-#endif
-#ifdef _WIN32
+#elif defined(_WIN32)
     ULONG size = 0;
     GetExtendedTcpTable(nullptr, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
     std::vector<char> buf(size + 4096);  // the table can grow between the two calls
@@ -84,8 +83,10 @@ bool local_listener_exists([[maybe_unused]] int port) {
         const bool loopback = row.dwLocalAddr == 0 || row.dwLocalAddr == htonl(INADDR_LOOPBACK);
         if (loopback && (row.dwLocalPort & 0xFFFF) == want) return true;
     }
-#endif
     return false;
+#else
+    return false;
+#endif
 }
 
 int port_of_url(const std::string& url) {

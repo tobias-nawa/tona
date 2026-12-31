@@ -120,6 +120,10 @@ struct NvmlApi {
         power_limit = reinterpret_cast<PowerFn>(dlsym(lib, "nvmlDeviceGetPowerManagementLimit"));
         clock_info = reinterpret_cast<ClockFn>(dlsym(lib, "nvmlDeviceGetClockInfo"));
         ready = init && device_count && device_handle && memory_info && init() == 0;
+        if (!ready && lib != nullptr) {
+            dlclose(lib);
+            lib = nullptr;
+        }
     }
 };
 
@@ -167,8 +171,9 @@ bool read_win32_gpu(GpuStatus& out) {
     uint64_t best_total = 0;
     base::AdapterId best_id;
     if (create && SUCCEEDED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) && factory) {
-        IDXGIAdapter1* adapter = nullptr;
-        for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
+        for (UINT i = 0;; ++i) {
+            IDXGIAdapter1* adapter = nullptr;
+            if (!SUCCEEDED(factory->EnumAdapters1(i, &adapter)) || !adapter) break;
             DXGI_ADAPTER_DESC1 desc{};
             if (SUCCEEDED(adapter->GetDesc1(&desc)) && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0 &&
                 desc.DedicatedVideoMemory > best_total) {
@@ -200,12 +205,23 @@ GpuStatus probe_gpu_status() {
 #elif defined(_WIN32)
     read_win32_gpu(g);
 #elif defined(__linux__)
-    if (!read_amd_sysfs(g)) read_nvidia_nvml(g);
+    GpuStatus amd;
+    GpuStatus nv;
+    const bool has_amd = read_amd_sysfs(amd);
+    const bool has_nv = read_nvidia_nvml(nv);
+    g = pick_primary_gpu(amd, has_amd, nv, has_nv);
 #endif
     return g;
 }
 
 }  // namespace
+
+GpuStatus pick_primary_gpu(const GpuStatus& a, bool has_a, const GpuStatus& b, bool has_b) {
+    if (has_a && has_b) return b.vram_total > a.vram_total ? b : a;
+    if (has_a) return a;
+    if (has_b) return b;
+    return {};
+}
 
 json format_system_status(const GpuStatus& gpu, uint64_t ram_total, uint64_t ram_avail) {
     json g = {{"vram_used", gpu.vram_used}, {"vram_total", gpu.vram_total},          {"busy", gpu.busy},

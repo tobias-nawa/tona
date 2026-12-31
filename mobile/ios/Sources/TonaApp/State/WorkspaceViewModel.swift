@@ -110,6 +110,7 @@ public final class WorkspaceViewModel: ObservableObject {
         todos = cached.todos
         todoCounts = cached.counts
         todoLists = cached.lists
+        await pruneUnavailableSearchHits()
     }
 
     public func loadDocuments(isOnline: Bool = false, isDemoMode: Bool = false) async {

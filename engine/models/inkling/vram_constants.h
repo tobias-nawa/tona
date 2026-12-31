@@ -30,7 +30,7 @@ inline constexpr int64_t kCudaDrafterExtraBytes = 63ll << 20;
 // against 243 at 512: the same 12 MiB)
 inline constexpr int64_t kCudaDrafterSaveBytes = 12ll << 20;
 // CUDA: the split-K partial buffer of the row GEMM, four buffers of kIkRowPartFloats (1 << 20) floats
-// (backends/cuda/kernels/ik_rowgemm.h)
+// (backends/cuda/kernels/inkling/ik_rowgemm.h)
 inline constexpr int64_t kCudaRowPartBytes = 4ll * (1ll << 20) * 4;
 // CUDA: the granule of cudaMalloc: a buffer of 2 MiB or more takes its size rounded up to it, smaller ones are packed
 // by the driver (stage log of the 16 GB card: the rounding bound of the 523 buffers under 1 MiB, 966 MiB, did not

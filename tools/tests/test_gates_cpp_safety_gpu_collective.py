@@ -11,8 +11,8 @@ import pytest
 from common import repo_root
 from conftest import commit_all, write
 
-MAMBA2_SSD_REL = "engine/backends/metal/kernels/mamba2_ssd.metal"
-KOLIBRI_METAL_REL = "engine/backends/metal/kernels/kolibri.metal"
+MAMBA2_SSD_REL = "engine/backends/metal/kernels/models/mamba2_ssd.metal"
+KOLIBRI_METAL_REL = "engine/backends/metal/kernels/models/kolibri.metal"
 
 ALL_COLLECTIVES = (
     "simd_broadcast(v, 0u)",

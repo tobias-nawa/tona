@@ -13,6 +13,7 @@
 #include <cstdint>
 
 #include "backends/cuda/kernels/matvec.h"
+#include "backends/cuda/kernels/matvec/matvec_warp.h"
 #include "backends/cuda/kernels/nh_ops.h"
 
 namespace tona::cuda::kern {

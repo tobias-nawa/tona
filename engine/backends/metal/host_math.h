@@ -1,9 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Host-side numbers of a pass that depend only on the position and the token history, as
-// engine/models/qwen4exp/ref/ref_qwen4exp.cpp computes them: the RoPE table, the n-gram rows of the PLE lookup and the
-// cell counts of the QSA indexer; and the buffer windows over the weight files. Plain C++, tested without a GPU
-// (tests/test_metal_host.cpp).
+// Host-side numbers shared by Metal passes: the RoPE table, the buffer windows over the weight files, arena budgets,
+// and chunk/tile sizing. Plain C++, tested without a GPU (tests/test_metal_host.cpp).
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -13,8 +11,7 @@
 #include <string>
 #include <vector>
 
-#include "models/qwen4exp/ple.h"
-#include "models/qwen4exp/qwen4exp.h"
+#include "gguf/gguf.h"
 #include "models/rope_yarn.h"
 
 namespace tona::metal {
@@ -30,17 +27,6 @@ inline std::vector<float> rope_table(int64_t n_rot, int64_t pos, float base) {
         cs[half + i] = (float)s;
     }
     return cs;
-}
-
-// Rows of the n-gram table for the token tokens[size - 1], one per head (model/ple.h)
-inline std::vector<int32_t> ple_rows(const Hparams& h, const int32_t* tokens, size_t size) {
-    std::vector<int32_t> rows(h.ple_heads);
-    tona::ple::rows_at(h, tokens, (int64_t)size - 1, rows.data());
-    return rows;
-}
-
-inline std::vector<int32_t> ple_rows(const Hparams& h, const std::vector<int32_t>& tokens) {
-    return ple_rows(h, tokens.data(), tokens.size());
 }
 
 struct Window {

@@ -30,10 +30,10 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
-## [1.0.0-rc.9] - 2026-12-31
+## [1.0.0-rc.10] - 2026-12-31
 
-Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). Includes everything under 1.0.0-rc.8
-(unsigned) and earlier, plus:
+Tenth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.10`). Includes everything under 1.0.0-rc.8 and
+1.0.0-rc.9 (unsigned) and earlier, plus:
 
 ### Added
 
@@ -135,8 +135,11 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). Inc
 - Macs no longer fail long Qwen4 prompts on cancelled command buffers.
 - Cancelled long prompts abort at the next chunk on every backend (next request waits 0.35-1.7 s vs. 14-40 s across
   NVIDIA, AMD and Windows Radeon), and cold-cache Qwen4 prefill on Windows Radeon drops from 51-82 s to 3.9-9.2 s.
-- Follow-up turns in the local browser app keep the engine's prompt cache when workspace knowledge graph entries match
-  only some turns, instead of recomputing the whole conversation from token 0.
+- Follow-up turns in the local browser app (main chat, notes, todos, knowledge, and document extraction) keep the
+  engine's prompt cache instead of recomputing conversations from token 0.
+- Server status and multi-model memory planning report real GPU VRAM on Linux NVIDIA (including systems with an
+  integrated GPU), Windows, and macOS.
+- Mobile global search finds and opens todos reliably across iOS and Android, pruning deleted or local-only items.
 
 ## [1.0.0-rc.8] - 2026-12-22
 

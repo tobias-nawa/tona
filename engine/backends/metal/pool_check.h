@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // One pool for the weights, buffers and cache on a Mac: the smaller of the GPU working set and the RAM left after the
-// engine's reserve (models/inkling/vram_geometry.h, unified_pool_bytes). A load that holds more is refused with a plain
+// engine's reserve (core/memory/unified_pool.h, unified_pool_bytes). A load that holds more is refused with a plain
 // sentence (core/memory/memory_refusal.h) instead of swapping the Mac. TONA_METAL_POOL_CHECK=0 turns it off.
 #pragma once
 
@@ -15,7 +15,6 @@
 #include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
 #include "core/memory/unified_pool.h"
-#include "models/inkling/vram_geometry.h"
 
 namespace tona::metal {
 
@@ -35,7 +34,7 @@ inline int64_t test_working_set(int64_t working_set) {
 
 inline int64_t pool_bytes(int64_t working_set) {
     const double ram_gb = backend::total_ram_bytes() / 1e9;
-    return inkling::unified_pool_bytes(working_set, (int64_t)backend::total_ram_bytes(),
+    return backend::unified_pool_bytes(working_set, (int64_t)backend::total_ram_bytes(),
                                        (int64_t)(backend::effective_ram_reserve_gb(backend::priority(), ram_gb) * 1e9));
 }
 
@@ -80,7 +79,7 @@ inline void refuse_if_pool_short(const PoolUse& in) {
     PoolUse u = in;
     u.working_set = test_working_set(u.working_set);
     const int64_t pool = pool_bytes(u.working_set);
-    if (!inkling::unified_pool_short(u.needed, pool)) return warn_if_slow(u, pool);
+    if (!backend::unified_pool_short(u.needed, pool)) return warn_if_slow(u, pool);
     backend::MemoryRefusal r;
     r.model = u.model;
     r.what = "memory";

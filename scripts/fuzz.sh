@@ -129,7 +129,7 @@ if [ -n "${CXX:-}" ] && { [ ${#wanted[@]} -eq 0 ] || [[ " ${wanted[*]} " =~ \ (w
     fuzz audio "$opus_inc" "${audio_src[@]}" \
         engine/third_party/audio_codecs_impl.cpp "$out/opus/obj/"*.o
 fi
-[ -z "${CXX:-}" ] || fuzz checkpoint engine/server/checkpoint_file.cpp engine/server/cache/prefix_store.cpp
+[ -z "${CXX:-}" ] || fuzz checkpoint engine/server/checkpoint_file.cpp engine/server/cache/prefix_store.cpp engine/core/fresh_pages.cpp
 # fuzz_parse: Go fuzz functions of app/parse (own module, needs the pinned Go and, for PDF, the pinned native PDFium)
 fuzz_parse() {
     if [ ${#wanted[@]} -gt 0 ] && [[ ! " ${wanted[*]} " == *" parse "* ]]; then return 0; fi

@@ -27,8 +27,17 @@ void check_shapes(const ModelBase& m, const backend::ExpertLayout& experts) {
     qwen4exp_check_shapes(model_as<Qwen4ExpModel>(m), experts);
 }
 
+bool supports_image_rows(const ModelBase& m, bool has_ple) {
+    // The 512-expert kernels have no M-RoPE instantiation (models/qwen4exp/kernel_512.hip)
+    const auto& hp = model_as<Qwen4ExpModel>(m).hp();
+    const auto& s = hp.rope_sections;
+    return has_ple && hp.n_expert <= MEGA_MAX_EXPERTS && s[0] == 11 && s[1] == 11 && s[2] == 10 && s[3] == 0;
+}
+
 }  // namespace
 
-void register_qwen4exp() { add_arch({ArchId::Qwen4Exp, program, kernels, check_shapes, qwen4exp_prefill_sequence}); }
+void register_qwen4exp() {
+    add_arch({ArchId::Qwen4Exp, program, kernels, check_shapes, qwen4exp_prefill_sequence, supports_image_rows});
+}
 
 }  // namespace tona::gpu

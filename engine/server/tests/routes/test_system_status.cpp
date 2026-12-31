@@ -57,6 +57,44 @@ void test_format_unified_gpu() {
     EXPECT(hw.ram_total_bytes == static_cast<int64_t>(ram_total));
 }
 
+void test_pick_primary_gpu() {
+    GpuStatus igpu;
+    igpu.vram_total = 512.0 * 1024.0 * 1024.0;
+    igpu.vram_used = 128.0 * 1024.0 * 1024.0;
+    igpu.temp_c = 40.0;
+
+    GpuStatus dgpu;
+    dgpu.vram_total = 24.0 * 1024.0 * 1024.0 * 1024.0;
+    dgpu.vram_used = 2.0 * 1024.0 * 1024.0 * 1024.0;
+    dgpu.temp_c = 55.0;
+
+    // Hybrid system (e.g., Ryzen iGPU + discrete NVIDIA): larger VRAM wins.
+    const GpuStatus both_b_larger = pick_primary_gpu(igpu, true, dgpu, true);
+    EXPECT(both_b_larger.vram_total == dgpu.vram_total);
+    EXPECT(both_b_larger.temp_c == dgpu.temp_c);
+
+    // Reverse order: larger VRAM in first slot wins.
+    const GpuStatus both_a_larger = pick_primary_gpu(dgpu, true, igpu, true);
+    EXPECT(both_a_larger.vram_total == dgpu.vram_total);
+    EXPECT(both_a_larger.temp_c == dgpu.temp_c);
+
+    // Single valid probe ignores unpopulated/stale data in the other slot.
+    const GpuStatus only_a = pick_primary_gpu(igpu, true, dgpu, false);
+    EXPECT(only_a.vram_total == igpu.vram_total);
+    const GpuStatus only_b = pick_primary_gpu(dgpu, false, igpu, true);
+    EXPECT(only_b.vram_total == igpu.vram_total);
+
+    // Neither probe succeeded: default sentinel values.
+    const GpuStatus none = pick_primary_gpu(igpu, false, dgpu, false);
+    EXPECT(none.vram_total < 0.0);
+
+    // Equal VRAM tie breaks to first argument.
+    GpuStatus tie_b = igpu;
+    tie_b.temp_c = 70.0;
+    const GpuStatus tied = pick_primary_gpu(igpu, true, tie_b, true);
+    EXPECT(tied.temp_c == igpu.temp_c);
+}
+
 void test_live_system_status() {
     const json out = system_status();
     EXPECT(out.contains("gpu") && out["gpu"].is_object());
@@ -72,6 +110,7 @@ int main() {
         test_host_mem_queries();
         test_format_discrete_gpu();
         test_format_unified_gpu();
+        test_pick_primary_gpu();
         test_live_system_status();
     });
 }

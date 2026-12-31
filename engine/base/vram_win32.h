@@ -136,8 +136,9 @@ inline bool luid_by_name(const std::string& name, AdapterId& id) {
     IDXGIFactory1* factory = nullptr;
     bool found = false;
     if (create && SUCCEEDED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) && factory) {
-        IDXGIAdapter1* a = nullptr;
-        for (UINT i = 0; !found && factory->EnumAdapters1(i, &a) != DXGI_ERROR_NOT_FOUND; ++i) {
+        for (UINT i = 0; !found; ++i) {
+            IDXGIAdapter1* a = nullptr;
+            if (!SUCCEEDED(factory->EnumAdapters1(i, &a)) || !a) break;
             DXGI_ADAPTER_DESC1 d{};
             if (SUCCEEDED(a->GetDesc1(&d)) && narrow(d.Description, wcslen(d.Description)) == name) {
                 id.has_luid = true;

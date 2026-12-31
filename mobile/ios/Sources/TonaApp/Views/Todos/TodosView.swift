@@ -11,7 +11,8 @@ public struct TodosView: View {
 
     @State private var quickAddText = ""
     @State private var isReordering = false
-    @State private var navPath: [String] = []
+    @State private var navPath: [TodoItem] = []
+    @State private var openTodoTask: Task<Void, Never>?
     @FocusState private var quickAddFocused: Bool
 
     public init() {}
@@ -111,22 +112,19 @@ public struct TodosView: View {
                     )
                 }
             }
-            .navigationDestination(for: String.self) { todoID in
-                if let todo = workspaceVM.todos.first(where: { $0.id == todoID }) {
-                    TodoDetailView(item: todo)
-                }
+            .navigationDestination(for: TodoItem.self) { todo in
+                TodoDetailView(item: todo)
+                    .id(todo.id)
             }
             .onChange(of: appState.pendingTodoID) { _, newID in
-                if let newID {
-                    appState.pendingTodoID = nil
-                    navPath = [newID]
-                }
+                openPendingTodo(id: newID)
             }
             .onAppear {
-                if let pending = appState.pendingTodoID {
-                    appState.pendingTodoID = nil
-                    navPath = [pending]
-                }
+                openPendingTodo(id: appState.pendingTodoID)
+            }
+            .onDisappear {
+                openTodoTask?.cancel()
+                openTodoTask = nil
             }
         }
     }
@@ -215,9 +213,7 @@ public struct TodosView: View {
                 .accessibilityLabel(item.title)
                 .accessibilityValue(item.done ? appState.t("common.done") : appState.t("common.open"))
 
-                NavigationLink {
-                    TodoDetailView(item: item)
-                } label: {
+                NavigationLink(value: item) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.title)
@@ -317,6 +313,20 @@ public struct TodosView: View {
                 }
             }
             .font(TonaFont.caption())
+        }
+    }
+
+    private func openPendingTodo(id: String?) {
+        guard let id else { return }
+        appState.pendingTodoID = nil
+        openTodoTask?.cancel()
+        let gen = workspaceVM.currentSessionGeneration
+        openTodoTask = Task {
+            if let todo = await workspaceVM.cachedTodo(id: id),
+               !Task.isCancelled,
+               workspaceVM.currentSessionGeneration == gen {
+                navPath = [todo]
+            }
         }
     }
 

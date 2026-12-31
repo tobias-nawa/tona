@@ -19,6 +19,9 @@ if(MSVC)
 else()
     set(TONA_WARN_FLAGS -Wall -Wextra -Werror)
 endif()
+if(WIN32 AND NOT MSVC)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0A00)
+endif()
 
 # The throw-away key and the test catalog of tools/e2e_cpu.py belong to the engine project's test build, never here: this
 # project builds the tests of the code that the release program `tona` is made of

@@ -15,7 +15,7 @@ Rules:
 3. SQLite SUM coalesce (app/internal/**/*.go, non-test):
    Every SQL string literal containing SUM(...) must wrap it in COALESCE(...) or IFNULL(...),
    or scan the result into sql.NullInt64 / sql.NullFloat64 in the enclosing function.
-4. Bounded JSON formatting (app/internal/**/*.go and app/parse/**/*.go, non-test):
+4. Bounded JSON formatting (app/internal/**/*.go, app/parse/**/*.go, and app/cmd/**/*.go, non-test):
    Forbid stdlib json.Indent(...) calls because they write to an unbounded *bytes.Buffer and can
    trigger quadratic-memory OOM on deeply nested JSON; use a depth- and size-bounded formatter.
 5. Context-bounded SQLite in backup (app/internal/backup/**/*.go, non-test):
@@ -36,9 +36,9 @@ Rules:
 10. Atomic local-scope source registration (app/internal/server/*.go, non-test):
     Reject functions that call Sources.Add(...) or Sources.AddContext(...) together with .SetScope(...) in the
     same function body; require atomic Sources.AddScoped(...) so local-scope files never appear shared.
-11. No self-referential struct value returns (app/internal/ and app/parse/, non-test):
+11. No self-referential struct value returns (app/internal/, app/parse/, and app/cmd/, non-test):
     Reject functions that assign <var>.<field> = &<var>.<other> and return <var> by value instead of a pointer.
-12. System32-pinned Windows DLL loading (app/internal/ and app/parse/, non-test):
+12. System32-pinned Windows DLL loading (app/internal/, app/parse/, and app/cmd/, non-test):
     Forbid syscall/windows NewLazyDLL, LoadDLL, MustLoadDLL, and LoadLibrary calls (except kernel32.dll
     LoadLibraryExW bootstrap inside zero-dependency app/parse/) to prevent CWE-427 DLL sideloading.
 13. Handled sync errors (app/internal/documents/, todos/, schedule/, non-test):
