@@ -290,12 +290,11 @@ void test_a_stop_is_passed_on_and_not_restarted() {
     TempDir d("supervisor-run");
     const fs::path counter = d.path() / "starts", got = d.path() / "got-term";
     const std::string s = script(d.path(), "server",
-                                 "echo x >> " + counter.string() + "\ntrap 'echo t > " + got.string() +
-                                     "; exit 1' TERM\nwhile :; do sleep 0.05; done");
+                                 "trap 'echo t > " + got.string() + "; exit 1' TERM\necho x >> " + counter.string() +
+                                     "\nwhile :; do sleep 0.05; done");
     std::ostringstream err;
     std::thread stopper([&] {
-        for (int i = 0; i < 100 && starts_in(counter) == 0; i++) std::this_thread::sleep_for(milliseconds(50));
-        std::this_thread::sleep_for(milliseconds(300));  // the shell has set its trap
+        for (int i = 0; i < 200 && starts_in(counter) == 0; i++) std::this_thread::sleep_for(milliseconds(50));
         raise(SIGTERM);
     });
     EXPECT(run_supervised({s}, "/nonexistent/server.log", "", quick(), err) == 0);
@@ -326,11 +325,10 @@ void test_a_server_that_does_not_stop_is_ended() {
     TempDir d("supervisor-run");
     const fs::path counter = d.path() / "starts";
     const std::string s =
-        script(d.path(), "server", "echo x >> " + counter.string() + "\ntrap '' TERM\nwhile :; do sleep 0.05; done");
+        script(d.path(), "server", "trap '' TERM\necho x >> " + counter.string() + "\nwhile :; do sleep 0.05; done");
     std::ostringstream err;
     std::thread stopper([&] {
-        for (int i = 0; i < 100 && starts_in(counter) == 0; i++) std::this_thread::sleep_for(milliseconds(50));
-        std::this_thread::sleep_for(milliseconds(300));
+        for (int i = 0; i < 200 && starts_in(counter) == 0; i++) std::this_thread::sleep_for(milliseconds(50));
         raise(SIGTERM);
     });
     EXPECT(run_supervised({s}, "/nonexistent/server.log", "", quick(), err) == 0);

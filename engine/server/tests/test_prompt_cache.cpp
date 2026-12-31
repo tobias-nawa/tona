@@ -8,7 +8,6 @@
 #include <fstream>
 #include <memory>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "gguf/tokenizer.h"
@@ -255,7 +254,9 @@ void test_ssd_shared_segments_and_pruning(const fs::path& base) {
     w5.start(d_v5.string() + "/", kFp, tight_gb, {}, layout, 16);
     EXPECT(w5.enqueue_shared(ram[0], logits));
     w5.flush();
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const std::string p1 = checkpoint_path(d_v5.string(), kFp, t1);
+    const auto base_time = fs::last_write_time(p1);
+    fs::last_write_time(p1, base_time - std::chrono::seconds(60));
     EXPECT(w5.enqueue_shared(ram[1], logits));
     w5.flush();
     EXPECT(w5.count() == 2);
@@ -264,32 +265,32 @@ void test_ssd_shared_segments_and_pruning(const fs::path& base) {
     verify_v5_readback(d_v5, t2, r2, logits);
 
     // Small disjoint checkpoint evicts t1 ONLY while shared prefix .seg stays intact for t2
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const std::string p2 = checkpoint_path(d_v5.string(), kFp, t2);
+    fs::last_write_time(p2, base_time - std::chrono::seconds(30));
     EXPECT(w5.enqueue(synth_snap(make_tokens(32, 99), layout), logits));
     w5.flush();
-    EXPECT(!fs::exists(checkpoint_path(d_v5.string(), kFp, t1)));
-    EXPECT(fs::exists(checkpoint_path(d_v5.string(), kFp, t2)));
+    EXPECT(!fs::exists(p1));
+    EXPECT(fs::exists(p2));
     verify_v5_readback(d_v5, t2, r2, logits);
 
     // Corrupt and missing .seg files are rejected cleanly with an empty HostSnap
     std::vector<SegHash> refs2;
-    EXPECT(read_checkpoint_seg_refs(checkpoint_path(d_v5.string(), kFp, t2), kFp, refs2) && !refs2.empty());
+    EXPECT(read_checkpoint_seg_refs(p2, kFp, refs2) && !refs2.empty());
     if (!refs2.empty()) {
         const std::string sp = segment_path(d_v5.string(), kFp, refs2[0]);
         std::ofstream(sp, std::ios::binary | std::ios::trunc) << "bad";
         HostSnap bad;
         std::vector<float> lg;
-        EXPECT(!read_checkpoint(checkpoint_path(d_v5.string(), kFp, t2), {kFp, t2, kVocab, r2.state.size()}, lg, bad));
+        EXPECT(!read_checkpoint(p2, {kFp, t2, kVocab, r2.state.size()}, lg, bad));
         EXPECT(bad.tokens.empty() && bad.kv.empty());
         fs::remove(sp);
-        EXPECT(!read_checkpoint(checkpoint_path(d_v5.string(), kFp, t2), {kFp, t2, kVocab, r2.state.size()}, lg, bad));
+        EXPECT(!read_checkpoint(p2, {kFp, t2, kVocab, r2.state.size()}, lg, bad));
     }
 
     // Large checkpoint evicts t2 and garbage-collects its remaining segments (refcount -> 0)
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
     EXPECT(w5.enqueue(synth_snap(make_tokens(180, 123), layout), logits));
     w5.flush();
-    EXPECT(!fs::exists(checkpoint_path(d_v5.string(), kFp, t2)));
+    EXPECT(!fs::exists(p2));
     if (refs2.size() > 1) EXPECT(!fs::exists(segment_path(d_v5.string(), kFp, refs2[1])));
     w5.stop();
 }

@@ -29,7 +29,9 @@ func TestSilentEngineIsBusyNotStopped(t *testing.T) {
 	if !st.Running || !st.Busy {
 		t.Fatalf("a listener that never answers must read as running and busy: %+v", st)
 	}
-	if h := c.Health(ctx); !h.Running || !h.Busy {
+	hctx, hcancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer hcancel()
+	if h := c.Health(hctx); !h.Running || !h.Busy {
 		t.Errorf("Health of a silent listener: %+v", h)
 	}
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 400*time.Millisecond)

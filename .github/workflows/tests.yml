@@ -89,6 +89,7 @@ jobs:
     # Which areas the pull request touches (scripts/ci-changes.sh); push, schedule and manual runs turn all on.
     name: changes
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -132,6 +133,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     container: registry.fedoraproject.org/fedora:44@sha256:a329903517f5dbd709721cba0cb1b6d0cc05f01b9e5feb59c2b6bbe9eb083ade
     env:
       # ccache through CMake's launcher variables (see "Compiler cache" in the header)
@@ -142,7 +144,12 @@ jobs:
       CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
-        run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel shadow-utils util-linux procps-ng
+        run: |
+          for i in 1 2 3; do
+            if dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel shadow-utils util-linux procps-ng; then break; fi
+            [ "$i" -lt 3 ] || exit 1
+            sleep $((i * 5))
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -182,6 +189,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     container:
       image: registry.fedoraproject.org/fedora:44@sha256:a329903517f5dbd709721cba0cb1b6d0cc05f01b9e5feb59c2b6bbe9eb083ade
       # LeakSanitizer stops the world with ptrace
@@ -195,7 +203,12 @@ jobs:
       CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
-        run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel libasan libubsan shadow-utils util-linux procps-ng
+        run: |
+          for i in 1 2 3; do
+            if dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel libasan libubsan shadow-utils util-linux procps-ng; then break; fi
+            [ "$i" -lt 3 ] || exit 1
+            sleep $((i * 5))
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -241,6 +254,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     container: registry.fedoraproject.org/fedora:44@sha256:a329903517f5dbd709721cba0cb1b6d0cc05f01b9e5feb59c2b6bbe9eb083ade
     env:
       # ccache through CMake's launcher variables (see "Compiler cache" in the header)
@@ -251,7 +265,12 @@ jobs:
       CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
-        run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ make cmake ninja-build git perl-core perl-FindBin perl-IPC-Cmd perl-File-Compare perl-File-Copy perl-Time-Piece curl shadow-utils util-linux procps-ng
+        run: |
+          for i in 1 2 3; do
+            if dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ make cmake ninja-build git perl-core perl-FindBin perl-IPC-Cmd perl-File-Compare perl-File-Copy perl-Time-Piece curl shadow-utils util-linux procps-ng; then break; fi
+            [ "$i" -lt 3 ] || exit 1
+            sleep $((i * 5))
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -303,10 +322,16 @@ jobs:
       matrix:
         part: ["1/2", "2/2"]
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     container: registry.fedoraproject.org/fedora:44@sha256:a329903517f5dbd709721cba0cb1b6d0cc05f01b9e5feb59c2b6bbe9eb083ade
     steps:
       - name: Packages
-        run: dnf install -y --setopt=install_weak_deps=False clang-tools-extra libomp-devel gcc-c++ cmake ninja-build git openssl-devel python3
+        run: |
+          for i in 1 2 3; do
+            if dnf install -y --setopt=install_weak_deps=False clang-tools-extra libomp-devel gcc-c++ cmake ninja-build git openssl-devel python3; then break; fi
+            [ "$i" -lt 3 ] || exit 1
+            sleep $((i * 5))
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -343,6 +368,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     container: registry.fedoraproject.org/fedora:44@sha256:a329903517f5dbd709721cba0cb1b6d0cc05f01b9e5feb59c2b6bbe9eb083ade
     env:
       # ccache through CMake's launcher variables (see "Compiler cache" in the header)
@@ -353,7 +379,12 @@ jobs:
       CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
-        run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel binutils python3
+        run: |
+          for i in 1 2 3; do
+            if dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel binutils python3; then break; fi
+            [ "$i" -lt 3 ] || exit 1
+            sleep $((i * 5))
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -407,7 +438,12 @@ jobs:
       CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
-        run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel python3
+        run: |
+          for i in 1 2 3; do
+            if dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel python3; then break; fi
+            [ "$i" -lt 3 ] || exit 1
+            sleep $((i * 5))
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -467,7 +503,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Packages
-        run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config ccache
+        run: sudo apt-get update -o Acquire::Retries=5 && sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config ccache
       - name: Restore ccache
         id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -520,7 +556,7 @@ jobs:
           fetch-depth: 0 # `just lint` measures against the merge base with origin/main
           persist-credentials: false
       - name: Packages
-        run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev ccache pkg-config python3-venv python3-pip jq curl
+        run: sudo apt-get update -o Acquire::Retries=5 && sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 g++-14 gcc-14 cmake ninja-build libssl-dev ccache pkg-config python3-venv python3-pip jq curl
       - name: just (release binary, hash-checked)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/just.tgz" "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
@@ -598,7 +634,7 @@ jobs:
           fetch-depth: 0 # `just lint` measures against the merge base with origin/main
           persist-credentials: false
       - name: Packages
-        run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config python3-venv python3-pip jq curl
+        run: sudo apt-get update -o Acquire::Retries=5 && sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config python3-venv python3-pip jq curl
       - name: just (release binary, hash-checked)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/just.tgz" "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
@@ -640,7 +676,12 @@ jobs:
       CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
-        run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel python3 python3-pip shadow-utils util-linux procps-ng jq nodejs
+        run: |
+          for i in 1 2 3; do
+            if dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel python3 python3-pip shadow-utils util-linux procps-ng jq nodejs; then break; fi
+            [ "$i" -lt 3 ] || exit 1
+            sleep $((i * 5))
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the changed lines of a pull request need its base commit
@@ -779,7 +820,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Packages
-        run: brew install openssl@3 ninja ccache
+        run: |
+          for i in 1 2 3; do
+            if HOMEBREW_NO_AUTO_UPDATE=1 brew install openssl@3 ninja ccache; then break; fi
+            [ "$i" -lt 3 ] || exit 1
+            sleep $((i * 5))
+          done
       - name: Restore ccache
         id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -792,7 +838,13 @@ jobs:
       - name: Metal toolchain
         # Xcode 26 and newer ship the Metal compiler as a separate download
         run: |
-          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            for i in 1 2 3; do
+              if xcodebuild -downloadComponent MetalToolchain; then break; fi
+              [ "$i" -lt 3 ] || exit 1
+              sleep $((i * 5))
+            done
+          fi
           xcrun metal --version
       - name: Configure
         # openssl@3 explicitly: Homebrew also has openssl@4 now, and httplib.h uses a function that is deprecated there
@@ -907,8 +959,12 @@ jobs:
 
           $openssl = Find-OpenSSL
           if (-not $openssl) {
-            choco install openssl --version=4.1.1 -y --no-progress
-            if ($LASTEXITCODE -ne 0) { throw "choco install openssl failed ($LASTEXITCODE)" }
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              choco install openssl --version=4.1.1 -y --no-progress
+              if ($LASTEXITCODE -eq 0) { break }
+              if ($attempt -eq 3) { throw "choco install openssl failed ($LASTEXITCODE)" }
+              Start-Sleep -Seconds ($attempt * 5)
+            }
             $openssl = Find-OpenSSL
           }
           if (-not $openssl) { throw 'OpenSSL headers and MSVC import libraries not found' }
@@ -934,7 +990,7 @@ jobs:
           $ver = '4.14.4'
           $sha = 'e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e'
           $zip = Join-Path $env:RUNNER_TEMP 'ccache.zip'
-          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$ver/ccache-$ver-windows-x86_64.zip" -OutFile $zip -UseBasicParsing
+          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$ver/ccache-$ver-windows-x86_64.zip" -OutFile $zip -UseBasicParsing -MaximumRetryCount 5 -RetryIntervalSec 5 -TimeoutSec 120
           $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
           if ($got -ine $sha) { throw "sha256 mismatch for ccache ${ver}: $got" }
           $bin = Join-Path $env:RUNNER_TEMP 'ccache-bin'
@@ -1115,8 +1171,12 @@ jobs:
 
           $openssl = Find-OpenSSL
           if (-not $openssl) {
-            choco install openssl --version=4.1.1 -y --no-progress
-            if ($LASTEXITCODE -ne 0) { throw "choco install openssl failed ($LASTEXITCODE)" }
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              choco install openssl --version=4.1.1 -y --no-progress
+              if ($LASTEXITCODE -eq 0) { break }
+              if ($attempt -eq 3) { throw "choco install openssl failed ($LASTEXITCODE)" }
+              Start-Sleep -Seconds ($attempt * 5)
+            }
             $openssl = Find-OpenSSL
           }
           if (-not $openssl) { throw 'OpenSSL headers and MSVC import libraries not found' }
@@ -1145,7 +1205,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $root, $dl | Out-Null
           foreach ($p in $parts) {
             $zip = Join-Path $dl (Split-Path $p.path -Leaf)
-            Invoke-WebRequest -Uri "$env:CUDA_REDIST/$($p.path)" -OutFile $zip -UseBasicParsing
+            Invoke-WebRequest -Uri "$env:CUDA_REDIST/$($p.path)" -OutFile $zip -UseBasicParsing -MaximumRetryCount 5 -RetryIntervalSec 5 -TimeoutSec 120
             $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
             if ($got -ine $p.sha) { throw "sha256 mismatch for $($p.path): $got" }
             $dir = Join-Path $dl ([IO.Path]::GetFileNameWithoutExtension($zip))
@@ -1171,7 +1231,7 @@ jobs:
           $ver = '4.14.4'
           $sha = 'e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e'
           $zip = Join-Path $env:RUNNER_TEMP 'ccache.zip'
-          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$ver/ccache-$ver-windows-x86_64.zip" -OutFile $zip -UseBasicParsing
+          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$ver/ccache-$ver-windows-x86_64.zip" -OutFile $zip -UseBasicParsing -MaximumRetryCount 5 -RetryIntervalSec 5 -TimeoutSec 120
           $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
           if ($got -ine $sha) { throw "sha256 mismatch for ccache ${ver}: $got" }
           $bin = Join-Path $env:RUNNER_TEMP 'ccache-bin'
@@ -1259,7 +1319,12 @@ jobs:
         run: python3 app/uitest/setup_browser.py
       - name: Libraries of the browser
         # the distribution's packages that playwright names for its headless shell
-        run: sudo work/venv-ui/bin/playwright install-deps chromium-headless-shell
+        run: |
+          for i in 1 2 3; do
+            if sudo work/venv-ui/bin/playwright install-deps chromium-headless-shell; then break; fi
+            [ "$i" -lt 3 ] || exit 1
+            sleep $((i * 5))
+          done
       - name: Browser tests
         run: work/venv-ui/bin/python app/uitest/run.py
       - name: Pictures of a failure
@@ -1331,7 +1396,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Packages
-        run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config ccache
+        run: sudo apt-get update -o Acquire::Retries=5 && sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config ccache
       - name: Restore ccache
         id: restore-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1406,7 +1471,7 @@ jobs:
           $ver = '4.14.4'
           $sha = 'e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e'
           $zip = Join-Path $env:RUNNER_TEMP 'ccache.zip'
-          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$ver/ccache-$ver-windows-x86_64.zip" -OutFile $zip -UseBasicParsing
+          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$ver/ccache-$ver-windows-x86_64.zip" -OutFile $zip -UseBasicParsing -MaximumRetryCount 5 -RetryIntervalSec 5 -TimeoutSec 120
           $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
           if ($got -ine $sha) { throw "sha256 mismatch for ccache ${ver}: $got" }
           $bin = Join-Path $env:RUNNER_TEMP 'ccache-bin'
@@ -1506,7 +1571,7 @@ jobs:
           $ver = '4.14.4'
           $sha = 'e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e'
           $zip = Join-Path $env:RUNNER_TEMP 'ccache.zip'
-          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$ver/ccache-$ver-windows-x86_64.zip" -OutFile $zip -UseBasicParsing
+          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$ver/ccache-$ver-windows-x86_64.zip" -OutFile $zip -UseBasicParsing -MaximumRetryCount 5 -RetryIntervalSec 5 -TimeoutSec 120
           $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
           if ($got -ine $sha) { throw "sha256 mismatch for ccache ${ver}: $got" }
           $bin = Join-Path $env:RUNNER_TEMP 'ccache-bin'
@@ -1574,6 +1639,7 @@ jobs:
     if: always()
     needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, lint-tidy, coverage, coverage-py, engine-macos, engine-windows, engine-windows-cuda, engine-windows-hip, ui-app, app-windows, backup-remote-integration, fullstack-e2e, release-build-windows]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions: {}
     outputs:
       outcome: ${{ steps.classify.outputs.outcome }}
@@ -1603,6 +1669,7 @@ jobs:
     if: always() && github.event_name == 'push'
     needs: [tests-ok]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
       issues: write # open, comment on and close the main-red issue

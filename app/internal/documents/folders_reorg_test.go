@@ -393,28 +393,34 @@ func TestSanitizeFolderSegmentReservedExtensionsAndTruncationEdges(t *testing.T)
 }
 
 func TestListFolderUnpaidMonthWithZeroNow(t *testing.T) {
-	st := mustOpen(t)
-	if _, err := st.UpdateSettings(Settings{AutoFileWhenSure: false}); err != nil {
-		t.Fatal(err)
-	}
-	ym := time.Now().UTC().Format("2006-01")
-	body := "Invoice\nFrom: PowerCo\nDate: " + ym + "-05\nTotal: 75.00 EUR\nDue by: " + ym + "-20\n"
-	inv, err := st.Ingest(context.Background(), "power-bill.txt", []byte(body), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if inv.State == StateFiled || !folderMatches(inv.Folder, "Invoices") {
-		t.Fatalf("expected unpaid invoice under Invoices folder, got state=%q folder=%q", inv.State, inv.Folder)
-	}
-	if _, err := st.Ingest(context.Background(), "old-bill.txt", []byte("Invoice\nFrom: PowerCo\nDate: 2020-01-05\nTotal: 15.00 EUR\n"), nil); err != nil {
-		t.Fatal(err)
-	}
+	for attempt := range 2 {
+		st := mustOpen(t)
+		if _, err := st.UpdateSettings(Settings{AutoFileWhenSure: false}); err != nil {
+			t.Fatal(err)
+		}
+		ym := time.Now().UTC().Format("2006-01")
+		body := "Invoice\nFrom: PowerCo\nDate: " + ym + "-05\nTotal: 75.00 EUR\nDue by: " + ym + "-20\n"
+		inv, err := st.Ingest(context.Background(), "power-bill.txt", []byte(body), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inv.State == StateFiled || !folderMatches(inv.Folder, "Invoices") {
+			t.Fatalf("expected unpaid invoice under Invoices folder, got state=%q folder=%q", inv.State, inv.Folder)
+		}
+		if _, err := st.Ingest(context.Background(), "old-bill.txt", []byte("Invoice\nFrom: PowerCo\nDate: 2020-01-05\nTotal: 15.00 EUR\n"), nil); err != nil {
+			t.Fatal(err)
+		}
 
-	got, _, err := st.List(Filter{Folder: "Invoices", View: "unpaid_month"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].ID != inv.ID {
-		t.Fatalf("List(Folder=Invoices, View=unpaid_month) = %d docs (%+v), want [%s]", len(got), got, inv.ID)
+		got, _, err := st.List(Filter{Folder: "Invoices", View: "unpaid_month"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().UTC().Format("2006-01") != ym && attempt == 0 {
+			continue
+		}
+		if len(got) != 1 || got[0].ID != inv.ID {
+			t.Fatalf("List(Folder=Invoices, View=unpaid_month) = %d docs (%+v), want [%s]", len(got), got, inv.ID)
+		}
+		return
 	}
 }

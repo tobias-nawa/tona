@@ -283,7 +283,7 @@ void test_signal_stop_guard() {
     {
         tona::server::SignalStopGuard g([&] { stops++; });
         std::raise(SIGTERM);
-        for (int i = 0; i < 100 && stops.load() == 0; i++) std::this_thread::sleep_for(5ms);
+        for (int i = 0; i < 400 && stops.load() == 0; i++) std::this_thread::sleep_for(5ms);
     }
     EXPECT(stops == 1);
 #endif

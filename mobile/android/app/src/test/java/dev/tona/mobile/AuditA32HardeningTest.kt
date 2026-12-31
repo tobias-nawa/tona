@@ -28,7 +28,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -87,7 +89,7 @@ class AuditA32HardeningTest {
 
     @Test
     fun a32_cancelAfterLocalScopeDropRemovesDraftInsteadOfCommittingPartial() = runBlocking {
-        val dropSent = CountDownLatch(1)
+        val sendDrop = CountDownLatch(1)
         val hold = CountDownLatch(1)
         val server = newServer()
         server.createContext("/api/chats/c1/messages") { ex ->
@@ -96,9 +98,9 @@ class AuditA32HardeningTest {
             ex.responseBody.use { out ->
                 out.write("event: delta\ndata: {\"text\":\"secret\"}\n\n".toByteArray())
                 out.flush()
+                if (!sendDrop.await(10, TimeUnit.SECONDS)) return@use
                 out.write("event: delta\ndata: {\"scope\":\"local\",\"text\":\"x\"}\n\n".toByteArray())
                 out.flush()
-                dropSent.countDown()
                 hold.await(10, TimeUnit.SECONDS)
             }
         }
@@ -111,8 +113,9 @@ class AuditA32HardeningTest {
             val state = MutableStateFlow(TonaUiState(showOnboarding = false, chats = listOf(chat), activeChatId = "c1"))
             val streamingText = MutableStateFlow("")
             val job = scope.async { TonaRemoteDetailActions.streamLiveMessage(c, engine, "hi", state, streamingText) }
-            assertTrue(dropSent.await(5, TimeUnit.SECONDS))
-            Thread.sleep(500)
+            withTimeout(5_000L) { streamingText.first { it.contains("secret") } }
+            sendDrop.countDown()
+            withTimeout(5_000L) { streamingText.first { it.isEmpty() } }
             job.cancel()
             runCatching { job.await() }
             val texts = state.value.chats.first().messages.map { it.text }
@@ -120,6 +123,7 @@ class AuditA32HardeningTest {
             assertTrue("Draft assistant message must be removed", state.value.chats.first().messages.none { it.role == "assistant" })
             assertEquals("", streamingText.value)
         } finally {
+            sendDrop.countDown()
             hold.countDown()
             scope.coroutineContext[Job]?.cancelAndJoin()
             stop(server)

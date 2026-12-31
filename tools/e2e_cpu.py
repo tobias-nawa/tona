@@ -393,38 +393,49 @@ def main() -> int:
     hub.mkdir(parents=True)
     shutil.copy2(model, hub / MODEL_FILE)
     server, web_port = serve(web)
-    env = environment(work, web_port, web_port)
-    exe = build_dir / f"tona{EXE}"
-    port = free_port()
-    install = work / "install"
-    seed_zero_limits(work)
-    stage.run(
-        "plan over a tona.conf with limits of 0",
-        lambda: check_recommendation(run(setup_command(exe, port, "--dry-run", "--json"), env, "tona setup --dry-run")),
-    )
-    out = stage.run("tona setup --backend cpu --yes", lambda: run(setup_command(exe, port), env, "tona setup"))
-    if "installed version " + VERSION not in out:
-        raise SystemExit("setup did not report the installed release")
-    installed = install / "current" / "bin" / f"tona{EXE}"
-    if not installed.is_file() or not (install / "current" / "bin" / f"tona-server{EXE}").is_file():
-        raise SystemExit("the installation lacks tona or tona-server")
-    log = e2e_lifecycle.state_dir(work) / "server.log"
-    # The sandbox has no user service manager, so the server is the background server of every platform here: `tona
-    # start` runs `tona start --foreground`, the supervisor that restarts a crashed server (a Linux with systemd
-    # restarts it through the unit instead, and the checks below would find no supervisor)
-    stage.run("tona start", lambda: run([str(installed), "start"], env, "tona start"))
-    stage.run("wait until ready", lambda: e2e_lifecycle.wait_ready(port, log))
-    stage.run("one chat request", lambda: chat(port))
-    lifecycle_stages(stage, installed, env, work, port, a.crash_loop)
-    stage.run("tona setup again over the installation", lambda: run(setup_command(installed, port), env, "tona setup"))
-    stage.run(
-        "tona uninstall --yes --models",
-        lambda: run([str(installed), "uninstall", "--yes", "--models"], env, "tona uninstall"),
-    )
-    if (install / "current").exists() or (install / "models").exists():
-        raise SystemExit("the installation is still there after tona uninstall")
-    check_service_calls(work, work / "shims", env)
-    server.shutdown()
+    try:
+        env = environment(work, web_port, web_port)
+        exe = build_dir / f"tona{EXE}"
+        port = free_port()
+        install = work / "install"
+        seed_zero_limits(work)
+        stage.run(
+            "plan over a tona.conf with limits of 0",
+            lambda: check_recommendation(
+                run(setup_command(exe, port, "--dry-run", "--json"), env, "tona setup --dry-run")
+            ),
+        )
+        out = stage.run("tona setup --backend cpu --yes", lambda: run(setup_command(exe, port), env, "tona setup"))
+        if "installed version " + VERSION not in out:
+            raise SystemExit("setup did not report the installed release")
+        installed = install / "current" / "bin" / f"tona{EXE}"
+        if not installed.is_file() or not (install / "current" / "bin" / f"tona-server{EXE}").is_file():
+            raise SystemExit("the installation lacks tona or tona-server")
+        log = e2e_lifecycle.state_dir(work) / "server.log"
+        # The sandbox has no user service manager, so the server is the background server of every platform here: `tona
+        # start` runs `tona start --foreground`, the supervisor that restarts a crashed server (a Linux with systemd
+        # restarts it through the unit instead, and the checks below would find no supervisor)
+        stage.run("tona start", lambda: run([str(installed), "start"], env, "tona start"))
+        try:
+            stage.run("wait until ready", lambda: e2e_lifecycle.wait_ready(port, log))
+            stage.run("one chat request", lambda: chat(port))
+            lifecycle_stages(stage, installed, env, work, port, a.crash_loop)
+        except BaseException:
+            subprocess.run([str(installed), "stop"], env=env, capture_output=True, timeout=60, check=False)
+            raise
+        stage.run(
+            "tona setup again over the installation", lambda: run(setup_command(installed, port), env, "tona setup")
+        )
+        stage.run(
+            "tona uninstall --yes --models",
+            lambda: run([str(installed), "uninstall", "--yes", "--models"], env, "tona uninstall"),
+        )
+        if (install / "current").exists() or (install / "models").exists():
+            raise SystemExit("the installation is still there after tona uninstall")
+        check_service_calls(work, work / "shims", env)
+    finally:
+        server.shutdown()
+        server.server_close()
     stage.summary()
     print("end-to-end test: ok")
     return 0

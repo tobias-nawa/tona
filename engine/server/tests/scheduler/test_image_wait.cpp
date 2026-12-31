@@ -4,6 +4,8 @@
 // the yielded prefill holds, so the request must wait for its own slice.
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 
 #include "media/image/image_encoder.h"
@@ -108,14 +110,28 @@ void test_card_calls(Harness& h) {
         if (be.open > 0) be.return_scratch();
     });
     std::atomic<bool> asked{false}, ran_during_chat{true};
+    std::mutex rd_mu;
+    std::condition_variable rd_cv;
+    bool reader_done = false;
     std::thread reader;
+    auto job = make_job(make_prompt(16, 1), 1000);
     be.on_forward = [&](int, int64_t pos) {
         if (be.open != 0) open_at_pass++;
-        if (pos == 20 && !asked.exchange(true))
-            reader = std::thread([&] { ran_during_chat = eng.run_on_card([](tona::backend::Backend&) {}); });
-        if (pos > 20 && pos < 26) std::this_thread::sleep_for(std::chrono::milliseconds(20));  // the chat is still on
+        if (pos == 20 && !asked.exchange(true)) {
+            reader = std::thread([&] {
+                ran_during_chat = eng.run_on_card([](tona::backend::Backend&) {});
+                {
+                    std::lock_guard lk(rd_mu);
+                    reader_done = true;
+                }
+                rd_cv.notify_all();
+            });
+        } else if (pos > 20) {
+            std::unique_lock lk(rd_mu);
+            if (!reader_done) rd_cv.wait_for(lk, std::chrono::milliseconds(5), [&] { return reader_done; });
+            if (reader_done) job->cancel = true;
+        }
     };
-    auto job = make_job(make_prompt(16, 1), 40);
     eng.submit(job);
     collect_job(*job);
     if (reader.joinable()) reader.join();
@@ -186,11 +202,11 @@ void test_load_and_reader(Harness&) {
     host->on_take_back([&] { ++drops; });
     EXPECT(!host->run([](tona::mineru::CardCtx&) {}));  // a load runs: nothing is built
     EXPECT(host->load_state().loading && !host->wait_free(std::chrono::milliseconds(30)));
+    const auto t0 = std::chrono::steady_clock::now();
     std::thread ends([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         loading = false;
     });
-    const auto t0 = std::chrono::steady_clock::now();
     EXPECT(host->wait_loaded(std::chrono::seconds(5)));
     EXPECT(std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(60));
     ends.join();
@@ -200,14 +216,25 @@ void test_load_and_reader(Harness&) {
     // a load starts while a call builds: it waits for the call, then the parts go
     std::atomic<int> order{0};
     int dropped_at = 0;
+    std::mutex call_mu;
+    std::condition_variable call_cv;
+    bool in_call = false;
     host->on_take_back([&] { dropped_at = order.fetch_add(1) + 1; });
     std::thread call([&] {
         host->run([&](tona::mineru::CardCtx&) {
+            {
+                std::lock_guard lk(call_mu);
+                in_call = true;
+            }
+            call_cv.notify_one();
             std::this_thread::sleep_for(std::chrono::milliseconds(150));
             order.fetch_add(10);
         });
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    {
+        std::unique_lock lk(call_mu);
+        call_cv.wait(lk, [&] { return in_call; });
+    }
     loading = true;
     slot->release_card();  // what load_all does first
     call.join();

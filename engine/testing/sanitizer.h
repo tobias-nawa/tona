@@ -78,9 +78,10 @@ inline constexpr bool kHelperCannotStart = kAddressSanitized || kThreadSanitized
 // ThreadSanitizer.html).
 inline constexpr double kTimeFactor = kThreadSanitized ? 15.0 : kAddressSanitized ? 2.0 : 1.0;
 
-// A time per token or call says something about the product only in an optimized build. The coverage build is -O0 with
-// atomic counters: 31 us where the release build takes 76 ns (loop guard, GitHub runner).
-#if defined(__OPTIMIZE__) || (defined(_MSC_VER) && defined(NDEBUG))
+// A time per token or call says something about the product only in an optimized build without coverage
+// instrumentation. The coverage build compiles at -Og (which defines __OPTIMIZE__) with atomic gcov counters that add
+// large per-branch overhead on CI runners.
+#if !defined(TONA_COVERAGE) && (defined(__OPTIMIZE__) || (defined(_MSC_VER) && defined(NDEBUG)))
 inline constexpr bool kOptimizedBuild = true;
 #else
 inline constexpr bool kOptimizedBuild = false;

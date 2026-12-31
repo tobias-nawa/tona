@@ -8,6 +8,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <string>
@@ -121,6 +122,13 @@ inline bool file_equals_whole(const fs::path& dir, const fs::path& want, const s
     const std::string ref_bytes = slurp(want);
     return hd.n_logits > 0 && got.size() == ref_bytes.size() + hd.n_logits * sizeof(float) &&
            got.substr(tokens_end + hd.n_logits * sizeof(float)) == ref_bytes.substr(tokens_end);
+}
+
+// A clock that moves by 0.1 microsecond per reading: no prefill slice is long enough to be measured, so the budget of a
+// file (the time to compute its tokens again) has no limit and a slow machine (a sanitizer) cannot end a write by it
+inline std::function<double()> unmeasured_clock() {
+    auto t = std::make_shared<double>(0.0);
+    return [t] { return *t += 1e-4; };
 }
 
 // Passes like a stream's decode between two pieces: the job goes on one piece per pump

@@ -66,12 +66,23 @@ def test_a_returning_user_stops_the_job_group_and_the_queue_says_75(tmp_path, mo
     monkeypatch.setattr(desktop_guard, "DRM", tmp_path / "drm")
     d = monitor(tmp_path / "drm", "card1-DP-1", dpms="Off")
     child = tmp_path / "child.pid"
-    script = f"sleep 30 & echo $! > {child}; wait"
+    script = f"sleep 30 & echo $! > {child}.tmp && mv {child}.tmp {child}; wait"
     real_watch = desktop_guard.Watch
     monkeypatch.setattr(desktop_guard, "Watch", lambda stop: real_watch(stop, drm=tmp_path / "drm", poll_s=0.05))
-    threading.Timer(0.5, lambda: (d / "dpms").write_text("On\n")).start()
+
+    def wake_when_ready() -> None:
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline and not (child.exists() and child.read_text().strip().isdigit()):
+            time.sleep(0.01)
+        (d / "dpms").write_text("On\n")
+
+    waker = threading.Thread(target=wake_when_ready, daemon=True)
+    waker.start()
     start = time.time()
-    code = gpu_queue.run(["bash", "-c", script], "test", "gpu")
+    try:
+        code = gpu_queue.run(["bash", "-c", script], "test", "gpu")
+    finally:
+        waker.join(timeout=5)
     assert code == gpu_queue.STOPPED_FOR_DESKTOP
     assert time.time() - start < 10
     assert not alive(int(child.read_text()))  # the grandchild is gone too

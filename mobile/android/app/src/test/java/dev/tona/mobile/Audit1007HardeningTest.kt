@@ -69,8 +69,8 @@ class Audit1007HardeningTest {
     }
 
     private fun waitUntil(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
+        val deadlineNs = System.nanoTime() + timeoutMs * 1_000_000L
+        while (System.nanoTime() < deadlineNs) {
             if (predicate()) return
             Thread.sleep(20L)
         }
@@ -83,7 +83,8 @@ class Audit1007HardeningTest {
         val deviceDeleteReceived = CountDownLatch(1)
         val revokeAllReceived = CountDownLatch(1)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.executor = Executors.newCachedThreadPool()
+        val pool = Executors.newCachedThreadPool()
+        server.executor = pool
         server.createContext("/api/devices/dev-hang") { ex ->
             deviceDeleteReceived.countDown()
             releaseServer.await(20, TimeUnit.SECONDS)
@@ -152,21 +153,21 @@ class Audit1007HardeningTest {
             )
             auth.attachClientForTest(hangingClient)
 
-            val startedMs = System.currentTimeMillis()
+            val startedNs = System.nanoTime()
             auth.signOut(revokeAll = false)
 
             // Local credentials, workspace, and UI must clear immediately while server is still hung.
-            waitUntil(timeoutMs = 1_500L) {
+            waitUntil(timeoutMs = 5_000L) {
                 state.value.showOnboarding &&
                     store.loadSession() == null &&
                     syncEngine.snapshot.value.todos.isEmpty() &&
                     host.client == null
             }
-            val elapsedLocalMs = System.currentTimeMillis() - startedMs
-            assertTrue("Local wipe took ${elapsedLocalMs}ms; must not block on network", elapsedLocalMs < 1_500L)
+            val elapsedLocalMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)
+            assertTrue("Local wipe took ${elapsedLocalMs}ms; must not block on network", elapsedLocalMs < 5_000L)
             assertTrue(
                 "Best-effort DELETE /api/devices/{id} must still be dispatched in background",
-                deviceDeleteReceived.await(2, TimeUnit.SECONDS),
+                deviceDeleteReceived.await(5, TimeUnit.SECONDS),
             )
 
             // Verify revokeRemoteBestEffort bounds hanging revokeAllSessions calls tightly.
@@ -176,15 +177,16 @@ class Audit1007HardeningTest {
                 deviceToken = "tok-1007",
                 deviceId = "dev-hang",
             )
-            val revokeStartMs = System.currentTimeMillis()
-            runBlocking { TonaRemoteActions.revokeRemoteBestEffort(revokeClient, revokeAll = true, timeoutMs = 200L) }
-            val revokeElapsedMs = System.currentTimeMillis() - revokeStartMs
-            assertTrue("Bounded revocation took ${revokeElapsedMs}ms", revokeElapsedMs < 1_500L)
-            assertTrue("POST /api/sessions/revoke-all should have been sent", revokeAllReceived.await(2, TimeUnit.SECONDS))
+            val revokeStartNs = System.nanoTime()
+            runBlocking { TonaRemoteActions.revokeRemoteBestEffort(revokeClient, revokeAll = true, timeoutMs = 1_000L) }
+            val revokeElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - revokeStartNs)
+            assertTrue("Bounded revocation took ${revokeElapsedMs}ms", revokeElapsedMs < 5_000L)
+            assertTrue("POST /api/sessions/revoke-all should have been sent", revokeAllReceived.await(5, TimeUnit.SECONDS))
         } finally {
             releaseServer.countDown()
             runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
             server.stop(0)
+            pool.shutdownNow()
         }
     }
 

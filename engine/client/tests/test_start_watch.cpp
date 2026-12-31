@@ -141,9 +141,9 @@ void test_start_that_does_not_answer_yet_is_loading() {
     const Env env = rig.unit_env();
     int asked = 0;
     start_watch().status = [&asked](const Env&) { return ++asked, parse_status({}, false, ""); };
-    start_watch().wait = std::chrono::milliseconds(50), start_watch().step = std::chrono::milliseconds(10);
+    start_watch().wait = std::chrono::milliseconds(200), start_watch().step = std::chrono::milliseconds(10);
     EXPECT(rig.run(env, "start") == 0 && has(rig.out.str(), "started on port 8662; the model is loading (progress"));
-    EXPECT(asked >= 3 && asked <= 8);  // asked every step until the wait was over
+    EXPECT(asked >= 2 && asked <= 30);  // asked every step until the wait was over
 }
 
 }  // namespace

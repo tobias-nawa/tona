@@ -85,6 +85,10 @@ def server(tmp_path):
     proc = subprocess.Popen([str(SERVER), model, "--port", str(port)], env=env, stdout=log, stderr=log)
     try:
         for _ in range(120):
+            if proc.poll() is not None:
+                pytest.fail(
+                    f"the server exited early ({proc.returncode}): " + (tmp_path / "server.log").read_text()[-500:]
+                )
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2)
                 break
@@ -94,8 +98,13 @@ def server(tmp_path):
             pytest.fail("the server did not start: " + (tmp_path / "server.log").read_text()[-500:])
         yield env
     finally:
-        proc.terminate()
-        proc.wait(timeout=30)
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
         log.close()
 
 

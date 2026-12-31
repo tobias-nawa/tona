@@ -88,10 +88,11 @@ public:
     bool wait_free(std::chrono::milliseconds) override { return ++waits, !busy && !chat_flag && !loading; }
     std::atomic<bool> loading{false};  // a chat model loads: nothing runs, and the page waits or reads on the CPU
     double remaining_ms = -1;
-    int load_waits = 0;
+    std::atomic<int> load_waits{0};
     HostLoad load_state() override { return {loading.load(), remaining_ms}; }
     bool wait_loaded(std::chrono::milliseconds) override {
-        ++load_waits;
+        load_waits.fetch_add(1, std::memory_order_release);
+        load_waits.notify_all();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         return !loading;
     }
@@ -398,7 +399,7 @@ void test_waits_for_the_load(const Fixture& f) {
     const auto model = leased_model(f, host, counts);
     host->loading = true;
     std::thread ends([&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        host->load_waits.wait(0, std::memory_order_acquire);
         host->loading = false;
     });
     model->begin_page();
@@ -443,7 +444,7 @@ void test_waits_when_nothing_is_known(const Fixture& f) {
     host->busy = false;
     host->loading = true;  // remaining time unknown (-1)
     std::thread ends([&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        host->load_waits.wait(0, std::memory_order_acquire);
         host->loading = false;
     });
     model->begin_page();

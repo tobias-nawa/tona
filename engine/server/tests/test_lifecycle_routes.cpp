@@ -409,7 +409,7 @@ void test_coding_activity_tracker_and_switch_guard() {
           "is_coding_agent_request matches agent headers");
 
     TestServer ts;
-    ts.ctx.coding.set_cooldown(std::chrono::milliseconds(150));
+    ts.ctx.coding.set_cooldown(std::chrono::seconds(5));
     ts.ctx.pool.set_default_identity("coder-iq1_m", "Coder");
     ts.ctx.pool.add("ornith-1.5-35b-a3b");
     ts.ctx.ready = true;

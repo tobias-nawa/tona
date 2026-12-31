@@ -53,7 +53,7 @@ TONA_ALWAYS_INLINE void quant_block(__m512 a0, __m512 a1, int8_t* q, Q8Meta* m) 
 }
 
 // a = silu(g) * u (in g), then int8 per 32 like quantize_q8 (wave_q8 on the GPU)
-inline void act_quant(float* g, const float* u, int64_t n, int8_t* q, Q8Meta* m) {
+static inline void act_quant(float* g, const float* u, int64_t n, int8_t* q, Q8Meta* m) {
     for (int64_t b = 0; b < n / 32; b++) {
         float* gb = g + b * 32;
         const __m512 a0 = _mm512_mul_ps(silu16(_mm512_loadu_ps(gb)), _mm512_loadu_ps(u + b * 32));
@@ -64,7 +64,7 @@ inline void act_quant(float* g, const float* u, int64_t n, int8_t* q, Q8Meta* m)
 }
 
 // a = relu(u)^2 (the ungated experts of Bolt, op_act_relu2 on the GPU: v > 0 ? v * v : 0, NaN gives 0), then int8
-inline void relu2_quant(const float* u, int64_t n, int8_t* q, Q8Meta* m) {
+static inline void relu2_quant(const float* u, int64_t n, int8_t* q, Q8Meta* m) {
     const __m512 zero = _mm512_setzero_ps();
     for (int64_t b = 0; b < n / 32; b++) {
         __m512 a[2];

@@ -23,7 +23,9 @@ inline constexpr float kL2e = 1.44269504f, kLn2Hi = 0.693359375f, kLn2Lo = -2.12
 inline constexpr float kP[6] = {1.9875691500e-4f, 1.3981999507e-3f, 8.3334519073e-3f,
                                 4.1665795894e-2f, 1.6666665459e-1f, 5.0000001201e-1f};
 
-TONA_HD inline float exp(float x) {
+// static inline keeps internal linkage per TU so an -mavx512* translation unit cannot export an EVEX COMDAT copy
+// that a non-AVX-512 x86-64-v3 TU links against and executes (SIGILL on non-AVX-512 CPUs).
+TONA_HD static inline float exp(float x) {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
@@ -38,7 +40,7 @@ TONA_HD inline float exp(float x) {
     return y * __builtin_bit_cast(float, ((int32_t)k + 127) << 23);
 }
 
-TONA_HD inline float silu(float x) {
+TONA_HD static inline float silu(float x) {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
@@ -48,13 +50,13 @@ TONA_HD inline float silu(float x) {
 // Sum over the experts in fixed point (2^-36): addition is then associative, so the sum does not depend on which side
 // computes which expert or in which order. Range +-2^26 per summand (outputs are far below).
 inline constexpr float kFix = 0x1p36f;
-TONA_HD inline int64_t to_fix(float v) {
+TONA_HD static inline int64_t to_fix(float v) {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
     const float s = fminf(fmaxf(v * kFix, -0x1p62f), 0x1p62f);
     return (int64_t)rintf(s);
 }
-TONA_HD inline float from_fix(int64_t a) { return (float)((double)a * 0x1p-36); }
+TONA_HD static inline float from_fix(int64_t a) { return (float)((double)a * 0x1p-36); }
 
 }  // namespace tona::det

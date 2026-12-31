@@ -6,9 +6,20 @@ import XCTest
 @testable import TonaCore
 
 final class AuditA33HardeningTests: XCTestCase {
+    private var tempDirs: [URL] = []
+
+    override func tearDown() {
+        for dir in tempDirs {
+            try? FileManager.default.removeItem(at: dir)
+        }
+        tempDirs.removeAll()
+        super.tearDown()
+    }
+
     private func makeStore() -> OfflineWorkspaceStore {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("tona-a33-tests-\(UUID().uuidString)", isDirectory: true)
+        tempDirs.append(dir)
         return OfflineWorkspaceStore(directoryURL: dir)
     }
 
@@ -226,11 +237,11 @@ final class AuditA33HardeningTests: XCTestCase {
         let calls = await counter.value
         XCTAssertEqual(calls, 1)
 
-        let started = Date()
+        let started = ProcessInfo.processInfo.systemUptime
         await PairingPolicy.runBoundedRevoke(timeoutNanoseconds: 50_000_000) {
             try await Task.sleep(nanoseconds: 20_000_000_000)
         }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 5.0)
         await PairingPolicy.revokeSupersededSession(outgoingClient: nil)
     }
 

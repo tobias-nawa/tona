@@ -117,14 +117,32 @@ jobs:
           elif [ -n "${JAVA_HOME_17_X64:-}" ] && [ -d "${JAVA_HOME_17_X64}" ]; then
             export JAVA_HOME="${JAVA_HOME_17_X64}"
           fi
-          export PATH="${JAVA_HOME}/bin:${PATH}"
+          if [ -n "${JAVA_HOME:-}" ]; then
+            export PATH="${JAVA_HOME}/bin:${PATH}"
+          fi
           java -version
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           export ANDROID_HOME="${SDK_ROOT}"
           export ANDROID_SDK_ROOT="${SDK_ROOT}"
           if [ ! -d "${SDK_ROOT}/platforms/android-36" ]; then
-            yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" >/dev/null || true
+            sdk_rc=1
+            for i in 1 2 3; do
+              set +eo pipefail
+              yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+              sdk_rc=${PIPESTATUS[1]}
+              set -eo pipefail
+              if [ "$sdk_rc" -eq 0 ]; then
+                break
+              fi
+              if [ "$i" -lt 3 ]; then
+                sleep $((i * 5))
+              fi
+            done
+            if [ "$sdk_rc" -ne 0 ]; then
+              echo "sdkmanager failed with exit code $sdk_rc" >&2
+              exit "$sdk_rc"
+            fi
           fi
 
           chmod +x ./gradlew
@@ -196,16 +214,40 @@ jobs:
         run: |
           set -euo pipefail
           if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
+            for i in 1 2 3; do
+              if HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen; then break; fi
+              [ "$i" -lt 3 ] || exit 1
+              sleep $((i * 5))
+            done
           fi
           xcodegen generate
 
-          SIM_ID="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $2; exit}')"
-          if [ -n "${SIM_ID}" ]; then
-            DEST="platform=iOS Simulator,id=${SIM_ID}"
-          else
-            DEST="generic/platform=iOS Simulator"
+          SIM_ID="$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)
+          def ver_key(runtime):
+              return [int(x) for x in re.findall(r"\d+", runtime)]
+          for runtime, devices in sorted(data.get("devices", {}).items(), key=lambda kv: ver_key(kv[0]), reverse=True):
+              if "iOS" not in runtime:
+                  continue
+              for dev in devices:
+                  if dev.get("isAvailable") and "iPhone" in dev.get("name", "") and dev.get("udid"):
+                      print(dev["udid"])
+                      sys.exit(0)
+          sys.exit(1)
+          ')" || {
+            echo "error: no available iPhone simulator found" >&2
+            xcrun simctl list devices available >&2 || true
+            exit 1
+          }
+          if [ -z "${SIM_ID}" ]; then
+            echo "error: empty iPhone simulator UDID" >&2
+            exit 1
           fi
+          trap 'xcrun simctl shutdown "${SIM_ID}" >/dev/null 2>&1 || true' EXIT
+          xcrun simctl boot "${SIM_ID}" || true
+          xcrun simctl bootstatus "${SIM_ID}" -b
+          DEST="platform=iOS Simulator,id=${SIM_ID}"
 
           if grep -Eq "bundle\.ui-testing|bundle\.unit-test|UITests" project.yml; then
             xcodebuild -project TonaMobile.xcodeproj \

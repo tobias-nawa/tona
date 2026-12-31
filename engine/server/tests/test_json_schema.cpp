@@ -478,11 +478,11 @@ void test_150k_vocab_mask_latency() {
     std::printf("150k vocab mask latency: %.3f ms/step (total %.2f ms over %zu steps)\n", per_step, ms,
                 std::size(trace_joined) + 1);
     EXPECT(c.is_complete() && mask[static_cast<size_t>(eos_id)] == 1);
-#ifdef NDEBUG
-    EXPECT(per_step < 5.0 * tona::test::kTimeFactor);
-#else
-    EXPECT(per_step < 50.0 * tona::test::kTimeFactor);
-#endif
+    if constexpr (tona::test::kOptimizedBuild) {
+        EXPECT(per_step < 5.0 * tona::test::kTimeFactor);
+    } else {
+        EXPECT(per_step < 50.0 * tona::test::kTimeFactor);
+    }
 }
 
 }  // namespace

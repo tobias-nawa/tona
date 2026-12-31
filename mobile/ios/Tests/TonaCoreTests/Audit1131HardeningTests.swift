@@ -148,7 +148,8 @@ final class Audit1131HardeningTests: XCTestCase {
 
         // Wait deterministically until queueDocumentUpload enters syncNow(waitIfInFlight: true) waiter list.
         var waiterRegistered = false
-        for _ in 0..<200 {
+        let uploadWaitDeadline = ProcessInfo.processInfo.systemUptime + 10.0
+        while ProcessInfo.processInfo.systemUptime < uploadWaitDeadline {
             let waiterCount = await engine.syncCompletionWaiters.count
             if waiterCount > 0 {
                 waiterRegistered = true
@@ -189,13 +190,17 @@ final class Audit1131HardeningTests: XCTestCase {
         let waitingTask = Task {
             await engine.syncNow(waitIfInFlight: true)
         }
-        for _ in 0..<200 {
+        var waiterRegistered = false
+        let waiterDeadline = ProcessInfo.processInfo.systemUptime + 10.0
+        while ProcessInfo.processInfo.systemUptime < waiterDeadline {
             let waiterCount = await engine.syncCompletionWaiters.count
             if waiterCount > 0 {
+                waiterRegistered = true
                 break
             }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
+        XCTAssertTrue(waiterRegistered, "syncNow(waitIfInFlight: true) must register as a waiter before releasing first pull")
 
         await transport.releaseFirstPull()
         let firstSnap = await firstSyncTask.value

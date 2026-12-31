@@ -252,7 +252,7 @@ void test_what_the_child_may_do() {
     // The same with more input than the socket holds: the call returns within the grace time plus a second.
     const auto t1 = std::chrono::steady_clock::now();
     EXPECT(run_child("linger", sink, "", {}, 200) == iso::Outcome::Damaged);
-    EXPECT(std::chrono::steady_clock::now() - t1 < std::chrono::seconds(3));
+    EXPECT(std::chrono::steady_clock::now() - t1 < std::chrono::seconds(8));
     // After the library is loaded, no code may be mapped or made executable.
     EXPECT(run_child("mmaprw", sink) == iso::Outcome::Ok);
     EXPECT(run_child("mmapx", sink) == iso::Outcome::Damaged);

@@ -83,6 +83,7 @@ type slowPDFRenderer struct {
 	calls     atomic.Int32
 	active    atomic.Int32
 	maxActive atomic.Int32
+	entered   chan struct{}
 	release   chan struct{}
 }
 
@@ -94,6 +95,9 @@ func (r *slowPDFRenderer) RenderPDFPage(_ context.Context, _ []byte, page, maxDi
 		if cur <= prev || r.maxActive.CompareAndSwap(prev, cur) {
 			break
 		}
+	}
+	if r.entered != nil {
+		r.entered <- struct{}{}
 	}
 	<-r.release
 	r.active.Add(-1)
@@ -129,7 +133,7 @@ func TestRenderPDFPageSingleflightAndSemaphore(t *testing.T) {
 	}
 
 	// 1) Same (docID, page, maxDim) coalesces into 1 render call.
-	r1 := &slowPDFRenderer{release: make(chan struct{})}
+	r1 := &slowPDFRenderer{entered: make(chan struct{}, 6), release: make(chan struct{})}
 	var wg sync.WaitGroup
 	for i := 0; i < 6; i++ {
 		wg.Add(1)
@@ -140,7 +144,12 @@ func TestRenderPDFPageSingleflightAndSemaphore(t *testing.T) {
 			}
 		}()
 	}
-	time.Sleep(40 * time.Millisecond)
+	select {
+	case <-r1.entered:
+	case <-time.After(5 * time.Second):
+		close(r1.release)
+		t.Fatal("timed out waiting for singleflight render to enter")
+	}
 	close(r1.release)
 	wg.Wait()
 	if r1.calls.Load() != 1 {
@@ -148,7 +157,7 @@ func TestRenderPDFPageSingleflightAndSemaphore(t *testing.T) {
 	}
 
 	// 2) Distinct pages stay bounded at maxConcurrentPDFRenders (4).
-	r2 := &slowPDFRenderer{release: make(chan struct{})}
+	r2 := &slowPDFRenderer{entered: make(chan struct{}, 8), release: make(chan struct{})}
 	for p := 2; p <= 9; p++ {
 		wg.Add(1)
 		go func(page int) {
@@ -158,7 +167,19 @@ func TestRenderPDFPageSingleflightAndSemaphore(t *testing.T) {
 			}
 		}(p)
 	}
-	time.Sleep(60 * time.Millisecond)
+	deadline := time.After(5 * time.Second)
+	for range maxConcurrentPDFRenders {
+		select {
+		case <-r2.entered:
+		case <-deadline:
+			close(r2.release)
+			t.Fatalf("timed out waiting for %d concurrent renders (active=%d)", maxConcurrentPDFRenders, r2.active.Load())
+		}
+	}
+	if got := r2.active.Load(); got != maxConcurrentPDFRenders {
+		close(r2.release)
+		t.Fatalf("active concurrent renders = %d; want %d", got, maxConcurrentPDFRenders)
+	}
 	close(r2.release)
 	wg.Wait()
 	if r2.maxActive.Load() > maxConcurrentPDFRenders {

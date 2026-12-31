@@ -204,7 +204,7 @@ bool critical_idle_unloads(const tona::backend::Info& info) {
             unloads++;
         });
     EXPECT(lc->load_now().empty());
-    const bool fired = wait_until([&] { return unloads == 1; }, 600);
+    const bool fired = wait_until([&] { return unloads == 1; }, 2000);
     if (!fired) EXPECT(lc->state() == ModelState::Loaded);
     return fired;
 }

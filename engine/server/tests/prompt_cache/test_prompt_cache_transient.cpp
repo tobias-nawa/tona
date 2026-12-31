@@ -1,6 +1,12 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Issue #1644: a conversation that does not fit the RAM stash still reaches the SSD through a transient snapshot.
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -47,18 +53,29 @@ struct EnvGuard {
 
 // stderr of the scope as text
 struct StderrCapture {
-    int saved = dup(2);
+#ifdef _WIN32
+    static int fd_dup(int fd) { return _dup(fd); }
+    static int fd_dup2(int a, int b) { return _dup2(a, b); }
+    static int fd_close(int fd) { return _close(fd); }
+    static int file_fd(FILE* f) { return _fileno(f); }
+#else
+    static int fd_dup(int fd) { return ::dup(fd); }
+    static int fd_dup2(int a, int b) { return ::dup2(a, b); }
+    static int fd_close(int fd) { return ::close(fd); }
+    static int file_fd(FILE* f) { return ::fileno(f); }
+#endif
+    int saved = fd_dup(2);
     std::string path;
     explicit StderrCapture(std::string p) : path(std::move(p)) {
         fflush(stderr);
         FILE* f = fopen(path.c_str(), "w");
-        dup2(fileno(f), 2);
+        fd_dup2(file_fd(f), 2);
         fclose(f);
     }
     std::string finish() const {
         fflush(stderr);
-        dup2(saved, 2);
-        close(saved);
+        fd_dup2(saved, 2);
+        fd_close(saved);
         std::ifstream in(path);
         return {std::istreambuf_iterator<char>(in), {}};
     }

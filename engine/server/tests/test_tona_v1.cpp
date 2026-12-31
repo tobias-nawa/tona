@@ -58,8 +58,7 @@ struct TestServer {
         EXPECT(port > 0);
         ctx.opt.port = port;
         th = std::thread([this] { ctx.svr.listen_after_bind(); });
-        for (int i = 0; i < 100 && !ctx.svr.is_running(); i++)
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        ctx.svr.wait_until_ready();
     }
 
     ~TestServer() {

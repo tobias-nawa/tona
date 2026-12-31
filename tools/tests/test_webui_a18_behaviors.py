@@ -304,10 +304,14 @@ const jsDir = process.argv[1];
 const u = (f) => pathToFileURL(`${jsDir}/${f}`).href;
 const okJson = (data) => ({ ok: true, status: 200, json: async () => data });
 
-let jobCalls = 0;
-let previewCalls = 0;
-let holdJobResolve = null;
-let jobState = "running";
+const waitFor = async (cond, msg, ms = 5000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 10))) {
+    if (cond()) return;
+  }
+  assert.fail(`timed out waiting for: ${msg}`);
+};
+
+let jobCalls = 0, previewCalls = 0, holdJob = false, holdJobResolve = null, jobState = "running";
 globalThis.fetch = async (url, init) => {
   const s = String(url);
   const method = (init?.method || "GET").toUpperCase();
@@ -317,10 +321,7 @@ globalThis.fetch = async (url, init) => {
   }
   if (s === "/api/models/install" && method === "GET") {
     jobCalls += 1;
-    if (holdJobResolve) {
-      const wait = new Promise((resolve) => { holdJobResolve = resolve; });
-      await wait;
-    }
+    if (holdJob) await new Promise((resolve) => { holdJobResolve = resolve; });
     return okJson({ job: { id: "qwen-test", state: jobState, line: "Working..." } });
   }
   return okJson({});
@@ -337,12 +338,9 @@ const card = buildModelCard({
 });
 globalThis.document.body.append(card);
 
-// Wait for at least 2 poll cycles while connected (~350 ms).
-await new Promise((r) => setTimeout(r, 380));
+await waitFor(() => jobCalls >= 2, "connected card polls /api/models/install at least twice");
 assert.equal(previewCalls, 1);
-assert.ok(jobCalls >= 2, `connected card should poll /api/models/job, got ${jobCalls}`);
 
-// Detach card (simulating messages.replaceChildren on chat switch).
 card.remove();
 const callsAfterDetach = jobCalls;
 await new Promise((r) => setTimeout(r, 450));
@@ -351,16 +349,18 @@ assert.equal(jobCalls, callsAfterDetach, `detached card kept polling: ${jobCalls
 // 3b. Card detached while /api/models/job is in flight must not call onInstalled or schedule another poll.
 jobCalls = 0;
 jobState = "ok";
-holdJobResolve = () => {};
+holdJob = true;
+holdJobResolve = null;
 const card2 = buildModelCard({
   model: { id: "qwen-test", name: "Qwen Test", size_gb: 4.2 },
   onInstalled: () => { installedCount += 1; },
 });
 globalThis.document.body.append(card2);
-await new Promise((r) => setTimeout(r, 200));
+await waitFor(() => holdJobResolve !== null, "in-flight job request started");
 assert.equal(jobCalls, 1, "in-flight job request started");
 card2.remove();
 const release = holdJobResolve;
+holdJob = false;
 holdJobResolve = null;
 release();
 await new Promise((r) => setTimeout(r, 250));

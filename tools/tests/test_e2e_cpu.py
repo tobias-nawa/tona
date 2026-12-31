@@ -327,3 +327,60 @@ def test_main_refuses_a_setup_that_installed_nothing(tmp_path: Path, monkeypatch
     monkeypatch.setattr(sys, "argv", ["e2e_cpu.py", "--work", str(tmp_path / "w")])
     with pytest.raises(SystemExit, match="did not report the installed release"):
         e2e_cpu.main()
+
+
+def test_main_stops_server_and_shuts_down_web_on_lifecycle_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = tmp_path / "work"
+    model = tmp_path / "m.gguf"
+    model.write_bytes(b"model")
+    exe = f"tona{e2e_cpu.EXE}"
+    stopped: list[list[str]] = []
+
+    def fake_run(cmd: list[str], env: dict[str, str], what: str, timeout: int = 300) -> str:
+        if what == "tona setup --dry-run":
+            return PLAN
+        if what == "tona setup":
+            installed = work / "install" / "current" / "bin"
+            installed.mkdir(parents=True, exist_ok=True)
+            (installed / exe).write_text("")
+            (installed / f"tona-server{e2e_cpu.EXE}").write_text("")
+            return "installed version " + e2e_cpu.VERSION
+        return ""
+
+    monkeypatch.setattr(e2e_cpu.mini_token_check, "build_model", lambda *_a: str(model))
+    monkeypatch.setattr(e2e_cpu, "build", lambda *a: None)
+    monkeypatch.setattr(e2e_cpu, "make_release", lambda *a: None)
+    monkeypatch.setattr(e2e_cpu, "run", fake_run)
+    monkeypatch.setattr(e2e_lifecycle, "wait_ready", lambda *a: (_ for _ in ()).throw(SystemExit("boom")))
+    monkeypatch.setattr(e2e_cpu.subprocess, "run", lambda cmd, **_kw: stopped.append(cmd))
+    monkeypatch.setattr(sys, "argv", ["e2e_cpu.py", "--work", str(work)])
+    with pytest.raises(SystemExit, match="boom"):
+        e2e_cpu.main()
+    assert stopped and stopped[0][-1] == "stop"
+
+
+def test_windows_alive_matches_exact_csv_pid(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(e2e_lifecycle, "WINDOWS", True)
+    csv_out = '"tona-server.exe","1234","Console","1","12,000 K"\n'
+    monkeypatch.setattr(
+        e2e_lifecycle.subprocess,
+        "run",
+        lambda *_a, **_kw: subprocess.CompletedProcess([], 0, stdout=csv_out),
+    )
+    assert e2e_lifecycle.alive(1234) is True
+    assert e2e_lifecycle.alive(12) is False
+
+
+def test_shutdown_was_whole_handles_empty_and_missing_logs(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    with pytest.raises(SystemExit, match="did not finish its shutdown"):
+        e2e_lifecycle.shutdown_was_whole(tmp_path / "missing.log")
+    empty = tmp_path / "empty.log"
+    empty.write_text("   \n")
+    with pytest.raises(SystemExit, match="did not finish its shutdown"):
+        e2e_lifecycle.shutdown_was_whole(empty)
+    ok = tmp_path / "ok.log"
+    ok.write_text("started\nStopped: clean\n")
+    e2e_lifecycle.shutdown_was_whole(ok)
+    assert "Stopped: clean" in capsys.readouterr().out

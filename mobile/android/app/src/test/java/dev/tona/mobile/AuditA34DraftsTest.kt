@@ -31,10 +31,12 @@ import dev.tona.mobile.sync.WorkspaceSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -48,6 +50,14 @@ import java.io.StringReader
 class AuditA34DraftsTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    private val scopes = mutableListOf<CoroutineScope>()
+
+    @After
+    fun tearDown() {
+        scopes.forEach { it.cancel() }
+        scopes.clear()
+    }
 
     private fun engine(name: String) = SyncEngine(
         OfflineWorkspaceStore(tempFolder.newFolder(name), coalesceDelayMs = 0L),
@@ -66,7 +76,7 @@ class AuditA34DraftsTest {
         val engine = engine(name)
         runBlocking { engine.seedWorkspace(todos, notes, emptyList(), emptyList()) }
         val state = MutableStateFlow(TonaUiState(showOnboarding = false, isInitializing = false, notes = notes, todos = todos))
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined).also { scopes += it }
         val host = SessionHost(scope, state, MutableStateFlow(""), MutableStateFlow(null), { "limit %1\$d" }, { a, b -> "$a$b" })
         return Fixture(engine, state, WorkspaceCoordinator(host, engine, onSyncNow = {}, searchDebounceMs = 0L))
     }

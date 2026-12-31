@@ -254,7 +254,10 @@ void test_ctrl_c_during_download_keeps_the_partial_file() {
         return 1;  // what a download returns when the flag is set
     });
     s.keys("enter enter");
-    while (!downloading) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!downloading && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    EXPECT(downloading);
     EXPECT(s.wizard().stop_running_install());
     s.wizard().wait_installed();
     EXPECT(std::filesystem::exists(part));

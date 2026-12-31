@@ -25,6 +25,7 @@ jobs:
     # Which areas the pull request touches (scripts/ci-changes.sh); push, schedule and manual runs turn all on.
     name: changes
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -73,7 +74,12 @@ jobs:
       FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '480' || '60' }}
     steps:
       - name: Packages
-        run: dnf install -y --setopt=install_weak_deps=False clang compiler-rt openssl-devel findutils
+        run: |
+          for i in 1 2 3; do
+            if dnf install -y --setopt=install_weak_deps=False clang compiler-rt openssl-devel findutils; then break; fi
+            [ "$i" -lt 3 ] || exit 1
+            sleep $((i * 5))
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -96,6 +102,7 @@ jobs:
     if: always()
     needs: [changes, fuzz]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions: {}
     steps:
       - name: Every needed job passed or was skipped

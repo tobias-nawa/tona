@@ -224,9 +224,14 @@ def test_watchdog_kills_the_victim_by_pid_when_the_parent_is_gone(tmp_path, monk
     done = subprocess.Popen(["true"])
     done.wait()
     victim = subprocess.Popen(["sleep", "60"])
-    args = argparse.Namespace(heartbeat=tmp_path / "hb", parent=done.pid, kill=[victim.pid], watch=None)
-    assert vram_watchdog.watch(args) == 1
-    assert victim.wait(5) == -9
+    try:
+        args = argparse.Namespace(heartbeat=tmp_path / "hb", parent=done.pid, kill=[victim.pid], watch=None)
+        assert vram_watchdog.watch(args) == 1
+        assert victim.wait(5) == -9
+    finally:
+        if victim.poll() is None:
+            victim.kill()
+            victim.wait(5)
 
 
 def test_watchdog_ends_quietly_when_the_balloon_ended_by_itself(tmp_path):

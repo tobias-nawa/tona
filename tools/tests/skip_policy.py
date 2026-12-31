@@ -32,6 +32,7 @@ def _reason(report) -> str:
 
 
 def pytest_configure(config):
+    _SKIPPED.clear()
     config._unexpected_skips = {}
 
 

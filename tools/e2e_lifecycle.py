@@ -4,6 +4,7 @@
 server that fails at every start is given up on with a reason. They work on Linux, macOS and Windows with a server that
 `tona start` began in the background (the supervisor of `tona start --foreground`, engine/client/supervisor.h)."""
 
+import csv
 import json
 import os
 import signal
@@ -61,14 +62,14 @@ def state_dir(work: Path) -> Path:
 def alive(pid: int) -> bool:
     if WINDOWS:
         out = subprocess.run(
-            ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+            ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             check=False,
         )
-        return str(pid) in out.stdout
+        return any(len(row) > 1 and row[1] == str(pid) for row in csv.reader(out.stdout.splitlines()))
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -186,7 +187,8 @@ def crash_loop_ends_in_a_reason(work: Path, exe: Path, env: dict[str, str], port
 def shutdown_was_whole(log: Path) -> None:
     """A stop that ran the teardown of the server ends the log with its last line; a server that was ended at once
     (TerminateProcess, SIGKILL) never writes it."""
-    last = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1]
+    lines = log.read_text(encoding="utf-8", errors="replace").strip().splitlines() if log.exists() else []
+    last = lines[-1] if lines else ""
     if not last.startswith("Stopped:"):
         raise SystemExit(f"the server did not finish its shutdown; the log ends with: {last}")
     print(f"   log ends with: {last}")

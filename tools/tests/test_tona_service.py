@@ -7,6 +7,7 @@ the repository layout, with a fake tona-server that exits at once or keeps runni
 
 import os
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -34,15 +35,27 @@ def make_repo(tmp_path, server_body):
     return repo, fake
 
 
-def service(repo, fake, action, port="59871"):
-    env = {
-        **os.environ,
-        "PATH": f"{fake}:{os.environ['PATH']}",
-        "TONA_MODEL": "m.gguf",
-        "TONA_DRAFTER": "--mtp d.gguf",
-        "TONA_PORT": port,
-        "TONA_API_KEY_FILE": "none",
-    }
+def _free_port() -> str:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return str(s.getsockname()[1])
+
+
+def _clean_env(fake, **extra):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TONA_")}
+    env["PATH"] = f"{fake}:{os.environ['PATH']}"
+    env.update(extra)
+    return env
+
+
+def service(repo, fake, action, port=None):
+    env = _clean_env(
+        fake,
+        TONA_MODEL="m.gguf",
+        TONA_DRAFTER="--mtp d.gguf",
+        TONA_PORT=port or _free_port(),
+        TONA_API_KEY_FILE="none",
+    )
     return subprocess.run(
         ["bash", str(repo / "scripts/tona-service.sh"), action], env=env, capture_output=True, text=True, check=False
     )
@@ -77,15 +90,14 @@ def test_nothing_started_is_not_alive(tmp_path):
 def test_rejects_non_numeric_ram_gb(tmp_path):
     repo, fake = make_repo(tmp_path, "exit 0\n")
     marker = tmp_path / "pwned"
-    env = {
-        **os.environ,
-        "PATH": f"{fake}:{os.environ['PATH']}",
-        "TONA_MODEL": "m.gguf",
-        "TONA_DRAFTER": "--mtp d.gguf",
-        "TONA_PORT": "59871",
-        "TONA_API_KEY_FILE": "none",
-        "TONA_RAM_GB": f'1; system("touch {marker}")',
-    }
+    env = _clean_env(
+        fake,
+        TONA_MODEL="m.gguf",
+        TONA_DRAFTER="--mtp d.gguf",
+        TONA_PORT=_free_port(),
+        TONA_API_KEY_FILE="none",
+        TONA_RAM_GB=f'1; system("touch {marker}")',
+    )
     res = subprocess.run(
         ["bash", str(repo / "scripts/tona-service.sh"), "alive"], env=env, capture_output=True, text=True, check=False
     )
@@ -96,14 +108,13 @@ def test_rejects_non_numeric_ram_gb(tmp_path):
 
 def test_start_preserves_spaces_and_globs_in_model_path(tmp_path):
     repo, fake = make_repo(tmp_path, 'printf "%s\\n" "$@"\n')
-    env = {
-        **os.environ,
-        "PATH": f"{fake}:{os.environ['PATH']}",
-        "TONA_MODEL": "my model *.gguf",
-        "TONA_DRAFTER": "--mtp d.gguf",
-        "TONA_PORT": "59871",
-        "TONA_API_KEY_FILE": "none",
-    }
+    env = _clean_env(
+        fake,
+        TONA_MODEL="my model *.gguf",
+        TONA_DRAFTER="--mtp d.gguf",
+        TONA_PORT=_free_port(),
+        TONA_API_KEY_FILE="none",
+    )
     res = subprocess.run(
         ["bash", str(repo / "scripts/tona-service.sh"), "start"], env=env, capture_output=True, text=True, check=False
     )
@@ -128,17 +139,16 @@ def test_install_rejects_newlines_and_quotes_unit_entries(tmp_path):
 
     home = tmp_path / "home"
     home.mkdir()
-    base_env = {
-        **os.environ,
-        "HOME": str(home),
-        "PATH": f"{fake}:{os.environ['PATH']}",
-        "TONA_MODEL": "my model *.gguf",
-        "TONA_DRAFTER": "--mtp d.gguf",
-        "TONA_PORT": "59871",
-        "TONA_RAM_GB": "16",
-        "TONA_API_KEY_FILE": "none",
-        "TONA_DIAG": "1",
-    }
+    base_env = _clean_env(
+        fake,
+        HOME=str(home),
+        TONA_MODEL="my model *.gguf",
+        TONA_DRAFTER="--mtp d.gguf",
+        TONA_PORT=_free_port(),
+        TONA_RAM_GB="16",
+        TONA_API_KEY_FILE="none",
+        TONA_DIAG="1",
+    )
 
     bad_env = {**base_env, "TONA_DUMP_DIR": "ok\nExecStartPost=/bin/evil"}
     bad = subprocess.run(
@@ -199,16 +209,9 @@ def test_install_rejects_newlines_and_quotes_unit_entries(tmp_path):
 def test_start_allows_empty_or_unset_drafter(tmp_path):
     for label, drafter in (("empty", ""), ("unset", None)):
         repo, fake = make_repo(tmp_path / label, 'printf "%s\\n" "$@"\n')
-        env = {
-            **os.environ,
-            "PATH": f"{fake}:{os.environ['PATH']}",
-            "TONA_MODEL": "m.gguf",
-            "TONA_PORT": "59871",
-            "TONA_API_KEY_FILE": "none",
-        }
-        if drafter is None:
-            env.pop("TONA_DRAFTER", None)
-        else:
+        port = _free_port()
+        env = _clean_env(fake, TONA_MODEL="m.gguf", TONA_PORT=port, TONA_API_KEY_FILE="none")
+        if drafter is not None:
             env["TONA_DRAFTER"] = drafter
         res = subprocess.run(
             ["bash", str(repo / "scripts/tona-service.sh"), "start"],
@@ -223,7 +226,7 @@ def test_start_allows_empty_or_unset_drafter(tmp_path):
             if log.exists() and log.read_text().endswith("262144\n"):
                 break
             time.sleep(0.05)
-        assert log.read_text().splitlines() == ["m.gguf", "--port", "59871", "--ctx", "262144"]
+        assert log.read_text().splitlines() == ["m.gguf", "--port", port, "--ctx", "262144"]
 
 
 def test_install_escapes_dollar_only_in_exec_lines(tmp_path):
@@ -309,8 +312,7 @@ def test_stop_never_signals_a_pid_named_by_a_foreign_status_reply(tmp_path, fore
         # the pid file names the sleeper too: it is not a tona-server either
         (repo / "work").mkdir(exist_ok=True)
         (repo / "work/tona-server.pid").write_text(f"{sleeper.pid}\n")
-        env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "TONA_MODEL": "m", "TONA_API_KEY_FILE": "none"}
-        env["TONA_PORT"] = str(srv.server_address[1])
+        env = _clean_env(fake, TONA_MODEL="m", TONA_API_KEY_FILE="none", TONA_PORT=str(srv.server_address[1]))
         # own session: a kill of PID 0 would signal this process group
         r = subprocess.run(
             ["bash", str(repo / "scripts/tona-service.sh"), "stop"],
@@ -337,7 +339,7 @@ def test_stop_ends_the_tona_server_of_the_pid_file(tmp_path):
     try:
         (repo / "work").mkdir(exist_ok=True)
         (repo / "work/tona-server.pid").write_text(f"{proc.pid}\n")
-        r = service(repo, fake, "stop", port="59872")
+        r = service(repo, fake, "stop", port=_free_port())
         assert r.returncode == 0 and f"PID {proc.pid}" in r.stdout, r.stdout + r.stderr
         assert proc.wait(timeout=5) != 0
     finally:

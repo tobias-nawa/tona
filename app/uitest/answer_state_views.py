@@ -117,6 +117,7 @@ def test_german_interface_translates_default_title_and_image_sentence(env) -> No
 
 def test_answer_cut_by_engine_stop_has_one_plain_line(env) -> None:
     env.fx.engine("slow")
+    env.fx.slow_hold(prefill=False, tail=True)
     page = env.open()
     page.fill("#input", "First slow question")
     page.click("#send")

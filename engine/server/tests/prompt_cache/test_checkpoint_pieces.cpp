@@ -145,7 +145,7 @@ void test_slow_disk_cancels_by_budget(const fs::path& base) {
     int reads = 0;
     auto write_with = [&](double budget_s) {
         KvPieces kv = pieces_of(h, 0, &reads);
-        kv.adaptive = {std::numeric_limits<double>::min(), kPlaneRow, kPlaneRow};
+        kv.adaptive = {std::numeric_limits<double>::min(), kPlaneRow * 50, kPlaneRow * 50};
         kv.budget_s = budget_s;
         const auto slow = kv.rows;
         kv.rows = [slow](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
@@ -155,7 +155,7 @@ void test_slow_disk_cancels_by_budget(const fs::path& base) {
         return writer.write_now(h.tokens, h.image_tags, false,
                                 [&](const std::string& tmp) { return write_checkpoint_pieces(tmp, 7, {}, h, kv); });
     };
-    EXPECT(!write_with(0.001));  // 2 planes x kPos pieces of 2 ms each against a budget of 1 ms
+    EXPECT(!write_with(0.001));  // 40 pieces of 2 ms each against a budget of 1 ms
     EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && reads == 1);
     EXPECT(write_with(60.0));  // the same disk, a budget that holds
     EXPECT(count_ext(dir, ".bin") == 1 && count_ext(dir, ".tmp") == 0);
@@ -227,6 +227,7 @@ void test_generator_writes_in_pieces(const fs::path& base, const Env& e) {
         RecoveryBackend be(tona::test::lc::VOCAB, 4096);
         be.enable_pieces();
         Generator gen(e.model, be, nullptr, e.tok, e.chat);
+        gen.set_slice_clock(unmeasured_clock());
         gen.prefill_warm(prompt, [] { return false; });
         gen.flush_disk();
         EXPECT(gen.on_disk() == 1 && gen.stashed() == 0);
@@ -236,6 +237,7 @@ void test_generator_writes_in_pieces(const fs::path& base, const Env& e) {
     RecoveryBackend be(tona::test::lc::VOCAB, 4096);
     be.enable_pieces();
     Generator gen(e.model, be, nullptr, e.tok, e.chat);
+    gen.set_slice_clock(unmeasured_clock());
     EXPECT(gen.on_disk() == 1);
     auto longer = prompt;
     longer.insert(longer.end(), 20, 11);

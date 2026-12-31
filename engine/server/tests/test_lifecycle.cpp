@@ -229,19 +229,17 @@ void test_load_failure_shared_and_recoverable() {
         [] {});
 
     constexpr int kThreads = 3;
-    std::atomic<int> started{0};
     std::vector<std::thread> threads;
     threads.reserve(kThreads);
     for (int i = 0; i < kThreads; i++) {
         threads.emplace_back([&] {
-            started++;
             auto res = lc.acquire_lease(true, true);
             if (!res && res.error == "disk read failed") failed++;
         });
     }
     gate.wait_entered();
-    wait_for([&] { return started == kThreads; });
-    std::this_thread::sleep_for(Ms(20));
+    check(wait_for([&] { return lc.idle_exit_snapshot().waiting_requesters == kThreads; }),
+          "all waiters entered acquire_lease");
     gate.release();
     for (auto& t : threads) t.join();
 

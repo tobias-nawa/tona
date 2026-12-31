@@ -169,7 +169,9 @@ void test_header_when_queued() {
         std::optional<ModelScheduler::AppGuard> app = srv.ctx.scheduler.enter_app(model);
         Reply r;
         std::thread client([&] { r = post(srv.port, anthropic, true, false, {{"X-Tona-Project", "demo"}}); });
-        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (srv.ctx.scheduler.snapshot(false).coding_waiting != 1 && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
         EXPECT(srv.ctx.scheduler.snapshot(false).coding_waiting == 1);  // it really is queued behind the app
         app.reset();
         srv.ctx.scheduler.yield_to_coding();

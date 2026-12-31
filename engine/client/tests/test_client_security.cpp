@@ -114,12 +114,13 @@ void test_poller_handles_non_object_and_malicious_status() {
     const int port = svr.bind_to_any_port("127.0.0.1");
     EXPECT(port > 0);
     std::thread http([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
 
     Shared sh;
     std::atomic<bool> quit{false}, show_log{false};
     PollerConfig cfg{"http://127.0.0.1:" + std::to_string(port), false, true, &quit, &show_log, {}};
     std::thread poller([&] { poll_status(sh, cfg); });
-    for (int i = 0; i < 60 && step.load() < 5; i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    for (int i = 0; i < 200 && step.load() < 5; i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     quit = true;
     poller.join();
     svr.stop();

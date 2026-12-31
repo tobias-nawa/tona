@@ -7,7 +7,6 @@
 #include <chrono>
 #include <filesystem>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "server/cache/prefix_store.h"
@@ -98,7 +97,8 @@ void test_old_fingerprint_leaves_with_the_limit() {
         old_writer.start(dir.string(), kFpOld, 1.0, {}, layout, 16);
         EXPECT(old_writer.enqueue_shared(ram[0], logits));
         old_writer.flush();
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const std::string p1 = checkpoint_path(dir.string(), kFpOld, t1);
+        fs::last_write_time(p1, fs::last_write_time(p1) - std::chrono::seconds(60));
         EXPECT(old_writer.enqueue_shared(ram[1], logits));
         old_writer.flush(), old_writer.stop();
     }
@@ -106,7 +106,8 @@ void test_old_fingerprint_leaves_with_the_limit() {
     EXPECT(count_files(dir, prefix_of(kFpOld), ".seg") > 0);
 
     // The same folder, the new fingerprint, a limit below what is on the disk: the new checkpoint stays, the old go
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const std::string p2 = checkpoint_path(dir.string(), kFpOld, t2);
+    fs::last_write_time(p2, fs::last_write_time(p2) - std::chrono::seconds(30));
     DiskCacheWriter w;
     w.start(dir.string(), kFpNew, 1.0 / 1e9, {}, layout, 16);
     EXPECT(w.enqueue(synth_snap(tokens_of(32, 99, 3), layout), logits));

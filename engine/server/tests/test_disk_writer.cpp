@@ -4,7 +4,6 @@
 #include <chrono>
 #include <filesystem>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "server/checkpoint_file.h"
@@ -109,7 +108,7 @@ void test_pruning(const std::string& dir) {
     EXPECT(fs::exists(p1));
 
     // Ensure distinct modification timestamp on filesystems with coarse mtime granularity
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    fs::last_write_time(p1, fs::last_write_time(p1) - std::chrono::seconds(60));
     EXPECT(w.enqueue(make_snap(t2, 2048), {}));
     w.flush();
 

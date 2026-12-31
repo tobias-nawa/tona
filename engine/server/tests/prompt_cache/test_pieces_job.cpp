@@ -28,6 +28,7 @@ void test_job_goes_on_between_passes(const fs::path& base, const Env& e) {
     RecoveryBackend be(tona::test::lc::VOCAB, 4096);
     be.enable_pieces();
     Generator gen(e.model, be, nullptr, e.tok, e.chat);
+    gen.set_slice_clock(unmeasured_clock());
     gen.set_others_wait([] { return true; });  // a stream decodes: not even the first piece
     gen.prefill_warm(prompt, [] { return false; });
     gen.flush_disk();
@@ -56,6 +57,7 @@ struct OpenJob {
     OpenJob(const fs::path& base, const char* name, const Env& e) : je(base, name), be(tona::test::lc::VOCAB, 4096) {
         be.enable_pieces();
         gen = std::make_unique<Generator>(e.model, be, nullptr, e.tok, e.chat);
+        gen->set_slice_clock(unmeasured_clock());
         gen->set_others_wait([this] { return be.row_reads() >= 1; });
         gen->prefill_warm(prompt_of(3000), [] { return false; });
         EXPECT(gen->pieces_open() && count_ext(je.dir, ".tmp") == 1);
@@ -182,6 +184,7 @@ void test_mapped_load_equals_whole_load(const fs::path& base, const Env& e) {
         RecoveryBackend be(tona::test::lc::VOCAB, 8192);
         be.enable_pieces();
         Generator gen(e.model, be, nullptr, e.tok, e.chat);
+        gen.set_slice_clock(unmeasured_clock());
         gen.prefill_warm(prompt, [] { return false; });
         gen.flush_disk();
         EXPECT(gen.on_disk() == 1);
@@ -193,6 +196,7 @@ void test_mapped_load_equals_whole_load(const fs::path& base, const Env& e) {
         RecoveryBackend be(tona::test::lc::VOCAB, 8192);
         be.enable_pieces();
         Generator gen(e.model, be, nullptr, e.tok, e.chat);
+        gen.set_slice_clock(unmeasured_clock());
         const PrefillInfo info = gen.prefill(longer);
         kv = be.restored_kv();
         return info.reused;
@@ -271,6 +275,7 @@ void test_third_request_reuses_the_file(const fs::path& base, const Env& e) {
     RecoveryBackend be(tona::test::lc::VOCAB, 8192);
     be.enable_pieces();
     Generator gen(e.model, be, nullptr, e.tok, e.chat);
+    gen.set_slice_clock(unmeasured_clock());
     const auto request = [&](int tail) {
         auto p = prompt_of(3000);
         for (int i = 0; i < 300; ++i) p.push_back(20 + (tail * 7 + i) % 13);
@@ -294,6 +299,7 @@ void test_load_refused_falls_back_to_computing(const fs::path& base, const Env& 
     RecoveryBackend be(tona::test::lc::VOCAB, 8192);
     be.enable_pieces();
     Generator gen(e.model, be, nullptr, e.tok, e.chat);
+    gen.set_slice_clock(unmeasured_clock());
     const auto request = [&](int tail) {
         auto p = prompt_of(3000);
         for (int i = 0; i < 300; ++i) p.push_back(20 + (tail * 7 + i) % 13);

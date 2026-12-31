@@ -72,7 +72,7 @@ void test_spawn_detached_env_and_stdio() {
     EXPECT(logged.contains("out:hello-env:child-override\n"));
     EXPECT(logged.contains("err:ok\n"));
     // Reap detached child if it is still our direct child
-    for (int i = 0; i < 100 && in::process_alive(pid); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    for (int i = 0; i < 500 && in::process_alive(pid); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     EXPECT(!in::process_alive(pid));
 }
 
@@ -103,7 +103,7 @@ void test_spawn_detached_when_stdin_closed() {
     const std::string logged = in::read_file(log.string());
     EXPECT(logged.contains("eof-stdin\n"));
     EXPECT(logged.contains("env=yes\n"));
-    for (int i = 0; i < 100 && in::process_alive(pid); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    for (int i = 0; i < 500 && in::process_alive(pid); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     EXPECT(!in::process_alive(pid));
 }
 #else
@@ -121,7 +121,7 @@ void test_spawn_detached_env_isolation_win32() {
     unset_env("TONA_OVERRIDE");
     EXPECT(pid > 0);
     EXPECT(wait_for_nonempty(log));
-    for (int i = 0; i < 100 && in::process_alive(pid); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    for (int i = 0; i < 500 && in::process_alive(pid); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     const std::string logged = in::read_file(log.string());
     EXPECT(logged.contains("out:hello-env:child-override"));
 }

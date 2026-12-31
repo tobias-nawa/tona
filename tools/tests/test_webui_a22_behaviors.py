@@ -271,7 +271,7 @@ console.log("OK");
 def _run_node(body: str) -> None:
     node = shutil.which("node")
     if not node:
-        pytest.skip("node not installed")
+        pytest.skip("node is not installed in PATH")
     script = DOM_SHIM + SHIM_EXT + JS_HELPERS + body
     res = subprocess.run(
         [node, "--input-type=module", "-e", script, str(JS_DIR)],

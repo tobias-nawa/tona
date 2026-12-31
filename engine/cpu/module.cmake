@@ -32,15 +32,15 @@ elseif(MSVC)
     # and runs only where cpu/x86_features.h finds the CPU and the OS ready (the same run-time dispatch as on Linux).
     add_library(tona_cpu ${TONA_CPU_COMMON_SOURCES}
         ${CMAKE_CURRENT_LIST_DIR}/experts/experts_dispatch.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/experts/experts.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/experts/experts_avx2.cpp)
+        ${CMAKE_CURRENT_LIST_DIR}/experts/experts_avx2.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/experts/experts.cpp)
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/experts/experts.cpp
         ${CMAKE_CURRENT_LIST_DIR}/experts/experts_avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2;/fp:precise")
 else()
     add_library(tona_cpu ${TONA_CPU_COMMON_SOURCES}
         ${CMAKE_CURRENT_LIST_DIR}/experts/experts_dispatch.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/experts/experts.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/experts/experts_avx2.cpp)
+        ${CMAKE_CURRENT_LIST_DIR}/experts/experts_avx2.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/experts/experts.cpp)
 endif()
 if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/experts/experts.cpp PROPERTIES COMPILE_OPTIONS

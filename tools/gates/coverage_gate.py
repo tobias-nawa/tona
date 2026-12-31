@@ -114,6 +114,7 @@ EXPECTED_SKIPS = (
     "could not import 'cryptography",
     "tona and tona-server are not built",
     "tona-recall-probe is not built",
+    "minisign not installed",
 )
 
 

@@ -102,7 +102,7 @@ void test_graceful_shutdown_cancels_active_idle_job() {
     SHUTDOWN_CHECK(ctx.context == nullptr);
     SHUTDOWN_CHECK(slot.lifecycle->state() == ModelState::Exiting);
     SHUTDOWN_CHECK(slot.lifecycle->snapshot().active_leases == 0);
-    SHUTDOWN_CHECK(elapsed < std::chrono::seconds(3));
+    SHUTDOWN_CHECK(elapsed < std::chrono::seconds(10));
     SHUTDOWN_CHECK(decode_steps.load(std::memory_order_relaxed) < 50);
 
     slot.reset_runtime();

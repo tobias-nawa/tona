@@ -580,10 +580,13 @@ _test-py:
         "needs the real model's header"
         "could not import 'cryptography"
         "tona-recall-probe is not built"
+        "minisign not installed"
     )
     if [ "$(uname -s)" != Linux ]; then
         expected+=("flock" "Linux bash" "objcopy" "needs ps" "x86-64 only" "Windows" "shell script" "not installed in PATH"
-                   "no cmake" "no c\\+\\+ compiler" "lizard is not installed" "cmake is not installed")
+                   "no cmake" "no c\\+\\+ compiler" "lizard is not installed" "cmake is not installed"
+                   "needs gcc and readelf \\(binutils\\)" "Linux x86-64 CMake configure check"
+                   "needs cmake, ninja and a C\\+\\+ compiler")
     fi
     skips=()
     for reason in "${expected[@]}"; do skips+=(--expected-skip "$reason"); done

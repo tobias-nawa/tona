@@ -14,20 +14,25 @@ Both programs run on private ports with their own HOME and data folders, never t
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 from harness import ROOT, Fail, expect, wait_until
 
-WORK = ROOT / "work" / "tmp" / "memory-real"
-ENGINE_PORT = 47231
-APP_PORT = 47232
+TMP_BASE = ROOT / "work" / "tmp"
+WORK = TMP_BASE / "memory-real"
+ENGINE_PORT = 0
+APP_PORT = 0
 PROJECT = "0123456789abcdef"
 OLD_PROJECT = "fedcba9876543210"
 WAIT = 15000
@@ -60,21 +65,76 @@ def program_env() -> dict[str, str]:
     }
 
 
-def start_engine(server: Path) -> subprocess.Popen:
+def alloc_ports(count: int) -> list[int]:
+    """Bind `count` loopback sockets simultaneously so the assigned ephemeral ports are distinct."""
+    socks = []
+    try:
+        for _ in range(count):
+            sock = socket.socket()
+            sock.bind(("127.0.0.1", 0))
+            socks.append(sock)
+        return [sock.getsockname()[1] for sock in socks]
+    finally:
+        for sock in socks:
+            sock.close()
+
+
+def start_engine(server: Path, log_fh) -> subprocess.Popen:
     return subprocess.Popen(
         [str(server), "/nonexistent.gguf", "--backend", "cpu", "--host", "127.0.0.1", "--port", str(ENGINE_PORT),
          "--allow-no-auth", "--lazy-load"],
-        env=program_env(), stdout=(WORK / "server.log").open("a"), stderr=subprocess.STDOUT,
+        env=program_env(), stdout=log_fh, stderr=subprocess.STDOUT,
     )  # fmt: skip
 
 
-def start_app() -> subprocess.Popen:
+def start_app(log_fh) -> subprocess.Popen:
     return subprocess.Popen(
         [str(ROOT / "work" / "tona-app-real"), "--port", str(APP_PORT), "--engine", f"http://127.0.0.1:{ENGINE_PORT}",
          "--data-dir", str(WORK / "data"), "--token-file", str(WORK / "home" / "app-token"),
          "--engine-control", "off", "--print-url"],
-        env=program_env(), stdout=subprocess.PIPE, text=True,
+        env=program_env(), stdout=log_fh, stderr=subprocess.STDOUT,
     )  # fmt: skip
+
+
+def wait_app(proc: subprocess.Popen) -> None:
+    end = time.monotonic() + 20
+    url = f"http://127.0.0.1:{APP_PORT}/"
+    while time.monotonic() < end:
+        if proc.poll() is not None:
+            raise Fail(f"tona-app exited early with code {proc.returncode}")
+        try:
+            with urllib.request.urlopen(url, timeout=2) as resp:
+                if resp.status == 200:
+                    return
+        except (urllib.error.URLError, OSError):
+            pass
+        time.sleep(0.1)
+    raise Fail("tona-app did not answer HTTP 200 on /")
+
+
+def wait_token(proc: subprocess.Popen) -> str:
+    tokfile = WORK / "home" / "app-token"
+    end = time.monotonic() + 20
+    while time.monotonic() < end:
+        if proc.poll() is not None:
+            raise Fail(f"tona-app exited before writing token (code {proc.returncode})")
+        if tokfile.exists():
+            text = tokfile.read_text().strip()
+            if text:
+                return text.split()[0]
+        time.sleep(0.1)
+    raise Fail("the app wrote no token")
+
+
+def stop_procs(procs: list[subprocess.Popen]) -> None:
+    for p in procs:
+        if p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait(timeout=5)
 
 
 def make_one_entry_noted(text: str) -> None:
@@ -237,56 +297,56 @@ def build_app() -> None:
 
 def run(server: Path, phone: bool) -> bool:
     """One run at one width; True when every button worked."""
+    global WORK, ENGINE_PORT, APP_PORT
     from playwright.sync_api import sync_playwright
 
     build_app()
-    shutil.rmtree(WORK, ignore_errors=True)
+    TMP_BASE.mkdir(parents=True, exist_ok=True)
+    WORK = Path(tempfile.mkdtemp(prefix="memory-real-", dir=TMP_BASE))
+    ENGINE_PORT, APP_PORT = alloc_ports(2)
     for sub in ("home", "data", "lookback", "folder"):
         (WORK / sub).mkdir(parents=True)
     procs: list[subprocess.Popen] = []
-    try:
-        engine = start_engine(server)
-        procs.append(engine)
-        wait_engine()
-        seed()
-        engine.terminate()
-        engine.wait(timeout=20)
-        make_one_entry_noted(NOTED)
-        procs[0] = start_engine(server)
-        wait_engine()
-        procs.append(start_app())
-        token = ""
-        for _ in range(100):
-            tokfile = WORK / "home" / "app-token"
-            if tokfile.exists() and tokfile.read_text().strip():
-                token = tokfile.read_text().split()[0]
-                break
-            time.sleep(0.2)
-        expect(token, "the app wrote no token")
-        time.sleep(1)
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch()
-            size = {"width": 400, "height": 800} if phone else {"width": 1280, "height": 800}
-            page = browser.new_context(viewport=size, locale="en-US").new_page()
-            sign_in(page, token)
-            open_page(page, phone)
-            if page.locator("#mem-adopt:not([hidden])").count() == 0:
-                pick(page, "shop")
-            buttons(page)
-            adopt(page)
-            wipe(page)
-            browser.close()
-        print("ok    memory page against the real server", "(phone)" if phone else "(desktop)")
-        return True
-    except Exception as err:
-        import traceback
+    with contextlib.ExitStack() as stack:
+        try:
+            srv_log = stack.enter_context((WORK / "server.log").open("a"))
+            app_log = stack.enter_context((WORK / "app.log").open("a"))
+            engine = start_engine(server, srv_log)
+            procs.append(engine)
+            wait_engine()
+            seed()
+            stop_procs([engine])
+            make_one_entry_noted(NOTED)
+            procs[0] = start_engine(server, srv_log)
+            wait_engine()
+            app_proc = start_app(app_log)
+            procs.append(app_proc)
+            token = wait_token(app_proc)
+            wait_app(app_proc)
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch()
+                size = {"width": 400, "height": 800} if phone else {"width": 1280, "height": 800}
+                page = browser.new_context(viewport=size, locale="en-US").new_page()
+                sign_in(page, token)
+                open_page(page, phone)
+                if page.locator("#mem-adopt:not([hidden])").count() == 0:
+                    pick(page, "shop")
+                buttons(page)
+                adopt(page)
+                wipe(page)
+                browser.close()
+            print("ok    memory page against the real server", "(phone)" if phone else "(desktop)")
+            return True
+        except Exception as err:
+            import traceback
 
-        traceback.print_exc()
-        print(f"FAIL  memory page against the real server: {str(err)[:200]}")
-        return False
-    finally:
-        for p in procs:
-            p.terminate()
+            traceback.print_exc()
+            print(f"FAIL  memory page against the real server: {str(err)[:200]}")
+            return False
+        finally:
+            stop_procs(procs)
+            stack.close()
+            shutil.rmtree(WORK, ignore_errors=True)
 
 
 def find_server() -> Path | None:

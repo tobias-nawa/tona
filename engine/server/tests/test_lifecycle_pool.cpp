@@ -147,7 +147,7 @@ void test_zero_idle_exit_waits_for_all_slots(int& fails) {
     check(fails, cpu_ms < kSpinLimitMs, "multi-slot zero: deferred slot 1 does not busy-spin");
 
     check(fails, s2.request_unload(), "multi-slot zero: slot 2 unloads");
-    check(fails, wait_for([&] { return g.exits == 1; }, Ms(500)),
+    check(fails, wait_for([&] { return g.exits == 1; }, Ms(2000)),
           "multi-slot zero: exits immediately once last loaded slot unloads");
     std::this_thread::sleep_for(Ms(40));
     check(fails, g.exits == 1, "multi-slot zero: exit_fn runs at most once");
@@ -161,7 +161,7 @@ void test_lazy_all_unloaded_exits_once(int& fails) {
 
     g.add(cfg);
     g.add(cfg);
-    check(fails, wait_for([&] { return g.exits == 1; }, Ms(500)), "multi-slot lazy: exits after grace window");
+    check(fails, wait_for([&] { return g.exits == 1; }, Ms(2000)), "multi-slot lazy: exits after grace window");
     std::this_thread::sleep_for(Ms(80));
     check(fails, g.exits == 1, "multi-slot lazy: exit_fn runs at most once");
 }

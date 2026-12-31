@@ -36,7 +36,7 @@ void check(bool ok, const char* expr, int line) {
 
 constexpr int64_t kGiB = 1024ll << 20;
 
-bool wait_until(const std::function<bool()>& pred, std::chrono::milliseconds limit = 3000ms) {
+bool wait_until(const std::function<bool()>& pred, std::chrono::milliseconds limit = 10000ms) {
     const auto deadline = std::chrono::steady_clock::now() + limit;
     while (std::chrono::steady_clock::now() < deadline) {
         if (pred()) return true;
@@ -300,6 +300,12 @@ void test_http_coding_guard() {
     EXPECT(r_force && r_force->status != 409);
 }
 
+bool wait_or_shutdown(TestServer& ts, const std::function<bool()>& pred) {
+    const bool ok = wait_until(pred, 10000ms);
+    if (!ok) ts.ctx.scheduler.shutdown();
+    return ok;
+}
+
 void test_http_yield_and_sse_keepalive() {
     TestServer ts;
     httplib::Client cli("127.0.0.1", ts.port);
@@ -324,7 +330,7 @@ void test_http_yield_and_sse_keepalive() {
         }
     });
 
-    EXPECT(wait_until([&] {
+    EXPECT(wait_or_shutdown(ts, [&] {
         auto r = cli.Get("/status");
         return r && r->status == 200 && json::parse(r->body)["scheduler"]["coding_waiting"] == 1;
     }));
@@ -390,7 +396,7 @@ void test_http_anthropic_guard_and_ping() {
             body = r->body;
         }
     });
-    EXPECT(wait_until([&] { return ts.ctx.scheduler.snapshot(false).coding_waiting == 1; }));
+    EXPECT(wait_or_shutdown(ts, [&] { return ts.ctx.scheduler.snapshot(false).coding_waiting == 1; }));
     std::this_thread::sleep_for(300ms);
     auto y = cli.Post("/admin/yield", "{}", "application/json");
     EXPECT(y && y->status == 200);
@@ -461,7 +467,7 @@ void test_refresh_coresidency_and_count_tokens_turn() {
                          R"({"model":"coder-iq1_m","messages":[{"role":"user","content":"hi"}]})", "application/json");
         if (r) ct_status = r->status;
     });
-    EXPECT(wait_until([&] { return ts.ctx.scheduler.snapshot(false).coding_waiting == 1; }));
+    EXPECT(wait_or_shutdown(ts, [&] { return ts.ctx.scheduler.snapshot(false).coding_waiting == 1; }));
     EXPECT(ts.unloads_app.load() == unloads_before);
     auto y = cli.Post("/admin/yield", "{}", "application/json");
     EXPECT(y && y->status == 200);
@@ -485,13 +491,8 @@ int main() {
         test_watermark_detect_survives_secondary_unload();
         test_refresh_coresidency_and_count_tokens_turn();
     } catch (const std::exception& e) {
-        fprintf(stderr, "model_scheduler: exception: %s\n", e.what());
-        return 1;
+        return fprintf(stderr, "model_scheduler: exception: %s\n", e.what()), 1;
     }
-    if (g_fails > 0) {
-        fprintf(stderr, "model_scheduler: %d failures\n", g_fails);
-        return 1;
-    }
-    fprintf(stderr, "model_scheduler: all passed\n");
-    return 0;
+    if (g_fails > 0) return fprintf(stderr, "model_scheduler: %d failures\n", g_fails), 1;
+    return fprintf(stderr, "model_scheduler: all passed\n"), 0;
 }

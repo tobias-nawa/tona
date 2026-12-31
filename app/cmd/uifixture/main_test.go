@@ -14,6 +14,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
 )
@@ -168,6 +169,40 @@ func TestTodosBadgeIgnoresWallClock(t *testing.T) {
 	}
 }
 
+type startedCmd struct {
+	cmd  *exec.Cmd
+	done chan struct{}
+	err  error
+}
+
+func startFixtureCmd(t *testing.T, cmd *exec.Cmd) *startedCmd {
+	t.Helper()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	sc := &startedCmd{cmd: cmd, done: make(chan struct{})}
+	go func() {
+		sc.err = cmd.Wait()
+		close(sc.done)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		<-sc.done
+	})
+	return sc
+}
+
+func (sc *startedCmd) wait(d time.Duration) error {
+	select {
+	case <-sc.done:
+		return sc.err
+	case <-time.After(d):
+		_ = sc.cmd.Process.Kill()
+		<-sc.done
+		return fmt.Errorf("process did not exit within %v", d)
+	}
+}
+
 // A browser run that is cancelled or times out sends SIGTERM. The data folder must go with the process, or thousands
 // of them fill the inodes of a RAM-backed temp folder.
 func TestSignalRemovesTheDataFolder(t *testing.T) {
@@ -185,12 +220,9 @@ func TestSignalRemovesTheDataFolder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
+		sc := startFixtureCmd(t, cmd)
 		line, err := bufio.NewReader(out).ReadString('\n')
 		if err != nil || !strings.HasPrefix(line, "ready ") {
-			_ = cmd.Process.Kill()
 			t.Fatalf("no ready line: %q %v", line, err)
 		}
 		if left, _ := os.ReadDir(parent); len(left) != 1 {
@@ -204,7 +236,7 @@ func TestSignalRemovesTheDataFolder(t *testing.T) {
 		if err := cmd.Process.Signal(sig); err != nil {
 			t.Fatal(err)
 		}
-		if err := cmd.Wait(); err != nil {
+		if err := sc.wait(15 * time.Second); err != nil {
 			t.Errorf("%v: the fixture exited with %v, want a clean exit", sig, err)
 		}
 		if left, _ := os.ReadDir(parent); len(left) != 0 {
@@ -233,21 +265,47 @@ func TestClosedStdinRemovesTheDataFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	sc := startFixtureCmd(t, cmd)
 	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil || !strings.HasPrefix(line, "ready ") {
-		_ = cmd.Process.Kill()
 		t.Fatalf("no ready line: %q %v", line, err)
 	}
 	if left, _ := os.ReadDir(parent); len(left) != 1 {
 		t.Fatalf("while running, %s holds %d entries, want 1", parent, len(left))
 	}
 	_ = in.Close()
-	if err := cmd.Wait(); err != nil {
+	if err := sc.wait(15 * time.Second); err != nil {
 		t.Errorf("the fixture exited with %v, want a clean exit", err)
 	}
 	if left, _ := os.ReadDir(parent); len(left) != 0 {
 		t.Errorf("a closed stdin left %d entries in %s", len(left), parent)
+	}
+}
+
+func TestSlowGateLatch(t *testing.T) {
+	var g slowGate
+	g.hold(true, true)
+	latch := g.take()
+	if latch == nil || latch.prefill == nil || latch.tail == nil {
+		t.Fatalf("expected prefill and tail channels, got %+v", latch)
+	}
+	if second := g.take(); second != nil {
+		t.Fatalf("expected one-shot latch to clear on take, got %+v", second)
+	}
+	g.release("prefill")
+	select {
+	case <-latch.prefill:
+	default:
+		t.Fatal("prefill channel was not closed after release")
+	}
+	g.release("tail")
+	select {
+	case <-latch.tail:
+	default:
+		t.Fatal("tail channel was not closed after release")
+	}
+	g.hold(true, true)
+	g.reset()
+	if g.take() != nil {
+		t.Fatal("reset did not clear armed latch")
 	}
 }

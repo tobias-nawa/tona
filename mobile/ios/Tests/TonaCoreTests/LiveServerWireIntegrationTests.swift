@@ -97,6 +97,17 @@ final class LiveServerWireIntegrationTests: XCTestCase {
             process = nil
             if proc.isRunning {
                 proc.terminate()
+                let deadline = ProcessInfo.processInfo.systemUptime + 5.0
+                while proc.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+                if proc.isRunning {
+                    #if canImport(Darwin)
+                    _ = Darwin.kill(proc.processIdentifier, SIGKILL)
+                    #elseif canImport(Glibc)
+                    _ = Glibc.kill(proc.processIdentifier, SIGKILL)
+                    #endif
+                }
                 proc.waitUntilExit()
             }
         }

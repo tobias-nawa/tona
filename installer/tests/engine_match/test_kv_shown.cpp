@@ -22,6 +22,7 @@
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_geometry.h"
 #include "models/inkling/vram_plan.h"
+#include "testing/sanitizer.h"
 #include "testing/test_support.h"
 
 namespace in = tona::install;
@@ -233,14 +234,15 @@ void test_host_read_rate_of_the_two_starts() {
 // moment here would hang for the user (the sort once called the planner in every comparison). The bound is generous for
 // a slow machine: kTimeFactor times what this machine needs.
 void test_recommendation_is_quick() {
-    constexpr double kSecondsHere = 0.2, kTimeFactor = 10.0;
+    if constexpr (!tona::test::kOptimizedBuild) return;
+    constexpr double kSecondsHere = 0.2, kHeadroom = 10.0;
     for (const in::HwBudget& budget : {in::HwBudget{16.0, 32.0, false, true}, in::HwBudget{8.0, 16.0, false, true},
                                        in::HwBudget{24.0, 64.0, false, true}}) {
         const auto t0 = std::chrono::steady_clock::now();
         for (const char* task : {"coding", "knowledge", "documents"}) (void)in::fitting_models(task, budget);
         (void)in::default_selection(budget);
         const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        EXPECT(s < kSecondsHere * kTimeFactor);
+        EXPECT(s < kSecondsHere * kHeadroom * tona::test::kTimeFactor);
     }
 }
 

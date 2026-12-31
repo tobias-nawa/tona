@@ -128,12 +128,12 @@ void test_hold_controller() {
     check(hc != nullptr, "from_env on");
     if (!hc) return;
 
-    // Warm arrival does not add a pause; four short pauses build the window without starting a hold yet
+    // Warm arrival does not add a pause; four pauses build the window without starting a hold yet
     hc->idle();
     hc->arrival(true);
     for (int i = 0; i < 4; i++) {
         hc->idle();
-        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
         hc->arrival(false);
     }
     check(be.on_count.load() == 0, "no hold before 4 pauses");
@@ -151,9 +151,9 @@ void test_hold_controller() {
     // Let a short hold expire on its own (wait_until timeout path)
     const int before = be.on_count.load();
     hc->idle();
-    for (int i = 0; i < 400 && be.on_count.load() == before; i++)
+    for (int i = 0; i < 1000 && be.on_count.load() == before; i++)
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    for (int i = 0; i < 400 && be.active.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    for (int i = 0; i < 1000 && be.active.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     check(!be.active.load() && be.off_count.load() == be.on_count.load(), "hold expired cleanly");
     hc.reset();
 }

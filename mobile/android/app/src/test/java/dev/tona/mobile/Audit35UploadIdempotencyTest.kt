@@ -28,7 +28,10 @@ import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class Audit35UploadIdempotencyTest {
     @get:Rule
@@ -55,6 +58,11 @@ class Audit35UploadIdempotencyTest {
             }
             start()
         }
+
+    private fun stopServer(server: HttpServer) {
+        server.stop(0)
+        (server.executor as? ExecutorService)?.shutdownNow()
+    }
 
     private fun engine() = SyncEngine(
         OfflineWorkspaceStore(tempFolder.newFolder("ws_${System.nanoTime()}"), coalesceDelayMs = 0L),
@@ -84,22 +92,25 @@ class Audit35UploadIdempotencyTest {
     @Test
     fun retryAfterAHeadersDelayLongerThanTheReadTimeoutReusesTheSameKey() = runBlocking {
         val keys = CopyOnWriteArrayList<String?>()
+        val releaseFirst = CountDownLatch(1)
         val server = newServer { ex ->
             val n = keys.size
             keys += ex.requestHeaders.getFirst("Idempotency-Key")
             ex.requestBody.readBytes()
-            if (n == 0) Thread.sleep(1_500L)
+            if (n == 0) releaseFirst.await(10, TimeUnit.SECONDS)
             reply(ex, if (n == 0) 201 else 200, docJson)
         }
         try {
             val client = TonaClient("http://127.0.0.1:${server.address.port}", cookieHeader = "tona_app_8667=ok", uploadReadTimeoutMs = 300L)
             val first = runCatching { client.uploadDocumentKeyed("a.pdf", byteArrayOf(1, 2), "key-0001-abcdef") }
             assertTrue("first attempt must hit the read timeout", first.exceptionOrNull() is IOException)
+            releaseFirst.countDown()
             val retry = client.uploadDocumentKeyed("a.pdf", byteArrayOf(1, 2), "key-0001-abcdef")
             assertEquals("d1", retry?.id)
             assertEquals(listOf<String?>("key-0001-abcdef", "key-0001-abcdef"), keys.toList())
         } finally {
-            server.stop(0)
+            releaseFirst.countDown()
+            stopServer(server)
         }
     }
 
@@ -118,7 +129,7 @@ class Audit35UploadIdempotencyTest {
             assertEquals(2, keys.size)
             keys.forEach { assertTrue(Regex("[A-Za-z0-9_-]{8,64}").matches(it.orEmpty())) }
         } finally {
-            server.stop(0)
+            stopServer(server)
         }
     }
 
@@ -135,7 +146,7 @@ class Audit35UploadIdempotencyTest {
             assertEquals(409, (err as TonaApiException).code)
             assertEquals("idempotency_conflict", err.errorCode)
         } finally {
-            server.stop(0)
+            stopServer(server)
         }
     }
 

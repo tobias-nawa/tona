@@ -2,14 +2,22 @@
 // SPDX-License-Identifier: MIT
 // Issue #1644: a conversation that leaves its slot while the RAM stash refuses it is written to the SSD in pieces
 // between the passes of the other running streams; only the request that needs the slot waits.
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -20,6 +28,7 @@
 #include "server/cache/chat_tags.h"
 #include "server/engine.h"
 #include "server/tests/preempt_fixture.h"
+#include "server/tests/prompt_cache/pieces_fixture.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 
@@ -49,18 +58,29 @@ struct EnvGuard {
 
 // stderr of the scope as text
 struct StderrCapture {
-    int saved = dup(2);
+#ifdef _WIN32
+    static int fd_dup(int fd) { return _dup(fd); }
+    static int fd_dup2(int a, int b) { return _dup2(a, b); }
+    static int fd_close(int fd) { return _close(fd); }
+    static int file_fd(FILE* f) { return _fileno(f); }
+#else
+    static int fd_dup(int fd) { return ::dup(fd); }
+    static int fd_dup2(int a, int b) { return ::dup2(a, b); }
+    static int fd_close(int fd) { return ::close(fd); }
+    static int file_fd(FILE* f) { return ::fileno(f); }
+#endif
+    int saved = fd_dup(2);
     std::string path;
     explicit StderrCapture(std::string p) : path(std::move(p)) {
         fflush(stderr);
         FILE* f = fopen(path.c_str(), "w");
-        dup2(fileno(f), 2);
+        fd_dup2(file_fd(f), 2);
         fclose(f);
     }
     std::string finish() const {
         fflush(stderr);
-        dup2(saved, 2);
-        close(saved);
+        fd_dup2(saved, 2);
+        fd_close(saved);
         std::ifstream in(path);
         return {std::istreambuf_iterator<char>(in), {}};
     }
@@ -132,13 +152,6 @@ struct Harness {
     }
 };
 
-// A clock that moves by 0.1 microsecond per reading: no prefill slice is long enough to be measured, so the budget of a
-// file (the time to compute its tokens again) has no limit and a slow machine (a sanitizer) cannot end a write by it
-std::function<double()> unmeasured_clock() {
-    auto t = std::make_shared<double>(0.0);
-    return [t] { return *t += 1e-4; };
-}
-
 enum class Mode { plain, cancel_c, halt, nostore, two_waiters, slow };
 
 struct Outcome {
@@ -168,8 +181,10 @@ public:
             if (recording_) events_.push_back('F');
         };
         be_.on_prefill = [this](int, int n) {
-            if (mode_ == Mode::slow)  // a measured prefill rate of 375,000 tokens/s: 100,000 tokens take 0.27 s
-                std::this_thread::sleep_for(std::chrono::nanoseconds(2667) * n);
+            if (mode_ == Mode::slow)  // a measured prefill rate of 375,000 tokens/s: 100,000 tokens take 0.267 s
+                slow_clock_ms_.store(
+                    slow_clock_ms_.load(std::memory_order_relaxed) + static_cast<double>(n) * (1000.0 / 375000.0),
+                    std::memory_order_relaxed);
         };
         be_.on_piece = [this] { on_piece(); };
     }
@@ -183,11 +198,16 @@ public:
         StderrCapture cap(dir_.string() + ".log");
         {
             Generator gen(*h_.model, be_, nullptr, *h_.tok, *h_.chat);
-            if (mode_ != Mode::slow) gen.set_slice_clock(unmeasured_clock());
+            gen_ = &gen;
+            if (mode_ == Mode::slow)
+                gen.set_slice_clock([this] { return slow_clock_ms_.load(std::memory_order_relaxed); });
+            else
+                gen.set_slice_clock(pieces_fixture::unmeasured_clock());
             eng_ = std::make_unique<Engine>(gen, *h_.tok);
             drive();
             eng_.reset();
             gen.flush_disk();
+            gen_ = nullptr;
             out_.log = cap.finish();
         }
         return analyze();
@@ -197,13 +217,18 @@ private:
     void on_piece() {
         if (!recording_) return;
         events_.push_back('R');
-        if (mode_ == Mode::slow) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (mode_ == Mode::slow) std::this_thread::sleep_for(std::chrono::milliseconds(300));
         if (mode_ == Mode::cancel_c && be_.piece_reads == 3) c_->cancel = true;
         if (mode_ != Mode::halt) return;
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
         if (be_.piece_reads != 3) return;
-        hit_ = true;  // the test thread stops the engine while this piece is read
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        {
+            std::lock_guard lk(halt_mu_);
+            hit_ = true;  // the test thread stops the engine while this piece is read
+        }
+        halt_cv_.notify_all();
+        std::unique_lock lk(halt_mu_);
+        halt_cv_.wait_for(lk, std::chrono::milliseconds(2000), [this] { return halt_requested_; });
     }
 
     void drive() {
@@ -218,7 +243,13 @@ private:
         eng_->submit(c_);
         if (mode_ == Mode::two_waiters) eng_->submit(d);
         if (mode_ == Mode::halt) {
-            EXPECT(wait_until([&] { return hit_.load(); }));
+            {
+                std::unique_lock lk(halt_mu_);
+                EXPECT(halt_cv_.wait_for(lk, std::chrono::seconds(30), [this] { return hit_; }));
+                gen_->halt();
+                halt_requested_ = true;
+            }
+            halt_cv_.notify_all();
             (void)eng_->halt();
             recording_ = false;
             return;
@@ -267,9 +298,13 @@ private:
     fs::path dir_;
     PreemptBackend be_;
     std::shared_ptr<Job> c_;
+    Generator* gen_ = nullptr;
     std::unique_ptr<Engine> eng_;
     std::vector<char> events_;
-    std::atomic<bool> hit_{false};
+    std::mutex halt_mu_;
+    std::condition_variable halt_cv_;
+    bool hit_ = false, halt_requested_ = false;
+    std::atomic<double> slow_clock_ms_{0.0};
     std::atomic<int> passes_{0};
     std::atomic<bool> recording_{false};
     Outcome out_;
@@ -293,7 +328,7 @@ void test_generator_level(Harness& h, bool resume) {
     be.enable_pieces();
     StderrCapture cap(dir.string() + ".log");
     Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
-    gen.set_slice_clock(unmeasured_clock());
+    gen.set_slice_clock(pieces_fixture::unmeasured_clock());
     const auto answer = [&](const std::vector<int32_t>& p, const char* chat, const std::vector<int>& busy) {
         gen.chat.next = ChatMark{{chat_tag(chat)}, false};
         gen.select_slot(p, busy);
@@ -352,7 +387,7 @@ void test_second_displacement(Harness& h, bool blocking) {
     be.chunk = 4096;
     be.enable_pieces();
     Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
-    gen.set_slice_clock(unmeasured_clock());
+    gen.set_slice_clock(pieces_fixture::unmeasured_clock());
     const auto answer = [&](const std::vector<int32_t>& p, const char* chat, const std::vector<int>& busy) {
         gen.chat.next = ChatMark{{chat_tag(chat)}, false};
         gen.select_slot(p, busy);

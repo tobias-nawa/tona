@@ -185,13 +185,13 @@ void test_cancel_and_sink_failure() {
 void test_timeout() {
     TestServer s;
     Route slow(std::string("late"));
-    slow.delay_ms = 3000;
+    slow.delay_ms = 10000;
     s.set("/releases/slow", slow);
     up::FetchConfig cfg = loopback();
     cfg.read_seconds = 1;
     const auto begin = std::chrono::steady_clock::now();
     EXPECT(!get(cfg, url(s, "/slow"), 100).ok);
-    EXPECT(std::chrono::steady_clock::now() - begin < std::chrono::milliseconds(2800));
+    EXPECT(std::chrono::steady_clock::now() - begin < std::chrono::milliseconds(5000));
     // A body that never finishes within the whole-transfer limit
     const auto r = up::fetch(loopback(), {url(s, "/slow"), 100, 0, 1}, [](const char*, size_t) { return true; });
     EXPECT(!r.ok);

@@ -55,6 +55,7 @@ type fakeEngine struct {
 	state       string
 	lastChartID string
 	mem         memFixture
+	slow        slowGate
 	srv         *http.Server
 }
 
@@ -65,6 +66,7 @@ func (e *fakeEngine) set(state string) error {
 		_ = e.srv.Close()
 		e.srv = nil
 	}
+	e.slow.reset()
 	e.state = state
 	if state == "down" {
 		return nil
@@ -85,7 +87,7 @@ func (e *fakeEngine) set(state string) error {
 		} else if e.handleRoute(w, r, state) {
 			return
 		} else if state == "slow" {
-			streamSlow(w, r)
+			e.streamSlow(w, r)
 		} else if state == "overflow" || state == "overflow-hard" {
 			streamOverflow(w, r, state == "overflow-hard")
 		} else if handleNoVisionChat(w, r) {
@@ -110,37 +112,6 @@ func (e *fakeEngine) set(state string) error {
 	e.srv = srv
 	go func() { _ = srv.Serve(ln) }()
 	return nil
-}
-
-func streamSlow(w http.ResponseWriter, r *http.Request) {
-	raw, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10))
-	body := string(raw)
-	reply := "on islands off Western Australia."
-	if strings.Contains(body, "Urgent now") {
-		reply = "immediately after Send now."
-	} else if strings.Contains(body, "Queued follow-up") {
-		reply = "from the queued follow-up turn."
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.WriteHeader(http.StatusOK)
-	rc := http.NewResponseController(w)
-	_ = rc.Flush()
-	if !waitCtx(r.Context(), 450*time.Millisecond) {
-		return
-	}
-	_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Answer \"}}]}\n\n"))
-	_ = rc.Flush()
-	tailWait := 700 * time.Millisecond
-	if strings.Contains(body, "Another slow prompt") {
-		tailWait = 5 * time.Second // aborted by Send now; avoids CI timing flake
-	} else if strings.Contains(body, "First slow question") {
-		tailWait = 1200 * time.Millisecond
-	}
-	if !waitCtx(r.Context(), tailWait) {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\ndata: [DONE]\n\n", reply)
-	_ = rc.Flush()
 }
 
 func streamOverflow(w http.ResponseWriter, r *http.Request, alwaysOverflow bool) {
@@ -252,6 +223,10 @@ func controlServer(o controlOpts) *http.Server {
 		}
 		if r.URL.Path == "/memory" {
 			memoryControl(o.eng, w, r)
+			return
+		}
+		if r.URL.Path == "/slow" {
+			o.eng.slowControl(w, r)
 			return
 		}
 		if r.URL.Path == "/batch-folder" {
