@@ -28,7 +28,7 @@ repo=$(dirname "$here")
 # shellcheck disable=SC1091
 source "$here/release-common.sh"
 
-# Must match the `container:` image of job `build` in .github/workflows/release.yml.
+# Must match the `container:` image of job `build-linux-hip` in .github/workflows/release.yml.
 RELEASE_CONTAINER="docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
 
 [ $# -ge 1 ] || die "usage: release-verify-build.sh vX.Y.Z [--work DIR] [--local DIR] [--host] [--src DIR] [--record FILE --record-key KEY]"

@@ -1,7 +1,7 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
 # The Windows build environment of the CI jobs that build with MSVC or Clang HIP (tests.yml: engine-windows,
-# engine-windows-cuda, release-build-windows; release.yml: build-windows, build-windows-hip): MSVC (vcvars64) and
+# engine-windows-cuda, release-build-windows; release.yml: build-windows-cuda, build-windows-hip): MSVC (vcvars64) and
 # OpenSSL put into the environment of the following steps through GITHUB_ENV and GITHUB_PATH, with -Cuda the pinned
 # CUDA toolkit 13.5.0, and with -Hip the pinned AMD ROCm 7.2.1 core and devel SDK wheels. One place for the pins.
 #

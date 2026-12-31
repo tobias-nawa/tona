@@ -85,8 +85,8 @@ jobs:
           fi
           python3 -I tools/hw_status_report.py "${args[@]}"
 
-  build:
-    name: build
+  build-linux-hip:
+    name: build-linux-hip
     needs: hw-preflight
     permissions:
       contents: read
@@ -202,8 +202,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  build-macos:
-    name: build-macos
+  build-macos-metal:
+    name: build-macos-metal
     needs: hw-preflight
     environment: release
     permissions:
@@ -312,8 +312,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  build-windows:
-    name: build-windows
+  build-windows-cuda:
+    name: build-windows-cuda
     needs: hw-preflight
     environment: release
     permissions:
@@ -528,7 +528,7 @@ jobs:
 
   manifest:
     name: manifest
-    needs: [build, build-linux-cuda, build-macos, build-windows, build-windows-hip]
+    needs: [build-linux-hip, build-linux-cuda, build-macos-metal, build-windows-cuda, build-windows-hip]
     # Joins the five desktop builds into one manifest, one SBOM, and one SHA256SUMS.
     # Reads the repository and the five artifacts, writes nothing but its own artifact; signature and publication stay
     # with the maintainer.
