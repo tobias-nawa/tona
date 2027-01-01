@@ -32,5 +32,25 @@ int main() {
                str.lent() - str.weights - str.workspace <= int64_t{16} * 256);
         EXPECT(tower_vram(m, 0, true).workspace == 0);
         EXPECT(tower_vram(m, 10, true).workspace == 2 * res.workspace);
+
+        // Inkling2v, Pixtral, and Nemotron Omni VRAM formulas
+        tona::test::write_tiny_inkling2v(tmp.path() / "ik.gguf", t);
+        const Mmproj mik((tmp.path() / "ik.gguf").string());
+        const TowerVram ik_r = tower_vram(mik, 5, true), ik_s = tower_vram(mik, 5, false);
+        EXPECT(ik_r.weights > ik_s.weights && ik_s.lendable && ik_s.held() == ik_s.params);
+        EXPECT(ik_r.workspace == (n + 1) * (6 * E + F) * 4 + (n + 1) * 8 + 5 * proj * 4);
+        EXPECT(tower_vram(mik, 0, true).workspace == 0);
+
+        tona::test::write_tiny_pixtral(tmp.path() / "px.gguf", t);
+        const Mmproj mpx((tmp.path() / "px.gguf").string());
+        const TowerVram px_r = tower_vram(mpx, 5, true), px_s = tower_vram(mpx, 5, false);
+        EXPECT(px_r.weights > px_s.weights && px_s.lendable && px_s.held() == px_s.params);
+        EXPECT(px_r.workspace == n * (6 * E + 2 * F) * 4 + n * 8 + int64_t{3} * 5 * proj * 4);
+
+        tona::test::write_tiny_nemotron_omni(tmp.path() / "nm.gguf", t);
+        const Mmproj mnm((tmp.path() / "nm.gguf").string());
+        const TowerVram nm_r = tower_vram(mnm, 5, true), nm_s = tower_vram(mnm, 5, false);
+        EXPECT(nm_r.weights > nm_s.weights && nm_s.lendable && nm_s.held() == nm_s.params);
+        EXPECT(nm_r.workspace == (n + t.n_registers) * (6 * E + F) * 4 + 5 * (t.mlp_inter + proj) * 4);
     });
 }

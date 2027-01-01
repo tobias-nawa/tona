@@ -59,7 +59,7 @@ int main(int argc, char** argv) {
                 b.max_tokens = int(std::strtol(argv[i], nullptr, 10));
         }
         const Plan plan = plan_image(img.w, img.h, tower.dims(), b);
-        const Image tiny = resize_bicubic(img, plan.px_w, plan.px_h);
+        const Image tiny = resize_bicubic(img, plan.eff_resize_w(), plan.eff_resize_h());
         auto t0 = std::chrono::steady_clock::now();
         CudaEncoder enc(tower, stream ? TowerPlacement::Streamed : TowerPlacement::Resident);
         printf("load %.2f s, resident %.0f MB\n", seconds_since(t0), double(enc.resident_bytes()) / 1e6);

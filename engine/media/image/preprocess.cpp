@@ -89,13 +89,19 @@ std::vector<uint8_t> pass_v(const std::vector<uint8_t>& src, int w, int out_h, c
     return out;
 }
 
-}  // namespace
+void clamp_max_px(int& wb, int& hb, int align, int64_t max_px) {
+    if (int64_t(hb) * wb <= max_px) return;
+    if (wb >= hb) {
+        wb = std::max(align, static_cast<int>((max_px / hb) / align) * align);
+        if (int64_t(hb) * wb > max_px) hb = std::max(align, static_cast<int>((max_px / wb) / align) * align);
+    } else {
+        hb = std::max(align, static_cast<int>((max_px / wb) / align) * align);
+        if (int64_t(hb) * wb > max_px) wb = std::max(align, static_cast<int>((max_px / hb) / align) * align);
+    }
+}
 
-Plan plan_image(int w, int h, const TowerDims& d, const Budget& b) {
-    if (w <= 0 || h <= 0) throw std::invalid_argument("image has no pixels");
-    const int align = d.patch * d.merge, cell = align * align;
-    const int64_t max_px = int64_t(b.max_tokens) * cell, min_px = int64_t(b.min_tokens) * cell;
-    if (b.max_tokens < 1 || b.min_tokens < 1 || max_px < min_px) throw std::invalid_argument("bad image token budget");
+Plan plan_smart_resize(int w, int h, const TowerDims& d, int64_t min_px, int64_t max_px) {
+    const int align = d.patch * d.merge;
     int wb = std::max(align, round_by(float(w), align)), hb = std::max(align, round_by(float(h), align));
     if (int64_t(hb) * wb > max_px) {
         const float beta = std::max(1.0f, std::sqrt(float(hb) * float(wb) / float(max_px)));
@@ -104,19 +110,106 @@ Plan plan_image(int w, int h, const TowerDims& d, const Budget& b) {
         const float beta = std::sqrt(float(min_px) / (float(h) * float(w)));
         hb = ceil_by(float(h) * beta, align), wb = ceil_by(float(w) * beta, align);
     }
-    // Enforce hb * wb <= max_px even for extreme aspect ratios where one side clamped up to align.
-    if (int64_t(hb) * wb > max_px) {
-        if (wb >= hb) {
-            wb = std::max(align, static_cast<int>((max_px / hb) / align) * align);
-            if (int64_t(hb) * wb > max_px) hb = std::max(align, static_cast<int>((max_px / wb) / align) * align);
-        } else {
-            hb = std::max(align, static_cast<int>((max_px / wb) / align) * align);
-            if (int64_t(hb) * wb > max_px) wb = std::max(align, static_cast<int>((max_px / hb) / align) * align);
-        }
-    }
+    clamp_max_px(wb, hb, align, max_px);
     Plan p;
     p.px_w = wb, p.px_h = hb, p.grid_w = wb / d.patch, p.grid_h = hb / d.patch;
     return p;
+}
+
+Plan plan_inkling2v(int w, int h, const TowerDims& d, const Budget& b) {
+    const int align = d.patch * d.merge;
+    const int64_t max_px = int64_t(std::min(b.max_tokens, 4096)) * align * align;
+    int rw = w, rh = h;
+    int pw = std::max(align, ceil_by(float(rw), align));
+    int ph = std::max(align, ceil_by(float(rh), align));
+    if (int64_t(pw) * ph > max_px) {
+        const double scale = std::min(1.0, std::sqrt(double(max_px) / (double(pw) * double(ph))));
+        rw = std::max(1, int(std::floor(double(w) * scale)));
+        rh = std::max(1, int(std::floor(double(h) * scale)));
+        pw = std::max(align, ceil_by(float(rw), align));
+        ph = std::max(align, ceil_by(float(rh), align));
+        while (int64_t(pw) * ph > max_px && (pw > align || ph > align)) {
+            if (ph == align || pw == align) {
+                clamp_max_px(pw, ph, align, max_px);
+                rw = std::min(rw, pw), rh = std::min(rh, ph);
+                break;
+            }
+            const double s2 = std::sqrt(double(max_px) / (double(pw) * double(ph))) * 0.999;
+            const int nw = std::max(1, int(std::floor(double(rw) * s2)));
+            const int nh = std::max(1, int(std::floor(double(rh) * s2)));
+            if (nw == rw && nh == rh) {
+                if (pw >= ph)
+                    pw -= align, rw = std::min(rw, pw);
+                else
+                    ph -= align, rh = std::min(rh, ph);
+                continue;
+            }
+            rw = nw, rh = nh;
+            pw = std::max(align, ceil_by(float(rw), align));
+            ph = std::max(align, ceil_by(float(rh), align));
+        }
+    }
+    Plan p;
+    p.px_w = pw, p.px_h = ph, p.grid_w = pw / d.patch, p.grid_h = ph / d.patch;
+    p.resize_w = rw, p.resize_h = rh;
+    return p;
+}
+
+int pixtral_tokens(int pw, int ph, int align) {
+    const int px = pw / align, py = ph / align;
+    return py * px + py - 1;
+}
+
+Plan plan_pixtral(int w, int h, const TowerDims& d, const Budget& b) {
+    const int align = d.patch * d.merge;
+    if (d.preproc_image_size > 0 && std::max(w, h) > d.preproc_image_size) {
+        const double ratio = std::max(double(w), double(h)) / double(d.preproc_image_size);
+        w = std::max(1, int(std::floor(double(w) / ratio)));
+        h = std::max(1, int(std::floor(double(h) / ratio)));
+    }
+    int pw = std::max(align, ceil_by(float(w), align));
+    int ph = std::max(align, ceil_by(float(h), align));
+    if (pixtral_tokens(pw, ph, align) > b.max_tokens) {
+        const double scale = std::sqrt(double(b.max_tokens) / double(pixtral_tokens(pw, ph, align)));
+        pw = std::max(align, floor_by(float(pw) * float(scale), align));
+        ph = std::max(align, floor_by(float(ph) * float(scale), align));
+        while (pixtral_tokens(pw, ph, align) > b.max_tokens && (pw > align || ph > align)) {
+            if (pw >= ph && pw > align)
+                pw -= align;
+            else
+                ph -= align;
+        }
+    }
+    Plan p;
+    p.px_w = pw, p.px_h = ph, p.grid_w = pw / d.patch, p.grid_h = ph / d.patch;
+    p.extra_rows = (p.grid_h / 2) - 1;
+    return p;
+}
+
+}  // namespace
+
+Plan plan_image(int w, int h, const TowerDims& d, const Budget& b) {
+    if (w <= 0 || h <= 0) throw std::invalid_argument("image has no pixels");
+    const int align = d.patch * d.merge;
+    const int64_t cell = int64_t(align) * align;
+    const int64_t max_px = int64_t(b.max_tokens) * cell, min_px = int64_t(b.min_tokens) * cell;
+    if (b.max_tokens < 1 || b.min_tokens < 1 || max_px < min_px) throw std::invalid_argument("bad image token budget");
+    switch (d.kind) {
+        case ProjectorKind::Qwen3VlMerger:
+            return plan_smart_resize(w, h, d, min_px, max_px);
+        case ProjectorKind::Inkling2v:
+            return plan_inkling2v(w, h, d, b);
+        case ProjectorKind::Pixtral:
+            return plan_pixtral(w, h, d, b);
+        case ProjectorKind::NemotronOmni: {
+            int64_t hi = d.image_max_pixels > 0 ? std::min<int64_t>(d.image_max_pixels, max_px) : max_px;
+            hi = std::max(hi, cell);
+            const int64_t lo =
+                d.image_min_pixels > 0 ? std::min<int64_t>(d.image_min_pixels, hi) : std::min(min_px, hi);
+            return plan_smart_resize(w, h, d, lo, hi);
+        }
+    }
+    return plan_smart_resize(w, h, d, min_px, max_px);
 }
 
 Image resize_bicubic(const Image& src, int w, int h) {
@@ -132,13 +225,43 @@ Image resize_bicubic(const Image& src, int w, int h) {
     return out;
 }
 
-std::vector<float> normalize_planar(const Image& img, const TowerDims& d) {
-    const size_t n = size_t(img.w) * img.h;
+namespace {
+
+std::vector<float> normalize_inkling2v(const Image& img, const TowerDims& d, const Plan& plan) {
+    const int W = plan.px_w > 0 ? plan.px_w : img.w;
+    const int H = plan.px_h > 0 ? plan.px_h : img.h;
+    if (img.w > W || img.h > H) throw std::invalid_argument("image exceeds padded plan");
+    const size_t plane = size_t(W) * size_t(H);
+    std::vector<float> out(plane * 3);
+    for (int c = 0; c < 3; c++) {
+        const float m255 = d.mean[c] * 255.0f, s255 = d.stdev[c] * 255.0f;
+        const float pad_v = (-1.0f - m255) / s255;
+        float* dst = &out[size_t(c) * plane];
+        std::fill_n(dst, plane, pad_v);
+        for (int y = 0; y < img.h; y++)
+            for (int x = 0; x < img.w; x++)
+                dst[size_t(y) * size_t(W) + size_t(x)] =
+                    (float(img.rgb[(size_t(y) * size_t(img.w) + size_t(x)) * 3 + size_t(c)]) - m255) / s255;
+    }
+    return out;
+}
+
+}  // namespace
+
+std::vector<float> normalize_planar(const Image& img, const TowerDims& d, const Plan& plan) {
+    if (d.kind == ProjectorKind::Inkling2v) return normalize_inkling2v(img, d, plan);
+    const size_t n = size_t(img.w) * size_t(img.h);
     std::vector<float> out(n * 3);
     for (size_t i = 0; i < n; i++)
         for (int c = 0; c < 3; c++)
-            out[size_t(c) * n + i] = (float(img.rgb[i * 3 + c]) / 255.0f - d.mean[c]) / d.stdev[c];
+            out[size_t(c) * n + i] = (float(img.rgb[i * 3 + size_t(c)]) / 255.0f - d.mean[c]) / d.stdev[c];
     return out;
+}
+
+std::vector<float> normalize_planar(const Image& img, const TowerDims& d) {
+    Plan p;
+    p.px_w = img.w, p.px_h = img.h;
+    return normalize_planar(img, d, p);
 }
 
 std::vector<PatchPos> patch_positions(const Plan& p) {

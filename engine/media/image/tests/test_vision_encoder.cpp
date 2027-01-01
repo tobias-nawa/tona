@@ -111,6 +111,47 @@ void test_encoder_factory(const Mmproj& m) {
     EXPECT(!reg::has_vision("test-vision"));
 }
 
+void test_multi_towers(const std::filesystem::path& dir) {
+    // Inkling2v: padded image (5x7 inside 8x8), CLS token stripped, deterministic output
+    tona::test::write_tiny_inkling2v(dir / "ik.gguf");
+    const Mmproj mik((dir / "ik.gguf").string());
+    Plan pik = plan_8x8();
+    pik.resize_w = 5, pik.resize_h = 7;
+    const Image img_ik = gradient(5, 7);
+    const auto rik1 = encode_ref(mik, img_ik, pik), rik2 = encode_ref(mik, img_ik, pik);
+    EXPECT(rik1.size() == size_t(pik.tokens()) * mik.dims().proj_dim && rik1 == rik2);
+    for (const float v : rik1) EXPECT(std::isfinite(v));
+    // align_corners = false: when target grid == pos_grid (3x3), position_rows is an exact copy of table
+    Plan p3;
+    p3.px_w = 6, p3.px_h = 6, p3.grid_w = 3, p3.grid_h = 3;
+    EXPECT(position_rows(mik, p3) == tensor_f32(*mik.pos));
+
+    // Pixtral: SwiGLU + 2D interleaved RoPE + unfold merge + [IMG_BREAK] inserted between merged rows
+    tona::test::write_tiny_pixtral(dir / "px.gguf");
+    const Mmproj mpx((dir / "px.gguf").string());
+    Plan ppx = plan_8x8();
+    ppx.extra_rows = ppx.grid_h / 2 - 1;  // 2x2 merged + 1 img_break = 5 rows
+    EXPECT(ppx.tokens() == 5);
+    const Image img_8 = gradient(8, 8);
+    const auto rpx1 = encode_ref(mpx, img_8, ppx), rpx2 = encode_ref(mpx, img_8, ppx);
+    const int D = mpx.dims().proj_dim;
+    EXPECT(rpx1.size() == size_t(5 * D) && rpx1 == rpx2);
+    // Row 2 (after first merged row of width 2) must equal v.token_embd.img_break exactly
+    const auto brk = tensor_f32(*mpx.img_break);
+    for (int i = 0; i < D; i++) EXPECT(rpx1[size_t(2 * D + i)] == brk[size_t(i)]);
+
+    // Nemotron Omni: register tokens stripped, no RoPE, RMSNorm(1e-5) + ReLU^2 projector
+    tona::test::write_tiny_nemotron_omni(dir / "nm.gguf");
+    const Mmproj mnm((dir / "nm.gguf").string());
+    const Plan pnm = plan_8x8();
+    const auto rnm1 = encode_ref(mnm, img_8, pnm), rnm2 = encode_ref(mnm, img_8, pnm);
+    EXPECT(rnm1.size() == size_t(pnm.tokens()) * mnm.dims().proj_dim && rnm1 == rnm2);
+    for (const float v : rnm1) EXPECT(std::isfinite(v));
+    Image img_8b = img_8;
+    img_8b.rgb[3] ^= 0x55;
+    EXPECT(encode_ref(mnm, img_8b, pnm) != rnm1);
+}
+
 }  // namespace
 
 int main() {
@@ -123,5 +164,6 @@ int main() {
         test_encode(m);
         test_tensor_types();
         test_encoder_factory(m);
+        test_multi_towers(tmp.path());
     });
 }
