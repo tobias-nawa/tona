@@ -348,6 +348,32 @@ void test_four_and_six_texts() {
     }
 }
 
+// Four pasted texts with five named items each (5/5/5/5 spread): all 20 items come back within the recall room
+void test_four_texts_five_each() {
+    CompactParams p;
+    p.n_ctx = 131072;
+    const size_t each = p.n_ctx * 7 / 10;
+    std::vector<Message> msgs;
+    std::vector<size_t> asked;
+    for (size_t part = 0; part < 4; part++) {
+        msgs.push_back({"user", "Text " + std::to_string(part) + ".\n\n" + make_text(each, 5, part * 5), "", {}});
+        msgs.push_back({"assistant", "Read.", "", {}});
+        for (size_t k = 0; k < 5; k++) asked.push_back(part * 5 + k);
+    }
+    msgs.push_back({"user", spread_question(asked), "", {}});
+    SessionStore store(4, 6000);
+    const Compacted c = serve(store, msgs, p);
+    const std::string sent = sent_text(c);
+    size_t found = 0;
+    for (const size_t i : asked) found += sent.contains("part number " + shelf_code(i));
+    const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(effective_ctx(p)));
+    std::printf("four pasted texts 5/5/5/5: %zu of %zu found, room %zu of %zu tokens\n", found, asked.size(),
+                c.recalled.tokens, budget);
+    CHECK(found == asked.size());
+    CHECK(c.recalled.tokens <= budget);
+    CHECK(c.prompt_tokens <= effective_ctx(p));
+}
+
 // The room is shared by the sections still to come: one pasted text with 20 whole sections that also hit gets a third,
 // as with two, not a share of all 21 hits. The end-to-end tests above cannot show it: the host compactor closes one
 // section there.
@@ -406,6 +432,7 @@ int main() {
     test_name_beside_similar_words();
     test_names_spread_over_three_texts();
     test_four_and_six_texts();
+    test_four_texts_five_each();
     test_sections_to_come();
     test_unrelated_question_with_three_texts();
     test_passage_scoring_time();

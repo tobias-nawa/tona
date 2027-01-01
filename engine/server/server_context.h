@@ -120,7 +120,7 @@ std::vector<int32_t> prompt_of(const ModelSlot& slot, const Request& q);
 // The job's prompt ids, image spans and images. std::invalid_argument: the request cannot be served (HTTP 400);
 // ImageEncoderMissing: it names images and no encoder runs (HTTP 501).
 struct ImageEncoderMissing : std::runtime_error {
-    ImageEncoderMissing() : std::runtime_error("this server build cannot encode images yet") {}
+    ImageEncoderMissing() : std::runtime_error("This server build cannot read images yet.") {}
 };
 void fill_prompt(const ModelSlot& slot, const Request& q, Job& job);
 // Checks the request against the model's vocabulary (logit_bias ids); std::invalid_argument: HTTP 400

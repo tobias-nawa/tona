@@ -57,9 +57,17 @@ void test_prompt(const Tokenizer& tok, const TowerDims& d) {
     q.images[0].max_tokens = 1;
     EXPECT(server::encode_prompt(tok, pieces, q, &v).spans[0].rows == 1);
 
-    EXPECT(tona::test::throws([&] { server::encode_prompt(tok, pieces, q, nullptr); }));
+    const auto expect_no_images = [](auto&& fn) {
+        try {
+            fn();
+            EXPECT(false);
+        } catch (const std::invalid_argument& e) {
+            EXPECT(std::string(e.what()) == "This model cannot read images.");
+        }
+    };
+    expect_no_images([&] { server::encode_prompt(tok, pieces, q, nullptr); });
     server::VisionSetup none;
-    EXPECT(tona::test::throws([&] { server::encode_prompt(tok, pieces, q, &none); }));
+    expect_no_images([&] { server::encode_prompt(tok, pieces, q, &none); });
     EXPECT(server::encode_prompt(tok, {{"", true, -1}}, q, nullptr).ids.empty());  // text only needs no tower
 
     // Hard bounds: never emit more than q.images.size() spans and enforce the explicit token budget.
