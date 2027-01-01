@@ -213,11 +213,6 @@ __device__ __forceinline__ void ik_h_put(const kern::Dec32& dec, __half* s_w) {
         ik_h_store_scaled<T>(dec, s_w, r, sb);
 }
 
-template <uint32_t T>
-__device__ __forceinline__ void ik_h_dequant(const IkGemmArgs& a, const IkGemmTask& tk, int n0, int k0, __half* s_w) {
-    ik_h_put<T>(ik_h_fetch<T>(a, tk, n0, k0), s_w);
-}
-
 __device__ __forceinline__ void ik_h_cp16(void* dst, const void* src, bool valid) {
     const uint32_t d = kern::tc_smem_u32(dst);
     const int sz = valid ? 16 : 0;  // zero fill outside the task

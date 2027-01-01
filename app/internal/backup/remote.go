@@ -348,12 +348,3 @@ func (sec RemoteSecrets) Flags() RemoteSecretFlags {
 		HasSFTPKeyPassphrase: sec.SFTPKeyPassphrase != "",
 	}
 }
-
-// SecretFlags returns booleans indicating which remote secrets are stored without exposing secret values.
-func (cs *ConfigStore) SecretFlags() RemoteSecretFlags {
-	sec, err := cs.LoadSecrets()
-	if err != nil {
-		return RemoteSecretFlags{}
-	}
-	return sec.Flags()
-}

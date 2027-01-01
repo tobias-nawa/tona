@@ -13,6 +13,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/migrate"
 	syncpkg "github.com/tobias-nawa/tona/app/internal/sync"
+	"github.com/tobias-nawa/tona/app/internal/syncstore"
 )
 
 const ddlV2Sync = `
@@ -263,15 +264,7 @@ func (s *Store) syncTodosDeltaBounded(since, maxRev int64) ([]Todo, error) {
 func (s *Store) LookupIdempotency(opID string) ([]byte, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var raw string
-	err := s.db.QueryRow(`SELECT response_json FROM sync_idempotency WHERE op_id = ?`, opID).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	return []byte(raw), true, nil
+	return syncstore.LookupIdempotencyDB(s.db, opID)
 }
 
 // SaveIdempotency records an applied operation result so replays return duplicate without re-applying.
@@ -279,11 +272,7 @@ func (s *Store) SaveIdempotency(opID string, responseJSON []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ts := s.now().UTC().Format(syncpkg.FixedNanoLayout)
-	_, err := s.db.Exec(
-		`INSERT OR IGNORE INTO sync_idempotency (op_id, applied_at, response_json) VALUES (?, ?, ?)`,
-		opID, ts, string(responseJSON),
-	)
-	return err
+	return syncstore.SaveIdempotencyDB(s.db, opID, ts, responseJSON)
 }
 
 // PruneIdempotency removes idempotency records older than olderThan.
@@ -291,8 +280,7 @@ func (s *Store) PruneIdempotency(olderThan time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cutoff := s.now().Add(-olderThan).UTC().Format(syncpkg.FixedNanoLayout)
-	_, err := s.db.Exec(`DELETE FROM sync_idempotency WHERE applied_at < ?`, cutoff)
-	return err
+	return syncstore.PruneIdempotencyDB(s.db, cutoff)
 }
 
 // NoteLiveState captures the current on-disk state of one shared note for sync reconciliation.

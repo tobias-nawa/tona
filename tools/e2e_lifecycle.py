@@ -4,6 +4,7 @@
 server that fails at every start is given up on with a reason. They work on Linux, macOS and Windows with a server that
 `tona start` began in the background (the supervisor of `tona start --foreground`, engine/client/supervisor.h)."""
 
+import contextlib
 import csv
 import json
 import os
@@ -39,12 +40,12 @@ def port_open(port: int) -> bool:
 def wait_ready(port: int, log: Path, seconds: int = READY_SECONDS) -> None:
     end = time.monotonic() + seconds
     while time.monotonic() < end:
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=2) as r:
-                if json.load(r).get("ready"):
-                    return
-        except (urllib.error.URLError, OSError, ValueError):
-            pass
+        with (
+            contextlib.suppress(urllib.error.URLError, OSError, ValueError),
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=2) as r,
+        ):
+            if json.load(r).get("ready"):
+                return
         time.sleep(0.5)
     raise SystemExit(f"the server was not ready after {seconds} s:\n{tail(log)}")
 

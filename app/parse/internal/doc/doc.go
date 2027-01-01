@@ -156,11 +156,6 @@ func (b *Budget) TextBytes(rawLen, jsonLen int) error {
 	return nil
 }
 
-// TextString charges s against both MaxText (UTF-8 length) and MaxJSONBytes (JSON-escaped length).
-func (b *Budget) TextString(s string) error {
-	return b.TextBytes(len(s), jsonEscapedLen(s))
-}
-
 // Page charges one Page entry's text and JSON framing overhead against MaxText and MaxJSONBytes.
 func (b *Budget) Page(text string) error {
 	return b.TextBytes(len(text), PageJSONOverhead+jsonEscapedLen(text))

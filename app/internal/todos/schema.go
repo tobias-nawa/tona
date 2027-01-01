@@ -285,11 +285,6 @@ func (s *Store) SetMaxTodos(n int) {
 	s.maxTodos = n
 }
 
-// SetNoteRescanTTL overrides the periodic disk rescan interval for external note edits (values <= 0 restore 30s).
-func (s *Store) SetNoteRescanTTL(d time.Duration) {
-	s.noteRescanTTL.Store(int64(d))
-}
-
 func (s *Store) effectiveNoteRescanTTL() time.Duration {
 	if d := time.Duration(s.noteRescanTTL.Load()); d > 0 {
 		return d

@@ -184,10 +184,6 @@ type drawingMLParser struct {
 	tableRows int
 }
 
-func parseDrawingMLText(data []byte) (string, error) {
-	return parseDrawingMLTextLimit(data, maxExtractedText)
-}
-
 func parseDrawingMLTextLimit(data []byte, limit int) (string, error) {
 	limit = min(limit, maxExtractedText)
 	if limit <= 0 {

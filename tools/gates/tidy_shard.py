@@ -3,6 +3,7 @@
 """Parts and parallel jobs of tidy.py: `--shard K/N` and the job cap from cores and memory."""
 
 import argparse
+import contextlib
 import os
 import sys
 
@@ -42,13 +43,10 @@ def take_part(sources: list[str], orphans: list[str], shard: tuple[int, int] | N
 
 def available_bytes() -> int:
     """Memory that a new process can take: MemAvailable on Linux, else the physical memory."""
-    try:
-        with open("/proc/meminfo", encoding="ascii") as meminfo:
-            for line in meminfo:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) * 1024
-    except (OSError, ValueError):
-        pass
+    with contextlib.suppress(OSError, ValueError), open("/proc/meminfo", encoding="ascii") as meminfo:
+        for line in meminfo:
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
     try:
         return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
     except (ValueError, OSError, AttributeError):

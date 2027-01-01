@@ -307,11 +307,6 @@ type sourceUseResolvers struct {
 	note noteTitleResolver
 }
 
-// ExtractSource builds entities and edges from one shared uploaded or fetched source.
-func ExtractSource(src sources.Source, rev, text string, blocked map[string]bool) SourceContribution {
-	return extractSource(src, rev, text, blocked, sourceUseResolvers{})
-}
-
 func extractSource(src sources.Source, rev, text string, blocked map[string]bool, resolvers sourceUseResolvers) SourceContribution {
 	srcKind := SourceFile
 	if mt, _ := sources.MediaType(src.Name); mt == "audio" || isAudioFilename(src.Name) {

@@ -95,10 +95,6 @@ func scanStoredRow(rows rowScanner, now time.Time) (storedRow, error) {
 	return storedRow{todo: t, dismissed: dismInt != 0}, nil
 }
 
-func (s *Store) upsertRowLocked(t Todo, dismissed bool) error {
-	return upsertRowExec(s.db, t, dismissed)
-}
-
 const insertTodoSQL = `INSERT INTO todos (
 		id, title, due_date, due_bucket, list_name, priority, notes, done, subtasks_json,
 		source_kind, source_ref, source_label, excerpt, scope, scope_owner, dismissed,
@@ -230,10 +226,6 @@ func readSyncCursorExec(q sqlExecer) (int64, error) {
 		return 0, nil
 	}
 	return seq, nil
-}
-
-func (s *Store) nextSyncRevLocked() (int64, error) {
-	return nextSyncRevExec(s.db)
 }
 
 func nextSyncRevExec(q sqlExecer) (int64, error) {

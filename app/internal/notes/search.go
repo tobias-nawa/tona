@@ -111,24 +111,6 @@ func (s *Store) Subtree(p string) (pages, bytes int, err error) {
 	return pages, bytes, nil
 }
 
-// Tree paths as a flat list, for the model: at most limit pages.
-func (s *Store) Paths(limit int) ([]string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	all, err := s.pages(true)
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, a := range all {
-		if len(out) >= limit {
-			break
-		}
-		out = append(out, dirOf(a))
-	}
-	return out, nil
-}
-
 // VisiblePaths lists at most limit shared page paths plus openPage (if non-empty),
 // hiding all other local-only pages (both sidecar-scoped and frontmatter-scoped).
 func (s *Store) VisiblePaths(openPage string, limit int) ([]string, error) {

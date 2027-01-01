@@ -3,28 +3,12 @@
 package documents
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
 )
-
-// AskQuestion translates a natural-language question via QueryPlanner (or deterministic fallback) and executes it
-// deterministically in SQLite (or FTS5 for text citations) with zero model arithmetic (#281).
-func (s *Store) AskQuestion(ctx context.Context, question string, search TextSearcher) (QueryResult, error) {
-	var plan QueryPlan
-	if s.QueryPlanner != nil {
-		if planned, err := s.QueryPlanner.Plan(ctx, question); err == nil {
-			plan = planned
-		}
-	}
-	if plan.Mode == "" {
-		plan = InferQueryPlan(question)
-	}
-	return s.ExecuteQueryPlan(plan, search)
-}
 
 // ExecuteQueryPlan runs a validated QueryPlan deterministically in SQLite with per-currency grouping (#281).
 func (s *Store) ExecuteQueryPlan(raw QueryPlan, search TextSearcher) (QueryResult, error) {

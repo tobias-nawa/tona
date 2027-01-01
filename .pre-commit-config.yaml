@@ -230,6 +230,26 @@ repos:
         entry: python tools/gates/scripts_safety.py
         files: ^(?:tools|scripts)/.*\.py$
 
+      - id: dead-code
+        name: dead functions, orphaned headers/assets, and unreachable statements
+        language: python
+        entry: python tools/gates/dead_code.py
+        pass_filenames: false
+        files: ^(?:engine|installer)/.*\.(?:cpp|h|hpp|hip|cu|mm|metal|inc)$|^app/(?:.*\.(?:go|js|css|html))$
+
+      - id: error-handling
+        name: empty catch blocks, silent Python except:pass, and unclosed Go HTTP bodies
+        language: python
+        entry: python tools/gates/error_handling.py
+        files: ^(?:engine|installer)/.*\.(?:cpp|h|hpp|hip|cu|mm)$|^app/web/js/.*\.js$|^(?:tools|scripts)/.*\.py$|^app/.*\.go$
+
+      - id: duplication
+        name: cross-file code duplication within module boundaries
+        language: python
+        entry: python tools/gates/duplication.py
+        pass_filenames: false
+        files: ^(?:engine|installer|app)/.*\.(?:cpp|h|hpp|hip|cu|mm|metal|go|js)$
+
       - id: sqlite-open
         name: "SQLite opens and file: URIs stay in app/internal/migrate/"
         language: python

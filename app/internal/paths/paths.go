@@ -35,11 +35,6 @@ func currentEnv() Env {
 	}
 }
 
-// ConfigDir returns the per-user Tona config directory.
-func ConfigDir() string {
-	return ResolveConfigDir(currentEnv())
-}
-
 // ResolveConfigDir returns the per-user Tona config directory for env: the folder the installer and the tona command
 // use (installer/core/sys.cpp config_dir), ~/.config/tona on Linux and macOS and %LOCALAPPDATA%\tona\config on Windows.
 // XDG_CONFIG_HOME is not read, because the installer does not read it either: one folder holds the key, tona.conf and

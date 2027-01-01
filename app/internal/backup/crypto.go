@@ -57,18 +57,6 @@ func EncryptEnvelope(plainZip []byte, passphrase string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// DecryptEnvelope authenticates and decrypts a chunked TONABKP1 AES-256-GCM envelope back to zip bytes.
-func DecryptEnvelope(raw []byte, passphrase string) ([]byte, error) {
-	if int64(len(raw)) > MaxEncryptedBytes {
-		return nil, fmt.Errorf("%w: encrypted backup exceeds maximum size", ErrZipBomb)
-	}
-	var out bytes.Buffer
-	if err := decryptStream(bytes.NewReader(raw), &out, passphrase); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
-}
-
 func newChunkGCM(passphrase string, salt []byte) (cipher.AEAD, error) {
 	key, err := pbkdf2.Key(sha256.New, passphrase, salt, PBKDF2Iterations, KeySize)
 	if err != nil {

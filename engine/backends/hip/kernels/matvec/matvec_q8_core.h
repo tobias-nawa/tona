@@ -37,9 +37,6 @@ __device__ __forceinline__ int lut16(int q4, int t0, int t1, int t2, int t3) {
     return (int)((hi & m) | (lo & ~m));
 }
 
-// Sum of +-g*x for 4 unsigned values g with byte mask m (0xFF = negative)
-__device__ __forceinline__ int dot4_signed_mask(int g, int m, int x) { return dot4u(g, x, 0) - 2 * dot4u(g & m, x, 0); }
-
 // Tables of the grid formats: in the kernels from LDS (see k_matvec_q8), otherwise from device memory
 struct Tabs {
     const uint64_t* iq2s = nullptr;

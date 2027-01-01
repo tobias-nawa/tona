@@ -31,10 +31,6 @@ export function getLocale() {
   return activeLocale;
 }
 
-export function getLocales() {
-  return availableLocales.slice();
-}
-
 export function onLocaleChange(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -219,24 +215,4 @@ export function formatDate(value, opts = { month: "short", day: "numeric", year:
     return "";
   }
   return d.toLocaleDateString(formatLocaleTag(), opts);
-}
-
-// formatRelativeTime formats a Date or ISO timestamp using localized relative labels.
-export function formatRelativeTime(value) {
-  const ts = value instanceof Date ? value.getTime() : Date.parse(value);
-  if (!Number.isFinite(ts)) {
-    return "";
-  }
-  const diffMin = Math.floor((Date.now() - ts) / 60000);
-  if (diffMin < 1) {
-    return t("time.just_now");
-  }
-  if (diffMin < 60) {
-    return t("time.minutes_ago", { count: diffMin });
-  }
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) {
-    return t("time.hours_ago", { count: diffHours });
-  }
-  return t("time.days_ago", { count: Math.floor(diffHours / 24) });
 }

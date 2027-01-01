@@ -133,22 +133,10 @@ func IsArchive(filename string) bool { return CategoryOf(filename) == CategoryAr
 // IsAudio reports whether filename has a supported audio extension.
 func IsAudio(filename string) bool { return CategoryOf(filename) == CategoryAudio }
 
-// IsImage reports whether filename has a supported image extension (including SVG and convertible formats).
-func IsImage(filename string) bool { return CategoryOf(filename) == CategoryImage }
-
 // IsOCRImage reports whether filename requires vision OCR (excludes direct-text SVG).
 func IsOCRImage(filename string) bool {
 	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(filename)))
 	return CategoryOf(filename) == CategoryImage && ext != ".svg"
-}
-
-// IsTabular reports whether filename is a tabular spreadsheet (.csv, .tsv, .xlsx, .xlsm, .ods).
-func IsTabular(filename string) bool {
-	switch strings.ToLower(filepath.Ext(strings.TrimSpace(filename))) {
-	case ".csv", ".tsv", ".xlsx", ".xlsm", ".ods":
-		return true
-	}
-	return false
 }
 
 // MimeOf returns a standard MIME type for filename.
