@@ -28,7 +28,8 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_claude.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_opencode.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_junie.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_pi.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_server.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_project.cpp ${CMAKE_CURRENT_LIST_DIR}/memory_api.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/memory_cmd.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_folder.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/service_cmd.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_lease.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_folder.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/service_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/foreground.cpp ${CMAKE_CURRENT_LIST_DIR}/background.cpp
     ${CMAKE_CURRENT_LIST_DIR}/supervisor.cpp ${CMAKE_CURRENT_LIST_DIR}/supervisor_run.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/update_cmd.cpp
@@ -59,7 +60,8 @@ elseif(WIN32)
     list(APPEND TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/window/window_win.cpp)
     set(TONA_WINDOW_LIBS user32 ole32 advapi32 shell32 uuid)
 else()
-    list(APPEND TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/window/window_linux.cpp)
+    list(APPEND TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/window/window_linux.cpp
+         ${CMAKE_CURRENT_LIST_DIR}/window/window_linux_tray.cpp)
     set(TONA_WINDOW_LIBS ${CMAKE_DL_LIBS})
 endif()
 add_library(tona_client STATIC ${TONA_CLIENT_SOURCES})
@@ -157,9 +159,11 @@ tona_unit_test(client_cache SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/tes
 tona_unit_test(live_switch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_live_switch.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(app_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_app_cmd.cpp LIBS tona_client)
+tona_unit_test(agent_lease SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_agent_lease.cpp LIBS tona_client)
 tona_unit_test(client_app_cli SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_app_cli.cpp LIBS tona_client)
 tona_unit_test(client_env SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_env.cpp LIBS tona_client)
 tona_unit_test(client_window SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_window.cpp LIBS tona_client)
+tona_unit_test(client_window_tray SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_window_tray.cpp LIBS tona_client)
 tona_unit_test(client_security SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_security.cpp LIBS tona_client)
 tona_unit_test(settings_get SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_settings_get.cpp LIBS tona_client)
 # The screen walker: every page, dialog and server state of tona at three sizes, with and without color, against a fake

@@ -13,6 +13,7 @@
 
 #include "client/window/window.h"
 #include "client/window/window_win_abi.h"
+#include "client/window/window_win_tray.h"
 
 namespace tona::client::window {
 
@@ -36,6 +37,7 @@ struct WindowState {
     bool ready = false;
     bool init_failed = false;
     std::string error;
+    win_tray::TrayIcon tray;
 };
 
 std::wstring utf8_to_wide(const std::string& s) {
@@ -374,7 +376,11 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             mmi->ptMinTrackSize.x = state->min_width;
             mmi->ptMinTrackSize.y = state->min_height;
             return 0;
+        } else if (msg == win_tray::kCallbackMsg) {
+            win_tray::handle_message(hwnd, lparam);
+            return 0;
         } else if (msg == WM_DESTROY) {
+            state->tray.remove();
             if (state->controller != nullptr) {
                 state->controller->Close();
                 state->controller->Release();
@@ -451,11 +457,13 @@ Result open_native(const Spec& spec, std::string& reason) {
         return Result::Unavailable;
     }
 
+    state.tray.add(state.hwnd);
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    state.tray.remove();
     if (SUCCEEDED(com_hr)) CoUninitialize();
     if (state.init_failed && !state.ready) {
         reason = state.error;

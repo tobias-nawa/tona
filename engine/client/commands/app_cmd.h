@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "client/env.h"
+#include "client/views/server_view.h"
 #include "client/window/window.h"
 
 namespace tona::client {
@@ -21,8 +22,16 @@ struct AppRuntime {
     window::DisplayEnv display = window::current_display_env();
     std::function<window::Result(const window::Spec&, std::string&)> open_window = window::open_native;
     std::function<bool(const std::string&)> open_browser{};
+    std::function<void(const Env&)> on_window_closed{};
     int stop_timeout_ms = 5000;
 };
+
+// Decide whether closing the native `tona app` window should stop `tona-server`.
+// Respects TONA_CLOSE=keep, keeps the server up while a coding agent holds a lease, and skips when down or busy.
+bool should_stop_server_on_app_close(std::string_view close_policy, bool has_live_agent, const ServerView& status);
+
+// Stop `tona-server` quietly after the native `tona app` window closes when policy and live state allow it.
+void stop_server_on_app_close(const Env& env);
 
 // Locate the `tona-app` binary: sibling of `self_exe`, else `<root>/current/bin/tona-app` (release) or
 // `<repo>/work/build/app/tona-app` (checkout). Returns nullopt when not found.

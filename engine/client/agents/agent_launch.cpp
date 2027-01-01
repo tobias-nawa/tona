@@ -19,6 +19,7 @@
 #include <ostream>
 
 #include "base/env.h"
+#include "client/agents/agent_lease.h"
 #include "client/agents/agent_project.h"
 #include "client/agents/agent_server.h"
 #include "client/views/format.h"
@@ -479,7 +480,11 @@ int run_agent(const Env& env, Control& control, const std::vector<std::string>& 
     if (const std::string err = agent_command(agent, c, rest, cmd); !err.empty())
         return *io.err << "tona: " << err << "\n", 1;
 
-    const int rc = spawn_agent(cmd, cwd, *io.err);
+    int rc = 0;
+    {
+        const AgentLease lease(env.state_dir);
+        rc = spawn_agent(cmd, cwd, *io.err);
+    }
     if (started) offer_stop(env, control, io, api_key);
     return rc;
 }
