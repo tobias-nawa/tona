@@ -215,10 +215,11 @@ export const canvasApi = {
 // mediaUrl serves an image or audio source by ID without exposing a filename.
 export const mediaUrl = (source) => `/media/${sid(source)}`;
 
-// Web search approval and automatic-skip settings (#106).
+// Web search approval, auto-approve, and disable settings (#106).
 export const webSearchApi = {
   settings: () => json("GET", "/api/web-search/settings"),
-  setSettings: (autoApprove) => json("PUT", "/api/web-search/settings", { auto_approve_search: autoApprove }),
+  setSettings: (autoApprove, disabled = false) =>
+    json("PUT", "/api/web-search/settings", { auto_approve_search: Boolean(autoApprove), disabled: Boolean(disabled) }),
   resolve: (id, body) => json("POST", `/api/web-search/approvals/${sid(id)}`, body),
 };
 

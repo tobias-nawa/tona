@@ -7,6 +7,7 @@ import { renderCitations } from "./citations.js";
 import { renderSentChips } from "./composer-attach.js";
 import { t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
+import { localizeToolSummary, splitRanSummary } from "./tool-summary.js";
 import { decorateAutoRanLine, renderWebSources } from "./web-approval.js";
 
 const EMPTY_LINKS = new Map();
@@ -74,11 +75,11 @@ export function noteNameFrom(title, content) {
   return base || fallbackName;
 }
 
-// ranLine renders a quiet summary of a tool call above an assistant answer.
+// ranLine renders a quiet localized summary of a tool call above an assistant answer.
 export function ranLine(summary, failed) {
   const line = el("div", failed ? "ran-line failed" : "ran-line");
-  const [verb, ...rest] = summary.split(" ");
-  line.append(el("b", "", verb), ` ${rest.join(" ")}`);
+  const [lead, tail] = splitRanSummary(localizeToolSummary(summary));
+  line.append(el("b", "", lead), tail);
   return line;
 }
 

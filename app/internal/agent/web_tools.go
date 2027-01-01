@@ -17,9 +17,11 @@ func (c *Canvas) registerWebTools(reg *ToolRegistry) {
 	if c.Web == nil {
 		return
 	}
-	reg.MustRegisterFunc(webSearchTool(), func(ctx context.Context, raw json.RawMessage, emit EmitFunc) Result {
-		return c.callWebSearch(ctx, string(raw), emit)
-	})
+	if !c.Web.IsDisabled() {
+		reg.MustRegisterFunc(webSearchTool(), func(ctx context.Context, raw json.RawMessage, emit EmitFunc) Result {
+			return c.callWebSearch(ctx, string(raw), emit)
+		})
+	}
 	reg.MustRegisterFunc(webFetchTool(), func(ctx context.Context, raw json.RawMessage, emit EmitFunc) Result {
 		return c.callWebFetch(ctx, string(raw), emit)
 	})
@@ -66,6 +68,13 @@ func (c *Canvas) callWebSearch(ctx context.Context, raw string, emit Emit) Resul
 		return fail("Web search failed: "+err.Error(), "Error: web search failed: "+err.Error())
 	}
 	if out.Denied {
+		if out.Disabled {
+			return Result{
+				Text:    "Web search is disabled in settings. Answer without searching the web.",
+				Summary: "Skipped web search (disabled)",
+				Failed:  true,
+			}
+		}
 		return Result{
 			Text:    "The user declined the web search. Answer without searching the web or ask how to proceed.",
 			Summary: "Skipped web search (not approved)",

@@ -103,23 +103,66 @@ function createQueryList(initialQueries, onSync, onEnter) {
   return { list, addBtn, values };
 }
 
-function createSkipControl(autoApprove) {
+function createPermissionControl(autoApprove, approvalId, onModeChange) {
+  const wrap = el("div", "web-perm");
   if (autoApprove) {
-    return {
-      node: el("p", "web-status", t("web.always_skip_paused")),
-      checked: () => false,
-    };
+    wrap.append(el("p", "web-status", t("web.always_skip_paused")));
   }
-  const skip = el("label", "web-skip");
-  const inp = el("input");
-  inp.type = "checkbox";
-  const copy = el("span", "web-skip-copy");
-  copy.append(
-    el("b", "", t("web.always_skip_label")),
-    el("span", "", t("web.always_skip_hint")),
-  );
-  skip.append(inp, copy);
-  return { node: skip, checked: () => inp.checked };
+  const row = el("div", "web-perm-row");
+  const selectId = `web-perm-${approvalId || "search"}`;
+  const label = el("label", "web-perm-label", t("web.perm_label"));
+  label.htmlFor = selectId;
+  const select = el("select", "web-perm-select");
+  select.id = selectId;
+  select.setAttribute("aria-label", t("web.perm_label"));
+  for (const [value, key] of [
+    ["once", "web.perm_once"],
+    ["always", "web.perm_always"],
+    ["never", "web.perm_never"],
+  ]) {
+    const opt = el("option", "", t(key));
+    opt.value = value;
+    select.append(opt);
+  }
+  select.value = "once";
+  const hint = el("p", "web-perm-hint", t("web.always_skip_hint"));
+  hint.hidden = true;
+  select.addEventListener("change", () => {
+    hint.hidden = select.value !== "always";
+    onModeChange();
+  });
+  row.append(label, select);
+  wrap.append(row, hint);
+  return {
+    node: wrap,
+    mode: () => select.value,
+    setDisabled: (disabled) => {
+      select.disabled = disabled;
+    },
+  };
+}
+
+function buildSearchApprovalHead(data, host) {
+  const head = el("div", "web-head");
+  const meta = el("p", "web-meta");
+  meta.append(t("web.meta_before_host"), el("code", "", host), t("web.meta_after_host"));
+  const eyebrow = t(data.guard_triggered
+    ? (data.auto_approve ? "web.eyebrow_guard_paused" : "web.eyebrow_privacy")
+    : "web.eyebrow_search");
+  head.append(el("p", "web-eyebrow", eyebrow), el("h4", "web-title", t("web.review_queries")), meta);
+  return head;
+}
+
+function resolveSearchCardResult(card, outcome, host, queries, opts) {
+  if (outcome === "allow") {
+    const sentText = t(queries.length === 1 ? "web.sent_queries_one" : "web.sent_queries_other", { count: queries.length, host });
+    resolveCard(card, t("web.search_approved"), sentText, queries);
+  } else if (outcome === "never") {
+    resolveCard(card, t("web.search_disabled"), t("web.search_disabled_detail"));
+  } else {
+    resolveCard(card, t("web.search_declined"), t("web.nothing_sent"));
+  }
+  opts.onResolved?.();
 }
 
 function buildSearchApprovalCard(data, opts) {
@@ -127,18 +170,7 @@ function buildSearchApprovalCard(data, opts) {
   card.dataset.approvalKind = "search";
   card.dataset.approvalId = data.id;
   const host = data.host || "html.duckduckgo.com";
-  const head = el("div", "web-head");
-  const meta = el("p", "web-meta");
-  meta.append(t("web.meta_before_host"), el("code", "", host), t("web.meta_after_host"));
-  const eyebrow = t(data.guard_triggered
-    ? (data.auto_approve ? "web.eyebrow_guard_paused" : "web.eyebrow_privacy")
-    : "web.eyebrow_search");
-  head.append(
-    el("p", "web-eyebrow", eyebrow),
-    el("h4", "web-title", t("web.review_queries")),
-    meta,
-  );
-  card.append(head);
+  card.append(buildSearchApprovalHead(data, host));
   if (data.guard_triggered && data.guard_reason) {
     card.append(guardBanner(data.guard_reason));
   }
@@ -147,32 +179,36 @@ function buildSearchApprovalCard(data, opts) {
   const cancelBtn = el("button", "ghost", t("web.dont_search"));
   cancelBtn.type = "button";
   let qList;
+  let perm;
   const sync = () => {
-    submitBtn.disabled = !qList || qList.values().length === 0;
+    const mode = perm ? perm.mode() : "once";
+    submitBtn.textContent = mode === "never" ? t("web.save_and_cancel") : t("nav.search");
+    submitBtn.disabled = mode !== "never" && (!qList || qList.values().length === 0);
   };
-  qList = createQueryList(data.queries, sync, () => !submitBtn.disabled && submitBtn.click());
+  qList = createQueryList(data.queries, sync, () => perm?.mode() !== "never" && !submitBtn.disabled && submitBtn.click());
+  perm = createPermissionControl(Boolean(data.auto_approve), data.id, sync);
   sync();
-  const skip = createSkipControl(Boolean(data.auto_approve));
   const actions = el("div", "web-actions");
   actions.append(cancelBtn, submitBtn);
-  card.append(qList.list, qList.addBtn, skip.node, actions);
-  const finish = async (allow) => {
+  card.append(qList.list, qList.addBtn, perm.node, actions);
+  const finish = async (primary) => {
+    const mode = primary ? perm.mode() : "decline";
+    const allow = mode === "once" || mode === "always";
+    const alwaysSkip = mode === "always";
+    const neverAllow = mode === "never";
     const queries = allow ? qList.values() : [];
-    const alwaysSkip = Boolean(allow && skip.checked());
     submitBtn.disabled = cancelBtn.disabled = qList.addBtn.disabled = true;
+    perm.setDisabled(true);
     card.classList.add("resolving");
     try {
-      await webSearchApi.resolve(data.id, { allow, queries, always_skip: alwaysSkip });
-      if (allow) {
-        const sentText = t(queries.length === 1 ? "web.sent_queries_one" : "web.sent_queries_other", { count: queries.length, host });
-        resolveCard(card, t("web.search_approved"), sentText, queries);
-        if (alwaysSkip) {
-          opts.onSettingsChanged?.();
-        }
-      } else {
-        resolveCard(card, t("web.search_declined"), t("web.nothing_sent"));
+      const body = neverAllow
+        ? { allow: false, queries: [], always_skip: false, never_allow: true }
+        : { allow, queries, always_skip: alwaysSkip };
+      await webSearchApi.resolve(data.id, body);
+      if (alwaysSkip || neverAllow) {
+        opts.onSettingsChanged?.();
       }
-      opts.onResolved?.();
+      resolveSearchCardResult(card, allow ? "allow" : (neverAllow ? "never" : "decline"), host, queries, opts);
     } catch (err) {
       if (err?.status === 404) {
         expireCard(card);
@@ -181,6 +217,7 @@ function buildSearchApprovalCard(data, opts) {
       }
       card.classList.remove("resolving");
       cancelBtn.disabled = qList.addBtn.disabled = false;
+      perm.setDisabled(false);
       sync();
       opts.onError?.(err.message);
     }

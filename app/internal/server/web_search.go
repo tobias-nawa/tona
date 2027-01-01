@@ -34,11 +34,13 @@ func (s *api) webSearchSettings(w http.ResponseWriter, _ *http.Request) {
 func (s *api) webSearchSetSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		AutoApproveSearch bool `json:"auto_approve_search"`
+		Disabled          bool `json:"disabled"`
 	}
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	if err := s.cfg.WebSearch.Settings.Set(websearch.Settings{AutoApproveSearch: body.AutoApproveSearch}); err != nil {
+	next := websearch.Settings{AutoApproveSearch: body.AutoApproveSearch, Disabled: body.Disabled}
+	if err := s.cfg.WebSearch.Settings.Set(next); err != nil {
 		if errors.Is(err, websearch.ErrUnsupportedSettingsVersion) {
 			writeError(w, http.StatusConflict, "unsupported_settings_version", "Web search settings file uses a newer schema version and cannot be overwritten.")
 			return

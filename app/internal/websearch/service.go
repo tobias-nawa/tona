@@ -52,6 +52,7 @@ type SearchOutcome struct {
 	Results        []SearchResult
 	AutoApproved   bool
 	Denied         bool
+	Disabled       bool
 	GuardTriggered bool
 	GuardReason    string
 }
@@ -82,6 +83,11 @@ type Service struct {
 	approvedURLs map[string]map[string]bool // chatID -> canonical URLs returned by approved searches
 }
 
+// IsDisabled reports whether the user disabled web search in settings.
+func (s *Service) IsDisabled() bool {
+	return s != nil && s.Settings.Get().Disabled
+}
+
 // SettingsView returns the current settings and active provider details for the API.
 func (s *Service) SettingsView() map[string]any {
 	st := s.Settings.Get()
@@ -91,6 +97,7 @@ func (s *Service) SettingsView() map[string]any {
 	}
 	return map[string]any{
 		"auto_approve_search": st.AutoApproveSearch,
+		"disabled":            st.Disabled,
 		"provider":            name,
 		"host":                host,
 	}
@@ -102,6 +109,9 @@ func (s *Service) Search(ctx context.Context, chatID string, proposed []string, 
 	if s.Provider == nil {
 		return SearchOutcome{}, errors.New("web search provider is not configured")
 	}
+	if s.Settings.Get().Disabled {
+		return SearchOutcome{Denied: true, Disabled: true}, nil
+	}
 	clean := CleanQueries(proposed)
 	if len(clean) == 0 {
 		return SearchOutcome{}, errors.New("provide at least one non-empty search query")
@@ -110,37 +120,9 @@ func (s *Service) Search(ctx context.Context, chatID string, proposed []string, 
 	if s.Guard != nil {
 		guard = s.Guard.CheckQueriesForChat(chatID, clean)
 	}
-	auto := s.Settings.Get().AutoApproveSearch
-	var finalQueries []string
-	var autoApproved bool
-	if auto && !guard.Triggered {
-		finalQueries = clean
-		autoApproved = true
-	} else {
-		if s.Approvals == nil {
-			return SearchOutcome{Denied: true, GuardTriggered: guard.Triggered, GuardReason: guard.Reason}, nil
-		}
-		req := ApprovalRequest{
-			Kind:           KindSearch,
-			Queries:        clean,
-			Provider:       s.Provider.Name(),
-			Host:           s.Provider.Host(),
-			AutoApprove:    auto,
-			GuardTriggered: guard.Triggered,
-			GuardReason:    guard.Reason,
-			GuardMatches:   guard.Matches,
-		}
-		resp := s.Approvals.Ask(ctx, req, announce, s.Wait)
-		if !resp.Allow {
-			return SearchOutcome{Denied: true, GuardTriggered: guard.Triggered, GuardReason: guard.Reason}, nil
-		}
-		finalQueries = CleanQueries(resp.Queries)
-		if len(finalQueries) == 0 {
-			return SearchOutcome{Denied: true, GuardTriggered: guard.Triggered, GuardReason: guard.Reason}, nil
-		}
-		if resp.AlwaysSkip && s.Settings != nil {
-			_ = s.Settings.Set(Settings{AutoApproveSearch: true})
-		}
+	finalQueries, autoApproved, denied := s.approveSearch(ctx, clean, guard, announce)
+	if denied != nil {
+		return *denied, nil
 	}
 	results, err := s.runQueries(ctx, chatID, finalQueries)
 	if err != nil {
@@ -153,6 +135,46 @@ func (s *Service) Search(ctx context.Context, chatID string, proposed []string, 
 		GuardTriggered: guard.Triggered,
 		GuardReason:    guard.Reason,
 	}, nil
+}
+
+func (s *Service) approveSearch(ctx context.Context, clean []string, guard GuardResult, announce func(ApprovalRequest)) ([]string, bool, *SearchOutcome) {
+	auto := s.Settings.Get().AutoApproveSearch
+	if auto && !guard.Triggered {
+		return clean, true, nil
+	}
+	if s.Approvals == nil {
+		return nil, false, &SearchOutcome{Denied: true, GuardTriggered: guard.Triggered, GuardReason: guard.Reason}
+	}
+	req := ApprovalRequest{
+		Kind:           KindSearch,
+		Queries:        clean,
+		Provider:       s.Provider.Name(),
+		Host:           s.Provider.Host(),
+		AutoApprove:    auto,
+		GuardTriggered: guard.Triggered,
+		GuardReason:    guard.Reason,
+		GuardMatches:   guard.Matches,
+	}
+	resp := s.Approvals.Ask(ctx, req, announce, s.Wait)
+	if !resp.Allow {
+		if resp.NeverAllow && s.Settings != nil {
+			_ = s.Settings.Set(Settings{Disabled: true})
+		}
+		return nil, false, &SearchOutcome{
+			Denied:         true,
+			Disabled:       resp.NeverAllow,
+			GuardTriggered: guard.Triggered,
+			GuardReason:    guard.Reason,
+		}
+	}
+	finalQueries := CleanQueries(resp.Queries)
+	if len(finalQueries) == 0 {
+		return nil, false, &SearchOutcome{Denied: true, GuardTriggered: guard.Triggered, GuardReason: guard.Reason}
+	}
+	if resp.AlwaysSkip && s.Settings != nil {
+		_ = s.Settings.Set(Settings{AutoApproveSearch: true})
+	}
+	return finalQueries, false, nil
 }
 
 func (s *Service) runQueries(ctx context.Context, chatID string, queries []string) ([]SearchResult, error) {

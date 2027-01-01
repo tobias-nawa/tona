@@ -39,6 +39,24 @@ func TestWebSearchSettingsVersioning(t *testing.T) {
 	}
 }
 
+func TestWebSearchSettingsDisabledNormalization(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "web-search.json")
+	st, err := OpenSettings(path)
+	if err != nil {
+		t.Fatalf("OpenSettings: %v", err)
+	}
+	if err := st.Set(Settings{AutoApproveSearch: true, Disabled: true}); err != nil {
+		t.Fatalf("Set disabled: %v", err)
+	}
+	if got := st.Get(); !got.Disabled || got.AutoApproveSearch {
+		t.Fatalf("disabled must clear auto_approve_search, got %+v", got)
+	}
+	reopened, err := OpenSettings(path)
+	if err != nil || !reopened.Get().Disabled || reopened.Get().AutoApproveSearch {
+		t.Fatalf("reopen disabled = (%+v, %v)", reopened, err)
+	}
+}
+
 func TestWebSearchSettingsLegacyAndFutureVersions(t *testing.T) {
 	for _, tc := range []struct {
 		name string

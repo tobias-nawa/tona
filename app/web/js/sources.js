@@ -71,6 +71,7 @@ export class Sources {
       const next = $("web-auto-approve").getAttribute("aria-checked") !== "true";
       this.setWebAuto(next);
     });
+    $("web-enable-btn")?.addEventListener("click", () => this.setWebAuto(false));
     this.wireDrop();
   }
 
@@ -337,6 +338,10 @@ export class Sources {
     try {
       const st = await webSearchApi.settings();
       btn.setAttribute("aria-checked", String(Boolean(st.auto_approve_search)));
+      const row = $("web-disabled-row");
+      if (row) {
+        row.hidden = !st.disabled;
+      }
     } catch {
       // Web search settings may be unavailable in minimal test fixtures
     }
@@ -349,8 +354,12 @@ export class Sources {
     }
     btn.setAttribute("aria-checked", String(on));
     try {
-      const st = await webSearchApi.setSettings(on);
+      const st = await webSearchApi.setSettings(on, false);
       btn.setAttribute("aria-checked", String(Boolean(st.auto_approve_search)));
+      const row = $("web-disabled-row");
+      if (row) {
+        row.hidden = !st.disabled;
+      }
     } catch (err) {
       btn.setAttribute("aria-checked", String(!on));
       this.status(err.message);
