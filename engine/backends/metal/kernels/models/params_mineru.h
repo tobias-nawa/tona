@@ -39,7 +39,7 @@ struct MtQkvParams {
 };
 
 struct MtEltParams {
-    uint count, cols, act;  // act: 0 quick GELU, 1 GELU with erf
+    uint count, cols, act;  // act: 0 quick GELU, 1 GELU with erf, 2 GELU with tanh
 };
 
 struct MtAttnParams {

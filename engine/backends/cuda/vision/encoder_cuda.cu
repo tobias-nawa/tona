@@ -89,10 +89,10 @@ DevBuf upload_f32(const TensorInfo& t) {
     return b;
 }
 
-// The four big matrices of a layer in their stored type
+// The four big matrices of a layer in their stored types (e.g. Qwen4 Q8_0 mmproj keeps ffn_down in F16)
 struct Mats {
     DevBuf qkv, out, up, down;
-    int type = 0;
+    int qkv_t = 0, out_t = 0, up_t = 0, down_t = 0;
 };
 
 // Small parameters of a layer, always resident
@@ -101,17 +101,16 @@ struct Small {
 };
 
 void upload_raw(DevBuf& b, const TensorInfo& t) {
-    if (t.type != dev::kF32 && t.type != dev::kF16 && t.type != dev::kBF16)
-        throw std::runtime_error("tensor " + t.name + " is not F32, F16 or BF16");
+    if (t.type != dev::kF32 && t.type != dev::kF16 && t.type != dev::kQ8_0 && t.type != dev::kBF16)
+        throw std::runtime_error("tensor " + t.name + " is not F32, F16, BF16 or Q8_0");
     if (b.bytes() < t.bytes) b.reset(t.bytes);
     b.put(t.data, t.bytes);
 }
 
 void upload_mats(Mats& m, const TowerLayer& l) {
     upload_raw(m.qkv, *l.qkv_w), upload_raw(m.out, *l.out_w), upload_raw(m.up, *l.up_w), upload_raw(m.down, *l.down_w);
-    m.type = int(l.qkv_w->type);
-    if (l.out_w->type != l.qkv_w->type || l.up_w->type != l.qkv_w->type || l.down_w->type != l.qkv_w->type)
-        throw std::runtime_error("the matrices of a tower layer differ in type");
+    m.qkv_t = int(l.qkv_w->type), m.out_t = int(l.out_w->type);
+    m.up_t = int(l.up_w->type), m.down_t = int(l.down_w->type);
 }
 
 Small upload_small(const TowerLayer& l) {
@@ -126,6 +125,8 @@ void gemm_t(int type, const dev::GemmArgs& a) {
         dev::k_gemm<dev::kF32, E><<<grid, 256>>>(a);
     else if (type == dev::kF16)
         dev::k_gemm<dev::kF16, E><<<grid, 256>>>(a);
+    else if (type == dev::kQ8_0)
+        dev::k_gemm<dev::kQ8_0, E><<<grid, 256>>>(a);
     else
         dev::k_gemm<dev::kBF16, E><<<grid, 256>>>(a);
 }
@@ -187,14 +188,14 @@ void layer_norm(const float* x, const DevBuf& w, const DevBuf& b, float* y, int 
 void block(const TowerDims& d, int n, const Mats& m, const Small& s, const DevBuf& pos, Work& w) {
     const int E = d.n_embd;
     layer_norm(w.x.as(), s.ln1_w, s.ln1_b, w.h.as(), n, d);
-    gemm_t<dev::Epilogue::Bias>(m.type, {w.h.as(), m.qkv.as(), s.qkv_b.as(), w.qkv.as(), n, 3 * E, E});
+    gemm_t<dev::Epilogue::Bias>(m.qkv_t, {w.h.as(), m.qkv.as(), s.qkv_b.as(), w.qkv.as(), n, 3 * E, E});
     dev::k_rope<<<n, d.head_dim()>>>(dev::RopeArgs{w.qkv.as(), pos.as<int2>(), n, d.n_head, d.head_dim(), E});
     dev::k_attention<<<dim3(n, d.n_head), dev::kAttnBlockThreads, dev::attn_dynamic_lds_bytes()>>>(
         dev::AttnArgs{w.qkv.as(), w.att.as(), n, d.n_head, d.head_dim(), E});
-    gemm_t<dev::Epilogue::BiasAdd>(m.type, {w.att.as(), m.out.as(), s.out_b.as(), w.x.as(), n, E, E});
+    gemm_t<dev::Epilogue::BiasAdd>(m.out_t, {w.att.as(), m.out.as(), s.out_b.as(), w.x.as(), n, E, E});
     layer_norm(w.x.as(), s.ln2_w, s.ln2_b, w.h.as(), n, d);
-    gemm_t<dev::Epilogue::BiasGelu>(m.type, {w.h.as(), m.up.as(), s.up_b.as(), w.up.as(), n, d.n_ff, E});
-    gemm_t<dev::Epilogue::BiasAdd>(m.type, {w.up.as(), m.down.as(), s.down_b.as(), w.x.as(), n, E, d.n_ff});
+    gemm_t<dev::Epilogue::BiasGelu>(m.up_t, {w.h.as(), m.up.as(), s.up_b.as(), w.up.as(), n, d.n_ff, E});
+    gemm_t<dev::Epilogue::BiasAdd>(m.down_t, {w.up.as(), m.down.as(), s.down_b.as(), w.x.as(), n, E, d.n_ff});
 }
 
 }  // namespace

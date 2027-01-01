@@ -18,10 +18,11 @@ add_library(tona_backend_metal STATIC
     models/inkling2/runner.mm models/inkling2/runner_stop.mm
     models/ministral3/backend.mm models/ministral3/pass.mm models/ministral3/runner.mm
     models/granite_docling/backend.mm models/granite_docling/pass.mm models/granite_docling/runner.mm
-    models/granite_docling/vision_metal.mm models/mineru/reader.mm models/mineru/text.mm models/mineru/tower.mm)
+    models/granite_docling/vision_metal.mm models/mineru/reader.mm models/mineru/text.mm models/mineru/tower.mm
+    vision/encoder_metal.mm)
 target_include_directories(tona_backend_metal PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_options(tona_backend_metal PRIVATE -fobjc-arc)
-target_link_libraries(tona_backend_metal PUBLIC tona_model tona_mineru_models "-framework Metal" "-framework Foundation" "-framework IOKit")
+target_link_libraries(tona_backend_metal PUBLIC tona_model tona_mineru_models tona_vision "-framework Metal" "-framework Foundation" "-framework IOKit")
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::metal)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 

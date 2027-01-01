@@ -59,8 +59,9 @@ void Runner::mtp_pass(Slot& s, const int32_t* toks, const float* const* hs, cons
     const TensorInfo& et = *m_.tok_embd();
     const uint64_t erb = Weights::shape(et).row_bytes;
     for (int b = 0; b < in.nb; b++) {
-        if (toks[b] < 0 || (uint32_t)toks[b] >= vocab_) throw std::runtime_error("Metal: MTP token outside the vocab");
-        dequantize_row(et.type, et.data + (uint64_t)toks[b] * erb, mb.e.f32() + b * d, (int64_t)d);
+        const int32_t tid = backend::table_id(toks[b]);
+        if (tid < 0 || (uint32_t)tid >= vocab_) throw std::runtime_error("Metal: MTP token outside the vocab");
+        dequantize_row(et.type, et.data + (uint64_t)tid * erb, mb.e.f32() + b * d, (int64_t)d);
         float* hin = mb.hin.f32() + b * d;
         if (hs[b])
             std::memcpy(hin, hs[b], d * sizeof(float));
@@ -95,7 +96,9 @@ void Runner::mtp_catch_up(Slot& s, int64_t end_pos, int32_t next) {
     const float* hs[BMAX];
     s.mtp.catch_up(
         {s.tokens, end_pos, next}, {BMAX, toks, hs}, [&](int64_t q) { return trunk_h(s, q); },
-        [&](int64_t p, int nb, bool last) { mtp_pass(s, toks, hs, MtpIn{nb, p, !last, false}); });
+        [&](int64_t p, int nb, bool last) {
+            mtp_pass(s, toks, hs, MtpIn{nb, p, !last, false, s.rope_delta, nullptr});
+        });
 }
 
 // After a prefill chunk of nb tokens: their entries per GEMM, each with the target's h of the row before (the first
@@ -110,7 +113,7 @@ void Runner::mtp_prefill(Slot& s, const int32_t* tok, int nb, const float* h0) {
     for (int t0 = 0; t0 < nb; t0 += pass_.mtp_part()) {
         const int n = std::min(pass_.mtp_part(), nb - t0);
         for (int i = 0; i < n; i++) hs[i] = t0 + i == 0 ? h0 : R + (uint64_t)(t0 + i - 1) * d;
-        mtp_pass(s, tok + t0, hs.data(), MtpIn{n, pos0 + t0, true, true});
+        mtp_pass(s, tok + t0, hs.data(), MtpIn{n, pos0 + t0, true, true, s.rope_delta, image_rows_});
     }
     const float* last = R + (uint64_t)(nb - 1) * d;
     s.hlast.assign(last, last + d);
@@ -140,7 +143,7 @@ backend::MtpPick Runner::mtp_step(int32_t tok) {
     const int64_t pos = s.mtp.next_pos();
     if (pos >= max_ctx_) throw std::runtime_error("Metal: context full");
     const float* h = s.hout.data();
-    mtp_pass(s, &tok, &h, MtpIn{1, pos, false, false});
+    mtp_pass(s, &tok, &h, MtpIn{1, pos, false, false, s.rope_delta, nullptr});
     return mtp_pick();
 }
 

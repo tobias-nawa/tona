@@ -117,6 +117,8 @@ public:
                              o.mtp}),
           max_ctx_(o.max_ctx),
           vocab_(m.hp().vocab),
+          hidden_(m.hp().d),
+          mrope_ok_(m.hp().rope_sections[0] == 11 && m.hp().rope_sections[1] == 11 && m.hp().rope_sections[2] == 10),
           costs_(metal_pass_costs(m, has_tiles(m), w_.arena() == nullptr)) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (Arena* a = w_.arena()) a->load(dev_, w_.mapped_bytes(), w_.mapped_bytes() + dev_.allocated());
@@ -151,6 +153,12 @@ public:
     }
     void commit(int m) override { run_.commit(m); }
 
+    bool set_image_rows(const backend::ImageRows* rows) override {
+        if (rows && (rows->width != static_cast<int>(hidden_) || !mrope_ok_)) return false;
+        run_.set_image_rows(rows);
+        return true;
+    }
+
     // Prefill kernels in chunks; with TONA_PREFILL_CHUNK=0 decode passes of up to BMAX tokens, all accepted, so no
     // backup of the recurrent state
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
@@ -162,6 +170,8 @@ public:
             sync_kv_pool();
             return;
         }
+        if (run_.image_rows() && std::any_of(tokens, tokens + n, backend::is_virtual_token))
+            throw std::runtime_error("Metal qwen4exp: a prompt with images needs chunked prefill");
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
         for (int i = 0; i < n; i += BMAX) {
@@ -280,6 +290,8 @@ private:
     Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;
+    uint32_t hidden_;
+    bool mrope_ok_ = false;
     backend::KvPool kv_pool_;
     backend::PassCosts costs_;
     backend::Info info_;

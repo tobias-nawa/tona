@@ -28,14 +28,17 @@ bool take_flag(std::vector<std::string>& args, const std::string& flag) {
     return true;
 }
 
-bool installed(const std::vector<install::ModelInfo>& catalog, const std::string& id, const std::string& drafter) {
-    const bool has_model = std::any_of(catalog.begin(), catalog.end(), [&](const install::ModelInfo& m) {
-        return m.id == id && m.kind == "model" && m.present;
-    });
-    if (!has_model) return false;
-    if (drafter.empty()) return true;
-    return std::any_of(catalog.begin(), catalog.end(),
-                       [&](const install::ModelInfo& m) { return m.id == drafter && m.present; });
+bool installed(const std::vector<install::ModelInfo>& catalog, const std::string& id, const std::string& drafter,
+               const std::string& mmproj = "") {
+    const auto has_entry = [&](const std::string& eid, bool require_model) {
+        return std::any_of(catalog.begin(), catalog.end(), [&](const install::ModelInfo& m) {
+            return m.id == eid && (!require_model || m.kind == "model") && m.present;
+        });
+    };
+    if (!has_entry(id, true)) return false;
+    if (!drafter.empty() && !has_entry(drafter, false)) return false;
+    if (!mmproj.empty() && !has_entry(mmproj, false)) return false;
+    return true;
 }
 
 // One event per line (NDJSON); the flush is explicit because a program reads the progress through a pipe while the
@@ -99,7 +102,8 @@ int run_models_get(std::vector<std::string> args, const Env& env, Services& svc,
     if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;
     const install::Settings s = load_settings(env);
     const std::string drafter = install::drafter_entry_id(install::default_drafter(id, s), id);
-    if (installed(svc.catalog(), id, drafter)) {
+    const std::string mmproj = install::mmproj_entry_id(id);
+    if (installed(svc.catalog(), id, drafter, mmproj)) {
         if (as_json)
             emit(io, {{"event", "done"}, {"id", id}, {"already_installed", true}});
         else

@@ -83,7 +83,7 @@ void test_no_space() {
         EXPECT(code == in::kExitNoSpace);
         expect_reason(err,
                       "Not enough space in " + in::native_path(in::models_dir_of(r.t)) +
-                          ": need 26.7 GB (download 21.7 GB + buffer 5.0 GB), free 1.0 GB",
+                          ": need 27.6 GB (download 22.6 GB + buffer 5.0 GB), free 1.0 GB",
                       dry);
         EXPECT(err.contains("--models") && err.contains("--models-dir DIR"));
     }

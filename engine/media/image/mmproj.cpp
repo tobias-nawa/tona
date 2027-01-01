@@ -9,7 +9,7 @@ namespace tona::vision {
 
 namespace {
 
-constexpr uint32_t kF32 = 0, kF16 = 1, kBF16 = 30;  // ggml_type of the tower weights this loader accepts
+constexpr uint32_t kF32 = 0, kF16 = 1, kQ8_0 = 8, kBF16 = 30;  // ggml_type of the tower weights this loader accepts
 
 int need_int(const Gguf& g, const std::string& key) {
     const uint64_t v = g.get_uint(key);
@@ -65,8 +65,10 @@ const TensorInfo* Mmproj::need(const std::string& name, const std::vector<uint64
     const TensorInfo* t = gguf_->find(name);
     if (!t) throw std::runtime_error("mmproj: tensor " + name + " is missing");
     if (t->dims != dims) throw std::runtime_error("mmproj: tensor " + name + " has an unexpected shape");
-    if (t->type != kF32 && t->type != kF16 && t->type != kBF16)
-        throw std::runtime_error("mmproj: tensor " + name + " is not F32, F16 or BF16");
+    if (t->type != kF32 && t->type != kF16 && t->type != kQ8_0 && t->type != kBF16)
+        throw std::runtime_error("mmproj: tensor " + name + " is not F32, F16, BF16 or Q8_0");
+    if (t->type == kQ8_0 && (dims.empty() || dims[0] % 32 != 0))
+        throw std::runtime_error("mmproj: Q8_0 tensor " + name + " has width not divisible by 32");
     return t;
 }
 

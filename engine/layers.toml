@@ -36,7 +36,7 @@ watermark = ["base", "gguf"]
     "base", "gguf", "cpu", "models", "models/*", "core", "server", "backends", "backends/hip", "backends/hip/models/*",
 ]
 "backends/cpu" = ["base", "gguf", "cpu", "models", "models/*", "core"]
-"backends/metal" = ["base", "gguf", "cpu", "models", "models/*", "core"]
+"backends/metal" = ["base", "gguf", "cpu", "models", "models/*", "core", "media"]
 "backends/metal/models/*" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/metal"]
 "backends/metal/tests" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/metal", "backends/metal/models/*"]
 "backends/cuda" = ["base", "gguf", "cpu", "models", "models/*", "core", "media"]

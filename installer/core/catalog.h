@@ -31,6 +31,7 @@ struct CatalogEntry {
     std::string id, title, kind, license, quality, repo, revision;
     std::string mtp;     // drafter entry for --mtp: the MTP head must have the model's experts; empty: mtp-q8_0
     std::string dflash;  // drafter entry for --dflash: the drafter is trained for this model; empty: dflash-q8_0
+    std::string mmproj;  // companion vision tower entry (kind "mmproj"), stored in the parent model's folder
     bool tested = false;
     std::vector<ModelFile> files;
     double size_gb() const;
@@ -53,6 +54,8 @@ const std::vector<ProfileBlob>& embedded_profiles();
 
 // Catalog entry of a drafter choice ("mtp", "dflash") for a model entry; empty for "none"
 std::string drafter_entry_id(const std::string& drafter, const std::string& model);
+// Catalog entry of a model's companion vision tower (empty when the model has no pinned mmproj)
+std::string mmproj_entry_id(const std::string& model);
 
 const CatalogEntry* find_entry(const std::string& id);
 const ProfileBlob* find_profile(const std::string& id);

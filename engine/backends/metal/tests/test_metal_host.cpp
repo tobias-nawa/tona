@@ -33,6 +33,14 @@ void rope() {
     const auto c3 = rope_table(8, 3, 10000.0f);
     EXPECT(std::fabs(c3[0] - std::cos(3.0f)) < 1e-6f && std::fabs(c3[4] - std::sin(3.0f)) < 1e-6f);
     EXPECT(std::fabs(c3[1] - (float)std::cos(3.0 * std::pow(10000.0, -0.25))) < 1e-6f);
+    // Interleaved M-RoPE: equal axes match plain RoPE; distinct axes select t/h/w by pair % 3
+    EXPECT(mrope_table(64, 7, 7, 7, 10000.0f) == rope_table(64, 7, 10000.0f));
+    const auto mr = mrope_table(64, 2, 5, 9, 10000.0f);
+    const auto r2 = rope_table(64, 2, 10000.0f), r5 = rope_table(64, 5, 10000.0f), r9 = rope_table(64, 9, 10000.0f);
+    for (int i = 0; i < 32; i++) {
+        const auto& ref = (i % 3 == 0) ? r2 : (i % 3 == 1) ? r5 : r9;
+        EXPECT(mr[i] == ref[i] && mr[32 + i] == ref[32 + i]);
+    }
 }
 
 void cells() {

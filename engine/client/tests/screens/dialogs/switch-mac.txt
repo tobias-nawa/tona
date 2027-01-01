@@ -11,11 +11,11 @@
       │ The server restarts and loads the model; the Models page shows   │                                              
       │ the progress. Esc during the load goes back to Qwen3.8 Flash     │                                              
       │ Next Coder and loads it again.                                   │                                              
-      │ 21.7 GB; tight, little room for context.                         │                                              
+      │ 22.6 GB; tight, little room for context.                         │                                              
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-                                                                                 │ Size       21.7 GB                   
+                                                                                 │ Size       22.6 GB                   
                                                                                  │ License    MIT                       
                                                                                  │                                      
                                                                                  │                                      

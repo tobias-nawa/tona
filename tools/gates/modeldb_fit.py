@@ -30,7 +30,7 @@ def quants_of(entry: dict) -> set[str]:
 
 def allowed_quants(entry: dict, catalog: dict) -> set[str]:
     allowed = quants_of(entry)
-    for key in ("mtp", "dflash"):
+    for key in ("mtp", "dflash", "mmproj"):
         drafter = catalog.get(entry.get(key, ""))
         if isinstance(drafter, dict):
             allowed |= quants_of(drafter)

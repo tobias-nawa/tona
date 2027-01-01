@@ -243,3 +243,21 @@ def test_hardware_fit_may_name_another_catalog_entry_by_its_id(synth_repo: Path)
     (synth_repo / "toolchain/models.toml").write_text(toml + "\n" + other.replace('mtp = "demo-mtp"\n', ""))
     fit = {"fits": "yes", "variant": "demo-cut (Q6_K)", "basis": "measured"}
     assert with_fit(synth_repo, fit) == []
+
+
+def test_mmproj_reference_and_orphan_checks(synth_repo: Path):
+    mmproj = (
+        '\n[demo-mmproj]\ntitle = "Demo Vision"\nkind = "mmproj"\ntested = true\n'
+        'license = "Apache-2.0 (data/modeldb/models/demo-model.json)"\n'
+        f'repo = "demo/Demo-GGUF"\nrevision = "{REV_A}"\n'
+        f'files = [\n  {{ path = "mmproj-demo.gguf", size = 128, sha256 = "{SHA_B}" }},\n]\n'
+    )
+    ok = base_toml().replace('mtp = "demo-mtp"\n', 'mtp = "demo-mtp"\nmmproj = "demo-mmproj"\n') + mmproj
+    (synth_repo / "toolchain/models.toml").write_text(ok, encoding="utf-8")
+    assert modeldb_sync.check(synth_repo) == []
+
+    broken = ok.replace('mmproj = "demo-mmproj"', 'mmproj = "missing-mmproj"')
+    (synth_repo / "toolchain/models.toml").write_text(broken, encoding="utf-8")
+    problems = modeldb_sync.check(synth_repo)
+    assert any("mmproj reference 'missing-mmproj'" in p for p in problems)
+    assert any("orphaned mmproj" in p and "demo-mmproj" in p for p in problems)

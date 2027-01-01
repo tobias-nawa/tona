@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <format>
 
+#include "core/catalog.h"
 #include "core/describe.h"
 #include "core/space.h"
 #include "core/sys.h"
@@ -52,7 +53,20 @@ std::string id_after(const std::string& title, const std::string& prefix) {
 
 std::string model_label(const std::string& id, bool with_size) {
     const offer::ModelCard* c = offer::model_card(id);
-    if (!c) return id;
+    if (!c) {
+        const CatalogEntry* e = find_entry(id);
+        if (e && e->kind == "mmproj") {
+            for (const CatalogEntry& parent : embedded_catalog())
+                if (parent.mmproj == id) {
+                    c = offer::model_card(parent.id);
+                    break;
+                }
+            if (c)
+                return with_size ? std::format("{} · {}", c->name, size_text(static_cast<double>(entry_bytes(id))))
+                                 : c->name;
+        }
+        return id;
+    }
     return with_size ? std::format("{} · {}", c->name, size_text(static_cast<double>(entry_bytes(c->id)))) : c->name;
 }
 
@@ -65,12 +79,16 @@ std::string step_text(const Step& st, const std::string& models_dir) {
         const std::string prefix = t->prefix;
         return std::string(t->en) + (prefix.ends_with(' ') ? short_path(st.title.substr(prefix.size())) : "");
     }
-    for (const std::string prefix : {"Fetch and verify model ", "Fetch and verify "})
+    for (const std::string prefix : {"Fetch and verify vision tower ", "Fetch and verify model ", "Fetch and verify "})
         if (const std::string id = id_after(st.title, prefix); !id.empty()) {
             const bool model = offer::model_card(id) != nullptr;
-            if (models_dir.empty())
-                return std::string(model ? "Download and verify: " : "Download and verify the drafter: ") +
-                       model_label(id, true);
+            if (models_dir.empty()) {
+                const CatalogEntry* e = find_entry(id);
+                const char* role = model                        ? "Download and verify: "
+                                   : (e && e->kind == "mmproj") ? "Download and verify the vision tower: "
+                                                                : "Download and verify the drafter: ";
+                return std::string(role) + model_label(id, true);
+            }
             if (!model) return "";
             const bool here = model_split(id, models_dir).download == 0;
             return std::string(here ? "Verify: " : "Download and verify: ") + offer::model_card(id)->name + " · " +

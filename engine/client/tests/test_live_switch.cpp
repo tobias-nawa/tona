@@ -171,7 +171,8 @@ void test_plan_foreground_writes_models_catalog() {
     rel.conf = (dir.path() / "tona.conf").string();
     rel.state_dir = (dir.path() / "state").string();
 
-    for (const char* id : {"coder-iq1_m", "ornith-1.5-35b-a3b", "parakeet-ultra", "cohere-transcribe-2.0"}) {
+    for (const char* id : {"coder-iq1_m", "ornith-1.5-35b-a3b", "ornith-1.5-35b-a3b-mmproj", "parakeet-ultra",
+                           "cohere-transcribe-2.0"}) {
         const tona::install::CatalogEntry* e = tona::install::find_entry(id);
         EXPECT(e != nullptr);
         const fs::path f = tona::install::model_dir(rel.models_dir, *e) / e->files[0].name();
@@ -195,6 +196,10 @@ void test_plan_foreground_writes_models_catalog() {
     for (const auto& entry : doc["models"]) {
         EXPECT(entry.contains("task") && entry["task"].is_string() && !entry["task"].get<std::string>().empty());
         EXPECT(entry.contains("tasks") && entry["tasks"].is_array() && !entry["tasks"].empty());
+        if (entry["id"] == "ornith-1.5-35b-a3b")
+            EXPECT(entry.contains("mmproj_path") && entry["mmproj_path"].get<std::string>().contains("mmproj-Ornith"));
+        else
+            EXPECT(!entry.contains("mmproj_path"));
     }
 }
 

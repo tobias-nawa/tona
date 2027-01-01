@@ -72,7 +72,9 @@ public:
               [](const q35::Runner& r) { return r.slot_held(0); })),
           run_(dev_, w_, m, plan_.ctx, seqs_from_env(), env_chunk()),
           max_ctx_(plan_.ctx),
-          vocab_(m.hp().vocab) {
+          vocab_(m.hp().vocab),
+          hidden_(m.hp().d),
+          mrope_ok_(m.hp().rope_sections[0] == 11 && m.hp().rope_sections[1] == 11 && m.hp().rope_sections[2] == 10) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("an MTP head file");
         dev_.keepalive_reads(w_.buffers());
@@ -107,6 +109,12 @@ public:
     }
     void commit(int m) override { run_.commit(m); }
 
+    bool set_image_rows(const backend::ImageRows* rows) override {
+        if (rows && (rows->width != static_cast<int>(hidden_) || !mrope_ok_)) return false;
+        run_.set_image_rows(rows);
+        return true;
+    }
+
     // With TONA_PREFILL_CHUNK=0 decode passes of up to BMAX tokens, all accepted, so no backup
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal qwen35moe prefill");
@@ -117,6 +125,8 @@ public:
                 counted({});  // the prompt's MTP entries count in the stats at once, not at the next fill
             return;
         }
+        if (run_.image_rows() && std::any_of(tokens, tokens + n, backend::is_virtual_token))
+            throw std::runtime_error("Metal qwen35moe: a prompt with images needs chunked prefill");
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
         for (int i = 0; i < n; i += q35::BMAX) {
@@ -200,6 +210,8 @@ private:
     q35::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;
+    uint32_t hidden_;
+    bool mrope_ok_ = false;
     backend::Info info_;
     backend::Stats stats_;
 };
