@@ -96,7 +96,10 @@ inline in::ModelInfo info(const std::string& id, const std::string& file, bool p
 inline std::vector<in::ModelInfo> test_catalog() {
     return {info("coder-iq1_m", "Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf", true),
             info("ornith-1.5-35b-a3b", "Ornith-1.5-35B-Q4_K_M.gguf", true),
-            info("nemotron-bolt-74b-a9b-24gb", "bolt.gguf", false), info("mtp-q8_0", "mtp.gguf", true, "drafter")};
+            info("nemotron-bolt-74b-a9b-24gb", "bolt.gguf", false),
+            info("mtp-q8_0", "mtp.gguf", true, "drafter"),
+            info("coder-iq1_m-mmproj", "mmproj-Qwen3.8-Flash-Next-BF16.gguf", true, "mmproj"),
+            info("ornith-1.5-35b-a3b-mmproj", "mmproj-Ornith-1.5-35B-BF16.gguf", true, "mmproj")};
 }
 
 // A state like the Start page of the design: Ornith running with two conversations

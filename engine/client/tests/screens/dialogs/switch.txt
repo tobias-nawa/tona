@@ -11,7 +11,7 @@
       │ The server restarts and loads the model; the Models page shows   │                                              
       │ the progress. Esc during the load goes back to Qwen3.8 Flash     │                                              
       │ Next Coder and loads it again.                                   │                                              
-      │ 21.7 GB; experts stream from RAM.                                │                                              
+      │ 22.6 GB; experts stream from RAM.                                │                                              
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              

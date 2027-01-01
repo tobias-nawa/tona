@@ -44,9 +44,10 @@ void Runner::mtp_pass(Slot& s, const int32_t* toks, const float* const* hs, cons
     const TensorInfo& et = *m_.tok_embd();
     const uint64_t erb = Weights::shape(et).row_bytes;
     for (int b = 0; b < nb; b++) {
-        if (toks[b] < 0 || (uint32_t)toks[b] >= h.vocab) throw std::runtime_error("Metal: MTP token outside the vocab");
+        const int32_t tid = backend::table_id(toks[b]);
+        if (tid < 0 || (uint32_t)tid >= h.vocab) throw std::runtime_error("Metal: MTP token outside the vocab");
         float* e = mb.e.f32() + b * hcd;
-        dequantize_row(et.type, et.data + (uint64_t)toks[b] * erb, e, (int64_t)d);
+        dequantize_row(et.type, et.data + (uint64_t)tid * erb, e, (int64_t)d);
         for (uint32_t g = 1; g < h.n_hc; g++) std::memcpy(e + g * d, e, d * sizeof(float));
         float* hin = mb.hin.f32() + b * hcd;
         if (hs[b])
@@ -124,7 +125,9 @@ void Runner::mtp_catch_up(Slot& s, int64_t end_pos, int32_t next) {
             mcount_.stale += stale;
             return h;
         },
-        [&](int64_t p, int nb, bool last) { mtp_pass(s, toks, hs, MtpPassIn{nb, p, !last, false}); });
+        [&](int64_t p, int nb, bool last) {
+            mtp_pass(s, toks, hs, MtpPassIn{nb, p, !last, false, s.rope_delta, nullptr});
+        });
 }
 
 // After a prefill chunk of nb tokens: their entries per GEMM, each with the target's h of the row before (the first
@@ -138,7 +141,7 @@ void Runner::mtp_prefill(Slot& s, const int32_t* tok, int nb, const float* h0) {
     for (int t0 = 0; t0 < nb; t0 += pass_.mtp_part()) {
         const int n = std::min(pass_.mtp_part(), nb - t0);
         for (int i = 0; i < n; i++) hs[i] = t0 + i == 0 ? h0 : R + (uint64_t)(t0 + i - 1) * hcd;
-        mtp_pass(s, tok + t0, hs.data(), MtpPassIn{n, pos0 + t0, true, true});
+        mtp_pass(s, tok + t0, hs.data(), MtpPassIn{n, pos0 + t0, true, true, s.rope_delta, image_rows_});
     }
     const float* last = R + (uint64_t)(nb - 1) * hcd;
     s.hlast.assign(last, last + hcd);
@@ -179,7 +182,7 @@ backend::MtpPick Runner::mtp_step(int32_t tok) {
         prefetch_after(s, s.ahead.data(), (int)s.ahead.size() - 1, (int)s.ahead.size());
     }
     const float* h = s.hout.data();  // the reference loads no rows for a step's token either
-    mtp_pass(s, &tok, &h, MtpPassIn{1, pos, false, false});
+    mtp_pass(s, &tok, &h, MtpPassIn{1, pos, false, false, s.rope_delta, nullptr});
     return mtp_pick();
 }
 

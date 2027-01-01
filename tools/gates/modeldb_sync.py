@@ -38,7 +38,7 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 MODELDB_REF = re.compile(r"data/modeldb/models/([a-z0-9][a-z0-9._-]*)\.json")
 
 REQUIRED_RECORD_KEYS = ("id", "name", "vendor", "tasks", "license", "architecture", "sources", "last_checked")
-VALID_KINDS = ("model", "drafter")
+VALID_KINDS = ("model", "drafter", "mmproj")
 INVALID_RUNNING_ARCHES = {"unknown", "none"}
 
 OFFER_TO_MODELDB_TASKS = {
@@ -137,6 +137,21 @@ def check_catalog_file(model_id: str, idx: int, item: dict, seen_names: set[str]
     return problems
 
 
+def _check_companion_refs(where: str, entry: dict, catalog: dict) -> list[str]:
+    problems: list[str] = []
+    for key, want_kind, label in (
+        ("mtp", "drafter", "a drafter"),
+        ("dflash", "drafter", "a drafter"),
+        ("mmproj", "mmproj", "an mmproj"),
+    ):
+        ref = entry.get(key)
+        if ref is not None:
+            target = catalog.get(ref)
+            if not isinstance(target, dict) or target.get("kind") != want_kind:
+                problems.append(f"{where}: {key} reference {ref!r} is not {label} entry in toolchain/models.toml")
+    return problems
+
+
 def check_catalog_entry(model_id: str, entry: dict, catalog: dict) -> list[str]:
     problems: list[str] = []
     where = f"models.toml/{model_id}"
@@ -156,18 +171,14 @@ def check_catalog_entry(model_id: str, entry: dict, catalog: dict) -> list[str]:
         seen_names: set[str] = set()
         for idx, item in enumerate(files):
             problems.extend(check_catalog_file(model_id, idx, item, seen_names))
-    for key in ("mtp", "dflash"):
-        ref = entry.get(key)
-        if ref is not None:
-            target = catalog.get(ref)
-            if not isinstance(target, dict) or target.get("kind") != "drafter":
-                problems.append(f"{where}: {key} reference {ref!r} is not a drafter entry in toolchain/models.toml")
+    problems.extend(_check_companion_refs(where, entry, catalog))
     return problems
 
 
 def check_catalog(catalog: dict, records: dict[str, dict], offer: dict) -> list[str]:
     problems: list[str] = []
     used_drafters: set[str] = set()
+    used_mmproj: set[str] = set()
     offer_models = offer.get("models", {})
     for model_id, entry in catalog.items():
         if not isinstance(entry, dict):
@@ -177,10 +188,14 @@ def check_catalog(catalog: dict, records: dict[str, dict], offer: dict) -> list[
         for key in ("mtp", "dflash"):
             if entry.get(key):
                 used_drafters.add(entry[key])
+        if entry.get("mmproj"):
+            used_mmproj.add(entry["mmproj"])
         problems.extend(check_toml_modeldb_refs(model_id, entry, records, offer_models))
     for model_id, entry in catalog.items():
         if isinstance(entry, dict) and entry.get("kind") == "drafter" and model_id not in used_drafters:
             problems.append(f"models.toml/{model_id}: orphaned drafter not referenced by any model")
+        if isinstance(entry, dict) and entry.get("kind") == "mmproj" and model_id not in used_mmproj:
+            problems.append(f"models.toml/{model_id}: orphaned mmproj not referenced by any model")
     return problems
 
 

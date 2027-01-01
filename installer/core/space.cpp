@@ -98,15 +98,17 @@ LoadSplit entry_split(const std::string& id, const std::string& models_dir) {
 
 LoadSplit load_split(const Settings& s, const std::string& models_dir) {
     std::vector<std::string> ids = models_of(s);
-    std::vector<std::string> seen_drafters;
+    std::vector<std::string> seen_companions;
+    const auto add_unique = [&](const std::string& cid) {
+        if (!cid.empty() && std::find(seen_companions.begin(), seen_companions.end(), cid) == seen_companions.end()) {
+            seen_companions.push_back(cid);
+            ids.push_back(cid);
+        }
+    };
     for (const std::string& id : models_of(s)) {
         const std::string kind = id == s.model ? s.drafter : default_drafter(id, s);
-        if (kind == "none") continue;
-        const std::string did = drafter_entry_id(kind, id);
-        if (!did.empty() && std::find(seen_drafters.begin(), seen_drafters.end(), did) == seen_drafters.end()) {
-            seen_drafters.push_back(did);
-            ids.push_back(did);
-        }
+        if (kind != "none") add_unique(drafter_entry_id(kind, id));
+        add_unique(mmproj_entry_id(id));
     }
     LoadSplit n;
     for (const std::string& id : ids) {
@@ -123,12 +125,18 @@ LoadSplit model_split(const std::string& id, const std::string& models_dir) {
         const LoadSplit x = entry_split(drafter_entry_id(d, id), models_dir);
         n.download += x.download, n.here += x.here;
     }
+    if (const std::string vp = mmproj_entry_id(id); !vp.empty()) {
+        const LoadSplit x = entry_split(vp, models_dir);
+        n.download += x.download, n.here += x.here;
+    }
     return n;
 }
 
 uint64_t model_bytes(const std::string& id) {
     const std::string d = default_drafter(id);
-    return entry_bytes(id) + (d == "none" ? 0 : entry_bytes(drafter_entry_id(d, id)));
+    const std::string vp = mmproj_entry_id(id);
+    return entry_bytes(id) + (d == "none" ? 0 : entry_bytes(drafter_entry_id(d, id))) +
+           (vp.empty() ? 0 : entry_bytes(vp));
 }
 
 std::vector<KeptModel> kept_models(const Settings& s, const std::string& models_dir) {

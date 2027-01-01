@@ -8,13 +8,13 @@
       │ The server restarts and loads the model; the Models page shows   │                                              
       │ the progress. Esc during the load goes back to Qwen3.8 Flash     │                                              
       │ Next Coder and loads it again.                                   │                                              
-      │ 21.7 GB; experts stream from RAM.                                │                                              
+      │ 22.6 GB; experts stream from RAM.                                │                                              
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
    Ministral 3 14B          ████░ 84%          34 tok/s    8.2 GB  to download   │            at 16K context            
    Nemotron 3 Diarization   ████░ open                –    0.1 GB  to download   │ Fit        ✓ experts stream from RAM 
-   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   23.0 GB  to download   │ Size       21.7 GB                   
+   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   23.0 GB  to download   │ Size       22.6 GB                   
                                                                                  │ License    MIT                       
                                                                                  │                                      
                                                                                  │                                      

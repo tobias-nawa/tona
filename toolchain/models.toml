@@ -15,6 +15,7 @@ repo = "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF"
 revision = "bba88856f8c3c0c9e40e45f82d05e228b814ac43"   # 2026-10-19
 mtp = "mtp-q8_0"
 dflash = "dflash-q8_0"
+mmproj = "coder-iq1_m-mmproj"
 files = [
   { path = "IQ1_M/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf", size = 29608446496, sha256 = "bfa3644db4adfff072fc946c20994f2909d2cf89879d83f80a4c811d4016c211" },
   { path = "IQ1_M/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00002-of-00002.gguf", size = 28800138432, sha256 = "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113" },
@@ -25,7 +26,7 @@ files = [
 # The repository card tags it apache-2.0, the weights inherit the Qwen Community License 1.0 (see coder-iq1_m).
 [coder-iq1_m-mmproj]
 title = "Qwen3.8-Flash-Next Coder vision tower, BF16 (ISTA-DASLab)"
-kind = "model"
+kind = "mmproj"
 tested = true      # runs in our engine (research/measurements/2026-11-30-coder-vision.md)
 license = "Qwen Community License 1.0 (as coder-iq1_m; the card YAML says apache-2.0)"
 quality = "20 of 20 on the image set of bench/vision"
@@ -36,7 +37,7 @@ files = [
 ]
 
 # Ornith 1.5 35B-A3B, Q4_K_M, the file Tona runs (official GGUF repository of the publisher, commit of 2026-08-24, read
-# from the Hugging Face API on 2026-11-24). No mmproj (vision is not in Tona), no other quantization. The repository has
+# from the Hugging Face API on 2026-11-24). The companion BF16 vision tower is its own entry below. The repository has
 # no LICENSE file; the publisher declares MIT elsewhere (research/2026-11-25-ornith-license.md).
 ["ornith-1.5-35b-a3b"]
 title = "Ornith 1.5 35B-A3B, Q4_K_M (ornith-ai)"
@@ -46,8 +47,21 @@ license = "MIT (research/2026-11-25-ornith-license.md)"
 quality = "SWE-bench Verified 79 (vendor); Rust 8 of 22 exercises against the Coder's 2 of 22 (our eval, llama.cpp)"
 repo = "ornith-ai/Ornith-1.5-35B-A3B-GGUF"
 revision = "12393612fd4f730ff5aadc23e9b8f9648aa49ceb"   # 2026-08-24
+mmproj = "ornith-1.5-35b-a3b-mmproj"
 files = [
   { path = "Ornith-1.5-35B-Q4_K_M.gguf", size = 21713463040, sha256 = "42739874cc2ccfdb8523b23fbe52e29b2a7555c8176737ca9ca0b5d59859d41f" },
+]
+
+["ornith-1.5-35b-a3b-mmproj"]
+title = "Ornith 1.5 35B-A3B vision tower, BF16 (ornith-ai)"
+kind = "mmproj"
+tested = true
+license = "MIT (research/2026-11-25-ornith-license.md)"
+quality = "companion qwen3vl_merger vision tower for ornith-1.5-35b-a3b"
+repo = "ornith-ai/Ornith-1.5-35B-A3B-GGUF"
+revision = "12393612fd4f730ff5aadc23e9b8f9648aa49ceb"   # 2026-08-24
+files = [
+  { path = "mmproj-Ornith-1.5-35B-BF16.gguf", size = 902822240, sha256 = "1921a36a85aee56cd2abd27f46701802c9d85a33474792e600df6c3b282a135d" },
 ]
 
 # Qwen4 35B-A3B, Q4_K_M 3-part GGUF (ggml-org conversion of Qwen/Qwen4-35B-A3B, commit 06c1bf24; sizes and SHA-256
@@ -61,10 +75,23 @@ quality = "90.5% on 440-item DE/EN/FR/ES suite (89.2% closed-book knowledge, 97.
 repo = "ggml-org/Qwen4-35B-A3B-GGUF"
 revision = "06c1bf24df22f0045948928730f4ac8169a81f30"
 mtp = "mtp-qwen4-35b-a3b-q8_0"
+mmproj = "qwen4-35b-a3b-mmproj"
 files = [
   { path = "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf", size = 10948032, sha256 = "3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c" },
   { path = "Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf", size = 27989660224, sha256 = "5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634" },
   { path = "Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf", size = 4897230240, sha256 = "70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7" },
+]
+
+[qwen4-35b-a3b-mmproj]
+title = "Qwen4 35B-A3B vision tower, Q8_0 (ggml-org)"
+kind = "mmproj"
+tested = true
+license = "Apache-2.0 (LICENSE file in Qwen/Qwen4-35B-A3B, data/modeldb/models/qwen4-35b-a3b.json)"
+quality = "companion qwen3vl_merger vision tower for qwen4-35b-a3b"
+repo = "ggml-org/Qwen4-35B-A3B-GGUF"
+revision = "06c1bf24df22f0045948928730f4ac8169a81f30"
+files = [
+  { path = "mmproj-Qwen4-35B-A3B-Q8_0.gguf", size = 614194208, sha256 = "a9a7a9f782a7865bf7df063814d0c7914d4c726979c397f9bcad7bd8a79cc491" },
 ]
 
 [mtp-qwen4-35b-a3b-q8_0]

@@ -31,6 +31,7 @@ struct Slot {
     SeqState st;
     std::vector<int32_t> tokens, pass, snap_tokens;  // accepted, of the pass awaiting commit, of the save point
     int64_t pos = 0, snap_pos = 0;
+    int64_t rope_delta = 0, snap_rope_delta = 0;
     bool snap = false;
     // MTP: which entries are computed, the last pass and the scan of the dynamic rows (backend/mtp_track.h); its last
     // h (hout); hlast: the target's h at mtp.hlast_pos, kept for the start of the next fill; hpass: this slot's target
@@ -70,6 +71,8 @@ public:
     void commit(int m);
     // n tokens of the current slot through the prefill kernels, accepted at once; nll: -log p of each next token
     void prefill(const int32_t* tok, int n, std::vector<float>* nll);
+    void set_image_rows(const backend::ImageRows* rows) { image_rows_ = rows; }
+    const backend::ImageRows* image_rows() const { return image_rows_; }
     int chunk() const { return chunk_; }
     void set_abort(std::function<bool()> stop) { abort_ = std::move(stop); }
     void reset();
@@ -238,6 +241,7 @@ private:
     int cur_ = 0;
     uint64_t nans_ = 0;
     bool nan_reported_ = false;  // a NaN warning of this request was printed (cleared by reset)
+    const backend::ImageRows* image_rows_ = nullptr;
     // Counts the last pass's NaN router logits and reports them (backend/nan_guard.h: once per request and site)
     void note_nans(const char* site, int64_t pos);
 };

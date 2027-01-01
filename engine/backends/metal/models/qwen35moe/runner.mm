@@ -93,7 +93,7 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
         if (backup && !split) blit_all(cb, s.st.live, s.st.backup);
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, true};
-        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0, split};
+        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0, split, s.rope_delta, nullptr};
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
         pass_.finish(enc, in);
@@ -117,7 +117,7 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
     int total = 0;
     for (int i = 0; i < k; i++) {
         Slot& s = *slots_[slots[i]];
-        batch[i] = {&s.st, s.pos, total, n[i]};
+        batch[i] = {&s.st, s.pos, total, n[i], s.rope_delta};
         total += n[i];
     }
     fw_ = {slots_[slots[0]].get(), batch[0].pos, n[0]};
@@ -266,13 +266,14 @@ void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<floa
     if (const float* h = has_mtp() ? trunk_h(s, s.pos - 1) : nullptr) h0.assign(h, h + m_.hp().d);
     fw_ = {&s, s.pos, nb};
     @autoreleasepool {
-        by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true});
+        by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true, nullptr, 0, false, s.rope_delta, image_rows_});
     }
     const uint32_t n = pass_.router_nans();
     nans_ += n;
     nan::report("router logits", n, "position " + std::to_string(s.pos));
     s.tokens.insert(s.tokens.end(), tok, tok + nb);
     s.pos += nb;
+    if (image_rows_ && !image_rows_->rope.empty()) s.rope_delta = backend::rope_delta_after(image_rows_->rope, s.pos);
     for (int t0 = 0; nll && t0 < nb && (int64_t)at + t0 + 1 < total; t0 += NLL_ROWS) {
         const int k = (int)std::min<int64_t>({NLL_ROWS, nb - t0, total - 1 - (int64_t)at - t0});
         nll_of(tok + t0 + 1, t0, k, nll->data() + at + t0);  // tok runs on past the chunk to the end of the prompt
@@ -320,6 +321,7 @@ void Runner::reset() {
         for (const Buf& b : buffers(*r)) std::memset(b.b.contents, 0, b.b.length);
     s.tokens.clear(), s.pass.clear(), s.snap_tokens.clear();
     s.pos = s.snap_pos = 0;
+    s.rope_delta = s.snap_rope_delta = 0;
     s.snap = false;
     s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0, s.hpass_n = 0;
     pass_.shrink_kv(s.st, first_cells(cur_));
@@ -331,7 +333,7 @@ void Runner::save_state() {
     check_idle("save_state");
     Slot& s = cur();
     copy(s.st.live, s.st.saved);
-    s.snap_pos = s.pos, s.snap_tokens = s.tokens, s.snap = true;
+    s.snap_pos = s.pos, s.snap_tokens = s.tokens, s.snap_rope_delta = s.rope_delta, s.snap = true;
     if (!has_mtp()) return;
     s.mtp.on_save();
     const bool h = s.mtp.snap_hlast_pos >= 0 && s.mtp.snap_hlast_pos < s.pos && s.hlast.size() == m_.hp().d;
@@ -343,7 +345,7 @@ void Runner::load_state() {
     if (!s.snap || !s.pass.empty())
         throw std::runtime_error("Metal backend: load_state without a save point or before commit");
     copy(s.st.saved, s.st.live);
-    s.pos = s.snap_pos, s.tokens = s.snap_tokens;
+    s.pos = s.snap_pos, s.tokens = s.snap_tokens, s.rope_delta = s.snap_rope_delta;
     s.mtp.valid = std::min(s.mtp.valid, s.pos), s.mtp.nb = 0, s.mtp.scan = 0, fw_.n = 0, s.hpass_n = 0;
 }
 
@@ -363,7 +365,8 @@ void Runner::stash_state(const Slot& s, backend::HostSnap& out) const {
     out.dring.clear();
     if (has_mtp()) mtp_stash_write(out.dring, s.snap_pos, s.snap_mtp, m_.hp().d, mtp_planes(s, s.snap_pos));
     out.pool.clear();
-    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0,
+    out.rope_delta = s.snap_rope_delta;
 }
 
 // The save point's recurrent part, the first pos rows of K and V of every attention layer and the MTP part into RAM
@@ -422,7 +425,7 @@ void Runner::unstash(const backend::HostSnap& in) {
         std::memcpy(s.st.kv_k[i].b.contents, k, kvb), k += kvb;
         std::memcpy(s.st.kv_v[i].b.contents, k, kvb), k += kvb;
     }
-    s.snap_tokens = in.tokens, s.snap_pos = in.pos, s.snap = true;
+    s.snap_tokens = in.tokens, s.snap_pos = in.pos, s.snap_rope_delta = in.rope_delta, s.snap = true;
     s.mtp.on_unstash_reset();
     s.hlast.clear(), s.hout.clear(), s.snap_mtp = MtpMark{};
     // With the head part the MTP layer goes on where the stash left it, without catching up

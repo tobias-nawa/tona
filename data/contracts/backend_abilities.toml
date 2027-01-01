@@ -202,8 +202,8 @@ class = "MetalBackend"
 "metal/kolibri1" = "no: no image encoder for this model on this platform yet (#1638)"
 "metal/ministral3" = "no: no image encoder for this model on this platform yet (#1638)"
 "metal/nemotron_h" = "no: no image encoder for this model on this platform yet (#1638)"
-"metal/qwen35moe" = "no: no image encoder for this model on this platform yet (#1638)"
-"metal/qwen4exp" = "no: no image encoder for this model on this platform yet (#1638)"
+"metal/qwen35moe" = "yes"
+"metal/qwen4exp" = "yes"
 
 [abilities.vram_tick]
 "cpu" = "no: no graphics memory to give back"

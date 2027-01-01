@@ -421,22 +421,33 @@ std::string release_platform(const Hardware& h, const Settings& s) {
     return std::string(update::kPlatform);
 }
 
+namespace {
+
+void append_unique_step(std::vector<Step>& st, std::vector<std::string>& seen, const std::string& id, const Target& t,
+                        const Settings& s, const ReleaseSources& src) {
+    if (id.empty() || std::find(seen.begin(), seen.end(), id) != seen.end()) return;
+    seen.push_back(id);
+    st.push_back(model_step(t, s, id, src));
+}
+
+void append_companion_steps(std::vector<Step>& st, const Settings& s, const Target& t, const ReleaseSources& src) {
+    std::vector<std::string> seen_drafters, seen_mmproj;
+    for (const std::string& id : models_of(s)) {
+        const std::string kind = id == s.model ? s.drafter : default_drafter(id, s);
+        if (kind != "none") append_unique_step(st, seen_drafters, drafter_entry_id(kind, id), t, s, src);
+    }
+    for (const std::string& id : models_of(s)) append_unique_step(st, seen_mmproj, mmproj_entry_id(id), t, s, src);
+}
+
+}  // namespace
+
 std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const Target& t, const ReleaseSources& src) {
     std::vector<Step> st;
     st.push_back(release_step(h, s, t, src));
     if (s.shell && !t.windows) st.push_back(links_step(t));
     if (key_needed(s)) st.push_back(key_step(s));  // no step for a key that is not needed
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
-    std::vector<std::string> seen_drafters;
-    for (const std::string& id : models_of(s)) {
-        const std::string kind = id == s.model ? s.drafter : default_drafter(id, s);
-        if (kind == "none") continue;
-        const std::string did = drafter_entry_id(kind, id);
-        if (!did.empty() && std::find(seen_drafters.begin(), seen_drafters.end(), did) == seen_drafters.end()) {
-            seen_drafters.push_back(did);
-            st.push_back(model_step(t, s, did, src));
-        }
-    }
+    append_companion_steps(st, s, t, src);
     for (const std::string& id : models_of(s))
         if (find_profile(id)) st.push_back(profile_step(t, id));  // no step for a model that ships no profile
     st.push_back(conf_step(s, t));  // after what can fail, so a failed run keeps the old settings; the service reads it

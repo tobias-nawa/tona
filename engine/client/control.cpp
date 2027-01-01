@@ -3,6 +3,7 @@
 #include "client/control.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <format>
@@ -95,20 +96,22 @@ public:
     }
 
     std::string download(const std::string& model_id, const std::string& drafter, const LineFn& line) override {
+        const std::string mmproj = install::mmproj_entry_id(model_id);
+        const std::array<std::string, 3> ids = {model_id, drafter, mmproj};
         if (!env_.release) {
-            for (const std::string& id : {model_id, drafter}) {
+            for (const std::string& id : ids) {
                 if (const std::string err = download_policy_gate(id); !err.empty()) return err;
             }
         }
-        // Together, before the first byte: model and drafter must fit at once (a release also checks each file set)
+        // Together, before the first byte: model, drafter, and vision tower must fit at once
         uint64_t need = 0;
-        for (const std::string& id : {model_id, drafter})
+        for (const std::string& id : ids)
             if (!id.empty()) need += install::entry_split(id, env_.models_dir).download;
         if (const std::string err = space_error(
                 model_id, need, env_.free_bytes ? env_.free_bytes(env_.models_dir) : free_under(env_.models_dir));
             !err.empty())
             return err;
-        for (const std::string& id : {model_id, drafter}) {
+        for (const std::string& id : ids) {
             if (id.empty()) continue;
             const std::string err = env_.release ? fetch_release(id, line) : fetch_checkout(id, line);
             if (!err.empty()) return err;

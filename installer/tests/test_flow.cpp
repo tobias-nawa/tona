@@ -376,15 +376,17 @@ void present_files_body() {
                                       std::format("tona-test-space-{}", static_cast<long>(getpid()));
 #endif
     std::filesystem::remove_all(dir);
-    expect(model_bytes("coder-iq1_m") == entry_bytes("coder-iq1_m") + entry_bytes("mtp-q8_0"),
-           "the size of the Coder row includes its drafter");
+    expect(model_bytes("coder-iq1_m") ==
+               entry_bytes("coder-iq1_m") + entry_bytes("mtp-q8_0") + entry_bytes("coder-iq1_m-mmproj"),
+           "the size of the Coder row includes its drafter and vision tower");
     const LoadSplit none = model_split("coder-iq1_m", dir.string());
     expect(none.download == model_bytes("coder-iq1_m") && none.here == 0, "nothing there: all to download");
-    for (const char* id : {"coder-iq1_m", "mtp-q8_0"}) {
+    for (const char* id : {"coder-iq1_m", "mtp-q8_0", "coder-iq1_m-mmproj"}) {
         const CatalogEntry* e = find_entry(id);
         for (const ModelFile& f : e->files) {
-            std::filesystem::create_directories(dir / id);
-            tona::test::make_sized_file(dir / id / f.name(), f.size);  // sparse: no disk used
+            const auto out_dir = model_dir(dir.string(), *e);
+            std::filesystem::create_directories(out_dir);
+            tona::test::make_sized_file(out_dir / f.name(), f.size);  // sparse: no disk used
         }
     }
     const LoadSplit all = model_split("coder-iq1_m", dir.string());

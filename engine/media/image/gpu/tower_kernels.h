@@ -21,7 +21,7 @@ __device__ __forceinline__ float shfl_xor(float v, int o) { return __shfl_xor(v,
 #endif
 
 // Weight element types of the mmproj file (GGUF type ids)
-constexpr int kF32 = 0, kF16 = 1, kBF16 = 30;
+constexpr int kF32 = 0, kF16 = 1, kQ8_0 = 8, kBF16 = 30;
 
 template <int T>
 __device__ __forceinline__ float load_w(const void* p, size_t i) {
@@ -29,6 +29,9 @@ __device__ __forceinline__ float load_w(const void* p, size_t i) {
         return static_cast<const float*>(p)[i];
     } else if constexpr (T == kF16) {
         return half_at(p, i);
+    } else if constexpr (T == kQ8_0) {
+        const uint8_t* blk = static_cast<const uint8_t*>(p) + (i >> 5) * 34;
+        return half_at(blk, 0) * float(reinterpret_cast<const int8_t*>(blk + 2)[i & 31]);
     } else {
         return __uint_as_float(uint32_t(static_cast<const uint16_t*>(p)[i]) << 16);
     }

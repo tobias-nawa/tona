@@ -27,7 +27,7 @@ void Pass::mtp(id<MTLComputeCommandEncoder> enc, State& st, const MtpIn& in) {
         (in.prefill && !in.kv_only))
         throw std::logic_error("Metal: MTP pass out of range");
     gemm_ = in.prefill;
-    write_positions(in.pos, in.nb);
+    write_positions({in.pos, in.nb, 0, in.rope_delta, in.image_rows});
     Dispatch d{enc, dev_};
     std::swap(R_, mb_.R);
     // The norm of an h of zeros is zeros: an entry without a known h gets [enorm(e) | 0], as in the reference

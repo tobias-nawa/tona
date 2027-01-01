@@ -15,6 +15,8 @@
 
 #include "core/catalog.h"
 #include "core/release/model_fetch.h"
+#include "core/release/release_steps.h"
+#include "core/space.h"
 #include "sized_file.h"
 #include "testing/test_support.h"
 #include "update/tests/update_testkit.h"
@@ -323,6 +325,45 @@ void test_hashing_a_large_file_shows_progress(const fs::path& dir) {
     EXPECT(progress == 9);  // 10% to 90%; the end is the line "ok"
 }
 
+// Companion mmproj entries for Ornith, Coder and Qwen4 land inside <models_dir>/<model_id>/ and queue in setup plans
+void test_companion_mmproj_dir_and_plan(const fs::path& dir) {
+    const std::string models = (dir / "mmproj-models").string();
+    for (const auto& [mid, vid] :
+         std::vector<std::pair<std::string, std::string>>{{"coder-iq1_m", "coder-iq1_m-mmproj"},
+                                                          {"ornith-1.5-35b-a3b", "ornith-1.5-35b-a3b-mmproj"},
+                                                          {"qwen4-35b-a3b", "qwen4-35b-a3b-mmproj"}}) {
+        EXPECT(in::mmproj_entry_id(mid) == vid);
+        const in::CatalogEntry* m = in::find_entry(mid);
+        const in::CatalogEntry* v = in::find_entry(vid);
+        EXPECT(m && v && v->kind == "mmproj" && in::pinned(*v));
+        EXPECT(in::model_dir(models, *v) == in::model_dir(models, *m));
+        EXPECT(in::model_bytes(mid) >= in::entry_bytes(mid) + in::entry_bytes(vid));
+    }
+    in::Settings s;
+    s.model = "ornith-1.5-35b-a3b";
+    in::Target t = in::release_target((dir / "mmproj-root").string());
+    t.models_dir = models;
+    const auto steps = in::plan_release_steps({}, s, t, {});
+    const auto has_step = [&](const std::string& needle, bool& done) {
+        for (const in::Step& st : steps)
+            if (st.title.contains(needle)) return done = st.done, true;
+        return false;
+    };
+    bool model_done = true, mmproj_done = true;
+    EXPECT(has_step("ornith-1.5-35b-a3b (SHA-256)", model_done) && !model_done);
+    EXPECT(has_step("ornith-1.5-35b-a3b-mmproj (SHA-256)", mmproj_done) && !mmproj_done);
+    // Size split counts the companion mmproj inside the parent model's folder
+    const in::CatalogEntry* om = in::find_entry("ornith-1.5-35b-a3b");
+    const in::CatalogEntry* ov = in::find_entry("ornith-1.5-35b-a3b-mmproj");
+    fs::create_directories(in::model_dir(models, *om));
+    tona::test::make_sized_file(in::model_dir(models, *om) / om->files[0].name(), om->files[0].size);
+    const in::LoadSplit missing_vp = in::model_split("ornith-1.5-35b-a3b", models);
+    EXPECT(missing_vp.here == om->files[0].size && missing_vp.download == ov->files[0].size);
+    tona::test::make_sized_file(in::model_dir(models, *ov) / ov->files[0].name(), ov->files[0].size);
+    const in::LoadSplit complete = in::model_split("ornith-1.5-35b-a3b", models);
+    EXPECT(complete.download == 0 && complete.here == om->files[0].size + ov->files[0].size);
+}
+
 }  // namespace
 
 int main() {
@@ -341,6 +382,7 @@ int main() {
             test_download_logs_a_line_per_ten_percent(dir.path());
             test_file_marked_verified_rejects_deep_and_oversized_mark(dir.path());
             test_hashing_a_large_file_shows_progress(dir.path());
+            test_companion_mmproj_dir_and_plan(dir.path());
         });
     });
 }

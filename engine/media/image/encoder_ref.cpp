@@ -200,8 +200,18 @@ std::vector<float> tensor_f32(const TensorInfo& t) {
         std::vector<uint16_t> raw(n);
         std::memcpy(raw.data(), t.data, n * 2);
         for (size_t i = 0; i < n; i++) out[i] = t.type == 30 ? bf16_to_f32(raw[i]) : f16_to_f32(raw[i]);
+    } else if (t.type == 8) {
+        if (t.dims.empty() || t.dims[0] % 32 != 0 || n % 32 != 0)
+            throw std::runtime_error("Q8_0 tensor " + t.name + " has width not divisible by 32");
+        for (size_t b = 0; b < n / 32; b++) {
+            const uint8_t* blk = t.data + b * 34;
+            uint16_t dh = 0;
+            std::memcpy(&dh, blk, 2);
+            const float d = f16_to_f32(dh);
+            for (size_t j = 0; j < 32; j++) out[b * 32 + j] = d * float(static_cast<int8_t>(blk[2 + j]));
+        }
     } else {
-        throw std::runtime_error("tensor " + t.name + " is not F32, F16 or BF16");
+        throw std::runtime_error("tensor " + t.name + " is not F32, F16, BF16 or Q8_0");
     }
     return out;
 }
