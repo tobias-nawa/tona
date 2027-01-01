@@ -141,12 +141,12 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 500M
     steps:
       - name: Packages
         run: |
           for i in 1 2 3; do
-            if dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel shadow-utils util-linux procps-ng; then break; fi
+            if dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ lld cmake ninja-build git openssl-devel shadow-utils util-linux procps-ng; then break; fi
             [ "$i" -lt 3 ] || exit 1
             sleep $((i * 5))
           done
@@ -163,8 +163,9 @@ jobs:
       - name: Reset ccache statistics
         run: ccache --zero-stats
       - name: Configure
-        # no model and no llama.cpp build: the tests that need them are not labelled `unit`
-        run: cmake -S engine -B build/engine -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent
+        # Release without -g keeps ccache (~300 MB instead of >2 GB, preventing 10 GB repo cache eviction) and avoids
+        # linking 1.5+ GB of DWARF debug info across 386 test binaries; lld links them in parallel.
+        run: cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent
       - name: Build
         run: cmake --build build/engine -j4
       - name: Unit tests
@@ -200,7 +201,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 1G
     steps:
       - name: Packages
         run: |
@@ -262,12 +263,12 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 500M
     steps:
       - name: Packages
         run: |
           for i in 1 2 3; do
-            if dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ make cmake ninja-build git perl-core perl-FindBin perl-IPC-Cmd perl-File-Compare perl-File-Copy perl-Time-Piece curl shadow-utils util-linux procps-ng; then break; fi
+            if dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ lld make cmake ninja-build git perl-core perl-FindBin perl-IPC-Cmd perl-File-Compare perl-File-Copy perl-Time-Piece curl shadow-utils util-linux procps-ng; then break; fi
             [ "$i" -lt 3 ] || exit 1
             sleep $((i * 5))
           done
@@ -287,7 +288,7 @@ jobs:
         run: scripts/ci-openssl4.sh /opt/openssl4 "$RUNNER_TEMP/openssl4-build"
       - name: Configure
         run: |
-          cmake -S engine -B build/openssl4 -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent -DOPENSSL_ROOT_DIR=/opt/openssl4 -DOPENSSL_USE_STATIC_LIBS=OFF 2>&1 | tee configure.log
+          cmake -S engine -B build/openssl4 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent -DOPENSSL_ROOT_DIR=/opt/openssl4 -DOPENSSL_USE_STATIC_LIBS=OFF 2>&1 | tee configure.log
           grep -q 'Found OpenSSL: .*(found version "4\.' configure.log || { echo "the build did not pick up OpenSSL 4"; exit 1; }
       - name: Build
         run: cmake --build build/openssl4 -j4
@@ -376,7 +377,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 500M
     steps:
       - name: Packages
         run: |
@@ -399,8 +400,8 @@ jobs:
         run: ccache --zero-stats
       - name: Build the programs hardened
         run: |
-          cmake -S engine -B build/engine -G Ninja -DTONA_HARDEN=ON -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent
-          cmake --build build/engine -j4
+          cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_HARDEN=ON -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent
+          cmake --build build/engine --target tona tona-server -j4
       - name: Check the programs
         # every program the build produced (tona, the setup is inside it), found by name prefix
         run: |
@@ -435,7 +436,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 500M
     steps:
       - name: Packages
         run: |
@@ -497,7 +498,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /home/runner/.cache/ccache
       CCACHE_COMPILERCHECK: content
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -549,14 +550,14 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /home/runner/.cache/ccache
       CCACHE_COMPILERCHECK: content
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # `just lint` measures against the merge base with origin/main
           persist-credentials: false
       - name: Packages
-        run: sudo apt-get update -o Acquire::Retries=5 && sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 g++-14 gcc-14 cmake ninja-build libssl-dev ccache pkg-config python3-venv python3-pip jq curl
+        run: sudo apt-get update -o Acquire::Retries=5 && sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 g++-14 gcc-14 lld cmake ninja-build libssl-dev ccache pkg-config python3-venv python3-pip jq curl
       - name: just (release binary, hash-checked)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/just.tgz" "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
@@ -673,7 +674,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 1G
     steps:
       - name: Packages
         run: |
@@ -1387,7 +1388,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /home/runner/.cache/ccache
       CCACHE_COMPILERCHECK: content
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 500M
       TONA_BUILD_JOBS: "4"
       TONA_GO_JOBS: "4"
       OMP_NUM_THREADS: "4"
