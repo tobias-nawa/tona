@@ -97,7 +97,7 @@ void test_cpu_ministral3(const tona::test::TempDir& dir) {
     bk->prefill(ref_toks, 3, &ref_nll);
     const float* lg_ref_ptr = bk->forward(&ref_toks[0], 1);
     const std::vector<float> lg_ref(lg_ref_ptr, lg_ref_ptr + M_V);
-    bk->reset();
+    (*bk).reset();
 
     // Virtual token replacing token 3 with its exact embedding row: post-prefill logits and NLL[1] must match!
     const int32_t vid = tona::backend::kVirtualIdBase + 5;
@@ -118,7 +118,7 @@ void test_cpu_ministral3(const tona::test::TempDir& dir) {
     EXPECT(bk->set_image_rows(nullptr));
 
     // Without set_image_rows, virtual tokens in prefill must throw.
-    bk->reset();
+    (*bk).reset();
     EXPECT(tona::test::throws([&] { bk->prefill(img_toks, 3, nullptr); }));
 }
 

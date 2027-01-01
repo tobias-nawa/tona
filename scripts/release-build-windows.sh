@@ -57,7 +57,7 @@ find_mingw_gcc() {
         "/c/Strawberry/c/bin/gcc.exe" \
         "$(command -v gcc 2>/dev/null || true)"; do
         [ -n "$cand" ] && [ -x "$cand" ] || continue
-        if "$cand" -dumpmachine 2>/dev/null | grep -qi 'x86_64.*mingw'; then
+        if grep -qi 'x86_64.*mingw' < <("$cand" -dumpmachine 2>/dev/null); then
             printf '%s\n' "$cand"
             return 0
         fi

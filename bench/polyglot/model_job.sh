@@ -57,8 +57,8 @@ case $MODEL_ID in
 esac
 
 # A server of the previous job may still be releasing the port; wait up to 2 minutes, then give up
-for _ in $(seq 1 60); do ss -ltn | grep -q "127.0.0.1:$PORT " || break; sleep 2; done
-if ss -ltn | grep -q "127.0.0.1:$PORT "; then echo "port $PORT in use" >&2; exit 1; fi
+for _ in $(seq 1 60); do grep -q "127.0.0.1:$PORT " < <(ss -ltn) || break; sleep 2; done
+if grep -q "127.0.0.1:$PORT " < <(ss -ltn); then echo "port $PORT in use" >&2; exit 1; fi
 MEM_MAX=54G
 [ -n "${RAM_GB:-}" ] && MEM_MAX=$(awk "BEGIN {printf \"%d\", $RAM_GB * 1e9}")
 TC=$OUT/tc-$MODEL_ID-$PHASE-$(date +%H%M%S)

@@ -22,6 +22,12 @@ namespace tona::vision {
 
 namespace {
 
+using metal::MtAttnBlock;
+using metal::MtAttnParams;
+using metal::MtEltParams;
+using metal::MtNormParams;
+using metal::MtQkvParams;
+
 constexpr uint32_t kRowThreads = 256;
 constexpr int kAttnQueries = 64;   // MT_ATTN_Q in kernels/models/mineru_tower.metal
 constexpr uint32_t kActTanh = 2u;  // tanh GELU in mt_bias_act

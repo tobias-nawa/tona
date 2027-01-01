@@ -46,7 +46,7 @@ if [ "$NO_GPU" = 0 ]; then
     # shellcheck disable=SC1091
     source toolchain/env.sh
     rocm-sdk test 2>&1 | tail -1
-    rocminfo | grep -q "Name: *$TONA_GPU_ARCH" || die "no $TONA_GPU_ARCH found (rocminfo)"
+    grep -q "Name: *$TONA_GPU_ARCH" < <(rocminfo) || die "no $TONA_GPU_ARCH found (rocminfo)"
 
     say "Smoke test on the GPU: WMMA"
     mkdir -p work/build

@@ -70,6 +70,21 @@ std::string model_label(const std::string& id, bool with_size) {
     return with_size ? std::format("{} · {}", c->name, size_text(static_cast<double>(entry_bytes(c->id)))) : c->name;
 }
 
+std::string fetch_step_text(const std::string& id, const std::string& models_dir) {
+    const bool model = offer::model_card(id) != nullptr;
+    if (models_dir.empty()) {
+        const CatalogEntry* e = find_entry(id);
+        const char* role = model                        ? "Download and verify: "
+                           : (e && e->kind == "mmproj") ? "Download and verify the vision tower: "
+                                                        : "Download and verify the drafter: ";
+        return std::string(role) + model_label(id, true);
+    }
+    if (!model) return "";
+    const bool here = model_split(id, models_dir).download == 0;
+    return std::string(here ? "Verify: " : "Download and verify: ") + offer::model_card(id)->name + " · " +
+           size_text(static_cast<double>(model_bytes(id))) + (here ? " (already here)" : "");
+}
+
 }  // namespace
 
 std::string step_text(const Step& st, const std::string& models_dir) {
@@ -80,20 +95,7 @@ std::string step_text(const Step& st, const std::string& models_dir) {
         return std::string(t->en) + (prefix.ends_with(' ') ? short_path(st.title.substr(prefix.size())) : "");
     }
     for (const std::string prefix : {"Fetch and verify vision tower ", "Fetch and verify model ", "Fetch and verify "})
-        if (const std::string id = id_after(st.title, prefix); !id.empty()) {
-            const bool model = offer::model_card(id) != nullptr;
-            if (models_dir.empty()) {
-                const CatalogEntry* e = find_entry(id);
-                const char* role = model                        ? "Download and verify: "
-                                   : (e && e->kind == "mmproj") ? "Download and verify the vision tower: "
-                                                                : "Download and verify the drafter: ";
-                return std::string(role) + model_label(id, true);
-            }
-            if (!model) return "";
-            const bool here = model_split(id, models_dir).download == 0;
-            return std::string(here ? "Verify: " : "Download and verify: ") + offer::model_card(id)->name + " · " +
-                   size_text(static_cast<double>(model_bytes(id))) + (here ? " (already here)" : "");
-        }
+        if (const std::string id = id_after(st.title, prefix); !id.empty()) return fetch_step_text(id, models_dir);
     if (const std::string id = id_after(st.title, "Expert profile "); !id.empty())
         return std::string("Expert profile: ") + model_label(id, false);
     return st.title;
