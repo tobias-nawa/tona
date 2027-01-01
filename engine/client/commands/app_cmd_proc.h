@@ -225,7 +225,7 @@ inline int handle_window_result_win32(NativeGuardWin32& guard, const std::string
 }
 
 inline int run_native_win32(const fs::path& binary, const std::vector<std::string>& args, std::ostream& err,
-                            const AppRuntime& runtime) {
+                            const AppRuntime& runtime, bool& closed) {
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE read_end = nullptr;
     HANDLE write_end = nullptr;
@@ -271,6 +271,7 @@ inline int run_native_win32(const fs::path& binary, const std::vector<std::strin
     spec.url = url;
     std::string reason;
     const window::Result res = runtime.open_window(spec, reason);
+    closed = res == window::Result::Closed;
     return handle_window_result_win32(guard, url, res, reason, runtime, err);
 }
 
@@ -445,7 +446,7 @@ inline int handle_window_result_posix(NativeGuardPosix& guard, const std::string
 }
 
 inline int run_native_posix(const fs::path& binary, const std::vector<std::string>& args, std::ostream& err,
-                            const AppRuntime& runtime) {
+                            const AppRuntime& runtime, bool& closed) {
     int pipefd[2] = {-1, -1};
     if (::pipe(pipefd) != 0) {
         err << "tona: cannot create pipe: " << std::strerror(errno) << "\n";
@@ -482,6 +483,7 @@ inline int run_native_posix(const fs::path& binary, const std::vector<std::strin
     spec.url = url;
     std::string reason;
     const window::Result res = runtime.open_window(spec, reason);
+    closed = res == window::Result::Closed;
     return handle_window_result_posix(guard, url, res, reason, runtime, err);
 }
 
