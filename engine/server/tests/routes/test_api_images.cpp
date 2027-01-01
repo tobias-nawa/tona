@@ -325,7 +325,12 @@ void test_tool_marks_openai_all_families() {
          {tona::ChatFamily::Qwen3Coder, tona::ChatFamily::Qwen4, tona::ChatFamily::Nemotron, tona::ChatFamily::Mistral3,
           tona::ChatFamily::Kolibri, tona::ChatFamily::Inkling}) {
         const auto pieces = tona::server::request_pieces(tona::server::chat_format(fam), q);
-        verify_single_image_between(pieces, "before_img_", "_after_img");
+        if (fam == tona::ChatFamily::Inkling) {
+            verify_single_image_between(pieces, "before_img_<|end_message|><|message_user|><|content_image|>",
+                                        "<|end_message|><|message_user|><|content_text|>_after_img");
+        } else {
+            verify_single_image_between(pieces, "before_img_", "_after_img");
+        }
         std::string all;
         for (const auto& p : pieces) all += p.text;
         EXPECT(all.contains("sys_" + payload) && all.contains("fn_" + payload) && all.contains("res_" + payload));

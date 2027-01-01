@@ -52,7 +52,8 @@ std::string find_mmproj_path(const std::string& models_dir, const install::Catal
     for (const auto& f : fs::directory_iterator(model_file.parent_path(), ec)) {
         if (!f.is_regular_file(ec)) continue;
         const std::string name = f.path().filename().string();
-        if (name.starts_with("mmproj") && name.ends_with(".gguf")) found.push_back(f.path().string());
+        if ((name.starts_with("mmproj") || name.ends_with("-mmproj.gguf")) && name.ends_with(".gguf"))
+            found.push_back(f.path().string());
     }
     std::sort(found.begin(), found.end());
     return found.empty() ? std::string{} : found.front();
