@@ -40,10 +40,10 @@ UiState update_state(const World& w, const std::string& what) {
     UiState s = w.running("status-idle.json");
     UpdateInfo& u = s.update;
     u.enabled = true, u.checks_on = true, u.version = "1.0.1";
-    if (what == "checking") u.checking = true;
+    if (what == "checking") u.checking = true, u.user_requested = true;
     if (what == "downloading") u.downloading = true, u.fraction = 0.42, u.download_mb = 310;
     if (what == "ready" || what == "security") u.available = true, u.security = what == "security", u.download_mb = 310;
-    if (what == "failed") u.failed = true, u.message = "No update information found.";
+    if (what == "failed") u.failed = true, u.user_requested = true, u.message = "No update information found.";
     return s;
 }
 

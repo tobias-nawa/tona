@@ -3,10 +3,10 @@ Tona is installed                                               all 9 steps done
 Last three things
 
 ▸ [x] Add ~/.local/bin to PATH in ~/.zshrc
-      adds a marked block; tona uninstall removes it
+      adds a marked block
 
   [x] Add the desktop launcher for the Tona app
-      ~/Applications/tona.app; tona uninstall removes it
+      ~/Applications/tona.app
 
   [x] Check for updates once a day
       only checks and tells you; nothing installs without your ok

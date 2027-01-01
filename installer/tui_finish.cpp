@@ -47,20 +47,18 @@ void Wizard::build_finish() {
         std::string files;
         for (const ProfileFile& p : profile_files(path_env_))
             files += (files.empty() ? "" : ", ") + tilde_of(p.file.string(), path_env_.home);
-        finish_.push_back({"Add " + tilde_of(bin, path_env_.home) + " to PATH in " + files,
-                           "adds a marked block; tona uninstall removes it", s().modify_path, FinishKind::Path});
+        finish_.push_back({"Add " + tilde_of(bin, path_env_.home) + " to PATH in " + files, "adds a marked block",
+                           s().modify_path, FinishKind::Path});
     }
     if (target_.release) {
         const char* where = target_.windows ? "a Start Menu shortcut named tona"
                             : target_.macos ? "~/Applications/tona.app"
                                             : "~/.local/share/applications/tona.desktop";
-        finish_.push_back({"Add the desktop launcher for the Tona app",
-                           std::string(where) + "; tona uninstall removes it", s().desktop_launcher,
+        finish_.push_back({"Add the desktop launcher for the Tona app", std::string(where), s().desktop_launcher,
                            FinishKind::Launcher});
         if (phone_login_offered(target_))
-            finish_.push_back({"Start the background helper at every login",
-                               "schedules, reminders, and phone app; tona uninstall removes it", s().phone_login,
-                               FinishKind::Phone});
+            finish_.push_back({"Start the background helper at every login", "schedules, reminders, and phone app",
+                               s().phone_login, FinishKind::Phone});
         finish_.push_back({"Check for updates once a day",
                            "only checks and tells you; nothing installs without your ok", s().update_checks,
                            FinishKind::Updates});

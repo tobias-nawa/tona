@@ -1,21 +1,21 @@
  tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Active                                                                                                   avg 116 tok/s 
-   Nothing is running.                                                                                                  
-   ┌─ Close the center ─────────────────────────────────────────────────────┐                                           
-   │                                                                        │                                           
-   │ The server is a program of its own in the background.                  │                                           
-   │ If it keeps running, agents can keep using Tona.                       │                                           
-   │ The server holds 14.1 GB graphics memory and 35.0 GB main memory.      │                                           
-   │ Graphics memory in use now: 15.1 of 16 GB, other programs included.    │                                           
-   │                                                                        │                                           
-   │ ▸ Stop the server too, memory is freed                Enter            │                                           
-   │   Close the center only, the server keeps running     q                │                                           
-   │   Cancel                                              Esc              │                                           
-   │                                                                        │                                           
-   │ [ ] Remember my choice and do not ask again  (Space)                   │                                           
-   │     change under Settings › Start, updates                             │                                           
-   └────────────────────────────────────────────────────────────────────────┘                                           
+   Ready - no active requests                                                                                           
+   ┌─ Close Tona? ────────────────────────────────────────────────────┐                                                 
+   │                                                                  │                                                 
+   │ Keep the server running in the background?                       │                                                 
+   │                                                                  │                                                 
+   │ ▸ Stop server and free memory                         Enter      │                                                 
+   │   Keep server running                                 q          │                                                 
+   │   Cancel                                              Esc        │                                                 
+   │                                                                  │                                                 
+   │ [ ] Remember my choice (Space)                                   │                                                 
+   └──────────────────────────────────────────────────────────────────┘                                                 
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
                                                                                                                         
                                                                                                                         
                                                                                                                         
@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ↑↓ choose  Enter run  s stop server  Esc cancel                                                                        
+                                                                                                                        

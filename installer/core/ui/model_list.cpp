@@ -137,6 +137,20 @@ bool matches(const Item& m, const std::string& query) {
     return true;
 }
 
+namespace {
+
+int calm_tier(const Item& m, const ListInput& in) {
+    if (in.group_installed) {
+        if (m.active) return 0;
+        if (m.installed) return 1;
+        return m.fit == Fit::TooLarge ? 3 : 2;
+    }
+    if (m.fit == Fit::TooLarge) return 2;
+    return rank_of(m, in.purposes) == Rank::Recommended ? 0 : 1;
+}
+
+}  // namespace
+
 std::vector<int> order(const ListInput& in, const ListState& st) {
     std::vector<int> shown;
     for (size_t i = 0; i < in.items.size(); i++) {
@@ -146,11 +160,7 @@ std::vector<int> order(const ListInput& in, const ListState& st) {
     }
     std::stable_sort(shown.begin(), shown.end(), [&](int a, int b) {
         if (in.calm) {
-            const auto tier = [&](const Item& m) {
-                if (m.fit == Fit::TooLarge) return 2;
-                return rank_of(m, in.purposes) == Rank::Recommended ? 0 : 1;
-            };
-            const int ta = tier(in.items[a]), tb = tier(in.items[b]);
+            const int ta = calm_tier(in.items[a], in), tb = calm_tier(in.items[b], in);
             if (ta != tb) return ta < tb;
             return less_by(st.sort, in.items[a], in.items[b], in.purposes);
         }

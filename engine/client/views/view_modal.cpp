@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The dialogs drawn over a page: ask before switching, restarting or updating (and say which conversations are
-// affected), and the Close dialog
+// The dialogs drawn over a page: compact single-sentence confirmation dialogs, the Close dialog, and the use-policy
+// viewer.
 #include <algorithm>
 
 #include "client/views/format.h"
@@ -15,12 +15,6 @@ namespace tona::client {
 namespace {
 
 constexpr int kDialogInner = 66;
-
-std::string conversation_line(const Conversation& c) {
-    const std::string who = c.agent.empty() ? "–" : c.agent;
-    const std::string what = c.state == "decode" ? tr("conv_writes_now") : tr("conv_reads");
-    return "  " + cell(who, 10) + " " + cell(project_label(c.project), 16) + " " + what;
-}
 
 std::string title_for(const UiState& s) {
     const ModelCard* c = s.offer.find(s.ask_arg);
@@ -47,35 +41,62 @@ std::string title_for(const UiState& s) {
     return "";
 }
 
-// What the target needs, in the words of its row and detail pane: the size, and where it sits on this machine
-std::string switch_memory_line(const UiState& s) {
-    const ModelCard* c = s.offer.find(s.ask_arg);
-    if (!c || c->size_gb <= 0) return "";
-    const install::list::Fit fit = model_fit(s, *c);
-    const std::string where = fit == install::list::Fit::TooLarge
-                                  ? fill(tr("ask_switch_toolarge"), model_needs_text(s, *c))
-                                  : install::list::fit_words(fit);
-    return fill(tr("ask_switch_memory"), fdec(c->size_gb), where);
+std::string confirm_verb(Ask ask) {
+    switch (ask) {
+        case Ask::SwitchModel:
+            return tr("k_switch_to");
+        case Ask::Restart:
+            return tr("k_restart");
+        case Ask::Update:
+            return tr("k_update");
+        case Ask::Remove:
+            return tr("k_remove");
+        case Ask::StopServer:
+            return tr("k_stop");
+        case Ask::Download:
+            return tr("k_download");
+        case Ask::Recommendation:
+            return tr("k_reset");
+        case Ask::LeaveSettings:
+            return tr("k_save");
+        case Ask::None:
+            break;
+    }
+    return tr("k_do");
 }
 
-std::string effect_for(const UiState& s) {
+std::string active_warning(size_t count) {
+    if (count == 0) return "";
+    return count == 1 ? tr("ask_active_one") : fill(tr("ask_active_many"), fnum(static_cast<double>(count)));
+}
+
+std::string update_sentence(const UiState& s, size_t running) {
+    const std::string mb = fdec(s.update.download_mb);
+    if (running == 0) return fill(tr("ask_update_effect"), mb);
+    return running == 1 ? fill(tr("ask_update_active_one"), mb)
+                        : fill(tr("ask_update_active_many"), mb, fnum(static_cast<double>(running)));
+}
+
+std::string download_sentence(const ModelCard* c) {
+    const std::string sz = fdec(c ? c->size_gb : 0);
+    return c && !c->license_name.empty() ? fill(tr("ask_download_effect_license"), sz, c->license_name)
+                                         : fill(tr("ask_download_effect"), sz);
+}
+
+std::string body_sentence(const UiState& s, size_t running) {
+    const ModelCard* c = s.offer.find(s.ask_arg);
     switch (s.ask) {
         case Ask::SwitchModel:
-            return s.loaded_id.empty() ? tr("ask_switch_effect_none") : fill(tr("ask_switch_effect"), loaded_name(s));
         case Ask::Restart:
-            return tr("ask_restart_effect");
-        case Ask::Update:
-            return tr("ask_update_effect");
+            return active_warning(running);
         case Ask::StopServer:
-            return tr("ask_stop_effect");
-        case Ask::Remove: {
-            const ModelCard* c = s.offer.find(s.ask_arg);
+            return running > 0 ? active_warning(running) : tr("ask_stop_effect");
+        case Ask::Update:
+            return update_sentence(s, running);
+        case Ask::Remove:
             return fill(tr("ask_remove_effect"), fdec(c ? c->size_gb : 0));
-        }
-        case Ask::Download: {
-            const ModelCard* c = s.offer.find(s.ask_arg);
-            return fill(tr("ask_download_effect"), fdec(c ? c->size_gb : 0));
-        }
+        case Ask::Download:
+            return download_sentence(c);
         case Ask::Recommendation:
             return tr("ask_rec_effect");
         case Ask::LeaveSettings:
@@ -86,84 +107,18 @@ std::string effect_for(const UiState& s) {
     return "";
 }
 
-// The release notes: control characters replaced (the text is drawn into a terminal), each line wrapped to the dialog
-// width (box_lines would cut it), at most `max_rows` rows; "…" marks what is left out
-Lines changelog_lines(const std::string& text, size_t max_rows) {
-    Lines rows;
-    bool cut = false;
-    std::string line;
-    const auto flush = [&] {
-        // Blank lines of the Markdown source would only use up the few rows
-        for (std::string& w : wrap_lines(line, kDialogInner - 4)) {
-            if (w.empty()) continue;
-            if (rows.size() < max_rows)
-                rows.push_back("  " + w);
-            else
-                cut = true;
-        }
-        line.clear();
-    };
-    for (const char c : text) {
-        if (c == '\n')
-            flush();
-        else
-            line += static_cast<unsigned char>(c) < 0x20 ? ' ' : c;
-    }
-    if (!line.empty()) flush();
-    if (cut) rows.emplace_back("  …");
-    return rows;
-}
-
-// What the server holds (its weights and buffers, the main memory of its config) and, apart from it, what is in use on
-// the card as a whole: the rest of the used graphics memory belongs to other programs and stays when the server stops.
-// On shared memory (Apple silicon) the one figure the model holds there (view_start.cpp, memory_rows).
-Lines close_memory_lines(const Memory& m) {
-    if (m.unified) return {fill(tr("close_memory_unified"), fdec(m.tona_gpu / 1e9))};
-    Lines out{fill(tr("close_memory"), fdec(m.tona_gpu / 1e9), fdec(m.ram_tona / 1e9))};
-    if (m.vram_total > 0)
-        out.push_back(fill(tr("close_in_use"), fdec(m.vram_used / 1e9), fdec(m.vram_nominal_gb(), 0)));
-    return out;
-}
-
-bool affects_conversations(Ask ask) {
-    return ask != Ask::Remove && ask != Ask::Download && ask != Ask::None && ask != Ask::Recommendation &&
-           ask != Ask::LeaveSettings;
-}
-
-// The five values key z proposes, each as "now -> proposed" when it changes
-Lines recommendation_lines(const UiState& s) {
-    const Config proposed = with_recommendation(s.config, s.recommendation);
-    Lines out;
-    for (const std::string& key : recommendation_keys()) {
-        const SettingSpec* spec = find_setting(key);
-        const std::string unit = spec && !spec->unit.empty() ? " " + spec->unit : "";
-        const std::string now = get_value(s.config, key), next = get_value(proposed, key);
-        std::string line = "  " + cell(tr("set_" + key), 18);
-        if (now != next) line += now + " → ";
-        line += next;
-        if (next != "auto") line += unit;  // "auto GB" is not a value
-        out.push_back(std::move(line));
-    }
-    return out;
-}
-
-// Licence name, link and the one line of a condition, before the download starts. Enter on this dialog is the user's
-// confirmation: the licences Tona offers need no separate acceptance click (installer/core/licence.cpp).
-Lines licence_dialog_lines(const UiState& s) {
+// Keep the publisher's license URL visible before downloading so legal disclosure remains intact.
+Lines download_links(const UiState& s) {
     const ModelCard* c = s.offer.find(s.ask_arg);
     Lines out;
-    if (!c || c->license_name.empty()) return out;
-    const auto add = [&](const char* label, const std::string& text) {
-        if (text.empty()) return;
-        const Lines w = wrap_lines(text, kDialogInner - 15);  // 2 indent, 11 label, 1 border
-        for (size_t i = 0; i < w.size(); i++) out.push_back("  " + cell(i ? "" : tr(label), 11) + w[i]);
+    if (!c) return out;
+    const auto add = [&](const char* label, const std::string& url) {
+        if (url.empty()) return;
+        const Lines w = wrap_lines(url, kDialogInner - 13);
+        for (size_t i = 0; i < w.size(); i++) out.push_back("  " + cell(i ? "" : tr(label), 9) + w[i]);
     };
-    add("ask_licence", c->license_name);
     add("ask_licence_text", c->license_url);
-    add("ask_licence_condition", c->license_note);
-    add("ask_policy", c->policy_name);
     add("ask_policy_text", c->policy_url);
-    add("ask_policy_accept", c->policy_url.empty() ? "" : "tona accept " + c->id);
     return out;
 }
 
@@ -171,37 +126,21 @@ Lines licence_dialog_lines(const UiState& s) {
 
 Lines dialog_confirm(const UiState& s) {
     Lines body{""};
-    const std::vector<Conversation> running = running_conversations(s);
-    if (affects_conversations(s.ask) && !running.empty()) {
-        body.push_back(tr("ask_running"));
-        for (const Conversation& c : running) body.push_back(conversation_line(c));
-        body.emplace_back("");
-    } else if (affects_conversations(s.ask)) {
-        body.push_back(tr("ask_none_running"));
-    }
-    if (s.ask == Ask::Update) {
-        body.push_back(fill(tr("ask_update_size"), fdec(s.update.download_mb)));
-        for (std::string& l : changelog_lines(s.update.changelog, 8)) body.push_back(std::move(l));
-    }
-    for (std::string& l : wrap_lines(effect_for(s), kDialogInner - 2)) body.push_back(std::move(l));
-    if (s.ask == Ask::SwitchModel) {
-        for (std::string& l : wrap_lines(switch_memory_line(s), kDialogInner - 2)) body.push_back(std::move(l));
+    const size_t running = running_conversations(s).size();
+    if (const std::string line = body_sentence(s, running); !line.empty()) {
+        for (std::string& w : wrap_lines(line, kDialogInner - 2)) body.push_back(std::move(w));
     }
     if (s.ask == Ask::Download) {
-        body.emplace_back("");
-        for (std::string& l : licence_dialog_lines(s)) body.push_back(std::move(l));
+        for (std::string& l : download_links(s)) body.push_back(std::move(l));
     }
-    if (s.ask == Ask::Recommendation) {
-        body.emplace_back("");
-        for (std::string& l : recommendation_lines(s)) body.push_back(std::move(l));
-    }
-    body.emplace_back("");
+    if (body.size() > 1) body.emplace_back("");
     if (s.ask == Ask::LeaveSettings) {
-        std::string keys = bold("Enter") + " " + tr("k_save_leave") + "   ";
-        keys += bold("d") + " " + tr("k_leave") + "   " + bold("Esc") + " " + tr("k_stay");
+        const std::string keys = bold("Enter") + " " + tr("k_save") + "   " + bold("d") + " " + tr("k_discard") +
+                                 "   " + bold("Esc") + " " + tr("k_cancel");
         body.push_back(keys);
-    } else
-        body.push_back(bold("Enter") + " " + tr("k_do") + "   " + bold("Esc") + " " + tr("k_cancel"));
+    } else {
+        body.push_back(bold("Enter") + " " + confirm_verb(s.ask) + "   " + bold("Esc") + " " + tr("k_cancel"));
+    }
     return box_lines(title_for(s), body, kDialogInner);
 }
 
@@ -251,10 +190,11 @@ Lines dialog_policy(const UiState& s) {
 
 Lines dialog_close(const UiState& s) {
     const std::vector<int> options = close_options(s);
-    const int n = (int)running_conversations(s).size();
-    Lines body{"", tr("close_explain"), tr("close_explain2")};
-    for (const std::string& line : close_memory_lines(s.server.mem)) body.push_back(line);
-    body.emplace_back("");
+    const size_t n = running_conversations(s).size();
+    const std::string prompt = n == 0   ? tr("close_idle")
+                               : n == 1 ? tr("close_active_one")
+                                        : fill(tr("close_active_many"), fnum(static_cast<double>(n)));
+    Lines body{"", prompt, ""};
     for (size_t i = 0; i < options.size(); i++) {
         const bool on = (int)i == s.modal_cursor;
         static const char* text[] = {"close_keep", "close_stop", "close_cancel"};
@@ -262,13 +202,11 @@ Lines dialog_close(const UiState& s) {
         static const char* key[] = {"q", "s", "Esc"};
         const std::string line =
             std::string(on ? "▸ " : "  ") + cell(tr(text[options[i]]), 52) + (on ? "Enter" : key[options[i]]);
-        body.push_back(on ? paint_selected(line, kDialogInner + 4) : line);
-        if (options[i] == 1 && n > 0) body.push_back("    " + paint_warn(fill(tr("close_cut"), fnum(n))));
+        body.push_back(on ? paint_selected(line, kDialogInner - 2) : line);
     }
     body.emplace_back("");
-    body.push_back(std::string(s.remember_choice ? "[x] " : "[ ] ") + tr("close_remember") + dim("  (Space)"));
-    body.push_back("    " + dim(tr("close_remember_where")));
-    return box_lines(tr("close_title"), body, kDialogInner + 6);
+    body.push_back(std::string(s.remember_choice ? "[x] " : "[ ] ") + tr("close_remember") + dim(" (Space)"));
+    return box_lines(tr("close_title"), body, kDialogInner);
 }
 
 }  // namespace tona::client

@@ -71,10 +71,11 @@ void test_start_page() {
     EXPECT(has(lines[1], "────") && has(lines[22], "────"));
     expect_all(t, {"● running · Ornith", "Active", "avg 116 tok/s", "pi", "api-core", "writing", "116 tok/s"});
     expect_all(t, {"opencode", "reading", "42% · 2,897 tok/s", "junie", "docs", "waiting"});
-    expect_all(t, {"Memory", "priority balanced", "VRAM", "14.2 / 16 GB", "RAM", "tona 22 · other 14 · free 28 GB"});
-    expect_all(t, {"Slots", "2 / 4 active", "Recent", "claude", "1,840 tokens · 114 tok/s", "612 tokens · 121 tok/s"});
+    expect_all(t, {"Memory", "VRAM", "13.2 / 16 GB", "RAM", "tona 22 · other 14 · free 28 GB"});
+    expect_all(t, {"Chats", "2 / 4 active", "Recent", "claude", "1,840 tokens · 114 tok/s", "612 tokens · 121 tok/s"});
     expect_all(t, {"█", "▒", "░"});
-    for (const char* gone : {"Write rate, 2 min", "42 %", "Tona "}) EXPECT(!has(t, gone));
+    for (const char* gone : {"Write rate, 2 min", "42 %", "Tona ", "priority balanced", "Slots", "KV pool"})
+        EXPECT(!has(t, gone));
     s.update.enabled = true, s.update.available = true, s.update.version = "0.3.1";
     const std::string page = plain(render(s));
     EXPECT(has(page, "Update 0.3.1 ready, signed. Key u, asks first."));  // one plain line, no hints block
@@ -88,7 +89,7 @@ void test_start_variants() {
     EXPECT(has(loading, "Loading") && has(loading, "Fill the expert slots") && has(loading, "60%"));
     EXPECT(has(loading, "▸ loading 80%"));
     s = state("status-idle.json");
-    EXPECT(has(plain(render(s)), "Nothing is running."));
+    EXPECT(has(plain(render(s)), "Ready - no active requests"));
     s = state("status-decode.json");
     s.project_view = 1;  // only the project "api-core"
     const std::string one = plain(render(s));
@@ -121,7 +122,8 @@ void test_models_page() {
     expect_fits(lines, 80, 24);
     const std::string t = plain(lines);
     EXPECT(has(t, "Model") && has(t, "Quality") && has(t, "This PC") && has(t, "Size") && has(t, "Status"));
-    EXPECT(has(t, "3 of 4") && has(t, "active") && has(t, "installed") && !has(t, "measured"));
+    EXPECT(has(t, "2 of 4") && has(t, "active") && has(t, "installed") && has(t, "Available to download") &&
+           !has(t, "measured"));
     EXPECT(has(t, "Qwen3.8 27B") && has(t, "vendor says strong, being built in") == false);
     EXPECT(has(t, "Ornith  Good for Rust, Go") && !has(t, "Weaker at"));
     EXPECT(has(t, "MIT"));
@@ -226,30 +228,30 @@ void test_dialogs() {
     Lines lines = render(s);
     expect_fits(lines, 80, 24);
     std::string t = plain(lines);
-    EXPECT(has(t, "Switch to Ornith?") && has(t, "These conversations are running and are cut:"));
-    EXPECT(has(t, "pi") && has(t, "opencode") && has(t, "Esc cancel"));
+    EXPECT(has(t, "Switch to Ornith?") && has(t, "2 active chats will be interrupted."));
+    EXPECT(has(t, "Enter switch") && has(t, "Esc cancel"));
+    // Footer does not duplicate the dialog action bar
+    EXPECT(!has(plain(Lines{lines.back()}), "Esc"));
     dump("switch", lines);
     s.server.running.clear();
-    EXPECT(has(plain(render(s)), "No conversation is running."));
-    s.modal = Modal::Close, s.ask = Ask::None, s.modal_cursor = 0;
+    EXPECT(has(plain(render(s)), "Switch to Ornith?") && !has(plain(render(s)), "interrupted"));
     s = state("status-decode.json");
     s.modal = Modal::Close;
     lines = render(s);
     expect_fits(lines, 80, 24);
     t = plain(lines);
-    EXPECT(has(t, "Close the center") && has(t, "Close the center only, the server keeps running"));
-    EXPECT(has(t, "2 running conversations are cut") && has(t, "main memory.") && has(t, "in use now"));
-    EXPECT(has(t, "[ ] Remember my choice and do not ask again"));
+    EXPECT(has(t, "Close Tona?") && has(t, "Keep server running") && has(t, "Stop server and free memory"));
+    EXPECT(has(t, "2 active chats will be interrupted if you stop the server."));
+    EXPECT(has(t, "[ ] Remember my choice (Space)"));
     dump("close", lines);
     s = state("status-decode.json");
     s.modal = Modal::Confirm, s.ask = Ask::Update, s.update.version = "0.4.0", s.update.download_mb = 41.5;
-    s.update.changelog = "first\nsecond\x1b[2Jevil";
     t = plain(render(s));
-    EXPECT(has(t, "Install update 0.4.0?") && has(t, "41.5 MB, signed.") && has(t, "first") && has(t, "second"));
-    EXPECT(!has(t, "\x1b[2J"));  // release notes never reach the terminal with an escape character
+    EXPECT(has(t, "Install update 0.4.0?") && has(t, "41.5 MB, signed. 2 active chats will be interrupted."));
+    EXPECT(has(t, "Enter update") && has(t, "Esc cancel"));
 }
 
-// The download dialog names the licence, the link to its text and the condition before anything is fetched
+// The download dialog names the size, license, and link before anything is fetched
 void test_download_dialog_shows_the_licence() {
     UiState s = state("status-decode.json");
     s.offer.cards[1].license_name = "Qwen Community License 1.0";
@@ -260,40 +262,32 @@ void test_download_dialog_shows_the_licence() {
     const Lines lines = render(s);
     expect_fits(lines, 80, 24);
     const std::string t = plain(lines);
-    EXPECT(has(t, "Download Ornith?") && has(t, "License") && has(t, "Qwen Community License 1.0"));
-    EXPECT(has(t, "https://example.org/LICENSE") && has(t, "Condition") && has(t, "needs its own licence."));
-    // a download cuts nothing: none of the lines of the other dialogs
-    EXPECT(!has(t, "are running and are cut") && !has(t, "No conversation is running."));
+    EXPECT(has(t, "Download Ornith?") && has(t, "Qwen Community License 1.0") && has(t, "https://example.org/LICENSE"));
+    EXPECT(has(t, "Enter download") && has(t, "Esc cancel"));
+    // a download interrupts nothing
+    EXPECT(!has(t, "interrupted"));
 }
 
-// A card without a licence line (not in the offer data) and one without a condition: the dialog shows what there is
+// A card without a licence line (not in the offer data) and one without a policy: the dialog shows what there is
 void test_download_dialog_without_licence_or_condition() {
     UiState s = state("status-decode.json");
     s.tab = Tab::Models, s.modal = Modal::Confirm, s.ask = Ask::Download, s.ask_arg = s.offer.cards[1].id;
     std::string t = plain(render(s));
-    EXPECT(has(t, "Download Ornith?") && !has(t, "Condition") &&
-           !has(t, "https://"));  // the page behind has a "Licence" row too
+    EXPECT(has(t, "Download Ornith?") && !has(t, "https://"));
     s.offer.cards[1].license_name = "MIT", s.offer.cards[1].license_url = "https://example.org/LICENSE";
     t = plain(render(s));
-    EXPECT(has(t, "MIT") && has(t, "https://example.org/LICENSE") && !has(t, "Condition"));
+    EXPECT(has(t, "MIT") && has(t, "https://example.org/LICENSE"));
 }
 
-// The update dialog with release notes in the form CHANGELOG.md gives them (Markdown, long lines, blank lines)
-void test_update_dialog_release_notes() {
-    UiState s = state("status-decode.json");
+// Update dialog stays slim: 1 short sentence with size and active-chat status
+void test_update_dialog_slim() {
+    UiState s = state("status-idle.json");
     s.modal = Modal::Confirm, s.ask = Ask::Update, s.update.version = "0.4.0", s.update.download_mb = 41.5;
     s.update.changelog = read_text(g_data + "/release-notes.md");
     const Lines lines = render(s);
     expect_fits(lines, 80, 24);
     const std::string t = plain(lines);
-    EXPECT(has(t, "### Added") && has(t, "`tona`, the control centre"));
-    // The long first item is wrapped, not cut at the border: its last words are on screen
-    EXPECT(has(t, "per task and downloads it."));
-    EXPECT(has(t, "…"));  // the rows beyond the eighth are marked as left out
-    EXPECT(!has(t, "Fifth change"));
-    s.update.changelog = "Short note.";
-    EXPECT(!has(plain(render(s)), "…"));
-    dump("update-notes", lines);
+    EXPECT(has(t, "Install update 0.4.0?") && has(t, "41.5 MB, signed.") && !has(t, "### Added"));
 }
 
 void test_too_small_and_sizes() {
@@ -316,7 +310,7 @@ void test_no_color() {
     const Lines start = render(s);
     expect_fits(start, 80, 24);
     std::string t = plain(start);
-    EXPECT(has(t, "● running · Ornith") && has(t, "2,897 tok/s") && has(t, "14.2 / 16 GB"));
+    EXPECT(has(t, "● running · Ornith") && has(t, "2,897 tok/s") && has(t, "13.2 / 16 GB"));
     EXPECT(has(t, "tona 22 · other 14 · free 28 GB"));
     for (Tab tab : {Tab::Start, Tab::Models, Tab::Settings}) {
         s.tab = tab;
@@ -418,8 +412,8 @@ void test_start_page_kv_pool_and_parked() {
     expect_fits(lines, 80, 24);
     const std::string t = plain(lines);
     expect_no_raw_keys(t);
-    EXPECT(has(t, "priority work") && has(t, "codex") && has(t, "parked") && has(t, "KV pool") &&
-           has(t, "46 MB VRAM · 274 MB RAM") && has(t, "2 cold · 1 parked"));
+    EXPECT(has(t, "codex") && has(t, "parked") && has(t, "Chats") && has(t, "3 / 4 active"));
+    EXPECT(!has(t, "priority work") && !has(t, "KV pool") && !has(t, "2 cold · 1 parked"));
 }
 
 void test_direct_api_in_settings_access() {
@@ -466,7 +460,7 @@ int main(int argc, char** argv) {
         test_policy_dialog();
         test_download_dialog_shows_the_licence();
         test_download_dialog_without_licence_or_condition();
-        test_update_dialog_release_notes();
+        test_update_dialog_slim();
         test_too_small_and_sizes();
         test_no_color();
     });

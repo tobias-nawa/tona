@@ -132,7 +132,8 @@ KeyHints page_hints(const UiState& s) {
 
 KeyHints footer_hints(const UiState& s) {
     if (s.modal == Modal::Help) return {{"Esc", tr("k_back")}};
-    if (s.modal == Modal::Confirm) return {{"Enter", tr("k_do")}, {"Esc", tr("k_cancel")}};
+    // Confirm and Close dialogs render their own action keys inside the box; avoid duplicating them in the footer.
+    if (s.modal == Modal::Confirm || s.modal == Modal::Close) return {};
     if (s.modal == Modal::Policy) {
         KeyHints hints;  // only what acts: the text scrolls while there is more of it, accepts when it is here
         const int last = std::max(0, (int)policy_lines(s).size() - kPolicyRows);
@@ -142,8 +143,6 @@ KeyHints footer_hints(const UiState& s) {
         hints.emplace_back("Esc", tr("k_decline"));
         return hints;
     }
-    if (s.modal == Modal::Close)
-        return {{"↑↓", tr("k_choose")}, {"Enter", tr("k_run")}, {"s", tr("k_stop_server")}, {"Esc", tr("k_cancel")}};
     return page_hints(s);
 }
 

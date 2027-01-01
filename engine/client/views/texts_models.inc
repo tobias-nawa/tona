@@ -10,6 +10,7 @@
     {"sec_coming", "Coming to Tona"},
     {"list_none_to_download", "none: Tona has nothing else that fits"},
     {"list_other_models", "Other models"},
+    {"list_available_to_download", "Available to download"},
     {"row_loaded", "loaded"},
     {"row_installed", "installed"},
     {"row_to_download", "to download"},

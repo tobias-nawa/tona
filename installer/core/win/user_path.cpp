@@ -246,7 +246,7 @@ std::string update_user_path(bool add, const std::string& dir, bool& changed) {
 
 std::string user_path_label(const std::string& dir) { return "Add " + native_path(dir) + " to your user PATH"; }
 
-std::string user_path_note() { return "changes the value Path of your user account; tona uninstall removes it"; }
+std::string user_path_note() { return "changes the value Path of your user account"; }
 
 std::vector<std::string> user_path_advice(const std::string& dir, const std::string& path_env, bool modify_path) {
     if (on_path(path_env, dir)) return {};

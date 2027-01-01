@@ -214,9 +214,9 @@ void test_recommendation_is_shown_before_it_is_filled_in() {
     CenterProbe::apply(c, asked);
     EXPECT(ui.modal == Modal::Confirm && ui.ask == Ask::Recommendation && !ui.settings.dirty);
     const std::string dialog = plain(render(ui));
-    for (const char* label : {"Memory limit", "Graphics memory", "Longest chat"}) EXPECT(has(dialog, label));
-    EXPECT(has(dialog, "→"));
-    EXPECT(has(dialog, "Set everything back to automatic?") && has(dialog, "Only this page changes"));
+    EXPECT(has(dialog, "Reset settings to automatic?") &&
+           has(dialog, "Replaces manual limits on this page with automatic values."));
+    EXPECT(has(dialog, "Enter reset") && has(dialog, "Esc cancel"));
     const Action filled = handle_key(ui, {KeyCode::Enter, 0});
     CenterProbe::apply(c, filled);
     EXPECT(ui.modal == Modal::None && ui.settings.dirty);
@@ -233,7 +233,7 @@ void test_leaving_unsaved_settings_asks_first() {
     ui.settings.dirty = true;
     CenterProbe::apply(c, handle_key(ui, {KeyCode::Char, '1'}));
     EXPECT(ui.tab == Tab::Settings && ui.modal == Modal::Confirm && ui.ask == Ask::LeaveSettings);
-    EXPECT(has(plain(render(ui)), "The settings are not saved"));
+    EXPECT(has(plain(render(ui)), "Unsaved settings") && has(plain(render(ui)), "Save your changes before leaving?"));
     CenterProbe::apply(c, handle_key(ui, {KeyCode::Esc, 0}));  // stay
     EXPECT(ui.tab == Tab::Settings && ui.modal == Modal::None && ui.settings.dirty);
     CenterProbe::apply(c, handle_key(ui, {KeyCode::Char, '1'}));

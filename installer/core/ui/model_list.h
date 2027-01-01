@@ -46,6 +46,8 @@ struct Item {
     int added = 0;  // order of arrival, larger is newer
     bool is_new = false;
     bool marked = false;         // the user switched it on
+    bool installed = false;      // on disk (calm mode with group_installed puts installed models above the divider)
+    bool active = false;         // currently loaded on the server (sorted first above other installed models)
     std::string state;           // one word at the end of the row ("running", "installed"); may be empty
     std::string issue;           // "#49" for a model that is being built in
     std::string license, why;    // `why`: the one line shown under the list
@@ -67,7 +69,8 @@ struct ListInput {
     std::string machine;  // "16 GB VRAM, 64 GB RAM": the detail pane says what "fits" refers to
     bool boxes = true;    // a [x] column for the models the user switches on; false where nothing is switched
     bool calm = false;    // 1-list calm layout: Quality before Speed and Size, hairline separator after recommended
-    std::string divider_label;          // names the rows under the rule that ends the recommended ones (calm mode)
+    bool group_installed = false;  // calm mode: active first, then installed, then divider, then available to download
+    std::string divider_label;     // names the rows under the rule that ends the top group (calm mode)
     std::string status_col = "Task";    // header for the last column in calm mode ("Task" or "Status")
     std::string speed_col = "This PC";  // header of the speed column in calm mode ("This Mac" on a Mac)
 };

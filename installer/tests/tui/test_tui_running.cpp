@@ -87,7 +87,7 @@ void test_running_server_without_changes_needs_no_restart() {
 void test_no_server_says_not_started() {
     const std::string page = second_setup(false, [](in::Settings& now) { now.effort = "high"; });
     EXPECT(page.contains("server not started yet"));
-    EXPECT(page.contains("tona start"));
+    EXPECT(page.contains("open the control center"));
     EXPECT(!page.contains("tona restart"));
 }
 

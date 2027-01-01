@@ -340,7 +340,7 @@ void test_steps_before_install() {
 // recommended model, and both are in the plan
 void test_coding_and_knowledge_from_the_pages() {
     Session s(amd_pc());
-    SEE(s, "Knowledge (optional)");
+    SEE(s, "Knowledge (optional - for app usage)");
     SEE(s, "[ ] General questions and research");
     s.keys("down down down space");  // the Knowledge row is the last one of the page
     SEE(s, "[x] General questions and research");

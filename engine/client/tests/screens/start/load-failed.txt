@@ -3,10 +3,10 @@
  Load failed: not enough memory for the model                                                                           
  Try a smaller model (key 2) or read the log (key l).                                                                   
                                                                                                                         
- Memory                                                                                               priority balanced 
-   VRAM       ██████████████████░░    15.1 / 16 GB                                                                      
+ Memory                                                                                                                 
+   VRAM       ██████████████████░░    14.1 / 16 GB                                                                      
    RAM        ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░    tona 0 · other 49 · free 15 GB                                                    
-   Slots      ░░░░░░░░░░░░░░░░░░░░    0 / 1 active                                                                      
+   Chats      ░░░░░░░░░░░░░░░░░░░░    0 / 1 active                                                                      
                                                                                                                         
  Recent                                                                                                                 
    no request yet                                                                                                       

@@ -108,6 +108,7 @@ private:
     ExecRequest exec_;
     bool local_ = true;
     bool stop_on_exit_ = false;
+    bool update_requested_ = false;
 #ifdef _WIN32
     uint16_t win_high_surrogate_ = 0;
 #else

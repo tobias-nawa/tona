@@ -249,12 +249,14 @@ std::vector<Entry> calm_entries_of(const ListInput& in, const std::vector<int>& 
     std::vector<Entry> out;
     if (shown.empty()) return out;
     out.push_back({Entry::Kind::ColHeader, -1, Group::Recommended, 0});
-    bool saw_rec = false, drew_sep = false;
+    bool saw_top = false, drew_sep = false;
     for (const int i : shown) {
-        const bool rec = in.items[i].fit != Fit::TooLarge && rank_of(in.items[i], in.purposes) == Rank::Recommended;
-        if (rec) {
-            saw_rec = true;
-        } else if (saw_rec && !drew_sep) {
+        const Item& m = in.items[i];
+        const bool top = in.group_installed ? (m.active || m.installed)
+                                            : (m.fit != Fit::TooLarge && rank_of(m, in.purposes) == Rank::Recommended);
+        if (top) {
+            saw_top = true;
+        } else if ((saw_top || in.group_installed) && !drew_sep) {
             out.push_back({Entry::Kind::Hairline, -1, Group::AlsoFits, 0});
             drew_sep = true;
         }

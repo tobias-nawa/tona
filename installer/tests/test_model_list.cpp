@@ -289,6 +289,32 @@ void test_calm_one_list_view() {
            joined(strip[1]).contains("Fits in VRAM."));
 }
 
+void test_calm_installed_grouping() {
+    list::ListInput in;
+    in.calm = true;
+    in.boxes = false;
+    in.group_installed = true;
+    in.status_col = "Status";
+    in.divider_label = "Available to download";
+    in.purposes = {{"coding", "Coding", "code", true}};
+    list::Item dl;
+    dl.id = "qwen4", dl.name = "Qwen4 35B", dl.purposes = {"coding"}, dl.recommended_for = {"coding"};
+    dl.size_gb = 34.9, dl.fit = list::Fit::Ram, dl.state = "to download";
+    list::Item inst;
+    inst.id = "ornith", inst.name = "Ornith 1.5 35B", inst.purposes = {"coding"};
+    inst.size_gb = 21.7, inst.fit = list::Fit::Ram, inst.installed = true, inst.state = "installed";
+    list::Item act;
+    act.id = "coder", act.name = "Coder", act.purposes = {"coding"};
+    act.size_gb = 62.5, act.fit = list::Fit::Ram, act.installed = true, act.active = true, act.state = "running";
+    in.items = {dl, inst, act};
+    list::ListState st;
+    const list::ListView v = list::layout(in, st, 80, 6);
+    EXPECT(joined(v.rows[1]).contains("Coder") && joined(v.rows[1]).contains("active"));
+    EXPECT(joined(v.rows[2]).contains("Ornith 1.5 35B") && joined(v.rows[2]).contains("installed"));
+    EXPECT(joined(v.rows[3]).contains("Available to download"));
+    EXPECT(joined(v.rows[4]).contains("Qwen4 35B") && joined(v.rows[4]).contains("to download"));
+}
+
 }  // namespace
 
 int main() {
@@ -307,5 +333,6 @@ int main() {
         test_detail_label_and_value_are_apart();
         test_theme();
         test_calm_one_list_view();
+        test_calm_installed_grouping();
     });
 }

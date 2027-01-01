@@ -3,13 +3,13 @@ Tona is installed                                                               
 Last four things
 
   [x] Add ~/.local/bin to PATH in ~/.zshrc
-      adds a marked block; tona uninstall removes it
+      adds a marked block
 
 ▸ [ ] Add the desktop launcher for the Tona app
-      ~/.local/share/applications/tona.desktop; tona uninstall removes it
+      ~/.local/share/applications/tona.desktop
 
   [x] Start the background helper at every login
-      schedules, reminders, and phone app; tona uninstall removes it
+      schedules, reminders, and phone app
 
   [x] Check for updates once a day
       only checks and tells you; nothing installs without your ok

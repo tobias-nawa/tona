@@ -188,37 +188,30 @@ void test_target_row_says_loading() {
     EXPECT(!has(plain(render(s)), "goes back to"));
 }
 
-// The switch dialog says what the code does (the server restarts, Esc goes back and loads the old model again), names
-// no duration, and shows the figures the page has for the target: its size and where it sits on this machine
+// The switch dialog stays slim: title question, optional active-chat warning, and 1-line action bar
 void test_switch_dialog_text() {
     UiState s = with_audio();
     s.ask_arg = "m-b", s.modal = Modal::Confirm, s.ask = Ask::SwitchModel;
-    std::string t = plain(render(s));
-    EXPECT(has(t, "Switch to Beta?") && has(t, "The server restarts and loads the model"));
-    EXPECT(has(t, "goes back to Alpha") && has(t, "12.0 GB; all in graphics memory."));
-    EXPECT(!has(t, "minutes") && !has(t, "Esc cancels the load"));
-    s.loaded_id.clear();
-    EXPECT(!has(plain(render(s)), "goes back to"));
-    s.offer.cards.push_back(card("m-big", "Big", 90, {"Rust"}));
-    s.ask_arg = "m-big";
-    EXPECT(has(plain(render(s)), "90.0 GB; needs 64 GB, more than this machine has"));
+    const std::string busy = plain(render(s));
+    EXPECT(has(busy, "Switch to Beta?") && has(busy, "2 active chats will be interrupted."));
+    EXPECT(has(busy, "Enter switch") && has(busy, "Esc cancel"));
+    EXPECT(!has(busy, "The server restarts and loads") && !has(busy, "Enter do it"));
+    s.server.running.clear();
+    const std::string idle = plain(render(s));
+    EXPECT(has(idle, "Switch to Beta?") && !has(idle, "interrupted") && !has(idle, "No conversation"));
 }
 
-// #1470: the close dialog names what the server holds (the graphics memory of its config, its main memory) and calls
-// the rest "in use": on a 16 GB card 10.5 GB were used, the server held about 6, other programs the difference. On a
-// Mac the one figure of the shared memory (the page says "tona 15" there).
+// The close dialog stays slim: one short prompt, three clear choices, and the remember checkbox
 void test_close_dialog_memory() {
     UiState s = state("status-decode.json");
     s.modal = Modal::Close;
-    s.server.mem.vram_used = 10.5e9, s.server.mem.vram_total = 17163091968.0;
-    s.server.mem.ram_tona = 22e9, s.server.mem.tona_gpu = 6.4e9;
-    std::string t = plain(render(s));
-    EXPECT(has(t, "The server holds 6.4 GB graphics memory and 22.0 GB main memory."));
-    EXPECT(has(t, "Graphics memory in use now: 10.5 of 16 GB, other programs included."));
-    EXPECT(!has(t, "It then holds") && !has(t, "10.5 GB graphics"));
-    s.server.mem.unified = true, s.server.mem.vram_used = 0, s.server.mem.ram_tona = 0, s.server.mem.tona_gpu = 15e9;
-    t = plain(render(s));
-    EXPECT(has(t, "The server holds 15.0 GB of the memory CPU and GPU share") && !has(t, "in use now"));
+    const std::string busy = plain(render(s));
+    EXPECT(has(busy, "Close Tona?") && has(busy, "2 active chats will be interrupted if you stop the server."));
+    EXPECT(has(busy, "Keep server running") && has(busy, "Stop server and free memory"));
+    EXPECT(!has(busy, "The server is a program of its own"));
+    s.server.running.clear();
+    const std::string idle = plain(render(s));
+    EXPECT(has(idle, "Keep the server running in the background?"));
 }
 
 // A failed switch at 80 x 24: the reason comes last in the message and stays on the screen (a second row), the screen

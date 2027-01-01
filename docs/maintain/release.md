@@ -252,9 +252,10 @@ computed from the log since the last `vX.Y.Z` tag.
 5. **Test.** Install the draft into a scratch `~/.local/share/tona`, start `tona-server`, run `scripts/golden.sh compare`.
    On a Mac: `macos-arm64-tona`, `tona start`, one request (Metal library found, no Homebrew path left). On Windows (clean
    user, no CUDA Toolkit): `windows-x86_64-tona.exe`, setup, `tona start`, one request, `tona status`.
-6. **Sign and publish:** `scripts/release-sign.sh vX.Y.Z` (`seq` is the newest published one plus one, or 1;
-   `--seq N` sets it, `--expires-days D` default 180, `--severity security`, or `--pubkey release/backup.pub` with the
-   backup YubiKey; `--key FILE` signs with a key file in place of the YubiKey). It checks attestations, hashes and `seq`,
+6. **Sign and publish:** `scripts/release-sign.sh vX.Y.Z` (`seq` is computed automatically from the newest published
+   release plus one, or 1 for the first release; optional overrides: `--seq N`, `--expires-days D` default 180,
+   `--severity security`, or `--pubkey release/backup.pub` with the backup YubiKey; `--key FILE` signs with a key file
+   in place of the YubiKey). It checks attestations, hashes and `seq`,
    writes `manifest.json`, signs on the YubiKey 5 PIV Ed25519 key (`slot 9c`, PIN + two hardware touches via
    `scripts/release_sign_yubikey.py`), verifies against the key compiled into `tona` with `minisign -V -H`, uploads,
    asks again, publishes and verifies the published files.
@@ -299,7 +300,7 @@ changelog copy with a `## [0.0.1]` section. A pre-release is written `X.Y.Z-rc.N
 ```sh
 scripts/release-build.sh /var/tmp/tona-dry --version 0.0.1 --changelog-file /var/tmp/changelog-dry.md
 minisign -G -W -p /var/tmp/test.pub -s /var/tmp/test.key          # test key without a password
-scripts/release-sign.sh v0.0.1 --seq 1 --local /var/tmp/tona-dry --key /var/tmp/test.key --pubkey /var/tmp/test.pub --no-builtin-check
+scripts/release-sign.sh v0.0.1 --local /var/tmp/tona-dry --key /var/tmp/test.key --pubkey /var/tmp/test.pub --no-builtin-check
 ```
 
 All platforms: `scripts/release-merge.sh /var/tmp/tona-dry-all /var/tmp/tona-dry /var/tmp/tona-dry-macos /var/tmp/tona-dry-windows`, then
@@ -376,7 +377,7 @@ Installed programs accept both keys, so a backup-signed release is accepted ever
 1. Create a new main and backup key; put both into `engine/update/keys.h` **instead of** the old ones; commit, tag.
 2. Sign the draft with the old backup key, handing the script the previous release's keys:
    `git show vPREV:engine/update/keys.h > /var/tmp/keys-prev.h`, `git show vPREV:release/backup.pub >
-   /var/tmp/backup-prev.pub`, then `scripts/release-sign.sh vX.Y.Z --seq N --key <old backup key> --pubkey
+   /var/tmp/backup-prev.pub`, then `scripts/release-sign.sh vX.Y.Z --key <old backup key> --pubkey
    /var/tmp/backup-prev.pub --keys-h /var/tmp/keys-prev.h --severity security`.
 3. Then sign with the new main key; store the new backup key offline; destroy the old ones.
 
