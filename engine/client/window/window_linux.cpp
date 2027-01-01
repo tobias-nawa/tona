@@ -281,8 +281,10 @@ Result open_native(const Spec& spec, std::string& reason) {
     const detail::DynLoader loader = detail::posix_dl_loader();
     detail::LoadedGtkWebKit loaded;
     if (!detail::load_gtk_webkit(loader, loaded, reason)) return Result::Unavailable;
-    // Do not dlclose GTK/WebKit after gtk_init_check: GLib keeps static type registrations for process lifetime.
-    return detail::run_gtk_window(loaded.api, spec, reason, &loader);
+    // Do not dlclose GTK/WebKit/GIO after initialization: GLib keeps static types and GDBus threads for process
+    // lifetime.
+    const detail::DynLoader tray_loader{loader.open_lib, loader.find_sym, nullptr};
+    return detail::run_gtk_window(loaded.api, spec, reason, &tray_loader);
 }
 
 }  // namespace tona::client::window

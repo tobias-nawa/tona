@@ -158,18 +158,4 @@ int run_step(const Step& st, const std::string& repo, const LineFn& on_line) {
 #endif
 }
 
-void append_mmproj_steps(std::vector<Step>& st, const Hardware& h, const Settings& s,
-                         const std::vector<ModelInfo>& cat) {
-    std::vector<std::string> seen;
-    for (const std::string& id : models_of(s)) {
-        const std::string mid = mmproj_entry_id(id);
-        if (mid.empty() || std::find(seen.begin(), seen.end(), mid) != seen.end()) continue;
-        seen.push_back(mid);
-        st.push_back({"Fetch and verify vision tower " + mid + " (SHA-256)",
-                      get_model(python_of(h), mid, id == s.model ? s.model_from : ""),
-                      model_present(cat, mid),
-                      {}});
-    }
-}
-
 }  // namespace tona::install

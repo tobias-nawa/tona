@@ -1,6 +1,5 @@
 Tona is ready
 ────────────────────────────────────────────────────────────────────────────────
-downloaded 26 of 40 MB
 downloaded 28 of 40 MB
 downloaded 30 of 40 MB
 downloaded 32 of 40 MB
@@ -17,6 +16,7 @@ fetching Nemotron 3 Diarization
 fetching MinerU 2.5 Pro 1.2B
 fetching DSpark drafter for Inkling 2 Mini, Q8_0 (Unsloth conversion of
 Thinking Machines Lab)
+fetching Inkling 2 Mini vision tower, BF16 (ISTA-DASLab)
 (test) Save your settings
 (test) Install the background service (does not start at login)
 

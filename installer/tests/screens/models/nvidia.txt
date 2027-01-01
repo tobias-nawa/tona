@@ -3,7 +3,7 @@ Set up tona                                                                     
 You chose  Spoken: English
 
       Coding                                                           Download                Speed
-▸ [x] Inkling 2 Mini                                      Recommended   11.9 GB            ~55 tok/s
+▸ [x] Inkling 2 Mini                                      Recommended   12.6 GB            ~55 tok/s
   [ ] Ornith 1.5 35B                                                    22.6 GB           ~134 tok/s
   [ ] Qwen4 35B                                                         35.5 GB            ~87 tok/s
   [ ] Qwen3.8 Flash Next Coder                                          63.5 GB            ~55 tok/s
@@ -35,6 +35,6 @@ Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · 
 
 
 
-Download: 15.7 GB (4 models)  ·  500.0 GB free
+Download: 16.4 GB (4 models)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Enter install  Space tick  o options  w steps  i details  ? help  q quit

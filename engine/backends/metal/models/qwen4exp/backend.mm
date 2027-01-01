@@ -162,7 +162,7 @@ public:
     // Prefill kernels in chunks; with TONA_PREFILL_CHUNK=0 decode passes of up to BMAX tokens, all accepted, so no
     // backup of the recurrent state
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
-        if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal qwen4exp prefill");
+        if (nll) backend::check_prompt_ids(tokens, n, vocab_, run_.image_rows() != nullptr, "Metal qwen4exp prefill");
         if (run_.chunk() > 0) {
             run_.prefill(tokens, n, nll);
             if (run_.has_mtp())

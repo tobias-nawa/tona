@@ -362,7 +362,8 @@ private:
     std::vector<float> run_proj_pixtral(const Plan& plan, Work<Ops>& w, Carve<Ops>& carve) {
         const TowerDims& d = tower_.dims();
         const int n_seq = plan.grid_w * plan.grid_h, E = d.n_embd, D = d.proj_dim;
-        const int px = plan.grid_w / 2, py = plan.grid_h / 2, n_m = px * py, n_out = plan.tokens();
+        const int px = plan.grid_w / 2, py = plan.grid_h / 2, n_m = px * py, n_out = px * py + py - 1;
+        if (plan.tokens() != n_out) throw std::invalid_argument("GpuEncoder: pixtral plan token count mismatch");
         Ops::rms_norm(w.x, mm_input_norm_.as(), w.h, {n_seq, E, d.eps});
         Ops::merge_unfold({w.h, w.att, 0, plan.grid_w, plan.grid_h, E});
         Ops::template gemm<dev::Epilogue::Bias>(proj_.patch_merger.type,

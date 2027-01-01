@@ -176,7 +176,6 @@ void Pass::write_inputs(const PassIn& in, bool mixed) {
 
 void Pass::fill_mixed_embeddings(const PassIn& in) {
     const TensorInfo& te = *m_.tok_embd();
-    const uint64_t erb = Weights::shape(te).row_bytes;
     const uint64_t d = h_.d, hcd = (uint64_t)h_.n_hc * d;
     for (int t = 0; t < in.nb; t++) {
         float* dst = s_.R.f32() + (size_t)t * hcd;
@@ -185,7 +184,7 @@ void Pass::fill_mixed_embeddings(const PassIn& in) {
         } else {
             if (in.tokens[t] < 0 || static_cast<uint64_t>(in.tokens[t]) >= h_.vocab)
                 throw std::out_of_range("Metal: token outside vocabulary");
-            dequantize_row(te.type, te.data + (uint64_t)in.tokens[t] * erb, dst, (int64_t)d);
+            dequantize_rows(te.type, te.data, in.tokens[t], 1, d, dst);
         }
         for (uint32_t g = 1; g < h_.n_hc; g++) std::memcpy(dst + (size_t)g * d, dst, (size_t)d * sizeof(float));
     }

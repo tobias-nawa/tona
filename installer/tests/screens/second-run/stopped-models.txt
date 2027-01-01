@@ -4,11 +4,11 @@ You chose  Spoken: English
 
       Knowledge                                                        Download                Speed
 ▸ [x] Ornith 1.5 35B                                      Recommended   22.6 GB           ~126 tok/s
-  [ ] Inkling 2 Mini                                                    11.9 GB            ~74 tok/s
+  [ ] Inkling 2 Mini                                                    12.6 GB            ~74 tok/s
   [ ] Bienenelfe 1.1                                                    21.3 GB            ~82 tok/s
-  [ ] Nemotron 3.5 Bolt 74B                                             23.0 GB            ~90 tok/s
+  [ ] Nemotron 3.5 Bolt 74B                                             24.8 GB            ~90 tok/s
   [ ] Qwen4 35B                                                         35.5 GB            ~95 tok/s
-  [ ] Ministral 3 14B                                                    8.2 GB            ~34 tok/s
+  [ ] Ministral 3 14B                                                    9.1 GB            ~34 tok/s
       Audio to text                                                    Download   1 h of audio takes
   [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min

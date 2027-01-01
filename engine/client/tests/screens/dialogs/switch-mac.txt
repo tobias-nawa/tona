@@ -1,7 +1,7 @@
  tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Filter: all tasks · any language · fits this Mac   f filter  t language  m size                                        
- / search              sort recommended ▼                                1 of 9  │                                      
+ / search              sort recommended ▼                                1 of 8  │                                      
       ┌─ Switch to Ornith 1.5 35B? ──────────────────────────────────────┐                                              
       │                                                                  │                                              
       │ 2 active chats will be interrupted.                              │                                              
@@ -9,13 +9,13 @@
       │ Enter switch   Esc cancel                                        │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
    Moondream Parakeet Ultra ████░ open                –    0.7 GB  to download   │            Knowledge and research    
-   Ministral 3 14B          ████░ 84%          34 tok/s    8.2 GB  to download   │ Still open Java, C++, PHP,           
+   Ministral 3 14B          ████░ 84%          34 tok/s    9.1 GB  to download   │ Still open Java, C++, PHP,           
    Nemotron 3 Diarization   ████░ open                –    0.1 GB  to download   │            Dart/Flutter, Shell/Bash  
    Bienenelfe 1.1           ████░ 84%          82 tok/s   21.3 GB  to download   │ Speed      writes ≈ 126.3 tokens/s   
-   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   23.0 GB  to download   │            at 16K context            
+                                                                                 │            at 16K context            
                                                                                  │ Fit        ~ tight, little room for  
                                                                                  │            context                   
-                                                                                 │ Size       21.7 GB                   
+                                                                                 │ Size       22.6 GB                   
                                                                                  │ License    MIT                       
                                                                                  │                                      
                                                                                  │                                      

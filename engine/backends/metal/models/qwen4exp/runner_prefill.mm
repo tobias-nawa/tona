@@ -316,7 +316,10 @@ void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
         enc_guard.end();
         finish(cb);
     }
-    for (int t = 0; t < n; t++) out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
+    for (int t = 0; t < n; t++) {
+        if (backend::is_virtual_token(next[t])) continue;
+        out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
+    }
 }
 
 // Read-ahead of the n-gram rows of tok[skip, n), the tokens tok[0, n) following the slot's accepted ones

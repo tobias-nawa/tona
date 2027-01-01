@@ -153,7 +153,7 @@ struct MetalEncoder::Impl {
     std::vector<float> run(const Image& resized, const Plan& plan) {
         if (!gpu_ok) return encode_ref(tower, resized, plan);
         const TowerDims& td = tower.dims();
-        if (plan.grid_w <= 0 || plan.grid_h <= 0 || (plan.grid_w * plan.grid_h) % 4 != 0)
+        if (plan.grid_w <= 0 || plan.grid_h <= 0 || (plan.grid_w % 2) != 0 || (plan.grid_h % 2) != 0)
             throw std::invalid_argument("MetalEncoder: invalid patch grid");
         const auto n = static_cast<uint32_t>(plan.grid_w * plan.grid_h);
         const auto order = patch_positions(plan);

@@ -67,7 +67,7 @@ void test_two_step_navigation_and_overlays() {
     SEE(s, "Read scanned documents");
     SEE(s, "[x] MinerU 2.5 Pro 1.2B");
     SEE(s, "1 page takes");
-    SEE(s, "Download: 16.2 GB (4 models)");
+    SEE(s, "Download: 16.9 GB (4 models)");
     NOT_SEE(s, "OpenAI & Anthropic API");
     NOT_SEE(s, "Recommended: fewest");
     NOT_SEE(s, "Recommended for");
@@ -103,7 +103,7 @@ void test_coding_chip_selection_updates_step2() {
     SEE(s, "2 / 2");
     SEE(s, "[x] Inkling 2 Mini");  // a language: the models that win it, here Inkling
     SEE(s, "[ ] Ornith");
-    SEE(s, "Download: 16.2 GB (4 models)");
+    SEE(s, "Download: 16.9 GB (4 models)");
 
     // Back to Step 1, select None -> clears Python -> coding is off, Step 2 keeps the audio table only
     s.keys("esc down down right space");
@@ -290,7 +290,7 @@ void test_not_enough_space() {
     SEE(s, "Nothing is downloaded before it fits.");
     s.keys("esc");
     SEE(s, "You chose");
-    s.keys("down space enter");  // uncheck Ornith -> only Inkling Mini (11.9 GB) -> fits and installs
+    s.keys("down space enter");  // uncheck Ornith -> only Inkling Mini (12.6 GB) -> fits and installs
     s.wizard().wait_installed();
     SEE(s, "Tona is installed");
 }
@@ -300,7 +300,7 @@ void test_windows_machine() {
     SEE(s, "Set up tona");
     s.keys("enter");
     SEE(s, "You chose");
-    SEE(s, "Download: 16.2 GB (4 models)");
+    SEE(s, "Download: 16.9 GB (4 models)");
     NOT_SEE(s, "GiB");
     s.keys("enter");
     s.wizard().wait_installed();

@@ -4,9 +4,9 @@
  Before you start, Tona needs a model. That is the AI itself.                                                           
                                                                                                                         
    Choose a model    opens the installer with its questions                                                             
- ▸ Download the recommendation    Inkling 2 Mini, 11.9 GB                                                               
+ ▸ Download the recommendation    Inkling 2 Mini, 12.6 GB                                                               
                                                                                                                         
- Tip: Ministral 3 14B (8.2 GB) is quicker to get ready, it is smaller.                                                  
+ Tip: Ministral 3 14B (9.1 GB) is quicker to get ready, it is smaller.                                                  
                                                                                                                         
  After that you see here                                                                                                
    which conversations run and how fast Tona writes,                                                                    
