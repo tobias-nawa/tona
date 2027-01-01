@@ -1,8 +1,11 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "client/agents/agent.h"
+#include "third_party/nlohmann/json.hpp"
 
 namespace tona::client {
 
@@ -23,6 +26,20 @@ int64_t window_tokens(const std::string& text) {
     const std::string rest = text.substr(i);
     if (i == 0 || (!rest.empty() && rest != "k" && rest != "K" && rest != "m" && rest != "M")) return 0;
     return rest.empty() ? n : n * (rest[0] == 'k' || rest[0] == 'K' ? 1000 : 1000000);
+}
+
+// Active model first, followed by all other installed chat models (deduplicated, excluding side models).
+std::vector<std::string> available_chat_models(const AgentContext& c) {
+    std::vector<std::string> ids;
+    const auto push = [&](const std::string& id) {
+        if (!is_chat_model_id(id)) return;
+        if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+    };
+    push(c.model_id);
+    for (const AgentModel& m : c.models)
+        if (m.active) push(m.id);
+    for (const AgentModel& m : c.models) push(m.id);
+    return ids;
 }
 
 }  // namespace
@@ -62,6 +79,18 @@ std::string claude_command(const AgentContext& c, const std::vector<std::string>
     set("ANTHROPIC_CUSTOM_HEADERS", headers);
 
     out.args = {"--permission-mode", s.mode, "--append-system-prompt", c.hint_text};
+    if (!has_arg_with_prefix(user_args, "--settings")) {
+        if (const std::vector<std::string> avail = available_chat_models(c); !avail.empty()) {
+            const std::string body = nlohmann::json({{"availableModels", avail}}).dump();
+            if (!c.state_dir.empty()) {
+                const std::string file = c.state_dir + "/claude-settings.json";
+                if (const std::string err = write_file_atomic(file, body + "\n"); !err.empty()) return err;
+                out.args.insert(out.args.end(), {"--settings", file});
+            } else {
+                out.args.insert(out.args.end(), {"--settings", body});
+            }
+        }
+    }
     // Thinking level medium unless the call names one: 21/23 in 8 min against high 20/23 in 38 min
     // (research/measurements/2026-10-26-effort.md); /effort switches it inside the session
     if (!has_arg_with_prefix(user_args, "--effort")) out.args.insert(out.args.end(), {"--effort", s.effort});

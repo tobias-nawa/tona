@@ -2,17 +2,17 @@
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
   Room for Tona                                                                                                         
    ( ) My programs first                                                                                                
-      ┌─ Set everything back to automatic? ──────────────────────────────┐                                              
+      ┌─ Reset settings to automatic? ───────────────────────────────────┐                                              
       │                                                                  │                                              
-      │ Only this page changes. Key s saves the values and Tona restarts │                                              
-      │ when idle.                                                       │                                              
+      │ Replaces manual limits on this page with automatic values.       │                                              
       │                                                                  │                                              
-      │   Memory limit      48 → 24 GB                                   │                                              
-      │   Graphics memory   auto                                         │                                              
-      │   Longest chat      auto → 64K                                   │                                              
-      │                                                                  │                                              
-      │ Enter do it   Esc cancel                                         │                                              
+      │ Enter reset   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
+                                                                                                                        
+  Connect other programs                                                                                                
+   Address   http://127.0.0.1:8662    OpenAI: add /v1                                                                   
+   API key   abcd…wxyz  [v] show                                                                                        
+   [x] Only programs with the key                                                                                       
                                                                                                                         
  ▸ Advanced                                                                                                             
                                                                                                                         
@@ -37,4 +37,4 @@
  Who gets the memory when Tona and your programs both need it.                                                          
  Command: tona config set use desktop; tona config set priority work                                                    
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- Enter do it  Esc cancel                                                                                                
+                                                                                                                        

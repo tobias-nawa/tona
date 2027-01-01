@@ -99,12 +99,8 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
         out.emplace_back(info.tona_path + (info.server_up ? " status" : " start"));
         return out;
     }
-    // Without "Start at login" nothing has started the server: say how, before anything that needs it
-    if (!info.server_up) row("tona start", "start the server (agents start it themselves)");
-    if (info.has_app) row("tona app", "open the local chat and notes app");
     row("tona", "open the control center");
-    row("tona status", "see the state, also over SSH");
-    row("tona api", "OpenAI & Anthropic endpoints + API key");
+    if (info.has_app) row("tona app", "open the local chat and notes app");
     if (!info.coding_agents) return out;
     out.emplace_back(kAgentsTitle);
     // One row per agent that is there; the others share one line, so the page fits 24 rows with a path hint above it

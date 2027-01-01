@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -85,6 +86,13 @@ std::string agent_command(const std::string& agent, const AgentContext& c, const
 // process of its own app and killed it (2026-11-03).
 // `memory`: the project memory is on, so one more sentence names the marker for clean subagents
 std::string hint_text(int port, bool memory = false);
+
+// True for chat/coding LLM model ids; excludes audio, OCR, embedding, mmproj, and drafter side models.
+bool is_chat_model_id(std::string_view id);
+
+// Deduplicates chat models in `c.models` (active model first) and merges any installed chat models from
+// `<state_dir>/models-catalog.json` or `<models_dir>`.
+void merge_catalog_chat_models(const std::string& state_dir, const std::string& models_dir, AgentContext& c);
 
 // True if an argument of the user starts with `prefix` ("--effort" also covers "--effort=high")
 bool has_arg_with_prefix(const std::vector<std::string>& args, const std::string& prefix);

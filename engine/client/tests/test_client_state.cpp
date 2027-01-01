@@ -152,17 +152,17 @@ void test_models_page_keys() {
     EXPECT(rows.size() == 4);
     EXPECT(rows[0].card->name == "Coder" && rows[0].loaded && rows[1].card->name == "Ornith");
     EXPECT(rows[2].section == ModelRow::Section::ToDownload && rows[3].section == ModelRow::Section::Coming);
-    // The list orders by group and score: Coder, Bolt, Ornith (the alternative), then the coming card
+    // The list orders active first, then installed, then available to download: Coder, Ornith, Bolt, coming
     EXPECT(selected_model(s, rows)->card->name == "Coder");
     handle_key(s, code(KeyCode::Down));
-    EXPECT(selected_model(s, rows)->card->name == "Bolt");
-    handle_key(s, code(KeyCode::Down));
+    EXPECT(selected_model(s, rows)->card->name == "Ornith");
     const Action asked = handle_key(s, code(KeyCode::Enter));  // Enter on Ornith opens the dialog, nothing happens yet
     EXPECT(asked.kind == ActionKind::None && s.modal == Modal::Confirm && s.ask == Ask::SwitchModel);
     EXPECT(s.ask_arg == "ornith-1.5-35b-a3b");
     const Action go = handle_key(s, code(KeyCode::Enter));
     EXPECT(go.kind == ActionKind::SwitchModel && go.arg == "ornith-1.5-35b-a3b" && s.modal == Modal::None);
-    handle_key(s, code(KeyCode::Up));
+    handle_key(s, code(KeyCode::Down));
+    EXPECT(selected_model(s, rows)->card->name == "Bolt");
     test_download_asks_first(s);
     handle_key(s, code(KeyCode::End));
     handle_key(s, code(KeyCode::Enter));  // coming: says so, asks nothing

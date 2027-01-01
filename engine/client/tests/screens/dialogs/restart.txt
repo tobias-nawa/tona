@@ -4,15 +4,15 @@
    pi         api-core      writing   116 tok/s                                                                         
       ┌─ Restart the server? ────────────────────────────────────────────┐                                              
       │                                                                  │                                              
-      │ These conversations are running and are cut:                     │                                              
-      │   pi         api-core         writing now                        │                                              
-      │   opencode   shop             reads in                           │                                              
+      │ 2 active chats will be interrupted.                              │                                              
       │                                                                  │                                              
-      │ The server restarts and loads the model again; the Start page    │                                              
-      │ shows the progress.                                              │                                              
-      │                                                                  │                                              
-      │ Enter do it   Esc cancel                                         │                                              
+      │ Enter restart   Esc cancel                                       │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
+   Chats      ██████████░░░░░░░░░░    2 / 4 active                                                                      
+                                                                                                                        
+ Recent                                                                                                                 
+   18:22      claude        api-core  1,840 tokens · 114 tok/s                                                          
+   18:02      pi            shop        612 tokens · 121 tok/s                                                          
                                                                                                                         
                                                                                                                         
                                                                                                                         
@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- Enter do it  Esc cancel                                                                                                
+                                                                                                                        

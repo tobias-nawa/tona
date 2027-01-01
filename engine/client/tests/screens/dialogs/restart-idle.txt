@@ -1,15 +1,15 @@
  tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Active                                                                                                   avg 116 tok/s 
-   Nothing is running.                                                                                                  
+   Ready - no active requests                                                                                           
       ┌─ Restart the server? ────────────────────────────────────────────┐                                              
       │                                                                  │                                              
-      │ No conversation is running.                                      │                                              
-      │ The server restarts and loads the model again; the Start page    │                                              
-      │ shows the progress.                                              │                                              
-      │                                                                  │                                              
-      │ Enter do it   Esc cancel                                         │                                              
+      │ Enter restart   Esc cancel                                       │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
+   Chats      ░░░░░░░░░░░░░░░░░░░░    0 / 4 active                                                                      
+                                                                                                                        
+ Recent                                                                                                                 
+   no request yet                                                                                                       
                                                                                                                         
                                                                                                                         
                                                                                                                         
@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- Enter do it  Esc cancel                                                                                                
+                                                                                                                        

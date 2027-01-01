@@ -65,7 +65,7 @@ void active_rows(const UiState& s, Lines& out) {
         else
             hidden++;
     }
-    if (shown == 0) out.push_back("   " + dim(tr("now_idle")));
+    if (shown == 0) out.push_back("   " + dim(tr(s.server.up ? "now_idle" : "now_stopped")));
     if (hidden > 0) out.push_back("   " + dim(fill(tr("now_more"), fnum(hidden))));
 }
 
@@ -79,24 +79,20 @@ void loading_rows(const UiState& s, Lines& out) {
     if (s.server.phases.empty()) out.push_back("   " + dim(tr("loading_starting")));
 }
 
-std::string priority_label(const UiState& s) {
-    const std::string prio = s.server.kv_pool.present && !s.server.kv_pool.priority.empty()
-                                 ? s.server.kv_pool.priority
-                                 : get_value(s.config, "priority");
-    if (prio.empty()) return "";
-    return "priority " + (prio == "tona" ? std::string("tona") : tr("priority_" + prio));
-}
-
 void memory_rows(const UiState& s, Lines& out) {
     const Memory& m = s.server.mem;
     const double gb = 1e9;
-    const std::string prio = priority_label(s);
-    out.push_back(lr_line(section_row(tr("sec_memory")), prio.empty() ? "" : dim(prio), s.width));
+    constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
+    out.push_back(section_row(tr("sec_memory")));
     // A graphics memory the server could not read (no sysfs) gets no row; on unified memory (Apple silicon) the one
     // memory row counts the model's weights and GPU buffers as tona's.
-    if (!m.unified && m.vram_total > 0)
+    if (!m.unified && m.vram_total > 0) {
+        // Compute both numerator and denominator in binary GiB and clamp used to total so display never exceeds total.
+        const double total_gb = m.vram_nominal_gb() > 0 ? m.vram_nominal_gb() : m.vram_total / kGiB;
+        const double used_gb = std::clamp(m.vram_used / kGiB, 0.0, total_gb);
         out.push_back("   " + cell("VRAM", kCol1) + "  " + meter(m.vram_used / m.vram_total, kBarWidth) + "    " +
-                      std::format("{} / {} GB", fdec(m.vram_used / gb), fdec(m.vram_nominal_gb(), 0)));
+                      std::format("{} / {} GB", fdec(used_gb), fdec(total_gb, 0)));
+    }
     const double tona = m.unified ? m.tona_gpu : m.ram_tona;
     const double used = m.ram_total - m.ram_available, other = std::max(0.0, used - tona);
     out.push_back(
@@ -105,15 +101,9 @@ void memory_rows(const UiState& s, Lines& out) {
         "    " +
         std::format("tona {} · other {} · free {} GB", fnum(tona / gb), fnum(other / gb), fnum(m.ram_available / gb)));
     const int slots = std::max(s.server.slots, 1);
-    // One slot figure: the conversations that run, and the ones the KV pool keeps cold or parked, on this line only
-    std::string slots_txt = std::format("{} / {} active", fnum(s.server.conversation_count()), fnum(slots));
-    const KvPoolView& kp = s.server.kv_pool;
-    if (kp.present) slots_txt += " · " + fill(tr("mem_kv_slots"), fnum(kp.slots_cold), fnum(kp.slots_parked));
-    out.push_back("   " + cell("Slots", kCol1) + "  " +
-                  meter((double)s.server.conversation_count() / slots, kBarWidth) + "    " + slots_txt);
-    if (kp.present)
-        out.push_back("   " + cell(tr("mem_kv"), kCol1) + "  " +
-                      fill(tr("mem_kv_summary"), fnum(kp.vram_kv_mb), fnum(kp.gtt_kv_mb)));
+    const std::string chats_txt = std::format("{} / {} active", fnum(s.server.conversation_count()), fnum(slots));
+    out.push_back("   " + cell("Chats", kCol1) + "  " +
+                  meter((double)s.server.conversation_count() / slots, kBarWidth) + "    " + chats_txt);
 }
 
 std::string recent_row(const RecentRequest& r) {
@@ -146,6 +136,8 @@ void log_rows(const UiState& s, Lines& out, int room) {
 std::string update_hint(const UpdateInfo& u) {
     if (u.downloading) return fill(tr("update_loading"), u.version, std::format("{:.0f}", 100 * u.fraction));
     if (u.available) return fill(tr(u.security ? "update_ready_security" : "update_ready"), u.version);
+    // Suppress background check chatter (e.g. "No stable release yet") unless the user triggered an update check.
+    if (!u.user_requested) return "";
     if (u.checking) return tr("update_checking");
     if (!u.message.empty()) {
         if (!u.failed) return u.message;

@@ -211,6 +211,8 @@ li::Item item_of(const UiState& s, const ModelRow& r, size_t index) {
     if (m.fit == li::Fit::TooLarge) m.unfit_text = needs_gb_text(c.size_gb, s.offer.fits_by_class);
     fill_quality(m, c, knowledge_filter_active(s));
     m.added = static_cast<int>(index), m.state = state_word(s, r);
+    m.installed = r.section == ModelRow::Section::Installed;
+    m.active = r.loaded;
     m.license = c.license.empty() ? "" : c.license + (c.license_checked ? "" : ", " + tr("card_license_unchecked"));
     fill_details(m, c, task_names(s, c));
     return m;
@@ -226,8 +228,9 @@ li::ListInput model_list_input(const UiState& s, const std::vector<ModelRow>& ro
     li::ListInput in;
     in.boxes = false;
     in.calm = true;
+    in.group_installed = true;
     in.status_col = "Status";
-    in.divider_label = tr("list_other_models");
+    in.divider_label = tr("list_available_to_download");
     if (s.offer.fits_by_class) in.speed_col = "This Mac";
     for (size_t i = 0; i < s.offer.tasks.size(); i++) {
         const Task& t = s.offer.tasks[i];

@@ -245,6 +245,7 @@ void Center::refresh_update() {
         return;
     }
     ui_.update = update_info_of(updater_->view());
+    ui_.update.user_requested = update_requested_;
 }
 
 void Center::refresh_loaded() {

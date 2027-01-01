@@ -94,7 +94,7 @@ void append_coding_chips(Elements& l, const Selection& sel, int base, int cursor
 
 // The one row after the coding chips: knowledge, off on a first run
 void append_knowledge_row(Elements& l, const Selection& sel, int index, int cursor) {
-    l.push_back(hbox({ui::title("Knowledge"), ui::dim(" (optional)")}));
+    l.push_back(hbox({ui::title("Knowledge"), ui::dim(" (optional - for app usage)")}));
     const bool here = index == cursor;
     l.push_back(ui::highlight_cell(
         ui::cursor(here) + ui::box(contains(sel.tasks, "knowledge")) + " General questions and research", here));

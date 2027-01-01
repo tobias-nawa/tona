@@ -20,6 +20,12 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <unordered_set>
+
+#include "base/json_safe.h"
+#include "core/catalog.h"
+#include "third_party/nlohmann/json.hpp"
 
 namespace fs = std::filesystem;
 
@@ -125,6 +131,73 @@ bool has_arg_with_prefix(const std::vector<std::string>& args, const std::string
     for (const std::string& a : args)
         if (a.starts_with(prefix)) return true;
     return false;
+}
+
+bool is_chat_model_id(std::string_view id) {
+    if (id.empty() || install::is_side_model(id)) return false;
+    if (const install::CatalogEntry* e = install::find_entry(std::string(id)); e && e->kind != "model") return false;
+    if (id.ends_with("-mmproj") || id.contains("mmproj") || id.contains("embed")) return false;
+    if (id.starts_with("mtp-") || id.starts_with("dflash-") || id.starts_with("lilicorr-") ||
+        id.starts_with("dspark-") || id.contains("drafter"))
+        return false;
+    return true;
+}
+
+namespace {
+
+void append_unique_chat_model(std::vector<AgentModel>& dst, std::unordered_set<std::string>& seen, AgentModel m) {
+    if (!is_chat_model_id(m.id) || !seen.insert(m.id).second) return;
+    dst.push_back(std::move(m));
+}
+
+void merge_catalog_json_models(const std::string& state_dir, std::vector<AgentModel>& dst,
+                               std::unordered_set<std::string>& seen) {
+    if (state_dir.empty()) return;
+    std::ifstream in(fs::path(state_dir) / "models-catalog.json", std::ios::binary);
+    if (!in) return;
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const nlohmann::json doc = tona::safe_json_parse(text);
+    if (!doc.is_object() || !doc.contains("models") || !doc["models"].is_array()) return;
+    for (const nlohmann::json& item : doc["models"]) {
+        if (!item.is_object() || !item.contains("id") || !item["id"].is_string()) continue;
+        AgentModel m;
+        m.id = item["id"].get<std::string>();
+        if (item.contains("display_name") && item["display_name"].is_string())
+            m.name = item["display_name"].get<std::string>();
+        if (m.name.empty()) m.name = m.id;
+        if (item.contains("n_ctx") && item["n_ctx"].is_number_integer()) m.n_ctx = item["n_ctx"].get<int64_t>();
+        append_unique_chat_model(dst, seen, std::move(m));
+    }
+}
+
+void merge_installed_dir_models(const std::string& models_dir, std::vector<AgentModel>& dst,
+                                std::unordered_set<std::string>& seen) {
+    if (models_dir.empty()) return;
+    std::error_code ec;
+    for (const install::CatalogEntry& e : install::embedded_catalog()) {
+        if (!is_chat_model_id(e.id) || e.files.empty()) continue;
+        const fs::path file = install::model_dir(models_dir, e) / e.files[0].name();
+        if (!fs::is_regular_file(file, ec)) continue;
+        append_unique_chat_model(dst, seen, AgentModel{e.id, e.title, 0, true, false, false, false});
+    }
+}
+
+}  // namespace
+
+void merge_catalog_chat_models(const std::string& state_dir, const std::string& models_dir, AgentContext& c) {
+    std::vector<AgentModel> merged;
+    std::unordered_set<std::string> seen;
+    for (const AgentModel& m : c.models)
+        if (m.active || m.id == c.model_id) append_unique_chat_model(merged, seen, m);
+    for (const AgentModel& m : c.models) append_unique_chat_model(merged, seen, m);
+    merge_catalog_json_models(state_dir, merged, seen);
+    merge_installed_dir_models(models_dir, merged, seen);
+    if (!merged.empty() && is_chat_model_id(c.model_id) && seen.insert(c.model_id).second) {
+        AgentModel active{c.model_id, c.model_name.empty() ? c.model_id : c.model_name, c.n_ctx, true, c.vision, true,
+                          true};
+        merged.insert(merged.begin(), std::move(active));
+    }
+    c.models = std::move(merged);
 }
 
 std::string write_file_atomic(const std::string& path, const std::string& content) {

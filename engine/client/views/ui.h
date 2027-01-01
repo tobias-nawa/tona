@@ -137,8 +137,9 @@ struct UpdateInfo {
     bool enabled = false;  // a release installation; a checkout updates with git
     bool checks_on = false;
     bool checking = false, downloading = false, available = false, security = false, failed = false;
-    bool switching = false;  // the new version is being started: the server is down on purpose
-    double fraction = 0;     // download
+    bool switching = false;       // the new version is being started: the server is down on purpose
+    bool user_requested = false;  // the user pressed u/c/R in this session: show non-actionable check results
+    double fraction = 0;          // download
     std::string version, message;
     std::string changelog;  // text of the release notes, shown in the dialog before installing
     double download_mb = 0;

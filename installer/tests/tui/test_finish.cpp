@@ -84,8 +84,10 @@ void test_rows_toggle_and_apply() {
     EXPECT(screen.contains("your user PATH") && !screen.contains("~/.zshrc"));
     EXPECT(screen.contains(in::user_path_note()));
 #else
-    EXPECT(screen.contains("Last three things") && screen.contains("[x] Add ~/.local/bin to PATH in ~/.zshrc"));
-    EXPECT(screen.contains("adds a marked block; tona uninstall removes it"));
+    EXPECT(screen.contains("Last three things"));
+    EXPECT(screen.contains("[x] Add ~/.local/bin to PATH in ~/.zshrc"));
+    EXPECT(screen.contains("adds a marked block"));
+    EXPECT(!screen.contains("tona uninstall removes it"));
 #endif
     EXPECT(screen.contains("[x] Check for updates once a day") && screen.contains("nothing installs without your ok"));
     EXPECT(!fs::exists(home / ".zshrc") && !fs::exists(user_path));  // nothing is written before Enter
@@ -242,7 +244,8 @@ void test_launcher_row() {
         const fs::path& home = dir.path();
         auto w = finished(home, true, "/usr/bin:" + (home / ".local/bin").string());  // PATH row hidden
         EXPECT(w->screen_text().contains("[x] Add the desktop launcher for the Tona app"));
-        EXPECT(w->screen_text().contains("~/.local/share/applications/tona.desktop; tona uninstall removes it"));
+        EXPECT(w->screen_text().contains("~/.local/share/applications/tona.desktop"));
+        EXPECT(!w->screen_text().contains("tona uninstall removes it"));
         EXPECT(!fs::exists(home / ".local/share/applications/tona.desktop"));  // nothing before Enter
         if (!on) w->press(Event::Character(' '));
         EXPECT(w->screen_text().contains(on ? "[x] Add the desktop" : "[ ] Add the desktop"));
@@ -340,7 +343,7 @@ void test_windows_long_path_hint_wraps() {
         const std::string screen = w->screen_text();
         EXPECT(unwrapped(screen).contains("isnotinyourPATH."));
         EXPECT(unwrapped(screen).contains("EnvironmentVariables") && !screen.contains("fish_add_path"));
-        EXPECT(screen.contains("OpenAI & Anthropic endpoints") && screen.contains("Enter finish"));
+        EXPECT(screen.contains("open the control center") && screen.contains("Enter finish"));
     }
 }
 

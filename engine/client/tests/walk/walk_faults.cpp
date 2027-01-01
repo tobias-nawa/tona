@@ -141,6 +141,7 @@ void check_update_fault(UiState& ui, int http_status) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     ui.update = update_info_of(updater.view());
     ui.update.enabled = true;
+    ui.update.user_requested = true;
 }
 
 }  // namespace tona::walk
