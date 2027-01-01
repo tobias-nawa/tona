@@ -19,6 +19,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/kv_pool.h"
 
 namespace tona::cuda {
 
@@ -84,6 +85,9 @@ public:
         info_.kv_bytes = static_cast<size_t>(seqs) * (2 * sl.state_bytes + sl.kv_total_bytes);
         info_.kv_format = "NVFP4";  // kv_own_row of the plan: 2 * n_kv * kNvfp4HeadBytes
         info_.expert_slots = w_->slots_per_layer();
+        kv_pool_.init(seqs, backend::priority());
+        vram_tick_.sync_reserve(kv_pool_);
+        sync_kv_pool();
     }
 
     backend::Info info() const override { return info_; }
@@ -118,6 +122,7 @@ public:
         const float* lg = run_->forward(slots, n, k, tok);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
+        sync_kv_pool();
         sync_stats();
         return lg;
     }
@@ -131,6 +136,7 @@ public:
         if (run_->prefill_chunk() > 0) {
             run_->prefill(tokens, n, nll, &prefill_abort());
             stats_.launches += (n + run_->prefill_chunk() - 1) / run_->prefill_chunk();
+            sync_kv_pool();
             sync_stats();
             return;
         }
@@ -146,14 +152,25 @@ public:
             }
             run_->commit(nb);
         }
+        sync_kv_pool();
         sync_stats();
     }
 
     int prefill_chunk() const override { return run_->prefill_chunk(); }
-    void reset() override { run_->reset(); }
-    bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
+    void reset() override {
+        run_->reset();
+        sync_kv_pool();
+    }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_->kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
+    }
     bool kv_fits(int slot, int64_t positions) const override { return run_->kv_fits(slot, positions); }
-    void recover() override { run_->recover(); }
+    void recover() override {
+        run_->recover();
+        sync_kv_pool();
+    }
     int64_t pos() const override { return run_->cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return run_->cur().tokens; }
@@ -172,7 +189,10 @@ public:
         return run_->stash_kv_rows(plane, row0, rows, scratch);
     }
     size_t stash_bytes() const override { return run_->stash_bytes(); }
-    void unstash(const backend::HostSnap& s) override { run_->unstash(s); }
+    void unstash(const backend::HostSnap& s) override {
+        run_->unstash(s);
+        sync_kv_pool();
+    }
     bool snap_fits(const backend::HostSnap& s) const override { return run_->snap_fits(s); }
     size_t state_bytes() const override { return run_->layout().state_bytes; }
     size_t dring_bytes() const override { return 0; }
@@ -180,14 +200,22 @@ public:
 
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
-    void use_slot(int s) override { run_->use_slot(s); }
+    void use_slot(int s) override {
+        run_->use_slot(s);
+        sync_kv_pool();
+    }
     bool slot_active(int s) const override { return run_->slot_active(s); }
-    bool deactivate_slot(int s) override { return run_->deactivate_slot(s); }
+    bool deactivate_slot(int s) override {
+        if (!run_->deactivate_slot(s)) return false;
+        sync_kv_pool();
+        return true;
+    }
     bool vram_tick() override {
         ram_tick(true);
-        return vram_tick_.tick(info_.vram_bytes);
+        return vram_tick_.tick_pool(info_.vram_bytes, kv_pool_);
     }
     bool take_park_request() override { return vram_tick_.take_park_request(); }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
 
     void draft(int, const float*, int) override { kolibri_unsupported("the DFlash drafter"); }
     const float* draft_logits() const override { return nullptr; }
@@ -217,11 +245,20 @@ private:
         }
     }
 
+    void sync_kv_pool() {
+        for (int s = 0; s < run_->seqs(); ++s) {
+            const bool act = run_->slot_active(s);
+            const size_t kb = act ? static_cast<size_t>(run_->at(s).kv_cap) * run_->layout().kv_row_bytes : 0;
+            kv_pool_.set_slot_state(s, act, kb, 0);
+        }
+    }
+
     DeviceInfo dev_;
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;
     std::unique_ptr<kolibri::KolibriWeights> w_;
     std::unique_ptr<kolibri::KolibriRunner> run_;
+    backend::KvPool kv_pool_;
     CudaVramTicker vram_tick_;
     backend::ScratchLoan loan_;
     backend::PassCosts pass_costs_{};

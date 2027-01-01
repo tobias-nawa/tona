@@ -239,7 +239,16 @@ public:
 
     int seqs() const override { return run_.seqs(); }
     int slot() const override { return run_.slot(); }
-    void use_slot(int s) override { run_.use(s); }
+    bool slot_active(int s) const override { return run_.slot_active(s); }
+    void use_slot(int s) override {
+        run_.use(s);
+        sync_kv_pool();
+    }
+    bool deactivate_slot(int s) override {
+        if (!run_.deactivate_slot(s)) return false;
+        sync_kv_pool();
+        return true;
+    }
     backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
 
     void draft(int, const float*, int) override { unsupported("the DFlash drafter"); }
@@ -282,7 +291,7 @@ private:
     float neg_log_p(const float* lg, int32_t next) const { return (float)backend::neg_log_p(lg, vocab_, next); }
 
     void sync_kv_pool() {
-        for (int s = 0; s < run_.seqs(); s++) kv_pool_.set_slot_state(s, true, run_.slot_kv_bytes(s), 0);
+        for (int s = 0; s < run_.seqs(); s++) kv_pool_.set_slot_state(s, run_.slot_active(s), run_.slot_kv_bytes(s), 0);
     }
 
     Device dev_;

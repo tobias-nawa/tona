@@ -64,6 +64,7 @@ struct SeqLayout {
 
 // extra_qsa: QSA buffers behind those of the layers (the MTP head's), never stashed; kv_fp16: K and V in IEEE half
 SeqState make_seq(Device& dev, const Hparams& h, int64_t max_ctx, int extra_qsa, bool kv_fp16);
+void release_seq(Device& dev, SeqState& s);
 // Grows s's KV + indexer buffers geometrically to hold needed_pos tokens, copying [0..live_pos).
 bool ensure_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t needed_pos, int64_t max_ctx, int64_t live_pos);
 // Grows them to new_cap cells (a step below the geometric one when RAM is short); a failed allocation throws

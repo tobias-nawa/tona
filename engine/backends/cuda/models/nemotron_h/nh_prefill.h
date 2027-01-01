@@ -5,7 +5,9 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <utility>
 #include <vector>
 
@@ -14,10 +16,13 @@
 #include "backends/cuda/gemm/grouped_experts.h"
 #include "backends/cuda/models/nemotron_h/nh_seq.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
+#include "backends/cuda/plan.h"
 #include "backends/cuda/prefill/kv_cold_stage_run.h"
 #include "backends/cuda/prefill/prefill.h"
 #include "backends/cuda/prefill/prefill_tap.h"
+#include "base/env.h"
 #include "core/image_rows.h"
+#include "core/memory/budget.h"
 #include "core/prefill_yield.h"
 
 namespace tona::cuda {
@@ -167,5 +172,46 @@ private:
     std::vector<ExpBucket> buckets_;
     size_t alloc_bytes_ = 0;
 };
+
+// The cold KV cells of the prefill (kv_cold_stage_run.h): the scratch holds the largest layer's cell size.
+inline ColdStageSpec nh_stage_spec(const OffloadPlan& p, const NhSeqLayout& sl) {
+    ColdStageSpec s{p.stage_cells, 0, 0, "nemotron_h_moe", sl.kv_k_cell, sl.kv_v_cell};
+    for (size_t i = 0; i < sl.kv_k_cell.size(); ++i) {
+        s.k_one = std::max(s.k_one, sl.kv_k_cell[i]);
+        s.v_one = std::max(s.v_one, sl.kv_v_cell[i]);
+    }
+    return s;
+}
+
+inline void nh_log_stage_off(const OffloadPlan& p) {
+    if (p.stage_wanted_bytes == 0) return;
+    std::fprintf(
+        stderr,
+        "CUDA nemotron_h_moe: cold KV staging for the prefill is off: %.0f MiB of scratch do not fit the loan of "
+        "the tail layers; the prefill reads the cold cells over PCIe\n",
+        static_cast<double>(p.stage_wanted_bytes) / 1048576.0);
+}
+
+inline OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, size_t extra_reserve) {
+    OffloadLimits lim;
+    lim.max_ctx = max_ctx;
+    lim.seqs = seqs;
+    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_for_plan_bytes()));
+    lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
+    lim.priority = backend::priority();
+    lim.has_watchdog = dev.has_watchdog;
+    lim.free_vram = effective_free_vram(dev.free_vram, dev.total_vram, lim.free_ram_bytes, dev.integrated);
+    lim.reserve_vram =
+        cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated) + extra_reserve;
+    const double vram_gb = backend::vram_limit_gb();
+    if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
+    const double ram_gb = backend::ram_cap_gb();
+    if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
+    lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
+    lim.enable_mtp = false;
+    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_PREFILL_CHUNK", 0));
+    lim.can_map_host = dev.can_map_host && (env::integer("TONA_CUDA_HOST_EMBD", 1) != 0);
+    return lim;
+}
 
 }  // namespace tona::cuda
