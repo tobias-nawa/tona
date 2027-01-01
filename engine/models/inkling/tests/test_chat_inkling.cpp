@@ -172,6 +172,67 @@ void test_tool_name_injection_stays_content() {
     EXPECT(!named[2].content);
 }
 
+void test_image_blocks() {
+    const std::string m0(
+        "\x1f"
+        "0\x1f",
+        3);
+    const std::string m1(
+        "\x1f"
+        "1\x1f",
+        3);
+    const std::string esc(
+        "\x1f\x1f"
+        "0\x1f\x1f",
+        5);
+    const std::string prefix = "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|>";
+
+    // Text-only and escaped literal U+001F remain single <|content_text|> blocks.
+    EXPECT(tona::server::render_chat(fmt(), {{"user", "hello", "", {}}}, json::array(), false) ==
+           prefix + "<|message_user|><|content_text|>hello<|end_message|>");
+    EXPECT(tona::server::render_chat(fmt(), {{"user", "lit " + esc, "", {}}}, json::array(), false) ==
+           prefix + "<|message_user|><|content_text|>lit " + esc + "<|end_message|>");
+
+    // Image-only emits ONLY <|content_image|> (no empty <|content_text|> block).
+    const auto img_only = fmt().render_pieces({{"user", m0, "", {}}}, json::array(), false, "");
+    std::string rendered_only;
+    for (const auto& p : img_only) rendered_only += p.text;
+    EXPECT(rendered_only == prefix + "<|message_user|><|content_image|>" + m0 + "<|end_message|>");
+    bool saw_content_img_scaffold = false;
+    bool saw_mark_piece = false;
+    for (const auto& p : img_only) {
+        if (!p.content && p.text == "<|content_image|>") saw_content_img_scaffold = true;
+        if (p.content && p.allow_images && p.text == m0) saw_mark_piece = true;
+    }
+    EXPECT(saw_content_img_scaffold && saw_mark_piece);
+
+    // Image + text splits into alternating text and image message blocks.
+    EXPECT(tona::server::render_chat(fmt(), {{"user", "Before " + m0 + " after", "", {}}}, json::array(), false) ==
+           prefix +
+               "<|message_user|><|content_text|>Before <|end_message|>"
+               "<|message_user|><|content_image|>" +
+               m0 +
+               "<|end_message|>"
+               "<|message_user|><|content_text|> after<|end_message|>");
+
+    // Multi-image without text emits consecutive <|content_image|> blocks with no empty text blocks.
+    EXPECT(tona::server::render_chat(fmt(), {{"user", m0 + m1, "", {}}}, json::array(), false) ==
+           prefix + "<|message_user|><|content_image|>" + m0 +
+               "<|end_message|>"
+               "<|message_user|><|content_image|>" +
+               m1 + "<|end_message|>");
+
+    // Tool message with image + text keeps <|message_tool|> + tool name on each block.
+    std::vector<tona::server::Message> tool_msgs = {
+        {"user", "go", "", {}, ""},
+        {"assistant", "", "", {{"c1", "screenshot", json::object()}}, ""},
+        {"tool", m0 + "done", "", {}, "c1"},
+    };
+    const std::string tool_out = tona::server::render_chat(fmt(), tool_msgs, json::array(), false);
+    EXPECT(tool_out.contains("<|message_tool|>screenshot<|content_image|>" + m0 +
+                             "<|end_message|><|message_tool|>screenshot<|content_text|>done<|end_message|>"));
+}
+
 }  // namespace
 
 int main() {
@@ -182,5 +243,6 @@ int main() {
         test_constants();
         test_deeply_nested_tool_json_safe();
         test_tool_name_injection_stays_content();
+        test_image_blocks();
     });
 }

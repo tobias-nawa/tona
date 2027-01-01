@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/embed_image.h"
 #include "backends/metal/guards.h"
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/models/ministral3/shape_check.h"
@@ -102,9 +103,9 @@ void Pass::write_positions(int64_t pos, int nb, int row0) {
 
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     if (in.nb < 1 || in.nb > (in.prefill ? cap_ : BMAX)) throw std::logic_error("Metal: pass width out of range");
-    validate_tokens(in.tokens, in.nb, h_.vocab);
+    const bool mixed = in.image_rows && has_virtual_tokens(in.tokens, in.nb);
+    if (!mixed) validate_tokens(in.tokens, in.nb, h_.vocab);
     gemm_ = in.prefill;
-    for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
     if (in.n_batch > 0) {
         for (int j = 0; j < in.n_batch; j++) {
             if (in.batch[j].pos + in.batch[j].nb > max_ctx_) throw std::runtime_error("Metal: context full");
@@ -115,10 +116,15 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
         write_positions(in.pos, in.nb);
     }
     Dispatch d{enc, dev_};
-    const Mat te = w_.mat(m_.tok_embd());
-    d.run("gather_" + te.kernel_type, {te.w, tok_, R_}, GatherParams{h_.d, te.row_bytes, 1},
-          MTLSizeMake(ceil_div(h_.d / 8, 64), in.nb, 1), n1(64));
-    bar(d);
+    if (mixed) {
+        fill_mixed_embeddings({m_.tok_embd(), h_.vocab, h_.d}, in.tokens, in.nb, in.image_rows, R_.f32());
+    } else {
+        for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
+        const Mat te = w_.mat(m_.tok_embd());
+        d.run("gather_" + te.kernel_type, {te.w, tok_, R_}, GatherParams{h_.d, te.row_bytes, 1},
+              MTLSizeMake(ceil_div(h_.d / 8, 64), in.nb, 1), n1(64));
+        bar(d);
+    }
     rms_norm(d, R_, m_.layers()[0].attn_norm, xn_, in.nb);
     bar(d);
 }

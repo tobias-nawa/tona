@@ -16,6 +16,7 @@
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kv/kv_plane_widths.h"
 #include "backends/cuda/models/ministral3/work_shapes.h"
+#include "core/image_rows.h"
 #include "core/memory/state_block.h"
 #include "models/ministral3/ministral3.h"
 
@@ -59,6 +60,12 @@ public:
     static size_t weight_bytes(const Mistral3Model& m);
 
     void run(const int32_t* tokens, int n, int n_logits, float* logits_out);
+    bool set_image_rows(const backend::ImageRows* rows) {
+        if (rows && rows->width != static_cast<int>(h_.d)) return false;
+        image_rows_ = rows;
+        return true;
+    }
+    bool has_image_rows() const { return image_rows_ != nullptr; }
     // The cache as planes of the saved conversation (kv_pieces.h): K then V of every layer, or one int8 row per layer
     std::vector<KvPlane> kv_planes() const;
     // The rows of the one KV buffer this conversation owns: [row0, row0 + rows) of every layer
@@ -140,6 +147,7 @@ private:
     std::vector<__half*> kc_, vc_;
     const float* out_norm_ = nullptr;
     WeightView lm_head_;
+    const backend::ImageRows* image_rows_ = nullptr;
 };
 
 }  // namespace tona::cuda::ministral3

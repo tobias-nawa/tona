@@ -10,10 +10,12 @@
 #include <utility>
 #include <vector>
 
+#include "models/chat/chat_format.h"
 #include "models/model_registry.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 #include "models/nemotron_h/ref/ref_mamba2.h"
 #include "models/ref/ref.h"
+#include "models/ref/ref_ops.h"
 #include "testing/test_support.h"
 
 using tona::test::GgufWriter;
@@ -271,6 +273,12 @@ void test_oracle(const tona::test::TempDir& dir) {
     // A reset starts over, bit for bit
     (*oracle).reset();
     EXPECT(oracle->pos() == 0 && oracle->step(3) == first);
+    const auto& nm = tona::model_as<tona::NemotronHMoeModel>(*base);
+    const std::vector<float> emb3 = tona::ref::dequant(*nm.tok_embd(), 3, nm.hp().d);
+    (*oracle).reset();
+    EXPECT(oracle->supports_image_rows());
+    EXPECT(oracle->step_image_row(emb3.data(), static_cast<int>(nm.hp().d)) == first);
+    EXPECT(throws([&] { (void)oracle->step_image_row(emb3.data(), static_cast<int>(nm.hp().d) + 1); }));
     EXPECT(throws([&] { oracle->step((int32_t)VOCAB); }));
     EXPECT(throws([&] { oracle->step(-1); }));
 }
@@ -297,6 +305,46 @@ void test_ssm_step_by_hand() {
     for (int i = 0; i < 4; i++) EXPECT(std::fabs(y[i] - want2[i]) < 1e-5);
 }
 
+void test_chat_images() {
+    using namespace tona::server;
+    const ChatFormat& fmt = chat_format(tona::ChatFamily::Nemotron);
+    const std::string m0(
+        "\x1f"
+        "0\x1f",
+        3);
+    const std::string m1(
+        "\x1f"
+        "1\x1f",
+        3);
+    const std::string esc(
+        "\x1f\x1f"
+        "0\x1f\x1f",
+        5);
+
+    // Single image: no "<image 1>" prefix.
+    const std::string single = render_chat(fmt, {{"user", m0 + "What is this?", "", {}, ""}}, json::array(), false);
+    EXPECT(single.contains("<|im_start|>user\n" + m0 + "What is this?<|im_end|>\n"));
+    EXPECT(!single.contains("<image 1>"));
+
+    // Single image plus escaped literal mark still counts as one image.
+    const std::string single_esc =
+        render_chat(fmt, {{"user", esc + " " + m0 + " ok", "", {}, ""}}, json::array(), false);
+    EXPECT(single_esc.contains("<|im_start|>user\n" + esc + " " + m0 + " ok<|im_end|>\n"));
+    EXPECT(!single_esc.contains("<image 1>"));
+
+    // Multiple images in one user message emit "<image 1>", "<image 2>" before each image mark.
+    const auto pieces =
+        fmt.render_pieces({{"user", "Compare " + m0 + " and " + m1, "", {}, ""}}, json::array(), false, "");
+    std::string multi;
+    bool allow_ok = false;
+    for (const auto& p : pieces) {
+        multi += p.text;
+        if (p.content && p.allow_images && p.text.contains("<image 1>" + m0)) allow_ok = true;
+    }
+    EXPECT(allow_ok);
+    EXPECT(multi.contains("<|im_start|>user\nCompare <image 1>" + m0 + " and <image 2>" + m1 + "<|im_end|>\n"));
+}
+
 }  // namespace
 
 int main() {
@@ -306,5 +354,6 @@ int main() {
         test_refusals(dir);
         test_oracle(dir);
         test_ssm_step_by_hand();
+        test_chat_images();
     });
 }

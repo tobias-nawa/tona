@@ -64,6 +64,7 @@ Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const Runner
       layout_(layout_of(m.hp(), pass_)),
       max_ctx_(cfg.max_ctx),
       vocab_(m.hp().vocab_real),
+      d_model_(m.hp().d),
       chunk_(cfg.chunk) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
     for (int i = 0; i < cfg.seqs; i++) {
@@ -93,12 +94,18 @@ void Runner::use(int s) {
     cur_ = s;
 }
 
+bool Runner::set_image_rows(const backend::ImageRows* rows) {
+    if (rows && rows->width != static_cast<int>(d_model_)) return false;
+    image_rows_ = rows;
+    return true;
+}
+
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, true};
-        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0};
+        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0, image_rows_};
         pass_.begin(enc, in);
         for (uint32_t vi = 0; vi < pass_.visits(); vi++) pass_.visit(enc, s.st, in, vi);
         pass_.finish(enc, in);
@@ -123,7 +130,7 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, true};
-        const PassIn in{tok, total, 0, logits_, false, batch, k};
+        const PassIn in{tok, total, 0, logits_, false, batch, k, image_rows_};
         pass_.begin(enc, in);
         for (uint32_t vi = 0; vi < pass_.visits(); vi++) pass_.visit(enc, *batch[0].st, in, vi);
         pass_.finish(enc, in);
@@ -181,7 +188,7 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
         if (aborted()) throw backend::PrefillAborted();  // nothing is in flight between chunks
         const int nb = std::min(chunk_, n - done);
         @autoreleasepool {
-            if (!by_visit(s.st, {tok + done, nb, s.pos, {}, true, nullptr, 0}, chunk_backup(s, nb)))
+            if (!by_visit(s.st, {tok + done, nb, s.pos, {}, true, nullptr, 0, image_rows_}, chunk_backup(s, nb)))
                 throw backend::PrefillAborted();  // the rings are back: the slot is at the last whole chunk
             if (nll) {
                 for (int t = 0; t < nb && done + t + 1 < n; t += NLL_ROWS) {
@@ -192,9 +199,11 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
                     pass_.head(enc, t, m, rows.get());
                     enc_guard.end();
                     finish(cb);
-                    for (int i = 0; i < m; i++)
+                    for (int i = 0; i < m; i++) {
+                        if (backend::is_virtual_token(tok[done + t + i + 1])) continue;
                         (*nll)[done + t + i] = (float)backend::neg_log_p(rows.get().f32() + (size_t)i * vocab_, vocab_,
                                                                          tok[done + t + i + 1]);
+                    }
                 }
             }
         }

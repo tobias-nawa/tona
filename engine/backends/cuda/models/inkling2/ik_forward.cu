@@ -463,10 +463,7 @@ void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, r
     trace = tr && tr->want_named && n == 1 ? tr : nullptr;  // a trace copies to the host: no graph for it
     nt = n, n_logits = n_log, tok_off = 0, wide_pass = force_wide || n > 8;
     feat_rows = wide_pass ? 0 : n;
-    upload_inputs(tokens, n);
-    // The graphs: narrow passes (decode + verify), and full chunks without logits (prefill)
-    prof_window.before(n, (long)pos);
-    launch_pass(graph_for(n, n_log));
+    run_inputs_and_pass(tokens, n, n_log);
     if (n_log > 0) fetch_logits(n_log, out);
     cuda_check(cudaStreamSynchronize(st), "logits");
     prof_window.after();

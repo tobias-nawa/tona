@@ -367,7 +367,7 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
 }
 
 void IkForward::Impl::forward_body() {
-    rms(sc("cur", nt * h.d), m.tok_embd_norm(), nt);
+    if (!skip_tok_norm) rms(sc("cur", nt * h.d), m.tok_embd_norm(), nt);
     n_blocks = n_bank = prelude_blocks = 0;
     ring_begin_pass();
     for (size_t vi = 0; vi < sched.size(); ++vi) {

@@ -30,7 +30,12 @@ size_t tensor_arena_bytes(const TensorInfo& t, bool as_f32_1d) {
     return align256(as_f32_1d ? static_cast<size_t>(t.dims[0]) * sizeof(float) : t.bytes);
 }
 
-void dequant_token_row(const TensorInfo& emb, uint32_t vocab, uint32_t d, int32_t tok, float* dst) {
+void dequant_token_row(const TensorInfo& emb, uint32_t vocab, uint32_t d, int32_t tok, float* dst,
+                       const backend::ImageRows* rows) {
+    if (rows && backend::is_virtual_token(tok)) {
+        std::memcpy(dst, backend::image_row(rows, tok), static_cast<size_t>(d) * sizeof(float));
+        return;
+    }
     if (tok < 0 || tok >= static_cast<int32_t>(vocab))
         throw std::runtime_error("CUDA mistral3: token outside vocabulary");
     const std::vector<float> e = ref::dequant(emb, tok, d);
@@ -333,7 +338,7 @@ void Forward::ensure_decode_graph() {
 }
 
 void Forward::run_decode_one(int32_t tok, int n_logits, float* logits_out) {
-    dequant_token_row(*m_.tok_embd(), h_.vocab, h_.d, tok, host_emb_.as<float>());
+    dequant_token_row(*m_.tok_embd(), h_.vocab, h_.d, tok, host_emb_.as<float>(), image_rows_);
     *host_pos_.as<int64_t>() = pos_;
     cuda_check(cudaMemcpyAsync(x_.raw(), host_emb_.as<float>(), static_cast<size_t>(h_.d) * sizeof(float),
                                cudaMemcpyHostToDevice, st_),
@@ -367,7 +372,8 @@ void Forward::run_narrow_batch(const int32_t* tokens, int n, int n_logits, float
         }
         float* he = host_emb_.as<float>();
         for (int t = 0; t < c; ++t) {
-            dequant_token_row(*m_.tok_embd(), h_.vocab, h_.d, tokens[off + t], he + static_cast<size_t>(t) * h_.d);
+            dequant_token_row(*m_.tok_embd(), h_.vocab, h_.d, tokens[off + t], he + static_cast<size_t>(t) * h_.d,
+                              image_rows_);
         }
         cuda_check(
             cudaMemcpyAsync(x_.raw(), he, static_cast<size_t>(c) * h_.d * sizeof(float), cudaMemcpyHostToDevice, st_),
@@ -392,7 +398,7 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
     const int hd = static_cast<int>(h_.head_dim);
     float* he = host_emb_.as<float>();
     for (int t = 0; t < n; ++t) {
-        dequant_token_row(*m_.tok_embd(), h_.vocab, h_.d, tokens[t], he + static_cast<size_t>(t) * d);
+        dequant_token_row(*m_.tok_embd(), h_.vocab, h_.d, tokens[t], he + static_cast<size_t>(t) * d, image_rows_);
     }
     cuda_check(cudaMemcpyAsync(x_.raw(), he, static_cast<size_t>(n) * d * sizeof(float), cudaMemcpyHostToDevice, st_),
                "copy wide emb");

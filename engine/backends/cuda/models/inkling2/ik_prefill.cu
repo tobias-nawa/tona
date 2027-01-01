@@ -2,11 +2,17 @@
 // SPDX-License-Identifier: MIT
 // The wide passes of the Inkling forward (IkForward::Impl): dense matrices and the experts through the F16 tensor-core
 // GEMM of kernels/ik_gemm.h, with the experts grouped so that each one is read once per pass.
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <vector>
+
 #include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/kernels/fp8_gemm.h"
 #include "backends/cuda/kernels/ik_gemm.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
+#include "core/host_logits.h"
 
 namespace tona::cuda {
 
@@ -102,6 +108,77 @@ void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, c
                                          : ik_gemm_launch<64>(type, a, a.n_tasks, st))
                                : ik_gemm_launch<32>(type, a, a.n_tasks, st);
     if (!ok) throw std::runtime_error("IkForward: expert GEMM type");
+}
+
+void IkForward::set_image_rows(const backend::ImageRows* rows) { p_->image_rows = rows; }
+const backend::ImageRows* IkForward::image_rows() const { return p_->image_rows; }
+
+// Mixed text + virtual image chunk: text rows get device tok_embd_norm bit-identically, then virtual rows overwrite
+// cur so image embeddings never pass through tok_embd_norm (llama.cpp src/models/inkling2.cpp:284-287).
+void IkForward::Impl::upload_image_rows(const int32_t* tokens, int n) {
+    backend::check_prompt_ids(tokens, n, h.vocab_real, true, "IkForward::upload_image_rows");
+    if (!host_rows.bytes()) {
+        host_rows.alloc((size_t)max_pass * h.d * 4);
+        host_taus.alloc((size_t)max_pass * 4);
+        host_pos.alloc(8);
+    }
+    float *rows = host_rows.as<float>(), *taus = host_taus.as<float>();
+    bool any_text = false;
+    for (int i = 0; i < n; ++i) {
+        if (backend::is_virtual_token(tokens[i])) {
+            std::memset(rows + (size_t)i * h.d, 0, (size_t)h.d * sizeof(float));
+        } else {
+            any_text = true;
+            const std::vector<float> row = ref::dequant(*m.tok_embd(), tokens[i], h.d);
+            std::copy(row.begin(), row.end(), rows + (size_t)i * h.d);
+        }
+        taus[i] = 1.0f + h.log_alpha * std::log(std::max(1.0f, (float)(pos + i + 1) / (float)h.log_floor));
+    }
+    *host_pos.as<int64_t>() = pos;
+    float* cur = sc("cur", (size_t)n * h.d);
+    cuda_check(cudaMemcpyAsync(sc("tau", (size_t)n), taus, (size_t)n * 4, cudaMemcpyHostToDevice, st), "tau");
+    cuda_check(cudaMemcpyAsync(pos_dev.raw(), host_pos.as<void>(), 8, cudaMemcpyHostToDevice, st), "pos");
+    if (any_text) {
+        cuda_check(cudaMemcpyAsync(cur, rows, (size_t)n * h.d * 4, cudaMemcpyHostToDevice, st), "embedding");
+        rms(cur, m.tok_embd_norm(), n);
+    }
+    std::vector<float> span;
+    for (int i = 0; i < n;) {
+        if (!backend::is_virtual_token(tokens[i])) {
+            ++i;
+            continue;
+        }
+        int end = i + 1;
+        while (end < n && backend::is_virtual_token(tokens[end])) ++end;
+        span.resize((size_t)(end - i) * h.d);
+        for (int k = i; k < end; ++k) {
+            const float* src = backend::image_row(image_rows, tokens[k]);
+            std::memcpy(span.data() + (size_t)(k - i) * h.d, src, (size_t)h.d * sizeof(float));
+        }
+        cuda_check(cudaMemcpyAsync(cur + (size_t)i * h.d, span.data(), span.size() * sizeof(float),
+                                   cudaMemcpyHostToDevice, st),
+                   "ik image rows");
+        i = end;
+    }
+}
+
+void IkForward::Impl::run_inputs_and_pass(const int32_t* tokens, int n, int n_log) {
+    const bool has_virt = image_rows && std::any_of(tokens, tokens + n, backend::is_virtual_token);
+    if (!has_virt) {
+        skip_tok_norm = false;
+        upload_inputs(tokens, n);
+        prof_window.before(n, (long)pos);
+        launch_pass(graph_for(n, n_log));
+        return;
+    }
+    upload_image_rows(tokens, n);
+    prof_window.before(n, (long)pos);
+    struct ResetNorm {
+        bool& flag;
+        ~ResetNorm() { flag = false; }
+    } reset{skip_tok_norm};
+    skip_tok_norm = true;
+    launch_pass(nullptr);
 }
 
 }  // namespace tona::cuda

@@ -69,10 +69,8 @@ public:
         }
         stages.mark("drafter", sp.drafter);
         if (dr_ && env::flag("TONA_CUDA_ALLOC_CHECK"))
-            std::fprintf(
-                stderr,
-                "cuda inkling2: drafter holds %zu MiB in weights and rings (the stage above is what the card took)\n",
-                dr_->vram_bytes() >> 20);
+            std::fprintf(stderr, "cuda inkling2: drafter holds %zu MiB in weights and rings\n",
+                         dr_->vram_bytes() >> 20);
         fw_->warm();
         stages.mark("weights and pass buffers", sp.weights);
         fw_->warm_graphs();
@@ -95,11 +93,9 @@ public:
         if (drafter_skipped_) info_.drafter_skipped = "not enough VRAM next to the other programs on the card";
         info_.expert_slots = fw_->vram_experts();
         if (host_b > 0) {
-            const int core_e = (h_.loop_start < plan_.vram_experts_by_layer.size())
-                                   ? plan_.vram_experts_by_layer[h_.loop_start]
-                                   : fw_->vram_experts();
-            const int outer_e =
-                !plan_.vram_experts_by_layer.empty() ? plan_.vram_experts_by_layer[0] : fw_->vram_experts();
+            const auto& by_l = plan_.vram_experts_by_layer;
+            const int core_e = h_.loop_start < by_l.size() ? by_l[h_.loop_start] : fw_->vram_experts();
+            const int outer_e = !by_l.empty() ? by_l[0] : fw_->vram_experts();
             std::fprintf(stderr,
                          "inkling offload: core %d/%d, outer %d/%d experts/layer in VRAM (avg %d, %.2f GB total), %.2f "
                          "GB in host RAM\n",
@@ -178,11 +174,17 @@ public:
         rs_.note_used(pos());
     }
 
+    bool set_image_rows(const backend::ImageRows* rows) override {
+        if (rows && rows->width != static_cast<int>(h_.d)) return false;
+        fw_->set_image_rows(rows);
+        return true;
+    }
+
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         loan_.check_pass();
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
-        if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "CUDA inkling2_loop prefill");
+        if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, fw_->image_rows() != nullptr, "CUDA inkling2 pf");
         if (!rs_.reserve(pos() + n)) throw std::runtime_error("CUDA inkling2_loop: no KV rows left for this prompt");
         ensure_loaded();
         rewind_pending();
@@ -197,9 +199,11 @@ public:
             padded_.resize((size_t)c * h_.vocab);
             fw_->forward(tokens + i, c, nll ? c : 0, padded_.data(), force_wide);
             if (dr_) dr_->inject(fw_->feat_dev(), c, p0, static_cast<cudaStream_t>(fw_->stream_raw()));
-            for (int t = 0; nll && t < c && i + t + 1 < n; ++t)
+            for (int t = 0; nll && t < c && i + t + 1 < n; ++t) {
+                if (backend::is_virtual_token(tokens[i + t + 1])) continue;
                 (*nll)[(size_t)(i + t)] =
                     (float)backend::neg_log_p(padded_.data() + (size_t)t * h_.vocab, h_.vocab_real, tokens[i + t + 1]);
+            }
             sl().tokens.insert(sl().tokens.end(), tokens + i, tokens + i + c);
             rs_.note_used(pos());
         }
@@ -220,9 +224,8 @@ public:
         for (int s = 0; s < kSlots; ++s) rs_.deactivate(s);
         if (dr_) dr_->reset(static_cast<cudaStream_t>(fw_->stream_raw()));
     }
-    // The global caches (one block) go to host RAM and come back to the same addresses between passes; everything else
-    // the passes read (convolution state, local rings, the save point, the drafter) stays where it is and is never
-    // lent. No room in host RAM: nothing is lent and the caller reads on the CPU.
+    // Global caches go to host RAM and return to the same addresses between passes; conv state, local rings, save
+    // point, and drafter stay put. No room in host RAM: nothing is lent and the caller reads on CPU.
     void* lend_scratch(size_t bytes) override { return block_loan_.lend(*fw_, loan_, bytes, live_spans()); }
     size_t lend_capacity() const override { return fw_->kv_block_bytes(); }
     void return_scratch() override { block_loan_.give_back(*fw_, loan_); }
@@ -306,8 +309,7 @@ public:
     size_t dring_bytes() const override { return 0; }
     size_t kv_row_bytes() const override { return fw_->kv_row_bytes() + (dr_ ? dr_->kv_row_bytes() : 0); }
 
-    // Two conversations in two regions of the caches; their state swaps through host memory (core/memory/
-    // resident_slots.h), one conversation per turn (slot_state_swap). As many as the table says (kvrows::engine_slots).
+    // Two conversations in two regions of the caches; their state swaps through host memory (resident_slots.h).
     static constexpr int kSlots = 2;
     int seqs() const override {
         return std::min(kSlots, kvrows::engine_slots("inkling-2-mini-iq3_s", kvrows::Backend::Cuda));
@@ -340,11 +342,10 @@ public:
         ensure_loaded();
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
         if (m > 0) dr_->inject(fw_->feat_dev(), m, sl().last_pos, st);
-        if (nb > 1) {
-            dr_->draft(
-                {sl().draft_anchor, pos(), nb - 1, static_cast<const DevBuf*>(fw_->lm_head_buf()), fw_->lm_head_type()},
-                sl().draft_toks, sl().draft_probs, st);
-        }
+        if (nb > 1)
+            dr_->draft({backend::table_id(sl().draft_anchor), pos(), nb - 1,
+                        static_cast<const DevBuf*>(fw_->lm_head_buf()), fw_->lm_head_type()},
+                       sl().draft_toks, sl().draft_probs, st);
     }
 
     bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override {
@@ -392,7 +393,6 @@ private:
         fw_->set_pos(pos());
         sl().pending.clear();
     }
-
     [[noreturn]] static void unsupported(const char* what) {
         throw std::runtime_error(std::string("CUDA inkling2_loop: ") + what + " is not supported");
     }

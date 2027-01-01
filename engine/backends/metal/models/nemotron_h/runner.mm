@@ -70,6 +70,7 @@ Runner::Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, const Runner
       layout_(layout_of(m, pass_.kv_fp16(), pass_.kv_q8())),
       max_ctx_(cfg.max_ctx),
       vocab_(m.hp().vocab),
+      d_model_(m.hp().d),
       chunk_(cfg.chunk),
       batch_multi_(batch_multi_from_env()),
       fast_rollback_(fast_rollback_from_env()),
@@ -105,6 +106,12 @@ void Runner::use(int s) {
     cur_ = s;
 }
 
+bool Runner::set_image_rows(const backend::ImageRows* rows) {
+    if (rows && rows->width != static_cast<int>(d_model_)) return false;
+    image_rows_ = rows;
+    return true;
+}
+
 const float* Runner::draft_anchor() const {
     if (!dflash_ || cur().pos <= 0) return nullptr;
     return dflash_->anchor(cur().dflash, cur().pos - 1);
@@ -119,7 +126,8 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
         ComputeEncoderGuard enc_guard{enc};
         PassIn in{};
-        in.tokens = tok, in.nb = nb, in.pos = s.pos, in.logits = logits, in.split_backup = split;
+        in.tokens = tok, in.nb = nb, in.pos = s.pos, in.logits = logits, in.split_backup = split,
+        in.image_rows = image_rows_;
         if (dflash_) in.feat_out = s.dflash.feat_keep, in.feat_t0 = 0, in.feat_n = nb;
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
@@ -150,7 +158,8 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
         ComputeEncoderGuard enc_guard{enc};
         PassIn in{};
-        in.tokens = tok, in.nb = total, in.logits = logits_, in.batch = batch, in.n_batch = k, in.split_backup = split;
+        in.tokens = tok, in.nb = total, in.logits = logits_, in.batch = batch, in.n_batch = k, in.split_backup = split,
+        in.image_rows = image_rows_;
         if (dflash_) in.feat_t0 = 0, in.feat_n = total;
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, *batch[0].st, in, l);
@@ -277,7 +286,7 @@ void Runner::prefill_chunk(Slot& s, const PrefillChunk& c) {
     const int64_t p0 = s.pos, tap_from = std::max(p0, c.win0);
     const int feat_n = dflash_ && tap_from < p0 + c.nb ? (int)(p0 + c.nb - tap_from) : 0;
     PassIn in{};
-    in.tokens = c.tok, in.nb = c.nb, in.pos = p0, in.prefill = true;
+    in.tokens = c.tok, in.nb = c.nb, in.pos = p0, in.prefill = true, in.image_rows = image_rows_;
     if (feat_n > 0) in.feat_t0 = (int)(tap_from - p0), in.feat_n = feat_n;
     @autoreleasepool {
         // The backup holds no pass during a prompt (check_idle): it keeps the recurrent state of the chunk's start, so
@@ -322,7 +331,10 @@ void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
         enc_guard.end();
         finish(cb);
     }
-    for (int t = 0; t < n; t++) out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
+    for (int t = 0; t < n; t++) {
+        if (backend::is_virtual_token(next[t])) continue;
+        out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
+    }
 }
 
 void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
