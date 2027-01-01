@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "models/chat/chat_image_mark.h"
 #include "models/chat/chat_qwen3.h"
 #include "models/chat/chat_segments.h"
 #include "models/chat/chat_util.h"
@@ -230,6 +231,18 @@ struct Turn {
     bool medium;
 };
 
+// Upstream Nemotron VL template numbers images ("<image 1>", "<image 2>", ...) only when a user message carries >1.
+std::string format_user_images(const std::string& content) {
+    if (count_image_marks(content) <= 1) return content;
+    std::string out;
+    size_t img_num = 0;
+    for (const ImageMarkPart& part : split_image_mark_parts(content)) {
+        if (part.is_image) out += "<image " + std::to_string(++img_num) + ">";
+        out += part.text;
+    }
+    return out;
+}
+
 void render_message(Segments& b, const Turn& t, size_t i) {
     const Message& m = t.msgs[i];
     const int64_t at = (int64_t)i;
@@ -240,7 +253,8 @@ void render_message(Segments& b, const Turn& t, size_t i) {
         b.scaffold("<tool_response>\n"), b.content(m.content), b.scaffold("\n</tool_response>\n");
         if (i + 1 == t.msgs.size() || t.msgs[i + 1].role != "tool") b.scaffold("<|im_end|>\n");
     } else {
-        b.scaffold("<|im_start|>"), b.content(m.role + "\n" + m.content);
+        const std::string body = m.role == "user" ? format_user_images(m.content) : m.content;
+        b.scaffold("<|im_start|>"), b.content(m.role + "\n" + body);
         if (m.role == "user" && at == t.last_user && t.medium) b.scaffold("\n\n{reasoning effort: efficient}");
         b.scaffold("<|im_end|>\n");
     }

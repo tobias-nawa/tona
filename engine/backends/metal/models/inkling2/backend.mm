@@ -113,8 +113,10 @@ public:
 
     void commit(int m) override { run_.commit(m); }
 
+    bool set_image_rows(const backend::ImageRows* rows) override { return run_.set_image_rows(rows); }
+
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
-        if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal inkling2 prefill");
+        if (nll) backend::check_prompt_ids(tokens, n, vocab_, run_.has_image_rows(), "Metal inkling2 prefill");
         run_.set_stop(&prefill_abort());
         if (run_.chunk() > 0) {
             try {
@@ -131,8 +133,10 @@ public:
             throw_if_prefill_aborted();
             const int nb = std::min(ink::BMAX, n - i);
             const float* lg = run_.forward(&slot, &nb, 1, tokens + i);
-            for (int t = 0; nll && t < nb && i + t + 1 < n; t++)
+            for (int t = 0; nll && t < nb && i + t + 1 < n; t++) {
+                if (backend::is_virtual_token(tokens[i + t + 1])) continue;
                 (*nll)[i + t] = (float)backend::neg_log_p(lg + (size_t)t * vocab_, vocab_, tokens[i + t + 1]);
+            }
             run_.commit(nb);
             if (run_.has_dspark()) run_.inject_dspark(nb);
         }
@@ -187,7 +191,7 @@ public:
 
     void set_draft_anchor(int32_t tok) override { draft_anchor_ = tok; }
     void draft(int m, const float* emb, int nb) override {
-        run_.draft(m, draft_anchor_, emb, nb, draft_toks_, draft_probs_);
+        run_.draft(m, backend::table_id(draft_anchor_), emb, nb, draft_toks_, draft_probs_);
     }
     const float* draft_logits() const override { return nullptr; }
     const float* draft_gate() const override { return nullptr; }

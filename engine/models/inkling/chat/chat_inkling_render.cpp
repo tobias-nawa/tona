@@ -8,6 +8,7 @@
 #include <map>
 #include <stdexcept>
 
+#include "models/chat/chat_image_mark.h"
 #include "models/chat/chat_segments.h"
 #include "models/inkling/chat/chat_inkling.h"
 
@@ -23,6 +24,7 @@ Segments make_segments() {
                     "<|message_system|>",
                     "<|message_tool|>",
                     "<|content_text|>",
+                    "<|content_image|>",
                     "<|content_thinking|>",
                     "<|content_xml|>",
                     "<|content_invoke_tool_json|>",
@@ -106,13 +108,26 @@ void render_call(Segments& b, const ToolCall& c) {
     b.value("{\"name\":" + to_compact_json(json(c.name), true) + ",\"args\":" + args + "}"), b.scaffold(kEnd);
 }
 
+void render_content_blocks(Segments& b, const char* role_tok, const std::string& name, const std::string& content,
+                           bool split_images) {
+    if (!split_images || !has_image_mark(content)) {
+        block(b, role_tok, name, "<|content_text|>", content, true);
+        return;
+    }
+    // Upstream Inkling-2-Mini template emits each text and image part as its own message block.
+    for (const ImageMarkPart& part : split_image_mark_parts(content)) {
+        block(b, role_tok, name, part.is_image ? "<|content_image|>" : "<|content_text|>", part.text, true);
+    }
+}
+
 void render_message(Segments& b, const std::vector<Message>& msgs, const Message& m) {
     const char* role_tok = role_token(m.role);
     const std::string name = m.role == "tool" ? tool_name(msgs, m) : std::string();
     const bool assistant = m.role == "assistant";
+    const bool split_images = m.role == "user" || m.role == "tool";
     if (assistant && !m.reasoning.empty()) block(b, role_tok, name, "<|content_thinking|>", m.reasoning, false);
     if (!m.content.empty() || !(assistant && (!m.calls.empty() || !m.reasoning.empty())))
-        block(b, role_tok, name, "<|content_text|>", m.content, true);
+        render_content_blocks(b, role_tok, name, m.content, split_images);
     if (assistant) {
         for (const ToolCall& c : m.calls) render_call(b, c);
         b.scaffold("<|content_model_end_sampling|>");

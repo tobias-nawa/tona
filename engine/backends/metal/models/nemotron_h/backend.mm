@@ -111,9 +111,11 @@ public:
     }
     void commit(int m) override { run_.commit(m); }
 
+    bool set_image_rows(const backend::ImageRows* rows) override { return run_.set_image_rows(rows); }
+
     // With TONA_PREFILL_CHUNK=0 decode passes of up to BMAX tokens, all accepted, so no backup
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
-        if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal nemotron_h prefill");
+        if (nll) backend::check_prompt_ids(tokens, n, vocab_, run_.has_image_rows(), "Metal nemotron_h prefill");
         run_.set_stop(&prefill_abort());
         if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
@@ -125,8 +127,10 @@ public:
             throw_if_prefill_aborted();
             const int nb = std::min(nh::BMAX, n - i);
             const float* lg = run_.forward(&slot, &nb, 1, tokens + i, false);
-            for (int t = 0; nll && t < nb && i + t + 1 < n; t++)
+            for (int t = 0; nll && t < nb && i + t + 1 < n; t++) {
+                if (backend::is_virtual_token(tokens[i + t + 1])) continue;
                 (*nll)[i + t] = (float)backend::neg_log_p(lg + (size_t)t * vocab_, vocab_, tokens[i + t + 1]);
+            }
             run_.commit(nb);
             if (run_.has_dflash() && run_.cur().pos > win0) run_.draft(nb, nullptr, 0);
         }

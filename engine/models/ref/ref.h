@@ -83,6 +83,11 @@ public:
 
     // One token at the next position; returns the logits [vocab]
     virtual std::vector<float> step(int32_t token, Trace* trace = nullptr) = 0;
+    // One external embedding row [width] (such as a vision row from set_image_rows) at the next position
+    virtual std::vector<float> step_image_row(const float* /*row*/, int /*width*/, Trace* /*trace*/ = nullptr) {
+        throw std::runtime_error("this CPU reference does not accept external embedding rows");
+    }
+    virtual bool supports_image_rows() const { return false; }
     virtual int64_t pos() const = 0;
     virtual void reset() = 0;
     // Positions the oracle can hold (the model's native context; 0 if the GGUF does not say)

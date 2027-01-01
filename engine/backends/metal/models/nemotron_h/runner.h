@@ -44,6 +44,8 @@ public:
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void commit(int m);
     void prefill(const int32_t* tok, int n, std::vector<float>* nll);
+    bool set_image_rows(const backend::ImageRows* rows);
+    bool has_image_rows() const { return image_rows_ != nullptr; }
     void draft(int m, const float* emb, int nb);
     bool has_dflash() const { return dflash_ != nullptr; }
     int64_t dflash_swa() const { return dflash_ ? dflash_->swa() : 0; }
@@ -120,6 +122,8 @@ private:
     int64_t max_ctx_;
     int64_t seq_step_ = 0;
     uint32_t vocab_;
+    uint32_t d_model_;
+    const backend::ImageRows* image_rows_ = nullptr;
     int chunk_;
     Buf logits_, head_;
     std::unique_ptr<DFlashPass> dflash_;

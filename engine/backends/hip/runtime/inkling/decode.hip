@@ -18,6 +18,7 @@
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/prof.h"
 #include "core/host_logits.h"
+#include "gguf/quant.h"
 #include "models/inkling/kv_format.h"
 #include "models/inkling/vram_geometry.h"
 
@@ -245,8 +246,47 @@ struct Forward::ChunkDiag {
     std::chrono::steady_clock::time_point t0_;
 };
 
+// Mixed text + virtual image chunk: text rows get device tok_norm bit-identically, then virtual rows overwrite cur_
+// after tok_norm so image embeddings never pass through tok_embd_norm (llama.cpp src/models/inkling2.cpp:284-287).
+void Forward::embed_image_rows(const int32_t* tokens, int n) {
+    const uint32_t d = h_.d;
+    const GgmlTypeInfo* ti = ggml_type_info(m_.tok_embd()->type);
+    const int64_t rb = (int64_t)d / ti->block_elems * ti->block_bytes;
+    backend::check_prompt_ids(tokens, n, h_.vocab_real, true, "inkling::Forward embed");
+    std::vector<float> text_emb((size_t)n * d, 0.0f);
+    bool any_text = false;
+    for (int t = 0; t < n; t++) {
+        if (backend::is_virtual_token(tokens[t])) continue;
+        any_text = true;
+        dequantize_row(m_.tok_embd()->type, static_cast<const uint8_t*>(w_.tok_embd) + tokens[t] * rb,
+                       text_emb.data() + (size_t)t * d, d);
+    }
+    if (any_text) {
+        HIPCHECK(hipMemcpyAsync(cur_, text_emb.data(), text_emb.size() * sizeof(float), hipMemcpyHostToDevice, st_));
+        rms_rows({cur_, w_.tok_norm, cur_, n, (int)d, h_.rms_eps}, st_);
+    }
+    std::vector<float> span;
+    for (int t = 0; t < n;) {
+        if (!backend::is_virtual_token(tokens[t])) {
+            ++t;
+            continue;
+        }
+        int end = t + 1;
+        while (end < n && backend::is_virtual_token(tokens[end])) ++end;
+        const size_t rows = (size_t)(end - t);
+        span.resize(rows * d);
+        for (int k = t; k < end; ++k) {
+            const float* src = backend::image_row(image_rows_, tokens[k]);
+            std::memcpy(span.data() + (size_t)(k - t) * d, src, (size_t)d * sizeof(float));
+        }
+        HIPCHECK(
+            hipMemcpyAsync(cur_ + (size_t)t * d, span.data(), span.size() * sizeof(float), hipMemcpyHostToDevice, st_));
+        t = end;
+    }
+}
+
 void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
-    if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "inkling::Forward prefill");
+    if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, image_rows_ != nullptr, "inkling::Forward prefill");
     if (nll) nll->assign(n > 1 ? static_cast<size_t>(n - 1) : 0, 0.0f);
     if (det_steps_ && !nll) return prefill_by_steps(tokens, n);
     for (int i = 0; i < n; i += chunk_) {
@@ -264,6 +304,10 @@ void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
 void Forward::prefill_by_steps(const int32_t* tokens, int n) {
     for (int i = 0; i < n; i++) {
         if (backend::prefill_stop_requested(stop_)) throw backend::PrefillAborted();
+        if (image_rows_ && backend::is_virtual_token(tokens[i])) {
+            run(tokens + i, 1, Logits::None, false);
+            continue;
+        }
         step(tokens[i]);
         if (dspark_) dspark_->inject(feat_buf_, 1, 1, pos_ - 1, st_);
     }

@@ -45,6 +45,7 @@ Runner::Runner(Device& dev, Weights& w, const Mistral3Model& m, int64_t max_ctx,
       layout_(layout_of(m.hp(), pass_)),
       max_ctx_(max_ctx),
       vocab_(m.hp().vocab),
+      d_model_(m.hp().d),
       chunk_(chunk) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
     for (int i = 0; i < seqs; i++) {
@@ -62,12 +63,18 @@ void Runner::use(int s) {
     cur_ = s;
 }
 
+bool Runner::set_image_rows(const backend::ImageRows* rows) {
+    if (rows && rows->width != static_cast<int>(d_model_)) return false;
+    image_rows_ = rows;
+    return true;
+}
+
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, true};
-        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0};
+        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0, image_rows_};
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
         pass_.finish(enc, in);
@@ -88,7 +95,7 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, true};
-        const PassIn in{tok, total, 0, logits_, false, batch, k};
+        const PassIn in{tok, total, 0, logits_, false, batch, k, image_rows_};
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, *batch[0].st, in, l);
         pass_.finish(enc, in);
@@ -193,12 +200,16 @@ void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
         enc_guard.end();
         finish(cb);
     }
-    for (int t = 0; t < n; t++) out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
+    for (int t = 0; t < n; t++) {
+        if (backend::is_virtual_token(next[t])) continue;
+        out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
+    }
 }
 
 void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total) {
     @autoreleasepool {
-        if (!by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true})) throw backend::PrefillAborted();  // slot unchanged
+        if (!by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true, nullptr, 0, image_rows_}))
+            throw backend::PrefillAborted();  // slot unchanged
     }
     s.tokens.insert(s.tokens.end(), tok, tok + nb);
     s.pos += nb;

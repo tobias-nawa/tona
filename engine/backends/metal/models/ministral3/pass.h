@@ -13,6 +13,7 @@
 #include "backends/metal/device.h"
 #include "backends/metal/matmul.h"
 #include "backends/metal/weights.h"
+#include "core/image_rows.h"
 #include "models/ministral3/ministral3.h"
 
 namespace tona::metal::m3 {
@@ -39,6 +40,7 @@ struct PassIn {
     bool prefill = false;  // GEMMs; nb up to cap
     const BatchSlot* batch = nullptr;
     int n_batch = 0;  // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
+    const backend::ImageRows* image_rows = nullptr;
 };
 
 class Pass {

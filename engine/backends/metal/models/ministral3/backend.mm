@@ -89,8 +89,10 @@ public:
     }
     void commit(int m) override { run_.commit(m); }
 
+    bool set_image_rows(const backend::ImageRows* rows) override { return run_.set_image_rows(rows); }
+
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
-        if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal mistral3 prefill");
+        if (nll) backend::check_prompt_ids(tokens, n, vocab_, run_.has_image_rows(), "Metal mistral3 prefill");
         run_.set_stop(&prefill_abort());
         if (run_.chunk() > 0) {
             run_.prefill(tokens, n, nll);
@@ -104,8 +106,10 @@ public:
             throw_if_prefill_aborted();
             const int nb = std::min(m3::BMAX, n - i);
             const float* lg = run_.forward(&slot, &nb, 1, tokens + i);
-            for (int t = 0; nll && t < nb && i + t + 1 < n; t++)
+            for (int t = 0; nll && t < nb && i + t + 1 < n; t++) {
+                if (backend::is_virtual_token(tokens[i + t + 1])) continue;
                 (*nll)[i + t] = (float)backend::neg_log_p(lg + (size_t)t * vocab_, vocab_, tokens[i + t + 1]);
+            }
             run_.commit(nb);
         }
     }

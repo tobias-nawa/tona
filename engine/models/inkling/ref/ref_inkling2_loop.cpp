@@ -249,10 +249,21 @@ std::vector<float> Inkling2Oracle::layer(uint32_t slot, uint32_t ip, const Vec& 
 std::vector<float> Inkling2Oracle::step(int32_t token, Trace* trace) {
     if (token < 0 || token >= (int32_t)h_.vocab_real)
         throw std::runtime_error("ref::step: token outside the vocabulary");
-    trace_ = trace;
     Vec cur = dequant(*m_.tok_embd(), token, h_.d);
     jitter(cur, token);
     rms_norm(cur.data(), h_.d, h_.rms_eps, weights(*m_.tok_embd_norm()).data());
+    return step_from(std::move(cur), trace);
+}
+
+std::vector<float> Inkling2Oracle::step_image_row(const float* row, int width, Trace* trace) {
+    if (!row || width != static_cast<int>(h_.d))
+        throw std::invalid_argument("ref::step_image_row: embedding row width mismatch");
+    // Image rows bypass tok_embd_norm (llama.cpp src/models/inkling2.cpp:284-287).
+    return step_from(Vec(row, row + h_.d), trace);
+}
+
+std::vector<float> Inkling2Oracle::step_from(Vec cur, Trace* trace) {
+    trace_ = trace;
     tau_ = 1.0f + h_.log_alpha * std::log(std::max(1.0f, (float)(pos_ + 1) / (float)h_.log_floor));
 
     std::vector<Vec> blocks;

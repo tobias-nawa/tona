@@ -262,13 +262,19 @@ void Backend::draft(int m, const float* emb, int nb) {
     if (!fwd_->has_dspark()) unsupported("draft");
     loan_.check_pass();
     ensure_loaded();
-    fwd_->draft(m, sl().draft_anchor, emb, nb, sl().draft_toks, sl().draft_probs);
+    fwd_->draft(m, backend::table_id(sl().draft_anchor), emb, nb, sl().draft_toks, sl().draft_probs);
 }
 
 bool Backend::draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const {
     if (!fwd_->has_dspark() || sl().draft_toks.empty()) return false;
     tokens = sl().draft_toks;
     probs = sl().draft_probs;
+    return true;
+}
+
+bool Backend::set_image_rows(const backend::ImageRows* rows) {
+    if (rows && rows->width != static_cast<int>(m_.hp().d)) return false;
+    fwd_->set_image_rows(rows);
     return true;
 }
 

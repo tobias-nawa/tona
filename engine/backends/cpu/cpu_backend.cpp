@@ -42,6 +42,7 @@ public:
             throw std::runtime_error("cpu backend: the DFlash drafter is not supported");
         if (o.mtp) throw std::runtime_error("cpu backend: the MTP head is not supported");
         vocab_ = m.dims().vocab;  // the rows the server reads: an oracle may return padded rows (Inkling)
+        hidden_ = m.dims().d_model;
         slots_.resize((size_t)seqs_from_env());
         for (Slot& s : slots_) s.oracle = ref::make_oracle(m);
         if (const int64_t native = slots_[0].oracle->max_ctx(); native > 0 && max_ctx_ > native) max_ctx_ = native;
@@ -76,14 +77,24 @@ public:
         s.pass.clear(), s.before = {};
     }
 
+    bool set_image_rows(const ImageRows* rows) override {
+        if (!slots_[0].oracle->supports_image_rows()) return false;
+        if (rows && rows->width != static_cast<int>(hidden_)) return false;
+        image_rows_ = rows;
+        return true;
+    }
+
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         Slot& s = cur();
+        const bool allow_virtual = image_rows_ != nullptr;
+        check_prompt_ids(tokens, n, vocab_, allow_virtual, "cpu backend prefill");
         if (nll) nll->assign(n > 1 ? (size_t)n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i++) {
             throw_if_prefill_aborted();  // the tokens done are in s.tokens
-            const std::vector<float> lg = s.oracle->step(tokens[i]);
+            const std::vector<float> lg = step_token(*s.oracle, tokens[i]);
             s.tokens.push_back(tokens[i]);
-            if (nll && i + 1 < n) (*nll)[(size_t)i] = (float)neg_log_p(lg.data(), vocab_, tokens[i + 1]);
+            if (nll && i + 1 < n && !is_virtual_token(tokens[i + 1]))
+                (*nll)[(size_t)i] = (float)neg_log_p(lg.data(), vocab_, tokens[i + 1]);
             if (i + 1 == n) logits_.assign(lg.begin(), lg.begin() + (std::ptrdiff_t)std::min(lg.size(), vocab_));
         }
     }
@@ -126,7 +137,7 @@ public:
         if (!snap_fits(in)) throw std::runtime_error("cpu backend: stash of another layout");
         Slot& s = cur();
         reset_slot(s);
-        for (int32_t t : in.tokens) s.oracle->step(t);
+        for (int32_t t : in.tokens) step_token(*s.oracle, t);
         s.tokens = in.tokens;
         s.save = capture(s);
     }
@@ -173,13 +184,19 @@ private:
         }
         return p;
     }
+    std::vector<float> step_token(ref::Oracle& o, int32_t tok) const {
+        if (image_rows_ && is_virtual_token(tok))
+            return o.step_image_row(image_row(image_rows_, tok), static_cast<int>(hidden_));
+        return o.step(tok);
+    }
+
     // The slot back at the state of p
     void return_to(Slot& s, const Point& p) const {
         if (p.snap) {
             s.oracle->restore(*p.snap);
         } else {
             (*s.oracle).reset();
-            for (int32_t t : p.tokens) s.oracle->step(t);
+            for (int32_t t : p.tokens) step_token(*s.oracle, t);
         }
         s.tokens = p.tokens;
     }
@@ -207,6 +224,8 @@ private:
     std::vector<Slot> slots_;
     int slot_ = 0;
     size_t vocab_ = 0;
+    size_t hidden_ = 0;
+    const ImageRows* image_rows_ = nullptr;
     std::vector<float> logits_, logits_multi_;
     Info info_;
     Stats stats_;

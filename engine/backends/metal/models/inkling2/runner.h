@@ -59,6 +59,8 @@ public:
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok);
     void commit(int m);
     void prefill(const int32_t* tok, int n, std::vector<float>* nll);
+    bool set_image_rows(const backend::ImageRows* rows);
+    bool has_image_rows() const { return image_rows_ != nullptr; }
     void inject_dspark(int m);
     void draft(int m, int32_t anchor, const float* emb, int nb, std::vector<int32_t>& toks, std::vector<float>& probs);
 
@@ -102,6 +104,8 @@ private:
     Layout layout_;
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;
+    uint32_t d_model_ = 0;
+    const backend::ImageRows* image_rows_ = nullptr;
     int chunk_ = 0;
     int cur_ = 0;
     bool batch_multi_ = true;

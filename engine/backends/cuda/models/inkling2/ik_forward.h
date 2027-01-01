@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "backends/cuda/kv/kv_plane_widths.h"
+#include "core/image_rows.h"
 #include "core/memory/state_block.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_constants.h"
@@ -41,6 +42,8 @@ public:
     std::vector<float> step(int32_t token, ref::Trace* trace = nullptr);
     // A pass of n tokens from pos(); force_wide keeps small prefill cuts on the same Tensor-Core path as full chunks.
     void forward(const int32_t* tokens, int n, int n_log, float* out, bool force_wide = false);
+    void set_image_rows(const backend::ImageRows* rows);
+    const backend::ImageRows* image_rows() const;
     int64_t pos() const;
     int64_t max_ctx() const;
     int max_pass() const;  // the widest pass: the prefill chunk

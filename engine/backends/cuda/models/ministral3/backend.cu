@@ -195,11 +195,21 @@ public:
         regions_.note_used(cur_, pos());
     }
 
+    bool set_image_rows(const backend::ImageRows* rows) override { return fw_->set_image_rows(rows); }
+
+    void record_nll(const float* buf, const int32_t* tokens, int i, int c, int n, std::vector<float>& nll) const {
+        for (int t = 0; t < c && i + t + 1 < n; ++t) {
+            if (backend::is_virtual_token(tokens[i + t + 1])) continue;
+            nll[static_cast<size_t>(i + t)] = static_cast<float>(
+                backend::neg_log_p(buf + static_cast<size_t>(t) * h_.vocab, h_.vocab, tokens[i + t + 1]));
+        }
+    }
+
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
         loan_.check_pass();
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
-        if (nll) backend::check_prompt_ids(tokens, n, h_.vocab, false, "CUDA mistral3 prefill");
+        if (nll) backend::check_prompt_ids(tokens, n, h_.vocab, fw_->has_image_rows(), "CUDA mistral3 prefill");
         if (!sl().pending.empty()) {
             fw_->set_pos(static_cast<int64_t>(sl().tokens.size()));
             sl().pending.clear();
@@ -213,10 +223,7 @@ public:
             throw_if_prefill_aborted();
             const int c = std::min(chunk, n - i);
             fw_->run(tokens + i, c, nll ? c : 0, nll ? buf.data() : nullptr);
-            for (int t = 0; nll && t < c && i + t + 1 < n; ++t) {
-                (*nll)[static_cast<size_t>(i) + static_cast<size_t>(t)] = static_cast<float>(
-                    backend::neg_log_p(buf.data() + static_cast<size_t>(t) * h_.vocab, h_.vocab, tokens[i + t + 1]));
-            }
+            if (nll) record_nll(buf.data(), tokens, i, c, n, *nll);
             sl().tokens.insert(sl().tokens.end(), tokens + i, tokens + i + c);
             regions_.note_used(cur_, pos());
         }

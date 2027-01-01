@@ -6,6 +6,7 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "backends/metal/embed_image.h"
 #include "backends/metal/guards.h"
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/kv_q8.h"
@@ -161,9 +162,13 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     gemm_ = in.prefill;
     pending_add_ = PendingAdd::None;
     pending_scale_ = {};
+    nan_.i32()[0] = 0;
+    if (in.image_rows && has_virtual_tokens(in.tokens, in.nb)) {
+        fill_mixed_embeddings({m_.tok_embd(), h_.vocab, h_.d}, in.tokens, in.nb, in.image_rows, R_.f32());
+        return;
+    }
     validate_tokens(in.tokens, in.nb, h_.vocab);
     for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
-    nan_.i32()[0] = 0;
     Dispatch d{enc, dev_};
     const Mat te = w_.mat(m_.tok_embd());
     d.run("gather_" + te.kernel_type, {te.w, tok_, R_}, GatherParams{h_.d, te.row_bytes, 1},
