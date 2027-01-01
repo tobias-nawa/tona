@@ -73,10 +73,26 @@ Runner::Runner(Device& dev, Weights& w, const Kolibri1Model& m, int64_t max_ctx,
         prof_ = std::make_unique<Profiler>(dev);
         pass_.prof_parts = true;
     }
-    for (int i = 0; i < seqs; i++) {
-        slots_.push_back(std::make_unique<Slot>());
-        slots_.back()->st = pass_.make_state();
+    life_.init(seqs);
+    for (int i = 0; i < seqs; i++) slots_.push_back(std::make_unique<Slot>());
+    life_.set_base_bytes(alloc_slot(0));
+}
+
+size_t Runner::alloc_slot(int s) {
+    const uint64_t before = dev_.allocated();
+    slots_[s]->st = pass_.make_state();
+    return dev_.allocated() - before;
+}
+
+void Runner::free_slot(int s) {
+    State& st = slots_[s]->st;
+    for (RingState* r : {&st.live, &st.saved}) {
+        for (Buf& b : r->slide_ring) dev_.release(b);
+        for (Buf& b : r->raw_k0) dev_.release(b);
     }
+    for (Buf& b : st.kv_nvfp4) dev_.release(b);
+    for (Buf& b : st.blk_sum) dev_.release(b);
+    *slots_[s] = Slot{};
 }
 
 void Runner::check_idle(const char* what) const {
@@ -85,7 +101,16 @@ void Runner::check_idle(const char* what) const {
 
 void Runner::use(int s) {
     if (s < 0 || s >= seqs()) throw std::out_of_range("Metal backend: no slot " + std::to_string(s));
+    life_.ensure(s, [this](int k) { return alloc_slot(k); });
     cur_ = s;
+}
+
+bool Runner::deactivate_slot(int s) {
+    bool busy = false;
+    for (const auto& x : slots_) busy |= !x->pass.empty();
+    if (!life_.release(s, busy, [this](int k) { free_slot(k); })) return false;
+    if (cur_ == s) cur_ = 0;
+    return true;
 }
 
 void Runner::profiled(State& st, const PassIn& in) {
@@ -147,6 +172,7 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
     if (k < 1 || k > seqs()) throw std::logic_error("Metal backend: forward over no or too many slots");
     int total = 0;
     for (int i = 0; i < k; i++) {
+        if (!life_.active(slots[i])) throw std::logic_error("Metal backend: forward on a slot without storage");
         if (!at(slots[i]).pass.empty()) throw std::logic_error("Metal backend: forward without commit");
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
         total += n[i];

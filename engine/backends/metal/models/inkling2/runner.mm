@@ -67,10 +67,9 @@ Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const Runner
       d_model_(m.hp().d),
       chunk_(cfg.chunk) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
-    for (int i = 0; i < cfg.seqs; i++) {
-        slots_.push_back(std::make_unique<Slot>());
-        slots_.back()->st = pass_.make_state();
-    }
+    life_.init(cfg.seqs);
+    for (int i = 0; i < cfg.seqs; i++) slots_.push_back(std::make_unique<Slot>());
+    life_.set_base_bytes(alloc_slot(0));
     if (cfg.drafter) {
         dspark_ =
             std::make_unique<DSpark>(dev_, *cfg.drafter,
@@ -89,9 +88,34 @@ void Runner::check_idle(const char* what) const {
     if (!cur().pass.empty()) throw std::logic_error(std::string("Metal backend: ") + what + " before commit");
 }
 
+size_t Runner::alloc_slot(int s) {
+    const uint64_t before = dev_.allocated();
+    slots_[s]->st = pass_.make_state();
+    return dev_.allocated() - before;
+}
+
+void Runner::free_slot(int s) {
+    State& st = slots_[s]->st;
+    for (RingState* r : {&st.live, &st.saved}) {
+        for (std::vector<Buf>* v : {&r->local_kv, &r->hist_k, &r->hist_v, &r->hist_o, &r->hist_f})
+            for (Buf& b : *v) dev_.release(b);
+    }
+    for (Buf& b : st.global_kv) dev_.release(b);
+    *slots_[s] = Slot{};
+}
+
 void Runner::use(int s) {
     if (s < 0 || s >= seqs()) throw std::out_of_range("Metal backend: no slot " + std::to_string(s));
+    life_.ensure(s, [this](int k) { return alloc_slot(k); });
     cur_ = s;
+}
+
+bool Runner::deactivate_slot(int s) {
+    bool busy = false;
+    for (const auto& x : slots_) busy |= !x->pass.empty();
+    if (!life_.release(s, busy, [this](int k) { free_slot(k); })) return false;
+    if (cur_ == s) cur_ = 0;
+    return true;
 }
 
 bool Runner::set_image_rows(const backend::ImageRows* rows) {
@@ -148,6 +172,7 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
     if (k < 1 || k > seqs()) throw std::logic_error("Metal backend: forward over no or too many slots");
     int total = 0;
     for (int i = 0; i < k; i++) {
+        if (!life_.active(slots[i])) throw std::logic_error("Metal backend: forward on a slot without storage");
         if (!at(slots[i]).pass.empty()) throw std::logic_error("Metal backend: forward without commit");
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
         total += n[i];

@@ -23,6 +23,7 @@
 #include "base/env.h"
 #include "core/backend.h"
 #include "core/memory/kv_dynamic.h"
+#include "core/memory/slot_life.h"
 #include "core/spec/mtp_track.h"
 
 namespace tona::metal {
@@ -97,9 +98,11 @@ public:
     const Slot& at(int s) const { return *slots_[s]; }
     int seqs() const { return (int)slots_.size(); }
     int slot() const { return cur_; }
+    bool slot_active(int s) const { return life_.active(s); }
+    bool deactivate_slot(int s);
     void use(int s);
     const SeqLayout& layout() const { return layout_; }
-    size_t slot_kv_bytes(int s) const { return kv_bytes_at(slots_[s]->st.kv_cap); }
+    size_t slot_kv_bytes(int s) const { return life_.active(s) ? kv_bytes_at(slots_[s]->st.kv_cap) : 0; }
     size_t kv_bytes_at(int64_t cap) const {
         return (size_t)cap * layout_.kv_row() +
                (size_t)layout_.n_qsa * ((size_t)(cap / layout_.idx_block) + 32) * layout_.pool;
@@ -154,6 +157,8 @@ private:
     const bool cb_slices_ = env::integer("TONA_METAL_CB_LOG", 0) >= 2;
     void blit(const Recurrent& from, Recurrent& to);
     void check_idle(const char* what) const;
+    size_t alloc_slot(int s);
+    void free_slot(int s);
     void ensure_slot_kv(Slot& s, int64_t needed_pos) {
         const int64_t live = backend::live_kv_pos({s.pos, s.snap_pos, s.snap, has_mtp(), s.mtp.pos, s.mtp.nb});
         ensure_seq_kv(dev_, s.st, m_.hp(), needed_pos, max_ctx_, live);
@@ -184,6 +189,7 @@ private:
                      const std::vector<size_t>& part_end) const;
     void learn_slice(AttnSliceSizer& sizer, const Pass::SliceRec& rec, id<MTLCommandBuffer> cb, int kind) const;
     std::vector<std::unique_ptr<Slot>> slots_;
+    backend::SlotLife life_;
     std::unique_ptr<Profiler> prof_;  // TONA_METAL_PROFILE
     std::unique_ptr<MtpVocab> mvocab_;
     const Qwen4ExpModel& m_;

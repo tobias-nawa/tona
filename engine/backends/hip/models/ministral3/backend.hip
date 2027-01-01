@@ -14,9 +14,11 @@
 #include "backends/hip/platform/hip_device.h"
 #include "backends/hip/platform/runtime_probe.h"
 #include "backends/hip/platform/vram_sysfs.h"
+#include "backends/hip/platform/vram_tick.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 #include "core/memory/host_leave.h"
+#include "core/memory/kv_pool.h"
 #include "core/memory/kv_regions.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/memory_refusal.h"
@@ -87,6 +89,10 @@ public:
         info_.kv_bytes = (size_t)max_ctx_ * fw_->kv_row_bytes();
         info_.kv_format =
             tona::kv8::state_name(fw_->kv_state_format());  // what Forward::alloc_kv_and_scratch allocated
+        vram_tick_.init(static_cast<size_t>(std::max<int64_t>(0, vram_info_sysfs().total)));
+        kv_pool_.init(seqs(), backend::priority());
+        vram_tick_.sync_reserve(kv_pool_);
+        sync_kv_pool();
     }
 
     backend::Info info() const override { return info_; }
@@ -103,14 +109,23 @@ public:
         if (s < 0 || s >= kSlots) throw std::out_of_range("HIP mistral3: no such slot");
         cur_ = s;
         bind();
+        sync_kv_pool();
     }
     bool deactivate_slot(int s) override {
         if (s < 0 || s >= kSlots) return false;
         regions_.release(s);
         slots_[s] = Slot{};
         if (s == cur_) bind(), fw_->set_pos(0);
+        sync_kv_pool();
         return true;
     }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
+    bool vram_tick() override {
+        return vram_tick_.tick(info_.vram_bytes, kv_pool_, hipStreamQuery(nullptr) == hipSuccess);
+    }
+    bool take_park_request() override { return vram_tick_.take_park_request(); }
+    // Pure dense model without a drafter: PassCostModel learns timings online.
+    const backend::PassCosts* pass_costs() const override { return nullptr; }
     const backend::Stats& stats() const override { return stats_; }
 
     // Room for `positions` rows in the current conversation, between passes. False: the rows after its region belong to
@@ -250,6 +265,7 @@ public:
         sl() = Slot{};
         bind();
         (*fw_).reset();
+        sync_kv_pool();
     }
     int64_t pos() const override { return (int64_t)sl().tokens.size(); }
     int64_t max_ctx() const override { return max_ctx_; }
@@ -341,7 +357,15 @@ private:
             fw_->move_rows(g.move.from, g.move.to, g.move.rows);
         }
         bind();
+        sync_kv_pool();
         return true;
+    }
+    void sync_kv_pool() {
+        for (int s = 0; s < seqs(); s++) {
+            const backend::KvSeg* seg = regions_.find(s);
+            const size_t kb = seg ? static_cast<size_t>(seg->rows) * fw_->kv_row_bytes() : 0;
+            kv_pool_.set_slot_state(s, slot_active(s), kb, 0);
+        }
     }
     bool blocked_by_other() {
         for (int s = 0; s < kSlots; s++)
@@ -359,6 +383,8 @@ private:
     std::vector<uint8_t> parked_;  // the live rows of both conversations while the block is lent
     int cur_ = 0;
     int blocker_ = -1;
+    HipVramTicker vram_tick_;
+    backend::KvPool kv_pool_;
     backend::Info info_;
     backend::Stats stats_;
 };

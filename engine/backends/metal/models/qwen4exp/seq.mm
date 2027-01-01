@@ -120,6 +120,18 @@ SeqState make_seq(Device& dev, const Hparams& h, int64_t max_ctx, int extra_qsa,
     return s;
 }
 
+void release_seq(Device& dev, SeqState& s) {
+    for (Recurrent* r : {&s.live, &s.backup, &s.saved}) {
+        for (Buf& b : r->dn_state) dev.release(b);
+        for (Buf& b : r->dn_win) dev.release(b);
+        dev.release(r->ple_ring);
+        for (Buf& b : r->raw_ring) dev.release(b);
+    }
+    for (auto* v : {&s.keep.qkv, &s.keep.alpha, &s.keep.beta, &s.kv_k, &s.kv_v, &s.idx_pool, &s.extra_raw})
+        for (Buf& b : *v) dev.release(b);
+    s = SeqState{};
+}
+
 bool ensure_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t needed_pos, int64_t max_ctx, int64_t live_pos) {
     if (needed_pos <= s.kv_cap || s.kv_k.empty()) return false;
     const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());

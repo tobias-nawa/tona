@@ -187,7 +187,16 @@ public:
 
     int seqs() const override { return run_.seqs(); }
     int slot() const override { return run_.slot(); }
-    void use_slot(int s) override { run_.use(s); }
+    bool slot_active(int s) const override { return run_.slot_active(s); }
+    void use_slot(int s) override {
+        run_.use(s);
+        sync_kv_pool();
+    }
+    bool deactivate_slot(int s) override {
+        if (!run_.deactivate_slot(s)) return false;
+        sync_kv_pool();
+        return true;
+    }
 
     void set_draft_anchor(int32_t tok) override { draft_anchor_ = tok; }
     void draft(int m, const float* emb, int nb) override {
@@ -215,7 +224,7 @@ public:
 
 private:
     void sync_kv_pool() {
-        for (int s = 0; s < run_.seqs(); s++) kv_pool_.set_slot_state(s, true, run_.kv_bytes(s), 0);
+        for (int s = 0; s < run_.seqs(); s++) kv_pool_.set_slot_state(s, run_.slot_active(s), run_.kv_bytes(s), 0);
     }
 
     Device dev_;

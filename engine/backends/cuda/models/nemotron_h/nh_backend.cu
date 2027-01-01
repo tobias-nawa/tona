@@ -29,6 +29,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/kv_pool.h"
 #include "models/model_registry.h"
 #include "models/nemotron_h/miss_curve_data.h"
 
@@ -41,28 +42,6 @@ namespace {
 }
 
 int nh_seqs_from_env() { return static_cast<int>(std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX)); }
-
-OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, size_t extra_reserve) {
-    OffloadLimits lim;
-    lim.max_ctx = max_ctx;
-    lim.seqs = seqs;
-    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_for_plan_bytes()));
-    lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
-    lim.priority = backend::priority();
-    lim.has_watchdog = dev.has_watchdog;
-    lim.free_vram = effective_free_vram(dev.free_vram, dev.total_vram, lim.free_ram_bytes, dev.integrated);
-    lim.reserve_vram =
-        cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated) + extra_reserve;
-    const double vram_gb = backend::vram_limit_gb();
-    if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
-    const double ram_gb = backend::ram_cap_gb();
-    if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
-    lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
-    lim.enable_mtp = false;
-    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_PREFILL_CHUNK", 0));
-    lim.can_map_host = dev.can_map_host && (env::integer("TONA_CUDA_HOST_EMBD", 1) != 0);
-    return lim;
-}
 
 // Where the KV cells lie and, with the context on auto (TONA_CTX_AUTO), how far it goes (cache_choice.h); the rates are
 // this card's: its memory bandwidth and the rate its kernels read mapped host memory at, measured once. Returns true
@@ -135,26 +114,6 @@ VisionPlan<NhOffloadPlan> plan_with_images(const NhPlanInputs& in) {
         });
 }
 
-// The cold KV cells of the prefill (kv_cold_stage_run.h): the scratch holds the largest layer's cell size
-ColdStageSpec stage_spec(const OffloadPlan& p, const NhSeqLayout& sl) {
-    ColdStageSpec s{p.stage_cells, 0, 0, "nemotron_h_moe", sl.kv_k_cell, sl.kv_v_cell};
-    for (size_t i = 0; i < sl.kv_k_cell.size(); ++i) {
-        s.k_one = std::max(s.k_one, sl.kv_k_cell[i]);
-        s.v_one = std::max(s.v_one, sl.kv_v_cell[i]);
-    }
-    return s;
-}
-
-// The cold KV scratch of the prefill did not fit the loan of the tail layers
-void log_stage_off(const OffloadPlan& p) {
-    if (p.stage_wanted_bytes == 0) return;
-    std::fprintf(
-        stderr,
-        "CUDA nemotron_h_moe: cold KV staging for the prefill is off: %.0f MiB of scratch do not fit the loan of "
-        "the tail layers; the prefill reads the cold cells over PCIe\n",
-        static_cast<double>(p.stage_wanted_bytes) / 1048576.0);
-}
-
 class NhCudaBackend final : public backend::Backend {
 public:
     NhCudaBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
@@ -185,7 +144,7 @@ public:
         note_lowered_ctx("CUDA nemotron_h_moe", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.base.max_ctx;
         log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);
-        log_stage_off(op.base);
+        nh_log_stage_off(op.base);
         if (!op.base.dense_fits) {
             throw std::runtime_error(cuda_refusal_text("Nemotron H", op.base.fixed_vram_bytes,
                                                        op.base.usable_vram_bytes, lim.reserve_vram, dev_));
@@ -211,7 +170,7 @@ public:
         }
         if (op.base.prefill_chunk > 0) {
             pf_ = std::make_unique<NhPrefillEngine>(m, *w_, op.base.prefill_chunk, max_ctx_, run_->stream(),
-                                                    stage_spec(op.base, sl));
+                                                    nh_stage_spec(op.base, sl));
         }
         vs.step(get_free, "drafter and prefill", late_bytes(), dev_round_loss().load());
         vram_tick_.init(dev_);
@@ -225,6 +184,9 @@ public:
         info_.expert_slots = w_->min_slots();
         info_.kv_format = kv_int8 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op.base);
+        kv_pool_.init(seqs, backend::priority());
+        vram_tick_.sync_reserve(kv_pool_);
+        sync_kv_pool();
         log_vram_audit(op.base, lim, dr_res, okey);
     }
 
@@ -271,6 +233,7 @@ public:
         const float* lg = run_->forward(slots, n, k, tok, true);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
+        sync_kv_pool();
         sync_stats();
         return lg;
     }
@@ -309,10 +272,15 @@ public:
             prefill_chunked(tokens, n, nll);
         else
             prefill_forward(tokens, n, nll);
+        sync_kv_pool();
         sync_stats();
     }
 
-    bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_->kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
+    }
     bool kv_fits(int slot, int64_t positions) const override { return run_->kv_fits(slot, positions); }
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
     bool supports_prefill_layer_yield() const override { return pf_ && pf_->available(); }
@@ -321,10 +289,12 @@ public:
     void reset() override {
         run_->reset();
         has_ring_ = false;
+        sync_kv_pool();
     }
     void recover() override {
         run_->recover();
         has_ring_ = false;
+        sync_kv_pool();
     }
     int64_t pos() const override { return run_->cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
@@ -367,6 +337,7 @@ public:
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("CUDA nemotron_h_moe: incompatible snap");
         run_->unstash(s);
+        sync_kv_pool();
         if (drafter_ && !s.dring.empty() && s.dring.size() == snap_ring_.bytes()) {
             std::memcpy(snap_ring_.as<uint8_t>(), s.dring.data(), s.dring.size());
             has_ring_ = true;
@@ -384,14 +355,19 @@ public:
 
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
-    void use_slot(int s) override { run_->use_slot(s); }
+    void use_slot(int s) override { run_->use_slot(s), sync_kv_pool(); }
     bool slot_active(int s) const override { return run_->slot_active(s); }
-    bool deactivate_slot(int s) override { return run_->deactivate_slot(s); }
+    bool deactivate_slot(int s) override {
+        if (!run_->deactivate_slot(s)) return false;
+        sync_kv_pool();
+        return true;
+    }
     bool vram_tick() override {
         ram_tick(true);
-        return vram_tick_.tick(info_.vram_bytes, run_->stream());
+        return vram_tick_.tick_pool(info_.vram_bytes, kv_pool_, run_->stream());
     }
     bool take_park_request() override { return vram_tick_.take_park_request(); }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
 
     void draft(int m, const float* emb, int nb) override {
         if (!drafter_) nh_unsupported("the DFlash drafter");
@@ -469,6 +445,16 @@ private:
         }
     }
 
+    void sync_kv_pool() {
+        for (int s = 0; s < run_->seqs(); ++s) {
+            const bool act = run_->slot_active(s);
+            const auto& st = run_->at(s);
+            const size_t vram_kv =
+                act ? static_cast<size_t>(std::min(st.kv_cap, st.kv_hot)) * run_->layout().kv_row_bytes : 0;
+            kv_pool_.set_slot_state(s, act, vram_kv, act ? kv_cold_total(st.kv_k_cold, st.kv_v_cold) : 0);
+        }
+    }
+
     DeviceInfo dev_;
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;
@@ -482,6 +468,7 @@ private:
     std::unique_ptr<NhDrafter> drafter_;
     PinnedBuf snap_ring_;
     bool has_ring_ = false;
+    backend::KvPool kv_pool_;
     CudaVramTicker vram_tick_;
     backend::PassCosts pass_costs_{};
     backend::Info info_;

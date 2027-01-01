@@ -13,18 +13,18 @@ backend use the same class.
 | `prefill_pause_ms` | no | no | no | yes | no | no | no | no | no | yes | yes | yes | no | no | no | no | no | no | no |
 | `set_prefill_abort` | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | yes |
 | `set_image_rows` | yes | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes |
-| `vram_tick` | no | no | no | yes | no | yes | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
-| `take_park_request` | no | no | no | yes | no | yes | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
+| `vram_tick` | no | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
+| `take_park_request` | no | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
 | `kv_reserve` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | yes | no | no | yes | yes | yes |
 | `recover` | yes | no | no | yes | no | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `as_stashable` | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
 | `as_speculative` | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
 | `seqs` | yes | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `slot` | yes | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| `slot_active` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | no | no | no | yes | yes | no |
+| `slot_active` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `use_slot` | yes | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| `deactivate_slot` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | no | no | no | yes | yes | no |
-| `kv_pool_stats` | no | no | no | yes | no | no | no | no | yes | no | yes | no | no | yes | no | no | no | no | yes |
+| `deactivate_slot` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
+| `kv_pool_stats` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `clock_hold` | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
 | `needs_warm_up` | no | yes | yes | yes | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
 | `save_state` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
@@ -53,7 +53,7 @@ backend use the same class.
 | `draft_anchor` | no | no | no | yes | no | no | no | no | no | yes | no | no | no | no | no | no | yes | no | no |
 | `draft_lilicorr_result` | no | no | yes | yes | no | no | yes | no | no | yes | no | no | no | yes | no | no | yes | no | no |
 | `has_mtp` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
-| `pass_costs` | no | no | yes | yes | no | no | yes | yes | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
+| `pass_costs` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `mtp_fill` | no | no | no | yes | no | no | no | no | no | no | yes | yes | no | no | no | no | no | yes | yes |
 | `mtp_step` | no | no | no | yes | no | no | no | no | no | no | yes | yes | no | no | no | no | no | yes | yes |
 | `mtp_step_multi` | no | no | no | yes | no | no | no | no | no | no | yes | yes | no | no | no | no | no | yes | yes |
@@ -82,12 +82,10 @@ backend use the same class.
 - `prefill_pause_ms`, OCR runs one document at a time, nothing waits behind its prefill: hip/granite_docling, cuda/granite_docling, metal/granite_docling
 - `prefill_pause_ms`, the pass runs to the end of its chunk; the layer yield exists on HIP Mega and for Ornith, the Coder and Bolt on CUDA (#1638): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `set_prefill_abort`, the base keeps the predicate and every chunk loop calls throw_if_prefill_aborted (tools/tests/test_prefill_abort.py): cpu, hip/granite_docling, hip/inkling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
-- `set_image_rows`, no image encoder for this model on this platform yet (#1638): cuda/kolibri1, metal/kolibri1
+- `set_image_rows`, text-only model: cuda/kolibri1, metal/kolibri1
 - `vram_tick`, no graphics memory to give back: cpu
-- `vram_tick`, parking an idle conversation for the desktop is built for HIP Mega and CUDA only (#1638): hip/granite_docling, hip/inkling, hip/ministral3
 - `vram_tick`, unified memory: the arena governor answers memory pressure; parking idle conversations is not built (#1638): metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `take_park_request`, no graphics memory to give back: cpu
-- `take_park_request`, parking an idle conversation for the desktop is built for HIP Mega and CUDA only (#1638): hip/granite_docling, hip/inkling, hip/ministral3
 - `take_park_request`, unified memory: the arena governor answers memory pressure; parking idle conversations is not built (#1638): metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `kv_reserve`, no stepped KV growth to ask for: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
 - `kv_reserve`, not wired for this model (#1638): metal/kolibri1, metal/ministral3
@@ -97,12 +95,9 @@ backend use the same class.
 - `seqs`, OCR runs one document at a time: hip/granite_docling, cuda/granite_docling
 - `slot`, OCR runs one document at a time: hip/granite_docling, cuda/granite_docling
 - `slot_active`, one slot: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
-- `slot_active`, no cold-slot table on this class (#1638): metal/inkling2, metal/kolibri1, metal/ministral3, metal/qwen4exp
 - `use_slot`, OCR runs one document at a time: hip/granite_docling, cuda/granite_docling
 - `deactivate_slot`, one slot: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
-- `deactivate_slot`, no cold-slot table on this class (#1638): metal/inkling2, metal/kolibri1, metal/ministral3, metal/qwen4exp
 - `kv_pool_stats`, no KV pool: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
-- `kv_pool_stats`, only HIP Mega, CUDA Ornith and Ministral, Mac Inkling and Coder report the pool (#1638): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/nemotron_h, cuda/qwen4exp, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
 - `clock_hold`, no GPU clock: cpu
 - `clock_hold`, only HIP Mega holds the clock (#1638): hip/granite_docling, hip/inkling, hip/ministral3
 - `clock_hold`, the first request after an idle gap is not measured on NVIDIA (#1638): cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp
@@ -128,7 +123,6 @@ backend use the same class.
 - `draft_lilicorr_result`, only Bolt and Inkling use the LiLiCorr drafter: cpu, hip/granite_docling, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
 - `has_mtp`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `pass_costs`, no pass cost model for this class: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
-- `pass_costs`, the class does not report pass costs (#1638): hip/ministral3, cuda/ministral3
 - `mtp_fill`, the class refuses it (throws not supported): cpu, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h
 - `mtp_fill`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `mtp_step`, the class refuses it (throws not supported): cpu, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h
@@ -139,8 +133,12 @@ backend use the same class.
 - `mtp_logits`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `mtp_rows`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `mtp_token`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `lend_scratch`, the image encoder keeps its own memory on this backend (#1638): cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `return_scratch`, the image encoder keeps its own memory on this backend (#1638): cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `lend_scratch`, no graphics memory to lend: cpu
+- `lend_scratch`, OCR runs one document at a time with its own encoder: hip/granite_docling, cuda/granite_docling
+- `lend_scratch`, unified memory: the image encoder allocates its own transient buffers: metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `return_scratch`, no graphics memory to lend: cpu
+- `return_scratch`, OCR runs one document at a time with its own encoder: hip/granite_docling, cuda/granite_docling
+- `return_scratch`, unified memory: the image encoder allocates its own transient buffers: metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `kv_blocker`, every conversation owns its rows, none can block another: cpu, cuda/kolibri1, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/qwen4exp
 - `kv_blocker`, OCR runs one document at a time: hip/granite_docling, cuda/granite_docling, metal/granite_docling
 - `kv_fits`, every conversation owns its rows, none can run short because of another: cpu, metal/inkling2, metal/kolibri1, metal/ministral3, metal/qwen4exp
@@ -150,4 +148,6 @@ backend use the same class.
 - `load_slot`, each conversation keeps its state in place, no swap at a turn: cpu, hip/mega, hip/ministral3, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `load_slot`, OCR runs one document at a time: hip/granite_docling, cuda/granite_docling, metal/granite_docling
 - `inject_swap_fault`, test hook of the backends with slot_state_swap: cpu, hip/granite_docling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `lend_capacity`, the image encoder keeps its own memory on this backend (#1638): cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `lend_capacity`, no graphics memory to lend: cpu
+- `lend_capacity`, OCR runs one document at a time with its own encoder: hip/granite_docling, cuda/granite_docling
+- `lend_capacity`, unified memory: the image encoder allocates its own transient buffers: metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
