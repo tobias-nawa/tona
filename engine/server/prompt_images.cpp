@@ -27,8 +27,7 @@ void append_image_piece(const ChatPiece& p, const Request& q, const VisionSetup*
     if (out.spans.size() >= lim.max_spans)
         throw std::invalid_argument("too many image spans in prompt (limit " + std::to_string(lim.max_spans) + ")");
     if (size_t(p.image) >= q.images.size()) throw std::invalid_argument("image index out of range");
-    if (!vision || !vision->dims || vision->start_id < 0)
-        throw std::invalid_argument("this model cannot read images: it has no vision tower loaded");
+    if (!vision || !vision->dims || vision->start_id < 0) throw std::invalid_argument("This model cannot read images.");
     const ImagePart& part = q.images[size_t(p.image)];
     vision::Budget b = vision->budget;
     if (part.max_tokens > 0) b.max_tokens = std::min(part.max_tokens, vision->hard_max_tokens);

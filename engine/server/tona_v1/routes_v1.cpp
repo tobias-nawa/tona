@@ -209,14 +209,14 @@ void handle_v1_capabilities(ServerContext& ctx, httplib::Response& res) {
         ctx.audio_only ? "server is running in audio-only mode" : "server is running in embeddings-only mode";
     const char* no_sched_reason =
         ctx.audio_only ? "scheduler is inactive in audio-only mode" : "scheduler is inactive in embeddings-only mode";
-    json skills = {{"coding", skill_entry(chat_mode, no_chat_reason)},
-                   {"knowledge", skill_entry(chat_mode, no_chat_reason)},
-                   {"documents", skill_entry(any_docs || any_vision, "no document or vision model installed")},
-                   {"vision", skill_entry(any_vision,
-                                          ctx.opt.vision ? "no vision tower loaded or configured" : "vision disabled")},
-                   {"embeddings", skill_entry(ctx.embedding || any_embed, "no embedding model loaded")},
-                   {"lookback", skill_entry(lookback_ok, "lookback is disabled")},
-                   {"scheduler", skill_entry(!ctx.embedding && !ctx.audio_only, no_sched_reason)}};
+    json skills = {
+        {"coding", skill_entry(chat_mode, no_chat_reason)},
+        {"knowledge", skill_entry(chat_mode, no_chat_reason)},
+        {"documents", skill_entry(any_docs || any_vision, "no document or vision model installed")},
+        {"vision", skill_entry(any_vision, ctx.opt.vision ? "no model with image support loaded" : "vision disabled")},
+        {"embeddings", skill_entry(ctx.embedding || any_embed, "no embedding model loaded")},
+        {"lookback", skill_entry(lookback_ok, "lookback is disabled")},
+        {"scheduler", skill_entry(!ctx.embedding && !ctx.audio_only, no_sched_reason)}};
     probe_audio_skills(ctx, skills);
 
     const json out = {{"api_version", kApiVersion},          {"version", ctx.opt.server_version},
