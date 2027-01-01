@@ -10,6 +10,7 @@
 
 #include "client/window/window.h"
 #include "client/window/window_linux_internal.h"
+#include "client/window/window_linux_tray.h"
 
 namespace tona::client::window::detail {
 
@@ -43,6 +44,9 @@ bool load_gtk_symbols(const DynLoader& loader, void* gtk, GtkWebKitApi& api, std
                     resolve_sym(loader, gtk, "gtk_main", api.gtk_main, reason) &&
                     resolve_sym(loader, gtk, "gtk_main_quit", api.gtk_main_quit, reason);
     if (ok) {
+        resolve_optional_sym(loader, gtk, "gtk_widget_show", api.gtk_widget_show);
+        resolve_optional_sym(loader, gtk, "gtk_window_deiconify", api.gtk_window_deiconify);
+        resolve_optional_sym(loader, gtk, "gtk_window_present", api.gtk_window_present);
         resolve_optional_sym(loader, gtk, "gtk_window_set_icon_name", api.gtk_window_set_icon_name);
         resolve_optional_sym(loader, gtk, "gtk_show_uri_on_window", api.gtk_show_uri_on_window);
     }
@@ -132,6 +136,25 @@ GtkWidget* on_create_webview(WebKitWebView* /*web_view*/, WebKitNavigationAction
     return nullptr;
 }
 
+struct WindowDestroyState {
+    const GtkWebKitApi* api = nullptr;
+    LinuxTray* tray = nullptr;
+};
+
+void on_window_destroy(GtkWidget* /*win*/, void* user_data) {
+    auto* st = static_cast<WindowDestroyState*>(user_data);
+    if (st == nullptr) return;
+    if (st->tray != nullptr) st->tray->stop();
+    if (st->api != nullptr && st->api->gtk_main_quit != nullptr) st->api->gtk_main_quit();
+}
+
+void present_gtk_window(const GtkWebKitApi& api, GtkWidget* win) {
+    if (win == nullptr) return;
+    if (api.gtk_widget_show != nullptr) api.gtk_widget_show(win);
+    if (api.gtk_window_deiconify != nullptr) api.gtk_window_deiconify(win);
+    if (api.gtk_window_present != nullptr) api.gtk_window_present(win);
+}
+
 void* dl_open_now(const char* name) { return ::dlopen(name, RTLD_LAZY | RTLD_LOCAL); }
 
 void* dl_find_sym(void* handle, const char* name) { return ::dlsym(handle, name); }
@@ -192,7 +215,7 @@ bool load_gtk_webkit(const DynLoader& loader, LoadedGtkWebKit& out, std::string&
     return true;
 }
 
-Result run_gtk_window(const GtkWebKitApi& api, const Spec& spec, std::string& reason) {
+Result run_gtk_window(const GtkWebKitApi& api, const Spec& spec, std::string& reason, const DynLoader* tray_loader) {
     if (!is_allowed_loopback_url(spec.url)) {
         reason = "URL is not an allowed loopback address";
         return Result::Failed;
@@ -228,9 +251,16 @@ Result run_gtk_window(const GtkWebKitApi& api, const Spec& spec, std::string& re
     api.g_signal_connect_data(view, "create", reinterpret_cast<GCallback>(&on_create_webview), &policy, nullptr, 0);
     api.gtk_container_add(win, view);
     api.webkit_web_view_load_uri(view, s.url.c_str());
-    api.g_signal_connect_data(win, "destroy", api.gtk_main_quit, nullptr, nullptr, 0);
+    LinuxTray tray;
+    WindowDestroyState destroy_state{&api, &tray};
+    api.g_signal_connect_data(win, "destroy", reinterpret_cast<GCallback>(&on_window_destroy), &destroy_state, nullptr,
+                              0);
     api.gtk_widget_show_all(win);
+    if (tray_loader != nullptr) {
+        (void)tray.start(*tray_loader, [&api, win]() { present_gtk_window(api, win); });
+    }
     api.gtk_main();
+    tray.stop();
     return Result::Closed;
 }
 
@@ -248,10 +278,13 @@ Result open_native(const Spec& spec, std::string& reason) {
         reason = "no graphical display (DISPLAY/WAYLAND_DISPLAY unset or TONA_APP_NO_WINDOW=1)";
         return Result::Unavailable;
     }
+    const detail::DynLoader loader = detail::posix_dl_loader();
     detail::LoadedGtkWebKit loaded;
-    if (!detail::load_gtk_webkit(detail::posix_dl_loader(), loaded, reason)) return Result::Unavailable;
-    // Do not dlclose GTK/WebKit after gtk_init_check: GLib keeps static type registrations for process lifetime.
-    return detail::run_gtk_window(loaded.api, spec, reason);
+    if (!detail::load_gtk_webkit(loader, loaded, reason)) return Result::Unavailable;
+    // Do not dlclose GTK/WebKit/GIO after initialization: GLib keeps static types and GDBus threads for process
+    // lifetime.
+    const detail::DynLoader tray_loader{loader.open_lib, loader.find_sym, nullptr};
+    return detail::run_gtk_window(loaded.api, spec, reason, &tray_loader);
 }
 
 }  // namespace tona::client::window

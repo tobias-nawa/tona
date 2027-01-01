@@ -135,7 +135,7 @@ for pair in "$app_bin:tona-app" "$agent_bin:tona-agent"; do
     bin_name=${pair#*:}
     install -m 0755 "$bin_path" "$out/$p-$bin_name"
     specs+=("--file" "$p-$bin_name:bin/$bin_name:0755:$p")
-    readelf -h "$out/$p-$bin_name" | grep -q 'Type:[[:space:]]*DYN' ||
+    grep -q 'Type:[[:space:]]*DYN' < <(readelf -h "$out/$p-$bin_name") ||
         die "$bin_name is not a PIE"
     python3 "$src/scripts/release_needed.py" --runpath-only "$out/$p-$bin_name" ||
         die "$bin_name has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
@@ -143,7 +143,7 @@ done
 # Sandboxed PDF/document parser (Go PIE + cgo) and pinned PDFium shared library next to it in bin/
 install -m 0755 "$parse_bin" "$out/$p-tona-parse"
 specs+=("--file" "$p-tona-parse:bin/tona-parse:0755:$p")
-readelf -h "$out/$p-tona-parse" | grep -q 'Type:[[:space:]]*DYN' ||
+grep -q 'Type:[[:space:]]*DYN' < <(readelf -h "$out/$p-tona-parse") ||
     die "tona-parse is not a PIE"
 python3 "$src/scripts/release_needed.py" "$out/$p-tona-parse" libpdfium.so ||
     die "tona-parse needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"

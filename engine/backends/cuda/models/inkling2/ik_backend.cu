@@ -27,6 +27,7 @@
 #include "core/host_logits.h"
 #include "core/memory/host_leave.h"
 #include "core/memory/kv_fit.h"
+#include "core/memory/kv_pool.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/resident_slots.h"
 #include "models/inkling/host_read_price.h"
@@ -69,10 +70,8 @@ public:
         }
         stages.mark("drafter", sp.drafter);
         if (dr_ && env::flag("TONA_CUDA_ALLOC_CHECK"))
-            std::fprintf(
-                stderr,
-                "cuda inkling2: drafter holds %zu MiB in weights and rings (the stage above is what the card took)\n",
-                dr_->vram_bytes() >> 20);
+            std::fprintf(stderr, "cuda inkling2: drafter holds %zu MiB in weights and rings\n",
+                         dr_->vram_bytes() >> 20);
         fw_->warm();
         stages.mark("weights and pass buffers", sp.weights);
         fw_->warm_graphs();
@@ -94,18 +93,10 @@ public:
         info_.kv_format = kv8::state_name(inkling::kv_format_for(h_));
         if (drafter_skipped_) info_.drafter_skipped = "not enough VRAM next to the other programs on the card";
         info_.expert_slots = fw_->vram_experts();
-        if (host_b > 0) {
-            const int core_e = (h_.loop_start < plan_.vram_experts_by_layer.size())
-                                   ? plan_.vram_experts_by_layer[h_.loop_start]
-                                   : fw_->vram_experts();
-            const int outer_e =
-                !plan_.vram_experts_by_layer.empty() ? plan_.vram_experts_by_layer[0] : fw_->vram_experts();
-            std::fprintf(stderr,
-                         "inkling offload: core %d/%d, outer %d/%d experts/layer in VRAM (avg %d, %.2f GB total), %.2f "
-                         "GB in host RAM\n",
-                         core_e, (int)h_.n_expert, outer_e, (int)h_.n_expert, fw_->vram_experts(),
-                         (double)info_.vram_bytes / 1e9, (double)host_b / 1e9);
-        }
+        kv_pool_.init(seqs(), backend::priority());
+        vram_tick_.sync_reserve(kv_pool_);
+        sync_kv_pool();
+        ik_log_offload(h_, plan_, fw_->vram_experts(), info_.vram_bytes, host_b);
     }
 
     // The rows the card holds above the reserve, measured after everything else is allocated. The graphs hold the
@@ -146,6 +137,7 @@ public:
         if (pos() + nb > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
         loan_.check_pass();
         if (!rs_.reserve(pos() + nb)) throw std::runtime_error("CUDA inkling2_loop: no KV rows left for this pass");
+        sync_kv_pool();
         ensure_loaded();
         rewind_pending();
         sl().last_pos = pos();
@@ -178,12 +170,19 @@ public:
         rs_.note_used(pos());
     }
 
+    bool set_image_rows(const backend::ImageRows* rows) override {
+        if (rows && rows->width != static_cast<int>(h_.d)) return false;
+        fw_->set_image_rows(rows);
+        return true;
+    }
+
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         loan_.check_pass();
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
-        if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "CUDA inkling2_loop prefill");
+        if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, fw_->image_rows() != nullptr, "CUDA inkling2 pf");
         if (!rs_.reserve(pos() + n)) throw std::runtime_error("CUDA inkling2_loop: no KV rows left for this prompt");
+        sync_kv_pool();
         ensure_loaded();
         rewind_pending();
         if (nll) nll->assign((size_t)n - 1, 0.0f);
@@ -197,9 +196,11 @@ public:
             padded_.resize((size_t)c * h_.vocab);
             fw_->forward(tokens + i, c, nll ? c : 0, padded_.data(), force_wide);
             if (dr_) dr_->inject(fw_->feat_dev(), c, p0, static_cast<cudaStream_t>(fw_->stream_raw()));
-            for (int t = 0; nll && t < c && i + t + 1 < n; ++t)
+            for (int t = 0; nll && t < c && i + t + 1 < n; ++t) {
+                if (backend::is_virtual_token(tokens[i + t + 1])) continue;
                 (*nll)[(size_t)(i + t)] =
                     (float)backend::neg_log_p(padded_.data() + (size_t)t * h_.vocab, h_.vocab_real, tokens[i + t + 1]);
+            }
             sl().tokens.insert(sl().tokens.end(), tokens + i, tokens + i + c);
             rs_.note_used(pos());
         }
@@ -214,15 +215,16 @@ public:
                          (unsigned long long)fw_->allocs_since_seal());
         rs_.reset();
         if (rs_.loaded() == rs_.cur()) fw_->set_pos(0);
+        sync_kv_pool();
     }
     void recover() override {
         fw_->recover();  // every conversation is gone: the device is blank and no slot has state or rows
         for (int s = 0; s < kSlots; ++s) rs_.deactivate(s);
         if (dr_) dr_->reset(static_cast<cudaStream_t>(fw_->stream_raw()));
+        sync_kv_pool();
     }
-    // The global caches (one block) go to host RAM and come back to the same addresses between passes; everything else
-    // the passes read (convolution state, local rings, the save point, the drafter) stays where it is and is never
-    // lent. No room in host RAM: nothing is lent and the caller reads on the CPU.
+    // Global caches go to host RAM and return to the same addresses between passes; conv state, local rings, save
+    // point, and drafter stay put. No room in host RAM: nothing is lent and the caller reads on CPU.
     void* lend_scratch(size_t bytes) override { return block_loan_.lend(*fw_, loan_, bytes, live_spans()); }
     size_t lend_capacity() const override { return fw_->kv_block_bytes(); }
     void return_scratch() override { block_loan_.give_back(*fw_, loan_); }
@@ -287,6 +289,7 @@ public:
         if (!snap_fits(s)) throw std::runtime_error("CUDA inkling2_loop: incompatible snapshot");
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
         if (!rs_.reserve(s.pos)) throw std::runtime_error("CUDA inkling2_loop: no KV rows left for the conversation");
+        sync_kv_pool();
         ensure_loaded(false);
         ik_import_saved(*fw_, dr_.get(), s.state.data(), st);
         kv_planes_write(kv_planes(), (size_t)s.pos, s.kv_data(), st, s.kv_view != nullptr);
@@ -306,26 +309,37 @@ public:
     size_t dring_bytes() const override { return 0; }
     size_t kv_row_bytes() const override { return fw_->kv_row_bytes() + (dr_ ? dr_->kv_row_bytes() : 0); }
 
-    // Two conversations in two regions of the caches; their state swaps through host memory (core/memory/
-    // resident_slots.h), one conversation per turn (slot_state_swap). As many as the table says (kvrows::engine_slots).
+    // Two conversations in two regions of the caches; their state swaps through host memory (resident_slots.h).
     static constexpr int kSlots = 2;
     int seqs() const override {
         return std::min(kSlots, kvrows::engine_slots("inkling-2-mini-iq3_s", kvrows::Backend::Cuda));
     }
     int slot() const override { return rs_.cur(); }
     bool slot_active(int s) const override { return rs_.active(s); }
-    void use_slot(int s) override { rs_.use(s); }
-    bool deactivate_slot(int s) override { return rs_.deactivate(s); }
+    void use_slot(int s) override {
+        rs_.use(s);
+        sync_kv_pool();
+    }
+    bool deactivate_slot(int s) override {
+        if (!rs_.deactivate(s)) return false;
+        sync_kv_pool();
+        return true;
+    }
     bool slot_state_swap() const override { return true; }
     void load_slot() override { ensure_loaded(); }
-    bool kv_reserve(int64_t positions) override { return rs_.reserve(positions); }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = rs_.reserve(positions);
+        sync_kv_pool();
+        return ok;
+    }
     bool kv_fits(int slot, int64_t positions) const override { return rs_.fits(slot, positions); }
     int kv_blocker() const override { return rs_.blocker(); }
     void inject_swap_fault() override { rs_.inject_import_fault(); }  // test only
     bool vram_tick() override {
-        return vram_tick_.tick(info_.vram_bytes, static_cast<cudaStream_t>(fw_->stream_raw()));
+        return vram_tick_.tick_pool(info_.vram_bytes, kv_pool_, static_cast<cudaStream_t>(fw_->stream_raw()));
     }
     bool take_park_request() override { return vram_tick_.take_park_request(); }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
 
     void set_draft_anchor(int32_t tok) override { sl().draft_anchor = tok; }
 
@@ -340,11 +354,10 @@ public:
         ensure_loaded();
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
         if (m > 0) dr_->inject(fw_->feat_dev(), m, sl().last_pos, st);
-        if (nb > 1) {
-            dr_->draft(
-                {sl().draft_anchor, pos(), nb - 1, static_cast<const DevBuf*>(fw_->lm_head_buf()), fw_->lm_head_type()},
-                sl().draft_toks, sl().draft_probs, st);
-        }
+        if (nb > 1)
+            dr_->draft({backend::table_id(sl().draft_anchor), pos(), nb - 1,
+                        static_cast<const DevBuf*>(fw_->lm_head_buf()), fw_->lm_head_type()},
+                       sl().draft_toks, sl().draft_probs, st);
     }
 
     bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override {
@@ -359,20 +372,7 @@ public:
         return true;
     }
 
-    const backend::PassCosts* pass_costs() const override {
-        if (!dr_) return nullptr;
-        static const backend::PassCosts kCosts = [] {
-            backend::PassCosts c{};
-            // Measured on RTX 4090 with DSpark Q8_0 (research/measurements/2026-12-02-inkling-dspark-cuda-4090.md):
-            // decode(1) 7.2 ms, verify(4) 13.3 ms, verify(8) 20.4 ms, draft(4) 1.8 ms
-            const double dp[] = {0.0, 7.2, 9.5, 11.4, 13.3, 15.1, 16.9, 18.7, 20.4};
-            for (int i = 0; i <= std::min(backend::BMAX, 8); ++i) c.dflash_pass[i] = dp[i];
-            c.dflash_drf = 1.8;
-            c.dflash_gate = false;
-            return c;
-        }();
-        return &kCosts;
-    }
+    const backend::PassCosts* pass_costs() const override { return dr_ ? &ik_dspark_pass_costs() : nullptr; }
 
     const float* draft_logits() const override { return nullptr; }
     const float* draft_gate() const override { return nullptr; }
@@ -392,14 +392,12 @@ private:
         fw_->set_pos(pos());
         sl().pending.clear();
     }
-
     [[noreturn]] static void unsupported(const char* what) {
         throw std::runtime_error(std::string("CUDA inkling2_loop: ") + what + " is not supported");
     }
 
     struct Slot {
-        std::vector<int32_t> tokens, pending, snap_tokens;
-        std::vector<int32_t> draft_toks;
+        std::vector<int32_t> tokens, pending, snap_tokens, draft_toks;
         std::vector<float> draft_probs;
         int32_t draft_anchor = 0;
         int64_t last_pos = 0;
@@ -423,6 +421,12 @@ private:
     void ensure_loaded(bool import = true) {
         rs_.ensure_loaded(import);
         fw_->set_pos(pos() + (int64_t)sl().pending.size());
+    }
+    void sync_kv_pool() {
+        for (int s = 0; s < seqs(); ++s) {
+            const backend::KvSeg* r = rs_.regions().find(s);
+            kv_pool_.set_slot_state(s, rs_.active(s), r ? static_cast<size_t>(r->rows) * kv_row_bytes() : 0, 0);
+        }
     }
     // What ResidentSlots asks of this backend: the copies of the state and the rows (target and drafter)
     struct SwapOps {
@@ -468,8 +472,7 @@ private:
     DeviceInfo dev_;
     size_t measured_vram_ = 0;
     const Inkling2Hparams& h_;
-    bool use_drafter_ = false;
-    bool drafter_skipped_ = false;
+    bool use_drafter_ = false, drafter_skipped_ = false;
     int chunk_ = kIkMaxPass;  // tokens per prefill pass (the widest pass of the forward)
     IkVramPlan plan_{};
     int64_t max_ctx_ = 0;
@@ -478,10 +481,10 @@ private:
     std::array<Slot, kSlots> slots_;
     SwapOps ops_{*this};
     backend::ResidentSlots<SwapOps, kSlots> rs_{ops_};
-    std::vector<float> logits_;
-    std::vector<float> padded_;
+    std::vector<float> logits_, padded_;
     backend::ScratchLoan loan_;
     BlockLoan block_loan_;
+    backend::KvPool kv_pool_;
     CudaVramTicker vram_tick_;
     backend::Info info_;
     backend::Stats stats_;

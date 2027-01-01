@@ -1,12 +1,12 @@
  tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Active                                                                                                   avg 116 tok/s 
-   Nothing is running.                                                                                                  
+   Ready - no active requests                                                                                           
                                                                                                                         
- Memory                                                                                               priority balanced 
-   VRAM       ██████████████████░░    15.1 / 16 GB                                                                      
+ Memory                                                                                                                 
+   VRAM       ██████████████████░░    14.1 / 16 GB                                                                      
    RAM        ███████████▒▒▒▒░░░░░    tona 35 · other 14 · free 15 GB                                                   
-   Slots      ░░░░░░░░░░░░░░░░░░░░    0 / 4 active                                                                      
+   Chats      ░░░░░░░░░░░░░░░░░░░░    0 / 4 active                                                                      
                                                                                                                         
  Recent                                                                                                                 
    no request yet                                                                                                       

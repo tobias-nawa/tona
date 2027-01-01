@@ -12,6 +12,7 @@
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/models/qwen4exp/shape_check.h"
+#include "gguf/quant.h"
 #include "models/qwen4exp/ple.h"
 #include "models/qwen4exp/ple_prefetch.h"
 
@@ -103,34 +104,43 @@ Pass::Pass(Device& dev, Weights& w, const Qwen4ExpModel& m, const MtpHead* mtp, 
         ple_ahead_ = std::make_unique<PleAhead>(dev.floats((uint64_t)cap_ * h.ple_heads * ceil_div(ple_.row_bytes, 4)));
 }
 
+std::vector<float> Pass::rope_at(int64_t p, int64_t rope_delta, const backend::ImageRows* image_rows) const {
+    if (image_rows && p >= 0 && static_cast<size_t>(p) < image_rows->rope.size()) {
+        const backend::RopePos& rp = image_rows->rope[static_cast<size_t>(p)];
+        return mrope_table(h_.rope_dims, rp.t, rp.h, rp.w, h_.rope_base);
+    }
+    return rope_table(h_.rope_dims, p + rope_delta, h_.rope_base);
+}
+
 // Per token of one slot: RoPE table, the tail of its indexer cells; per completed block: its RoPE table
-void Pass::append_positions(int slot, int64_t pos, int nb, int row0) {
+void Pass::append_positions(const PosSpec& ps) {
     const Hparams& h = h_;
-    for (int t = 0; t < nb; t++) {
-        const int64_t p = pos + t;
-        const auto cs = rope_table(h.rope_dims, p, h.rope_base);
-        std::copy(cs.begin(), cs.end(), s_.cs_pos.f32() + (size_t)(row0 + t) * h.rope_dims);
+    for (int t = 0; t < ps.nb; t++) {
+        const int64_t p = ps.pos + t;
+        const auto cs = rope_at(p, ps.rope_delta, ps.image_rows);
+        std::copy(cs.begin(), cs.end(), s_.cs_pos.f32() + (size_t)(ps.row0 + t) * h.rope_dims);
         if ((p + 1) % h.idx_block == 0) {
-            const auto cb = rope_table(h.rope_dims, p + 1 - h.idx_block, h.rope_base);
+            const int64_t b0 = p + 1 - h.idx_block;
+            const auto cb = rope_at(b0, ps.rope_delta, ps.image_rows);
             std::copy(cb.begin(), cb.end(), s_.cs_blk.f32() + blocks_.size() * h.rope_dims);
-            blocks_.push_back({slot, p + 1 - h.idx_block});
+            blocks_.push_back({ps.slot, b0});
         }
         const QsaCells c = qsa_cells(p, h.idx_block, h.idx_top_k);
-        int32_t* cells = s_.cells.i32() + (uint64_t)(row0 + t) * cell_cap_;
+        int32_t* cells = s_.cells.i32() + (uint64_t)(ps.row0 + t) * cell_cap_;
         for (int64_t i = 0; i < c.n_tail; i++) cells[c.top_blocks * c.blk + i] = (int32_t)(c.tail0 + i);
     }
 }
 
-void Pass::write_positions(int64_t pos, int nb) {
+void Pass::write_positions(const PosSpec& ps) {
     blocks_.clear();
-    append_positions(0, pos, nb, 0);
+    append_positions(ps);
     s_.nan.i32()[0] = 0;
 }
 
 // Per token: its id and n-gram rows, then the positions
-void Pass::write_inputs(const PassIn& in) {
+void Pass::write_inputs(const PassIn& in, bool mixed) {
     const Hparams& h = h_;
-    validate_tokens(in.tokens, in.nb, h.vocab);
+    if (!mixed) validate_tokens(in.tokens, in.nb, h.vocab);
     const double t0 = GpuGaps::enabled() ? GpuGaps::now() : 0;
     backend::PleStats::Copy timed(ple_stats_, in.prefill, in.nb);
     // all rows first, so that the read-ahead can ask for their pages together; row j of token t is row t * heads + j
@@ -141,14 +151,14 @@ void Pass::write_inputs(const PassIn& in) {
             const size_t hist0 = b.history->size() - b.nb;
             for (int t = 0; t < b.nb; t++) {
                 const int g = b.row0 + t;
-                s_.tok.i32()[g] = in.tokens[g];
+                s_.tok.i32()[g] = backend::table_id(in.tokens[g]);
                 tona::ple::rows_at(h, b.history->data(), (int64_t)hist0 + t, rows.data() + (size_t)g * h.ple_heads);
             }
         }
     } else {
         const size_t hist0 = in.history->size() - in.nb;
         for (int t = 0; t < in.nb; t++) {
-            s_.tok.i32()[t] = in.tokens[t];
+            s_.tok.i32()[t] = backend::table_id(in.tokens[t]);
             tona::ple::rows_at(h, in.history->data(), (int64_t)hist0 + t, rows.data() + (size_t)t * h.ple_heads);
         }
     }
@@ -156,11 +166,28 @@ void Pass::write_inputs(const PassIn& in) {
     const double t1 = GpuGaps::enabled() ? GpuGaps::now() : 0;
     blocks_.clear();
     if (in.n_batch > 0)
-        for (int j = 0; j < in.n_batch; j++) append_positions(j, in.batch[j].pos, in.batch[j].nb, in.batch[j].row0);
+        for (int j = 0; j < in.n_batch; j++)
+            append_positions({j, in.batch[j].pos, in.batch[j].nb, in.batch[j].row0, in.batch[j].rope_delta, nullptr});
     else
-        append_positions(0, in.pos, in.nb, 0);
+        append_positions({0, in.pos, in.nb, 0, in.rope_delta, in.image_rows});
     s_.nan.i32()[0] = 0;
     if (GpuGaps::enabled()) rows_s_ = t1 - t0, positions_s_ = GpuGaps::now() - t1;
+}
+
+void Pass::fill_mixed_embeddings(const PassIn& in) {
+    const TensorInfo& te = *m_.tok_embd();
+    const uint64_t d = h_.d, hcd = (uint64_t)h_.n_hc * d;
+    for (int t = 0; t < in.nb; t++) {
+        float* dst = s_.R.f32() + (size_t)t * hcd;
+        if (backend::is_virtual_token(in.tokens[t])) {
+            std::memcpy(dst, backend::image_row(in.image_rows, in.tokens[t]), (size_t)d * sizeof(float));
+        } else {
+            if (in.tokens[t] < 0 || static_cast<uint64_t>(in.tokens[t]) >= h_.vocab)
+                throw std::out_of_range("Metal: token outside vocabulary");
+            dequantize_rows(te.type, te.data, in.tokens[t], 1, d, dst);
+        }
+        for (uint32_t g = 1; g < h_.n_hc; g++) std::memcpy(dst + (size_t)g * d, dst, (size_t)d * sizeof(float));
+    }
 }
 
 // The pass's n-gram rows into the staging buffer. A prefill chunk may find them copied during the chunk before
@@ -206,7 +233,12 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     }
     gemm_ = in.prefill;
     pending_combine_ = false;
-    write_inputs(in);
+    const bool mixed = std::any_of(in.tokens, in.tokens + in.nb, backend::is_virtual_token);
+    write_inputs(in, mixed);
+    if (mixed) {
+        fill_mixed_embeddings(in);
+        return;
+    }
     Dispatch d{enc, dev_};
     const Mat te = w_.mat(m_.tok_embd());
     d.run("gather_" + te.kernel_type, {te.w, s_.tok, s_.R}, GatherParams{h_.d, te.row_bytes, h_.n_hc},

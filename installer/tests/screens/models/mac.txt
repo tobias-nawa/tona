@@ -3,8 +3,8 @@ Set up tona                                                                     
 You chose  Spoken: English
 
       Coding                                                           Download                Speed
-▸ [x] Inkling 2 Mini                                      Recommended   11.9 GB            ~27 tok/s
-  [ ] Ornith 1.5 35B                                                    21.7 GB            ~63 tok/s
+▸ [x] Inkling 2 Mini                                      Recommended   12.6 GB            ~27 tok/s
+  [ ] Ornith 1.5 35B                                                    22.6 GB            ~63 tok/s
       Audio to text                                                    Download   1 h of audio takes
   [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min
@@ -35,6 +35,6 @@ Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · 
 
 
 
-Download: 16.2 GB (4 models)  ·  500.0 GB free
+Download: 16.9 GB (4 models)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Enter install  Space tick  o options  w steps  i details  ? help  q quit

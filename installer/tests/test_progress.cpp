@@ -74,25 +74,25 @@ in::NextInfo next_info(bool has_app, bool server_up, bool command, bool agents, 
     return i;
 }
 
-// Nothing started the server: the first row says how
+// Nothing started the server: `tona` still comes first (server starts automatically)
 void test_what_next_server_down() {
     const std::vector<std::string> down =
         in::what_next_lines({}, {"claude", "pi"}, next_info(false, false, true, true));
-    EXPECT(down.size() == 8 && down[0].starts_with("tona start ") && down[1].starts_with("tona "));
+    EXPECT(down.size() == 5 && down[0].starts_with("tona ") && !down[0].starts_with("tona start"));
 }
 
 // Agents that are not there share one line: one row each pushed the path hint off 24 rows
 void test_what_next_missing_agents() {
     const std::vector<std::string> all = in::what_next_lines({}, {"claude", "opencode", "junie", "pi"});
-    EXPECT(all.size() == 8 && all[7].ends_with("Pi"));
+    EXPECT(all.size() == 6 && all[5].ends_with("Pi"));
     const std::vector<std::string> with_app =
         in::what_next_lines({}, {"claude", "pi"}, next_info(true, true, true, true));
-    EXPECT(with_app.size() == 8 && with_app[0].starts_with("tona app "));
+    EXPECT(with_app.size() == 6 && with_app[0].starts_with("tona ") && with_app[1].starts_with("tona app "));
     const std::vector<std::string> none = in::what_next_lines({}, {});
     // a release user has no checkout: the documentation is a link
-    EXPECT(none.size() == 6 &&
-           none[4] == "No coding agent found (Claude Code, OpenCode, Junie, Pi). Install one first:");
-    EXPECT(none[5].starts_with("https://") && none[5].contains("docs/use/client.md"));
+    EXPECT(none.size() == 4 &&
+           none[2] == "No coding agent found (Claude Code, OpenCode, Junie, Pi). Install one first:");
+    EXPECT(none[3].starts_with("https://") && none[3].contains("docs/use/client.md"));
     for (const std::string& line : none) EXPECT(line.size() <= 78);
 }
 
@@ -110,7 +110,7 @@ void test_what_next_without_command() {
 // A knowledge or audio install has no use for coding agents
 void test_what_next_without_agents() {
     const std::vector<std::string> v = in::what_next_lines({}, {"claude"}, next_info(false, true, true, false));
-    EXPECT(v.size() == 3 && v[0].starts_with("tona ") && v[2].starts_with("tona api"));
+    EXPECT(v.size() == 1 && v[0].starts_with("tona "));
     for (const std::string& line : v) EXPECT(!line.contains("Claude") && !line.contains("agent against"));
 }
 
@@ -156,18 +156,17 @@ void test_speed_detail_lines() {
 
 void test_what_next() {
     const std::vector<std::string> plain = in::what_next_lines({}, {"claude", "pi"});
-    EXPECT(plain.size() == 7);
-    EXPECT(plain[0].starts_with("tona ") && plain[1].starts_with("tona status") && plain[2].starts_with("tona api") &&
-           plain[3] == "Code with an agent against Tona");
-    EXPECT(plain[4].starts_with("tona claude ~/project ") && plain[4].ends_with("Claude Code"));
-    EXPECT(plain[5].ends_with("Pi") && plain[6] == "Not installed: OpenCode, Junie");
+    EXPECT(plain.size() == 5);
+    EXPECT(plain[0].starts_with("tona ") && plain[1] == "Code with an agent against Tona");
+    EXPECT(plain[2].starts_with("tona claude ~/project ") && plain[2].ends_with("Claude Code"));
+    EXPECT(plain[3].ends_with("Pi") && plain[4] == "Not installed: OpenCode, Junie");
     // every description starts in the same column
-    for (size_t i : {0, 1, 2, 4, 5}) EXPECT(plain[i].size() > 24 && plain[i][23] == ' ' && plain[i][24] != ' ');
+    for (size_t i : {0, 2, 3}) EXPECT(plain[i].size() > 24 && plain[i][23] == ' ' && plain[i][24] != ' ');
     const std::vector<std::string> hint = in::path_hint("/home/u/.local/bin", "/usr/bin");
     EXPECT(!hint.empty());
     const std::vector<std::string> with = in::what_next_lines(hint, {"claude"});
     // the PATH note comes first: the commands below it work only once it is done
-    EXPECT(with.size() == hint.size() + 6 && with[0] == hint[0] && with[hint.size()].starts_with("tona "));
+    EXPECT(with.size() == hint.size() + 4 && with[0] == hint[0] && with[hint.size()].starts_with("tona "));
     // the lookup uses PATH: a fake folder with one executable
     TempDir agents("agents");
     const std::string dir = agents.path().string();

@@ -90,9 +90,11 @@ void test_models_get_downloads_when_drafter_missing() {
     svc.offer = [] { return test_offer(); };
     bool drafter_present = false;
     bool include_drafter = true;
+    bool mmproj_present = true;
     svc.catalog = [&] {
         std::vector<tona::install::ModelInfo> cat = {
             info("coder-iq1_m", "Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf", true),
+            info("coder-iq1_m-mmproj", "mmproj-Qwen3.8-Flash-Next-BF16.gguf", mmproj_present, "mmproj"),
         };
         if (include_drafter) cat.push_back(info("mtp-q8_0", "mtp.gguf", drafter_present, "drafter"));
         return cat;
@@ -118,10 +120,24 @@ void test_models_get_downloads_when_drafter_missing() {
         EXPECT(!has(out.str(), "already_installed"));
     }
 
-    // Both model and drafter present: short-circuits with already installed
+    // Model and drafter present, companion mmproj missing: still downloads to fetch the vision tower
     {
         include_drafter = true;
         drafter_present = true;
+        mmproj_present = false;
+        ctl.calls.clear();
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_command({"models", "get", "coder-iq1_m", "--yes"}, env, svc, io) == kExitOk);
+        EXPECT(ctl.calls == std::vector<std::string>{"download coder-iq1_m mtp-q8_0"});
+        EXPECT(!has(out.str(), "installed already") && has(out.str(), "is downloaded"));
+    }
+
+    // Model, drafter, and companion mmproj all present: short-circuits with already installed
+    {
+        include_drafter = true;
+        drafter_present = true;
+        mmproj_present = true;
         ctl.calls.clear();
         std::ostringstream out, err;
         Io io{&out, &err, nullptr};

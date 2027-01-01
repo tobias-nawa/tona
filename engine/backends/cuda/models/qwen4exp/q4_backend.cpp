@@ -27,6 +27,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/kv_pool.h"
 #include "models/model_registry.h"
 #include "models/qwen4exp/miss_curve_data.h"
 
@@ -204,6 +205,9 @@ public:
         info_.expert_slots = w_->slots_per_layer();
         info_.kv_format = sl.kv_row8 > 0 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op);
+        kv_pool_.init(seqs, backend::priority());
+        vram_tick_.sync_reserve(kv_pool_);
+        sync_kv_pool();
         log_vram_audit(op, lim, sl, idx_pool_b, okey);
     }
 
@@ -259,6 +263,7 @@ public:
         const float* lg = run_->forward(slots, n, k, tok, true);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
+        sync_kv_pool();
         sync_stats();
         return lg;
     }
@@ -298,17 +303,28 @@ public:
             prefill_batched(tokens, n, nll);
         else
             prefill_by_passes(tokens, n, nll);
+        sync_kv_pool();
         sync_stats();
     }
 
-    bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_->kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
+    }
     bool kv_fits(int slot, int64_t positions) const override { return run_->kv_fits(slot, positions); }
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
     bool supports_prefill_layer_yield() const override { return pf_ && pf_->available(); }
     double prefill_pause_ms() const override { return PrefillYieldHook::pause_ms(); }
     void set_prefill_yield(const backend::PrefillYield& y) override { pf_yield_.set(y); }
-    void reset() override { run_->reset(); }
-    void recover() override { run_->recover(); }
+    void reset() override {
+        run_->reset();
+        sync_kv_pool();
+    }
+    void recover() override {
+        run_->recover();
+        sync_kv_pool();
+    }
     int64_t pos() const override { return run_->cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return run_->cur().tokens; }
@@ -329,7 +345,10 @@ public:
         return run_->stash_kv_rows(plane, row0, rows, scratch);
     }
     size_t stash_bytes() const override { return run_->stash_bytes(); }
-    void unstash(const backend::HostSnap& s) override { run_->unstash(s); }
+    void unstash(const backend::HostSnap& s) override {
+        run_->unstash(s);
+        sync_kv_pool();
+    }
     bool snap_fits(const backend::HostSnap& s) const override { return run_->snap_fits(s); }
     size_t state_bytes() const override { return run_->snap_state_bytes(); }
     size_t dring_bytes() const override { return 0; }
@@ -337,14 +356,22 @@ public:
 
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
-    void use_slot(int s) override { run_->use_slot(s); }
+    void use_slot(int s) override {
+        run_->use_slot(s);
+        sync_kv_pool();
+    }
     bool slot_active(int s) const override { return run_->slot_active(s); }
-    bool deactivate_slot(int s) override { return run_->deactivate_slot(s); }
+    bool deactivate_slot(int s) override {
+        if (!run_->deactivate_slot(s)) return false;
+        sync_kv_pool();
+        return true;
+    }
     bool vram_tick() override {
         ram_tick(true);
-        return vram_tick_.tick(info_.vram_bytes, run_->stream());
+        return vram_tick_.tick_pool(info_.vram_bytes, kv_pool_, run_->stream());
     }
     bool take_park_request() override { return vram_tick_.take_park_request(); }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
 
     void draft(int, const float*, int) override { q4_unsupported("the DFlash drafter"); }
     const float* draft_logits() const override { return nullptr; }
@@ -418,6 +445,16 @@ private:
         }
     }
 
+    void sync_kv_pool() {
+        for (int s = 0; s < run_->seqs(); ++s) {
+            const bool act = run_->slot_active(s);
+            const auto& st = run_->at(s);
+            const size_t vram_kv =
+                act ? static_cast<size_t>(std::min(st.kv_cap, st.kv_hot)) * run_->layout().kv_row() : 0;
+            kv_pool_.set_slot_state(s, act, vram_kv, act ? kv_cold_total(st.kv_k_cold, st.kv_v_cold) : 0);
+        }
+    }
+
     DeviceInfo dev_;
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;
@@ -429,6 +466,7 @@ private:
     std::unique_ptr<Q4Runner> run_;
     std::unique_ptr<Q4PrefillEngine> pf_;
     PrefillYieldHook pf_yield_;  // the server's hook for the others' turn inside a long prefill
+    backend::KvPool kv_pool_;
     CudaVramTicker vram_tick_;
     backend::PassCosts pass_costs_{};
     backend::Info info_;

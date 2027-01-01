@@ -64,6 +64,7 @@ void test_head_changes_only_at_batches() {
 void test_off_is_identical() {
     Scratch s("pm-shape-off");
     ProjectMemory pm(s.dir / "projects");
+    CHECK(pm.store().set_default(1, false) == StoreResult::Ok);
     Shape sh = shape_for(Agent::Claude, 32768);
     sh.memory = &pm;
     sh.memory_scope.tenant = 1;
@@ -71,7 +72,7 @@ void test_off_is_identical() {
     const Result off = run(sh);
     const Result plain = run(shape_for(Agent::Claude, 32768));
     CHECK(off.sent == plain.sent && off.reused == plain.reused && off.batches == plain.batches);
-    CHECK(files_below(s.dir) == 0);
+    CHECK(!pm.store().get(1, kKeyA).has_value());
 }
 
 }  // namespace

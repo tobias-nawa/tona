@@ -59,10 +59,21 @@ Runner::Runner(Device& dev, Weights& w, const Qwen4ExpModel& m, const RunnerOpti
         prof_ = std::make_unique<Profiler>(dev);
         pass_.split = [this](const char* name) { return prof_->next(name); };
     }
-    for (int i = 0; i < o.seqs; i++) {
-        slots_.push_back(std::make_unique<Slot>());
-        slots_.back()->st = make_seq(dev, m.hp(), o.max_ctx, o.mtp ? 1 : 0, pass_.kv_fp16());
-    }
+    life_.init(o.seqs);
+    for (int i = 0; i < o.seqs; i++) slots_.push_back(std::make_unique<Slot>());
+    life_.set_base_bytes(alloc_slot(0));
+}
+
+size_t Runner::alloc_slot(int s) {
+    const uint64_t before = dev_.allocated();
+    slots_[s]->st = make_seq(dev_, m_.hp(), max_ctx_, has_mtp() ? 1 : 0, pass_.kv_fp16());
+    return dev_.allocated() - before;
+}
+
+void Runner::free_slot(int s) {
+    release_seq(dev_, slots_[s]->st);
+    if (fw_.s == slots_[s].get()) fw_ = {};
+    *slots_[s] = Slot{};
 }
 
 Runner::~Runner() {
@@ -75,7 +86,16 @@ void Runner::check_idle(const char* what) const {
 
 void Runner::use(int s) {
     if (s < 0 || s >= seqs()) throw std::out_of_range("Metal backend: no slot " + std::to_string(s));
+    life_.ensure(s, [this](int k) { return alloc_slot(k); });
     cur_ = s;
+}
+
+bool Runner::deactivate_slot(int s) {
+    bool busy = false;
+    for (const auto& x : slots_) busy |= !x->pass.empty();
+    if (!life_.release(s, busy, [this](int k) { free_slot(k); })) return false;
+    if (cur_ == s) cur_ = 0;
+    return true;
 }
 
 // A whole pass with every part in its own command buffer (Pass::split); layer() and finish() switch to their first
@@ -128,7 +148,9 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         if (backup) copy(cb, s.st.live, s.st.backup);
-        dispatch_pass(s, cb, PassIn{tok, nb, s.pos, &history, logits}, prepared);
+        PassIn in{tok, nb, s.pos, &history, logits};
+        in.rope_delta = s.rope_delta;
+        dispatch_pass(s, cb, in, prepared);
     }
     save_hpass(s, nb);
     note_nans("router logits", s.pos);
@@ -144,7 +166,7 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         ensure_slot_kv(s, s.pos + n[i]);
         hist[i] = s.tokens;
         hist[i].insert(hist[i].end(), tok + total, tok + total + n[i]);
-        batch[i] = {&s.st, s.pos, total, n[i], &hist[i]};
+        batch[i] = {&s.st, s.pos, total, n[i], &hist[i], s.rope_delta};
         total += n[i];
     }
     if (GpuGaps::enabled()) parts_.history = GpuGaps::now() - prepared;
@@ -226,6 +248,7 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
     if (k < 1 || k > seqs()) throw std::logic_error("Metal backend: forward over no or too many slots");
     int total = 0;
     for (int i = 0; i < k; i++) {
+        if (!life_.active(slots[i])) throw std::logic_error("Metal backend: forward on a slot without storage");
         const Slot& s = at(slots[i]);
         if (!s.pass.empty()) throw std::logic_error("Metal backend: forward without commit");
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
@@ -278,7 +301,7 @@ void Runner::reset() {
     clear(s.st);
     shrink_seq_kv(dev_, s.st, m_.hp(), max_ctx_);
     s.tokens.clear(), s.pass.clear(), s.snap_tokens.clear();
-    s.pos = s.snap_pos = 0, s.snap = false, nan_reported_ = false;
+    s.pos = s.snap_pos = 0, s.rope_delta = s.snap_rope_delta = 0, s.snap = false, nan_reported_ = false;
     s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0, s.hpass_n = 0;
 }
 
@@ -303,7 +326,7 @@ void Runner::save_state() {
     check_idle("save_state");
     Slot& s = cur();
     blit(s.st.live, s.st.saved);
-    s.snap_pos = s.pos, s.snap_tokens = s.tokens, s.snap = true;
+    s.snap_pos = s.pos, s.snap_tokens = s.tokens, s.snap_rope_delta = s.rope_delta, s.snap = true;
     // The head's rows below its `valid` are not written again either (mtp_stash.h)
     if (!has_mtp()) return;
     s.mtp.on_save();
@@ -316,7 +339,7 @@ void Runner::load_state() {
     if (!s.snap || !s.pass.empty())
         throw std::runtime_error("Metal backend: load_state without a save point or before commit");
     blit(s.st.saved, s.st.live);
-    s.pos = s.snap_pos, s.tokens = s.snap_tokens;
+    s.pos = s.snap_pos, s.tokens = s.snap_tokens, s.rope_delta = s.snap_rope_delta;
     s.mtp.valid = std::min(s.mtp.valid, s.pos), s.mtp.nb = 0, s.mtp.scan = 0, fw_.n = 0, s.hpass_n = 0;
 }
 
@@ -325,7 +348,8 @@ void Runner::stash(backend::HostSnap& out) const {
     if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
     metal::stash(s.st, layout_, s.snap_pos, out);
     if (has_mtp()) mtp_stash_write(out.dring, s.snap_pos, s.snap_mtp, mtp_hlast_floats(), mtp_planes(s, s.snap_pos));
-    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0,
+    out.rope_delta = s.snap_rope_delta;
 }
 
 void Runner::stash_head(backend::HostSnap& out) const {
@@ -333,7 +357,8 @@ void Runner::stash_head(backend::HostSnap& out) const {
     if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
     metal::stash_head(s.st, layout_, s.snap_pos, out);
     if (has_mtp()) mtp_stash_write(out.dring, s.snap_pos, s.snap_mtp, mtp_hlast_floats(), mtp_planes(s, s.snap_pos));
-    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0,
+    out.rope_delta = s.snap_rope_delta;
 }
 
 // The head's QSA layer (behind the target's): K, V and raw-key rows up to pos and its pool rows
@@ -369,7 +394,7 @@ void Runner::unstash(const backend::HostSnap& in) {
     Slot& s = cur();
     ensure_slot_kv(s, in.pos);
     metal::unstash(s.st, layout_, in);
-    s.snap_tokens = in.tokens, s.snap_pos = in.pos, s.snap = true;
+    s.snap_tokens = in.tokens, s.snap_pos = in.pos, s.snap_rope_delta = in.rope_delta, s.snap = true;
     s.mtp.on_unstash_reset();
     s.hlast.clear(), s.hout.clear(), s.ahead.clear(), s.snap_mtp = MtpMark{};
     // With the head part the head goes on where the stash left it, without catching up

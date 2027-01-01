@@ -15,6 +15,7 @@
 #include "backends/metal/pool_check.h"
 #include "base/env.h"
 #include "core/host_logits.h"
+#include "core/memory/kv_pool.h"
 
 namespace tona::metal {
 
@@ -60,6 +61,8 @@ public:
         info_.kv_format = run_.layout().kv_format;
         refuse_if_pool_short({"Kolibri", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
                               dev_.others_in_use(), max_ctx_, max_ctx_ > 0 ? (int64_t)info_.kv_bytes / max_ctx_ : 0});
+        kv_pool_.init(run_.seqs(), backend::priority());
+        sync_kv_pool();
     }
 
     backend::Info info() const override { return info_; }
@@ -120,28 +123,30 @@ public:
 
     int seqs() const override { return run_.seqs(); }
     int slot() const override { return run_.slot(); }
-    void use_slot(int s) override { run_.use(s); }
-
-    void draft(int, const float*, int) override { unsupported("the DFlash drafter"); }
-    const float* draft_logits() const override { return nullptr; }
-    const float* draft_gate() const override { return nullptr; }
-    bool has_mtp() const override { return false; }
-    const backend::PassCosts* pass_costs() const override { return nullptr; }
-    backend::MtpPick mtp_fill(int32_t) override { unsupported("MTP"); }
-    backend::MtpPick mtp_step(int32_t) override { unsupported("MTP"); }
-    void mtp_step_multi(const int*, const int32_t*, int, backend::MtpPick*) override { unsupported("MTP"); }
-    void mtp_keep_logits(bool) override {}
-    const float* mtp_logits() const override { return nullptr; }
-    size_t mtp_rows() const override { return 0; }
-    int32_t mtp_token(size_t) const override { return -1; }
+    bool slot_active(int s) const override { return run_.slot_active(s); }
+    void use_slot(int s) override {
+        run_.use(s);
+        sync_kv_pool();
+    }
+    bool deactivate_slot(int s) override {
+        if (!run_.deactivate_slot(s)) return false;
+        sync_kv_pool();
+        return true;
+    }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
 
 private:
+    void sync_kv_pool() {
+        for (int s = 0; s < run_.seqs(); s++) kv_pool_.set_slot_state(s, run_.slot_active(s), run_.kv_bytes(s), 0);
+    }
+
     Device dev_;
     Weights w_;
     int64_t ctx_;  // before run_: the context run_ is built for
     kol::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;
+    backend::KvPool kv_pool_;
     backend::Info info_;
     backend::Stats stats_;
 };

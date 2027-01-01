@@ -10,6 +10,7 @@
 #include "backends/metal/models/inkling2/pass.h"
 #include "core/backend.h"
 #include "core/memory/chunk_backup.h"
+#include "core/memory/slot_life.h"
 
 namespace tona::metal::ink {
 
@@ -47,6 +48,8 @@ public:
 
     void use(int s);
     int slot() const { return cur_; }
+    bool slot_active(int s) const { return life_.active(s); }
+    bool deactivate_slot(int s);
     int seqs() const { return (int)slots_.size(); }
     int chunk() const { return chunk_; }
     const Layout& layout() const { return layout_; }
@@ -59,6 +62,8 @@ public:
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok);
     void commit(int m);
     void prefill(const int32_t* tok, int n, std::vector<float>* nll);
+    bool set_image_rows(const backend::ImageRows* rows);
+    bool has_image_rows() const { return image_rows_ != nullptr; }
     void inject_dspark(int m);
     void draft(int m, int32_t anchor, const float* emb, int nb, std::vector<int32_t>& toks, std::vector<float>& probs);
 
@@ -96,18 +101,23 @@ private:
     void grow_kv(int slot, int64_t cap);
     bool kv_fits(int slot, int64_t cap) const;
     void shrink_kv(int slot);
+    size_t alloc_slot(int s);
+    void free_slot(int s);
 
     Device& dev_;
     Pass pass_;
     Layout layout_;
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;
+    uint32_t d_model_ = 0;
+    const backend::ImageRows* image_rows_ = nullptr;
     int chunk_ = 0;
     int cur_ = 0;
     bool batch_multi_ = true;
     uint64_t nans_ = 0;
     Buf logits_;
     std::vector<std::unique_ptr<Slot>> slots_;
+    backend::SlotLife life_;
     std::unique_ptr<DSpark> dspark_;
     int last_feat_stride_ = 0;
     double visit_s_ = 0;  // GPU seconds of one visit in the last stoppable buffer

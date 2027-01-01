@@ -129,12 +129,7 @@ func (s *Store) SetMessageScopeIf(id string, index int, scope string, expect *Id
 	return updated, err
 }
 
-// SetAttachmentScope updates the scope ("shared" or "local") of one attachment on a message.
-func (s *Store) SetAttachmentScope(id string, msgIndex, attIndex int, scope string) (Attachment, error) {
-	return s.SetAttachmentScopeIf(id, msgIndex, attIndex, scope, nil)
-}
-
-// SetAttachmentScopeIf is SetAttachmentScope with the identity check of SetMessageScopeIf.
+// SetAttachmentScopeIf updates the scope ("shared" or "local") of one attachment with the identity check of SetMessageScopeIf.
 func (s *Store) SetAttachmentScopeIf(id string, msgIndex, attIndex int, scope string, expect *Identity) (Attachment, error) {
 	norm, err := NormalizeScope(scope)
 	if err != nil {

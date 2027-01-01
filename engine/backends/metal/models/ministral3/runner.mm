@@ -45,12 +45,25 @@ Runner::Runner(Device& dev, Weights& w, const Mistral3Model& m, int64_t max_ctx,
       layout_(layout_of(m.hp(), pass_)),
       max_ctx_(max_ctx),
       vocab_(m.hp().vocab),
+      d_model_(m.hp().d),
       chunk_(chunk) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
-    for (int i = 0; i < seqs; i++) {
-        slots_.push_back(std::make_unique<Slot>());
-        slots_.back()->st = pass_.make_state();
-    }
+    life_.init(seqs);
+    for (int i = 0; i < seqs; i++) slots_.push_back(std::make_unique<Slot>());
+    life_.set_base_bytes(alloc_slot(0));
+}
+
+size_t Runner::alloc_slot(int s) {
+    const uint64_t before = dev_.allocated();
+    slots_[s]->st = pass_.make_state();
+    return dev_.allocated() - before;
+}
+
+void Runner::free_slot(int s) {
+    State& st = slots_[s]->st;
+    for (Buf& b : st.kv_k) dev_.release(b);
+    for (Buf& b : st.kv_v) dev_.release(b);
+    *slots_[s] = Slot{};
 }
 
 void Runner::check_idle(const char* what) const {
@@ -59,7 +72,22 @@ void Runner::check_idle(const char* what) const {
 
 void Runner::use(int s) {
     if (s < 0 || s >= seqs()) throw std::out_of_range("Metal backend: no slot " + std::to_string(s));
+    life_.ensure(s, [this](int k) { return alloc_slot(k); });
     cur_ = s;
+}
+
+bool Runner::deactivate_slot(int s) {
+    bool busy = false;
+    for (const auto& x : slots_) busy |= !x->pass.empty();
+    if (!life_.release(s, busy, [this](int k) { free_slot(k); })) return false;
+    if (cur_ == s) cur_ = 0;
+    return true;
+}
+
+bool Runner::set_image_rows(const backend::ImageRows* rows) {
+    if (rows && rows->width != static_cast<int>(d_model_)) return false;
+    image_rows_ = rows;
+    return true;
 }
 
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
@@ -67,7 +95,7 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, true};
-        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0};
+        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0, image_rows_};
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
         pass_.finish(enc, in);
@@ -88,7 +116,7 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, true};
-        const PassIn in{tok, total, 0, logits_, false, batch, k};
+        const PassIn in{tok, total, 0, logits_, false, batch, k, image_rows_};
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, *batch[0].st, in, l);
         pass_.finish(enc, in);
@@ -103,6 +131,7 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
     if (k < 1 || k > seqs()) throw std::logic_error("Metal backend: forward over no or too many slots");
     int total = 0;
     for (int i = 0; i < k; i++) {
+        if (!life_.active(slots[i])) throw std::logic_error("Metal backend: forward on a slot without storage");
         if (!at(slots[i]).pass.empty()) throw std::logic_error("Metal backend: forward without commit");
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
         total += n[i];
@@ -193,12 +222,16 @@ void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
         enc_guard.end();
         finish(cb);
     }
-    for (int t = 0; t < n; t++) out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
+    for (int t = 0; t < n; t++) {
+        if (backend::is_virtual_token(next[t])) continue;
+        out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
+    }
 }
 
 void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total) {
     @autoreleasepool {
-        if (!by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true})) throw backend::PrefillAborted();  // slot unchanged
+        if (!by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true, nullptr, 0, image_rows_}))
+            throw backend::PrefillAborted();  // slot unchanged
     }
     s.tokens.insert(s.tokens.end(), tok, tok + nb);
     s.pos += nb;

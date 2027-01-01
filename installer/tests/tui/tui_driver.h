@@ -41,11 +41,12 @@ inline in::Hardware amd_pc(const std::string& os = "linux") {
     return h;
 }
 
-// The files of a model and of its drafter in `models_dir`, with the pinned sizes: a second run sees the model as on
-// disk. Sparse on every system (see sized_file.h), so a 20 GB model takes no space.
+// The files of a model and of its companions (drafter, vision tower) in `models_dir`, with the pinned sizes: a second
+// run sees the model as on disk. Sparse on every system (see sized_file.h), so a 20 GB model takes no space.
 inline void put_model_files(const std::string& models_dir, const std::string& id) {
     const std::string drafter = in::drafter_entry_id(in::default_drafter(id), id);
-    for (const std::string& entry : {id, drafter}) {
+    const std::string mmproj = in::mmproj_entry_id(id);
+    for (const std::string& entry : {id, drafter, mmproj}) {
         const in::CatalogEntry* e = entry.empty() ? nullptr : in::find_entry(entry);
         if (!e) continue;
         const std::filesystem::path dir = in::model_dir(models_dir, *e);

@@ -155,6 +155,8 @@ struct IkForward::Impl {
     void launch_pass(CudaGraphExec* exec);
     void fetch_logits(int n_log, float* out);
     void upload_inputs(const int32_t* tokens, int n);
+    void upload_image_rows(const int32_t* tokens, int n);
+    void run_inputs_and_pass(const int32_t* tokens, int n, int n_log);
     // State (ik_state.cu)
     std::vector<DevBuf*> state_bufs();  // histories of every slot, then the rings of the local ones, in slot order
     std::vector<DevBuf*> hist_bufs();
@@ -263,6 +265,8 @@ struct IkForward::Impl {
     IkProf prof;
     IkHostProbe probe;         // TONA_IK_HOSTPROBE=1
     IkProfWindow prof_window;  // TONA_IK_PROFWINDOW=<pos>:<passes>
+    const backend::ImageRows* image_rows = nullptr;
+    bool skip_tok_norm = false;
     IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head, qx_head_wide;
 };
 

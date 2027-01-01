@@ -16,6 +16,7 @@
 #include "models/ministral3/ref/ref_ministral3.h"
 #include "models/model_registry.h"
 #include "models/ref/ref.h"
+#include "models/ref/ref_ops.h"
 #include "testing/test_support.h"
 
 using tona::test::GgufWriter;
@@ -118,6 +119,11 @@ void test_model_and_oracle() {
         EXPECT(oracle->pos() == 0);
         const std::vector<float> l0b = oracle->step(1, nullptr);
         EXPECT(l0 == l0b);
+        const std::vector<float> emb1 = tona::ref::dequant(*m.tok_embd(), 1, m.hp().d);
+        (*oracle).reset();
+        EXPECT(oracle->supports_image_rows());
+        EXPECT(oracle->step_image_row(emb1.data(), static_cast<int>(m.hp().d), nullptr) == l0);
+        EXPECT(tona::test::throws([&] { (void)oracle->step_image_row(emb1.data(), static_cast<int>(m.hp().d) + 1); }));
         EXPECT(tona::test::throws([&] { (void)oracle->step(-1, nullptr); }));
         EXPECT(tona::test::throws([&] { (void)oracle->step(static_cast<int32_t>(VOCAB), nullptr); }));
     }
@@ -164,6 +170,28 @@ void test_chat_format() {
     collect(p2->feed("[TOOL_CALLS]broken"));
     collect(p2->finish());
     EXPECT(p2->truncated());
+}
+
+void test_chat_images() {
+    using namespace tona::server;
+    const ChatFormat& fmt = chat_format(tona::ChatFamily::Mistral3);
+    const std::string m0(
+        "\x1f"
+        "0\x1f",
+        3);
+    const std::string m1(
+        "\x1f"
+        "1\x1f",
+        3);
+    const auto pieces = fmt.render_pieces({{"user", m0 + "Describe this", "", {}, ""}}, json::array(), false, "");
+    EXPECT(pieces.size() == 4);
+    EXPECT(pieces[0].text == "<s>" && !pieces[0].content);
+    EXPECT(pieces[1].text == "[INST]" && !pieces[1].content);
+    EXPECT(pieces[2].text == m0 + "Describe this" && pieces[2].content && pieces[2].allow_images);
+    EXPECT(pieces[3].text == "[/INST]" && !pieces[3].content);
+
+    const auto multi = fmt.render_pieces({{"user", m0 + m1, "", {}, ""}}, json::array(), false, "");
+    EXPECT(multi.size() == 4 && multi[2].text == m0 + m1 && multi[2].content && multi[2].allow_images);
 }
 
 void test_forced_call_pieces() {
@@ -247,6 +275,7 @@ int main() {
     return tona::test::run("test_ministral3", [] {
         test_model_and_oracle();
         test_chat_format();
+        test_chat_images();
         test_forced_call_pieces();
         test_zero_head_count_rejected();
         test_metadata_bounds_rejected();

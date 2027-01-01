@@ -22,6 +22,7 @@
 #include "backends/hip/runtime/inkling/weights.h"
 #include "base/env.h"
 #include "core/backend_types.h"
+#include "core/image_rows.h"
 #include "core/memory/state_block.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_constants.h"
@@ -79,6 +80,7 @@ public:
     // Backend::prefill_abort(): asked before each chunk (each token of prefill_by_steps); pos() is then the consumed
     // part
     void set_stop(const std::function<bool()>* stop) { stop_ = stop; }
+    void set_image_rows(const backend::ImageRows* rows) { image_rows_ = rows; }
     // n <= kVerify tokens in one pass with the logits of every token [n][vocab]; save() before and restore() after take
     // the state back to the save point (the caches' extra positions are overwritten by the next pass)
     static constexpr int kVerify = 8;
@@ -208,6 +210,7 @@ private:
     enum class Logits { None, Last, All };
     void run(const int32_t* tokens, int n, Logits logits, bool keep_out = true);
     void embed_upload(const int32_t* tokens, int n);
+    void embed_image_rows(const int32_t* tokens, int n);
     void embed(const int32_t* tokens, int n);
     // Decode of one token without a host synchronization inside the pass: the experts are chosen on the device and the
     // positions come from a device value, so the pass is one stream of launches that a graph replays
@@ -264,6 +267,7 @@ private:
     const Inkling2Hparams& h_;
     Weights w_;
     const std::function<bool()>* stop_ = nullptr;
+    const backend::ImageRows* image_rows_ = nullptr;
     int64_t pos_ = 0, max_ctx_;
     int chunk_ = kChunk;
     Tap tap_;

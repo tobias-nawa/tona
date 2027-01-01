@@ -46,6 +46,11 @@ std::string drafter_entry_id(const std::string& drafter, const std::string& mode
     return "";
 }
 
+std::string mmproj_entry_id(const std::string& model) {
+    const CatalogEntry* m = find_entry(model);
+    return m ? m->mmproj : "";
+}
+
 bool pinned(const CatalogEntry& e) {
     const auto is_commit = [](const std::string& r) {
         return r.size() == 40 && r.find_first_not_of("0123456789abcdef") == std::string::npos;
@@ -82,7 +87,13 @@ bool is_document_model(std::string_view id) {
 
 bool is_side_model(std::string_view id) { return is_audio_model(id) || is_document_model(id); }
 
-fs::path model_dir(const std::string& models_dir, const CatalogEntry& e) { return fs::path(models_dir) / e.id; }
+fs::path model_dir(const std::string& models_dir, const CatalogEntry& e) {
+    if (e.kind == "mmproj") {
+        for (const CatalogEntry& m : embedded_catalog())
+            if (m.mmproj == e.id) return fs::path(models_dir) / m.id;
+    }
+    return fs::path(models_dir) / e.id;
+}
 
 bool model_present(const std::string& models_dir, const CatalogEntry& e) {
     for (const ModelFile& f : e.files)

@@ -116,11 +116,6 @@ bool ranked_better(const std::string& task, const std::string& hw_class, const R
 
 }  // namespace
 
-bool better_for_task(const std::string& task, const std::string& hw_class, const HwBudget& budget,
-                     const offer::ModelCard& a, const offer::ModelCard& b) {
-    return ranked_better(task, hw_class, rank_of(a, budget), rank_of(b, budget));
-}
-
 std::vector<std::string> fitting_models(const std::string& task, const HwBudget& budget) {
     const offer::Task* t = offer::find_task(task);
     if (!t || !t->available || !budget.has_gpu) return {};

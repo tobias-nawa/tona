@@ -259,6 +259,15 @@ def present(out: Path, m: dict) -> bool:
     return True
 
 
+def entry_dir(dest: Path, name: str, models: dict) -> Path:
+    """Folder on disk: companion mmproj files sit inside their parent model's folder so tona-server finds them."""
+    if models[name].get("kind") == "mmproj":
+        for mid, m in models.items():
+            if isinstance(m, dict) and m.get("mmproj") == name:
+                return dest / mid
+    return dest / name
+
+
 def catalog(models: dict, dest: Path) -> list:
     return [
         {
@@ -270,7 +279,7 @@ def catalog(models: dict, dest: Path) -> list:
             "quality": m.get("quality", ""),
             "first_file": disk_name(m["files"][0]),
             "size_gb": sum(f["size"] for f in m["files"]) / 1e9,
-            "present": present(dest / k, m),
+            "present": present(entry_dir(dest, k, models), m),
         }
         for k, m in models.items()
     ]
@@ -305,7 +314,7 @@ def main() -> int:
     m = models[a.name]
     if not pinned(m):
         sys.exit(f"{a.name}: not published yet (no pinned repository and revision in toolchain/models.toml)")
-    out = Path(a.dest) / a.name
+    out = entry_dir(Path(a.dest), a.name, models)
     out.mkdir(parents=True, exist_ok=True)
     info = licence_of(a.name, m)
     announce_licence(info, out, m)

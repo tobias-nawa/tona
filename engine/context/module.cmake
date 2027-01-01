@@ -39,9 +39,13 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_words.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_phrases.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_phrases_more.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_phrases_extra.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_phrases_extra2.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_judge_queue.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_gate.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_overlap.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_semantic.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_corrections.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store_forget.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store_io.cpp
@@ -160,6 +164,14 @@ tona_unit_test(memory_thresholds
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_thresholds.cpp
                LIBS tona_context ${TONA_THREAD_LIB}
                ARGS ${CMAKE_CURRENT_LIST_DIR}/tests/data)
+
+tona_unit_test(memory_semantic
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_semantic.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(memory_corrections
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_corrections.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
 
 tona_unit_test(project_memory
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_project_memory.cpp

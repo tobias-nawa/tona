@@ -383,6 +383,10 @@ void Forward::embed_upload(const int32_t* tokens, int n) {
 }
 
 void Forward::embed(const int32_t* tokens, int n) {
+    if (image_rows_ && std::any_of(tokens, tokens + n, backend::is_virtual_token)) {
+        embed_image_rows(tokens, n);
+        return;
+    }
     embed_upload(tokens, n);
     rms_rows({cur_, w_.tok_norm, cur_, n, (int)h_.d, h_.rms_eps}, st_);
 }
@@ -482,7 +486,7 @@ void Forward::head_nll(const int32_t* tokens, int total, int base, int count, fl
         head_rows(first, g);
         for (int r = 0; r < g; r++) {
             const int at = base + first + r;
-            if (at + 1 < total)
+            if (at + 1 < total && !backend::is_virtual_token(tokens[at + 1]))
                 out[at] = (float)backend::neg_log_p(&logits_[(size_t)r * h_.vocab], h_.vocab_real, tokens[at + 1]);
         }
     }

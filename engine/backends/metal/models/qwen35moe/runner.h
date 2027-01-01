@@ -19,6 +19,7 @@ struct Slot {
     State st;
     std::vector<int32_t> tokens, pass, snap_tokens;  // accepted, of the pass awaiting commit, of the save point
     int64_t pos = 0, snap_pos = 0;
+    int64_t rope_delta = 0, snap_rope_delta = 0;
     bool snap = false;
     // MTP layer (backend/mtp_track.h, as the Coder's Slot): its last h (hout), the target's h at mtp.hlast_pos, and
     // this slot's residual rows [hpass_pos, hpass_pos + hpass_n) kept across other slots' passes in forward_multi (#5)
@@ -44,6 +45,8 @@ public:
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void commit(int m);
     void prefill(const int32_t* tok, int n, std::vector<float>* nll);
+    void set_image_rows(const backend::ImageRows* rows) { image_rows_ = rows; }
+    const backend::ImageRows* image_rows() const { return image_rows_; }
     int chunk() const { return chunk_; }
     void reset();
     void save_state();
@@ -145,6 +148,7 @@ private:
     bool batch_multi_ = env::integer("TONA_METAL_BATCH_MULTI", 1) != 0;
     bool fast_rollback_ = env::integer("TONA_METAL_FAST_ROLLBACK", 1) != 0;
     int64_t mtp_passes_ = 0, mtp_stale_ = 0;
+    const backend::ImageRows* image_rows_ = nullptr;
 };
 
 }  // namespace tona::metal::q35

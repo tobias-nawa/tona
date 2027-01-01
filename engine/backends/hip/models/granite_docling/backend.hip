@@ -12,6 +12,7 @@
 #include "backends/hip/platform/hip_device.h"
 #include "backends/hip/platform/runtime_probe.h"
 #include "backends/hip/platform/vram_sysfs.h"
+#include "backends/hip/platform/vram_tick.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 #include "core/memory/memory_refusal.h"
@@ -58,10 +59,13 @@ public:
         info_.vram_bytes = fw_->vram_bytes();
         info_.kv_bytes = (size_t)max_ctx_ * fw_->kv_row_bytes();
         info_.kv_format = "F16";  // the cache is __half/_Float16 (forward alloc, sizeof in export_kv)
+        vram_tick_.init(static_cast<size_t>(std::max<int64_t>(0, vram_info_sysfs().total)));
     }
 
     backend::Info info() const override { return info_; }
     bool needs_warm_up() const override { return true; }
+    bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes, hipStreamQuery(nullptr) == hipSuccess); }
+    bool take_park_request() override { return vram_tick_.take_park_request(); }
     const backend::Stats& stats() const override { return stats_; }
 
     const float* forward(const int32_t* tokens, int nb) override {
@@ -176,6 +180,7 @@ private:
     std::vector<float> logits_;
     std::vector<int32_t> tokens_, pending_, snap_tokens_;
     bool has_saved_ = false;
+    HipVramTicker vram_tick_;
     backend::Info info_;
     backend::Stats stats_;
 };

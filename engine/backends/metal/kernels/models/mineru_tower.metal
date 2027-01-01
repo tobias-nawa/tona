@@ -70,12 +70,14 @@ static inline float mt_erf(float x) {
     return x >= 0 ? 1.0f - r : r - 1.0f;
 }
 
-// y = act(y + bias), in place; act 0: quick GELU x * sigmoid(1.702 x), 1: GELU with erf
+// y = act(y + bias), in place; act 0: quick GELU x * sigmoid(1.702 x), 1: GELU with erf, 2: GELU with tanh
 kernel void mt_bias_act(device float* y [[buffer(0)]], device const float* bias [[buffer(1)]],
                         constant MtEltParams& P [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     if (i >= P.count) return;
     const float v = y[i] + bias[i % P.cols];
-    y[i] = P.act == 0 ? v / (1.0f + exp(-1.702f * v)) : 0.5f * v * (1.0f + mt_erf(v * 0.70710678118654752440f));
+    y[i] = P.act == 0   ? v / (1.0f + exp(-1.702f * v))
+           : P.act == 1 ? 0.5f * v * (1.0f + mt_erf(v * 0.70710678118654752440f))
+                        : 0.5f * v * (1.0f + tanh(0.79788456080286535588f * v * (1.0f + 0.044715f * v * v)));
 }
 
 // x += y + bias
@@ -246,6 +248,9 @@ kernel void mt_vit_attn(device const half* qkv [[buffer(0)]], device float* out 
 }
 
 template [[host_name("mt_vit_attn_64")]] kernel void mt_vit_attn<64>(device const half*, device float*,
+                                                                     device const MtAttnBlock*, constant MtAttnParams&,
+                                                                     uint2, uint, uint, uint);
+template [[host_name("mt_vit_attn_72")]] kernel void mt_vit_attn<72>(device const half*, device float*,
                                                                      device const MtAttnBlock*, constant MtAttnParams&,
                                                                      uint2, uint, uint, uint);
 template [[host_name("mt_vit_attn_80")]] kernel void mt_vit_attn<80>(device const half*, device float*,

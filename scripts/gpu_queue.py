@@ -349,14 +349,12 @@ def interrupt(*_) -> None:
 def holder(lock: Path) -> str:
     """PIDs that hold a flock on the lock file, from /proc/locks; empty when free or unknown."""
     pids = []
-    try:
+    with contextlib.suppress(OSError):
         inode = lock.stat().st_ino
         for line in Path("/proc/locks").read_text().splitlines():
             f = line.split()
             if len(f) > 5 and f[1] == "FLOCK" and f[5].split(":")[-1] == str(inode):
                 pids.append(f[4])
-    except OSError:
-        pass
     return ", ".join(pids)
 
 

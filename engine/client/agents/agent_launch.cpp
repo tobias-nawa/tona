@@ -19,6 +19,7 @@
 #include <ostream>
 
 #include "base/env.h"
+#include "client/agents/agent_lease.h"
 #include "client/agents/agent_project.h"
 #include "client/agents/agent_server.h"
 #include "client/views/format.h"
@@ -415,11 +416,12 @@ int spawn_agent(const AgentCommand& cmd, const std::string& cwd, std::ostream& e
 
 namespace {
 
-void populate_server_models(int port, AgentContext& c) {
-    c.models = server_models(port, c.key);
+void populate_server_models(const Env& env, AgentContext& c) {
+    c.models = server_models(env.port, c.key);
     if (c.models.empty()) {
-        server_model_names(port, c.key, c.model_id, c.model_name);
-        c.vision = server_reads_images(port, c.key);
+        server_model_names(env.port, c.key, c.model_id, c.model_name);
+        c.vision = server_reads_images(env.port, c.key);
+        merge_catalog_chat_models(env.state_dir, env.models_dir, c);
         return;
     }
     const AgentModel* active = &c.models.front();
@@ -429,6 +431,7 @@ void populate_server_models(int port, AgentContext& c) {
     c.model_name = active->name;
     c.vision = active->vision;
     if (c.n_ctx == 0 && active->n_ctx > 0) c.n_ctx = active->n_ctx;
+    merge_catalog_chat_models(env.state_dir, env.models_dir, c);
 }
 
 // -1: go on; help must not load a model
@@ -467,7 +470,7 @@ int run_agent(const Env& env, Control& control, const std::vector<std::string>& 
     c.port = env.port;
     c.key = api_key.empty() ? "local" : api_key;
     c.n_ctx = server_context_size(env.port);
-    populate_server_models(env.port, c);
+    populate_server_models(env, c);
     fill_project(c, env.port, api_key, cwd);
     c.state_dir = env.state_dir;
     c.hint_file = env.state_dir + "/agent-hint.md";
@@ -479,7 +482,11 @@ int run_agent(const Env& env, Control& control, const std::vector<std::string>& 
     if (const std::string err = agent_command(agent, c, rest, cmd); !err.empty())
         return *io.err << "tona: " << err << "\n", 1;
 
-    const int rc = spawn_agent(cmd, cwd, *io.err);
+    int rc = 0;
+    {
+        const AgentLease lease(env.state_dir);
+        rc = spawn_agent(cmd, cwd, *io.err);
+    }
     if (started) offer_stop(env, control, io, api_key);
     return rc;
 }

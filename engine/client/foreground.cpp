@@ -10,6 +10,7 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -38,6 +39,26 @@ bool is_llm_catalog_entry(const install::CatalogEntry& e) {
     return e.kind == "model" && !e.files.empty() && !e.id.ends_with("-mmproj") && !install::is_side_model(e.id);
 }
 
+// Companion vision tower next to the model: pinned entry first, else any mmproj*.gguf in the same folder
+std::string find_mmproj_path(const std::string& models_dir, const install::CatalogEntry& e,
+                             const fs::path& model_file) {
+    std::error_code ec;
+    if (const install::CatalogEntry* vp = install::find_entry(install::mmproj_entry_id(e.id));
+        vp && !vp->files.empty()) {
+        const fs::path vf = install::model_dir(models_dir, *vp) / vp->files[0].name();
+        if (fs::is_regular_file(vf, ec)) return vf.string();
+    }
+    std::vector<std::string> found;
+    for (const auto& f : fs::directory_iterator(model_file.parent_path(), ec)) {
+        if (!f.is_regular_file(ec)) continue;
+        const std::string name = f.path().filename().string();
+        if ((name.starts_with("mmproj") || name.ends_with("-mmproj.gguf")) && name.ends_with(".gguf"))
+            found.push_back(f.path().string());
+    }
+    std::sort(found.begin(), found.end());
+    return found.empty() ? std::string{} : found.front();
+}
+
 nlohmann::json catalog_entry_json(const Env& env, const install::Settings& s, const std::string& models_dir,
                                   const install::CatalogEntry& e, const fs::path& model_file) {
     nlohmann::json item = {{"id", e.id},
@@ -58,6 +79,8 @@ nlohmann::json catalog_entry_json(const Env& env, const install::Settings& s, co
             item["drafter_path"] = df.string();
         }
     }
+    if (const std::string mmproj = find_mmproj_path(models_dir, e, model_file); !mmproj.empty())
+        item["mmproj_path"] = mmproj;
     return item;
 }
 

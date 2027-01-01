@@ -29,6 +29,21 @@ inline std::vector<float> rope_table(int64_t n_rot, int64_t pos, float base) {
     return cs;
 }
 
+// [cos 0..n_rot/2 | sin 0..n_rot/2] for interleaved M-RoPE (sections 11, 11, 10: pair i uses t, h, w by i % 3),
+// matching CUDA (backends/cuda/kernels/mrope.h) and HIP (kernels/mega_dev.h rope_axis_pos).
+inline std::vector<float> mrope_table(int64_t n_rot, int32_t t, int32_t h, int32_t w, float base) {
+    const int64_t half = n_rot / 2;
+    const int32_t axes[3] = {t, h, w};
+    const tona::rope::YarnTable& yarn = tona::rope::yarn_active(base, (int)n_rot);
+    std::vector<float> cs(n_rot);
+    for (int64_t i = 0; i < half; i++) {
+        const auto [c, s] = tona::rope::pair_cos_sin(yarn, n_rot, axes[i % 3], base, i);
+        cs[i] = (float)c;
+        cs[half + i] = (float)s;
+    }
+    return cs;
+}
+
 struct Window {
     const uint8_t* base;
     uint64_t bytes;

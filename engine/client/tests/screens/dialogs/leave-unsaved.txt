@@ -2,11 +2,11 @@
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
   Room for Tona                                                                                                         
    (•) My programs first                                                                                                
-      ┌─ The settings are not saved ─────────────────────────────────────┐                                              
+      ┌─ Unsaved settings ───────────────────────────────────────────────┐                                              
       │                                                                  │                                              
-      │ Leaving now drops your changes.                                  │                                              
+      │ Save your changes before leaving?                                │                                              
       │                                                                  │                                              
-      │ Enter save and leave   d leave without saving   Esc stay         │                                              
+      │ Enter save   d discard   Esc cancel                              │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
                                                                                                                         
   Connect other programs                                                                                                
@@ -37,4 +37,4 @@
  Who gets the memory when Tona and your programs both need it.                                                          
  Command: tona config set use desktop; tona config set priority work                                                    
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- Enter do it  Esc cancel                                                                                                
+                                                                                                                        

@@ -45,6 +45,7 @@ type ApprovalResponse struct {
 	Allow      bool     `json:"allow"`
 	Queries    []string `json:"queries,omitempty"`
 	AlwaysSkip bool     `json:"always_skip,omitempty"`
+	NeverAllow bool     `json:"never_allow,omitempty"`
 }
 
 // Approvals coordinates pending web search and URL fetch approvals between the streaming agent loop and HTTP handlers.

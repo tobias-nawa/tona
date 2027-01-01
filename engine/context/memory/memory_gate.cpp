@@ -17,28 +17,64 @@ using List = std::span<const std::string_view> PhraseTable::*;
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || (c & 0x80) != 0; }
 
-// Lower case for ASCII (other scripts stay as they are, so no multi-byte character is ever cut or changed); the
-// typographic apostrophe becomes a plain one so that "don't" matches.
+// Spaceless CJK scripts (U+3000..U+9FFF: Hiragana, Katakana, CJK Unified Ideographs) start with UTF-8 lead bytes
+// 0xE3..0xE9 and do not put spaces between words.
+bool is_cjk_lead(unsigned char b) { return b >= 0xE3 && b <= 0xE9; }
+
+bool starts_cjk(std::string_view s) { return !s.empty() && is_cjk_lead(static_cast<unsigned char>(s.front())); }
+
+bool ends_cjk(std::string_view s) {
+    size_t i = s.size();
+    while (i > 0 && (static_cast<unsigned char>(s[i - 1]) & 0xC0) == 0x80) i--;
+    return i > 0 && is_cjk_lead(static_cast<unsigned char>(s[i - 1]));
+}
+
+// Length-preserving lowercase for 2-byte UTF-8 letters (Latin-1, Polish/Turkish Latin Extended-A, Cyrillic) so byte
+// offsets stay aligned with the original string.
+unsigned fold_two_byte(unsigned cp) {
+    if (cp >= 0x00C0 && cp <= 0x00DE && cp != 0x00D7) return cp + 0x20;
+    if (cp >= 0x0100 && cp <= 0x012E && (cp & 1U) == 0) return cp + 1;
+    if (cp >= 0x0410 && cp <= 0x042F) return cp + 0x20;
+    if (cp == 0x0401) return 0x0451;
+    static constexpr unsigned kExtUpper[] = {0x0141, 0x0143, 0x015A, 0x015E, 0x0179, 0x017B};
+    for (const unsigned u : kExtUpper) {
+        if (cp == u) return cp + 1;
+    }
+    return cp;
+}
+
+// Lower case for ASCII and 2-byte European/Cyrillic UTF-8 letters; the typographic apostrophe becomes a plain one so
+// that "don't" matches.
 std::string fold(std::string_view s) {
     std::string out;
     out.reserve(s.size());
     for (size_t i = 0; i < s.size(); i++) {
+        const auto b0 = static_cast<unsigned char>(s[i]);
         if (s.compare(i, 3, "\xe2\x80\x99") == 0) {
             out.push_back('\'');
             i += 2;
+        } else if ((b0 & 0xE0) == 0xC0 && i + 1 < s.size() && (static_cast<unsigned char>(s[i + 1]) & 0xC0) == 0x80) {
+            const auto b1 = static_cast<unsigned char>(s[i + 1]);
+            const unsigned cp = fold_two_byte(((b0 & 0x1FU) << 6) | (b1 & 0x3FU));
+            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            i++;
         } else {
-            out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(s[i]))));
+            out.push_back(static_cast<char>(std::tolower(b0)));
         }
     }
     return out;
 }
 
-// The phrase occurs with a word boundary on both sides
+// The phrase occurs with a word boundary on both sides (or inside a spaceless CJK script).
 bool has(std::string_view low, std::string_view phrase) {
+    if (phrase.empty()) return false;
+    const bool left_free = !word_char(phrase.front()) || starts_cjk(phrase);
+    const bool right_free = !word_char(phrase.back()) || ends_cjk(phrase);
     for (size_t at = low.find(phrase); at != std::string_view::npos; at = low.find(phrase, at + 1)) {
-        const bool left = at == 0 || !word_char(low[at - 1]) || !word_char(phrase.front());
+        const bool left = left_free || at == 0 || !word_char(low[at - 1]);
         const size_t end = at + phrase.size();
-        const bool right = end >= low.size() || !word_char(low[end]) || !word_char(phrase.back());
+        const bool right = right_free || end >= low.size() || !word_char(low[end]);
         if (left && right) return true;
     }
     return false;
@@ -240,7 +276,8 @@ bool forget_request(const std::string& s, std::string_view low, GateCandidate& o
     const size_t skipped = low.size() - body.size();
     for (const PhraseTable* t : phrase_tables()) {
         for (const std::string_view cue : t->forget) {
-            if (!body.starts_with(cue) || (body.size() > cue.size() && word_char(body[cue.size()]))) continue;
+            if (!body.starts_with(cue) || (body.size() > cue.size() && word_char(body[cue.size()]) && !ends_cjk(cue)))
+                continue;
             out.forget = true;
             out.text = trimmed_filler(s.substr(skipped + cue.size()));
             out.language = t->language;

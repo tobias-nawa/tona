@@ -9,6 +9,8 @@
 
 #include "base/io/httplib_include.h"
 #include "base/project_key.h"
+#include "client/agents/agent.h"
+#include "client/agents/agent_project.h"
 #include "client/tests/client_testkit.h"
 #include "client/tests/commands_rig.h"
 #include "testing/free_port.h"
@@ -89,9 +91,22 @@ void test_on_and_off() {
     EXPECT(m.run({"on"}) == kExitOk && m.asked("PUT", m.project.key) && m.said("project memory on for this project"));
     const json one = json::parse(m.server.sent);
     EXPECT(one["enabled"] == true && one["name"] == m.project.name && one["path"] == m.project.path);
+    EXPECT(m.run({"off"}) == kExitOk && m.asked("PUT", m.project.key) && m.said("project memory off for this project"));
+    EXPECT(json::parse(m.server.sent)["enabled"] == false);
     EXPECT(m.run({"off", "--all"}) == kExitOk && m.asked("PUT", "default") && m.said("off for every project"));
     EXPECT(json::parse(m.server.sent) == json({{"enabled", false}}));
     EXPECT(m.run({"on", "--json"}) == kExitOk && json::parse(m.rig.out.str()).is_object());
+}
+
+void test_fill_project_tracks_memory_state() {
+    MemoryRig m;
+    AgentContext c;
+    m.server.body = R"({"enabled": true})";
+    fill_project(c, m.server.port, "", std::filesystem::current_path().string());
+    EXPECT(c.project_memory && hint_text(m.server.port, c.project_memory).contains("[tona:no-memory]"));
+    m.server.body = R"({"enabled": false})";
+    fill_project(c, m.server.port, "", std::filesystem::current_path().string());
+    EXPECT(!c.project_memory && !hint_text(m.server.port, c.project_memory).contains("[tona:no-memory]"));
 }
 
 void test_changes_of_entries() {
@@ -139,6 +154,7 @@ int main() {
     return run("memory_cmd", [] {
         test_list_shows_the_active_entries();
         test_on_and_off();
+        test_fill_project_tracks_memory_state();
         test_changes_of_entries();
         test_usage_errors_send_nothing();
         test_refused_and_not_running();

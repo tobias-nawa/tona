@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "context/memory/memory_semantic.h"
 #include "context/memory/memory_types.h"
 #include "context/text.h"
 
@@ -39,7 +40,7 @@ size_t memory_budget_tokens(size_t effective_ctx);
 
 // The same project, query and budget always give the same block, byte for byte.
 MemoryBlock select_memory(const MemoryProject& project, const std::string& query, size_t budget_tokens,
-                          const TokenCounter& count);
+                          const TokenCounter& count, const SemanticMatcher* semantic = nullptr);
 
 // The text of the entries as a block, without selecting (the preview of the app uses it with its own picks).
 std::string render_memory_block(const std::vector<const MemoryEntry*>& entries);

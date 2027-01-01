@@ -29,6 +29,8 @@ public:
     Inkling2Oracle(const Inkling2LoopModel& m, kv8::RowFormat row);
 
     std::vector<float> step(int32_t token, Trace* trace = nullptr) override;
+    std::vector<float> step_image_row(const float* row, int width, Trace* trace = nullptr) override;
+    bool supports_image_rows() const override { return true; }
     int64_t pos() const override { return pos_; }
     void reset() override;
     int64_t max_ctx() const override { return h_.native_context; }
@@ -50,6 +52,7 @@ private:
     Vec attention(uint32_t slot, uint32_t ip, const std::array<Vec, 3>& in);
     Vec moe(uint32_t ip, const Vec& x, Trace* trace);
     Vec control(uint32_t ip, int c, const Vec& cur, const std::vector<Vec>& messages);
+    std::vector<float> step_from(Vec cur, Trace* trace);
 
     const Inkling2LoopModel& m_;
     const Inkling2Hparams& h_;

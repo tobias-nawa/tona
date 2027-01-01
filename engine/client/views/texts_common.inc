@@ -49,6 +49,8 @@
     {"k_save", "save"},
     {"k_recommended", "all automatic"},
     {"k_do", "do it"},
+    {"k_reset", "reset"},
+    {"k_discard", "discard"},
     {"k_type_number", "type a number"},
     {"k_type", "type"},
     {"k_point", "decimal point"},

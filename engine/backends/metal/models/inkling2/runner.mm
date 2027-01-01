@@ -64,12 +64,12 @@ Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const Runner
       layout_(layout_of(m.hp(), pass_)),
       max_ctx_(cfg.max_ctx),
       vocab_(m.hp().vocab_real),
+      d_model_(m.hp().d),
       chunk_(cfg.chunk) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
-    for (int i = 0; i < cfg.seqs; i++) {
-        slots_.push_back(std::make_unique<Slot>());
-        slots_.back()->st = pass_.make_state();
-    }
+    life_.init(cfg.seqs);
+    for (int i = 0; i < cfg.seqs; i++) slots_.push_back(std::make_unique<Slot>());
+    life_.set_base_bytes(alloc_slot(0));
     if (cfg.drafter) {
         dspark_ =
             std::make_unique<DSpark>(dev_, *cfg.drafter,
@@ -88,9 +88,40 @@ void Runner::check_idle(const char* what) const {
     if (!cur().pass.empty()) throw std::logic_error(std::string("Metal backend: ") + what + " before commit");
 }
 
+size_t Runner::alloc_slot(int s) {
+    const uint64_t before = dev_.allocated();
+    slots_[s]->st = pass_.make_state();
+    return dev_.allocated() - before;
+}
+
+void Runner::free_slot(int s) {
+    State& st = slots_[s]->st;
+    for (RingState* r : {&st.live, &st.saved}) {
+        for (std::vector<Buf>* v : {&r->local_kv, &r->hist_k, &r->hist_v, &r->hist_o, &r->hist_f})
+            for (Buf& b : *v) dev_.release(b);
+    }
+    for (Buf& b : st.global_kv) dev_.release(b);
+    *slots_[s] = Slot{};
+}
+
 void Runner::use(int s) {
     if (s < 0 || s >= seqs()) throw std::out_of_range("Metal backend: no slot " + std::to_string(s));
+    life_.ensure(s, [this](int k) { return alloc_slot(k); });
     cur_ = s;
+}
+
+bool Runner::deactivate_slot(int s) {
+    bool busy = false;
+    for (const auto& x : slots_) busy |= !x->pass.empty();
+    if (!life_.release(s, busy, [this](int k) { free_slot(k); })) return false;
+    if (cur_ == s) cur_ = 0;
+    return true;
+}
+
+bool Runner::set_image_rows(const backend::ImageRows* rows) {
+    if (rows && rows->width != static_cast<int>(d_model_)) return false;
+    image_rows_ = rows;
+    return true;
 }
 
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
@@ -98,7 +129,7 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, true};
-        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0};
+        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0, image_rows_};
         pass_.begin(enc, in);
         for (uint32_t vi = 0; vi < pass_.visits(); vi++) pass_.visit(enc, s.st, in, vi);
         pass_.finish(enc, in);
@@ -123,7 +154,7 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, true};
-        const PassIn in{tok, total, 0, logits_, false, batch, k};
+        const PassIn in{tok, total, 0, logits_, false, batch, k, image_rows_};
         pass_.begin(enc, in);
         for (uint32_t vi = 0; vi < pass_.visits(); vi++) pass_.visit(enc, *batch[0].st, in, vi);
         pass_.finish(enc, in);
@@ -141,6 +172,7 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
     if (k < 1 || k > seqs()) throw std::logic_error("Metal backend: forward over no or too many slots");
     int total = 0;
     for (int i = 0; i < k; i++) {
+        if (!life_.active(slots[i])) throw std::logic_error("Metal backend: forward on a slot without storage");
         if (!at(slots[i]).pass.empty()) throw std::logic_error("Metal backend: forward without commit");
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
         total += n[i];
@@ -181,7 +213,7 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
         if (aborted()) throw backend::PrefillAborted();  // nothing is in flight between chunks
         const int nb = std::min(chunk_, n - done);
         @autoreleasepool {
-            if (!by_visit(s.st, {tok + done, nb, s.pos, {}, true, nullptr, 0}, chunk_backup(s, nb)))
+            if (!by_visit(s.st, {tok + done, nb, s.pos, {}, true, nullptr, 0, image_rows_}, chunk_backup(s, nb)))
                 throw backend::PrefillAborted();  // the rings are back: the slot is at the last whole chunk
             if (nll) {
                 for (int t = 0; t < nb && done + t + 1 < n; t += NLL_ROWS) {
@@ -192,9 +224,11 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
                     pass_.head(enc, t, m, rows.get());
                     enc_guard.end();
                     finish(cb);
-                    for (int i = 0; i < m; i++)
+                    for (int i = 0; i < m; i++) {
+                        if (backend::is_virtual_token(tok[done + t + i + 1])) continue;
                         (*nll)[done + t + i] = (float)backend::neg_log_p(rows.get().f32() + (size_t)i * vocab_, vocab_,
                                                                          tok[done + t + i + 1]);
+                    }
                 }
             }
         }

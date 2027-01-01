@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: MIT
 // Weight tile loaders for gemm.metal (included after GemmAt).
 
-static inline half gemm_clamp_f16(float v) { return isfinite(v) ? half(clamp(v, -65504.f, 65504.f)) : half(v); }
-
-static inline half4 gemm_clamp_f16_4(float4 v) {
-    return half4(gemm_clamp_f16(v.x), gemm_clamp_f16(v.y), gemm_clamp_f16(v.z), gemm_clamp_f16(v.w));
-}
-
 template <typename T>
 struct GemmDec {
     static inline void store(device const uchar* w, uint row, uint rs, uint g, threadgroup half4* dst) {

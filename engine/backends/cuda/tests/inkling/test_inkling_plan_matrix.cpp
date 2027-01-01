@@ -116,7 +116,7 @@ tona::Inkling2Hparams inkling_hparams() {
     h.n_layer = kLayers;
     h.loop_start = kLoopStart, h.loop_end = kLoopEnd, h.loop_count = 3;
     h.n_head_kv = 8, h.head_dim = 128;
-    h.local.assign(kLayers, true);
+    h.local = std::vector<bool>(kLayers, true);
     for (const size_t g : {5, 11, 17, 23}) h.local[g] = false;
     return h;
 }

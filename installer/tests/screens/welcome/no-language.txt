@@ -10,7 +10,7 @@ Coding languages (optional)
   [ ] Python       [ ] JS / TS      [ ] Rust         [ ] Go
   [ ] C#           [ ] None
 
-Knowledge (optional)
+Knowledge (optional - for app usage)
   [ ] General questions and research
 
 Choose at least one spoken language.

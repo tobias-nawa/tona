@@ -33,7 +33,10 @@ struct GtkWebKitApi {
     void (*gtk_window_set_default_size)(GtkWindow* window, int width, int height) = nullptr;
     void (*gtk_widget_set_size_request)(GtkWidget* widget, int width, int height) = nullptr;
     void (*gtk_container_add)(GtkContainer* container, GtkWidget* widget) = nullptr;
+    void (*gtk_widget_show)(GtkWidget* widget) = nullptr;
     void (*gtk_widget_show_all)(GtkWidget* widget) = nullptr;
+    void (*gtk_window_deiconify)(GtkWindow* window) = nullptr;
+    void (*gtk_window_present)(GtkWindow* window) = nullptr;
     void (*gtk_main)() = nullptr;
     void (*gtk_main_quit)() = nullptr;
     int (*gtk_show_uri_on_window)(GtkWindow* parent, const char* uri, uint32_t timestamp, void** error) = nullptr;
@@ -70,7 +73,8 @@ struct LoadedGtkWebKit {
 };
 
 bool load_gtk_webkit(const DynLoader& loader, LoadedGtkWebKit& out, std::string& reason);
-Result run_gtk_window(const GtkWebKitApi& api, const Spec& spec, std::string& reason);
+Result run_gtk_window(const GtkWebKitApi& api, const Spec& spec, std::string& reason,
+                      const DynLoader* tray_loader = nullptr);
 DynLoader posix_dl_loader();
 
 }  // namespace tona::client::window::detail

@@ -23,6 +23,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/kv_pool.h"
 #include "core/memory/kv_regions.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/memory_refusal.h"
@@ -133,17 +134,15 @@ public:
         info_.vram_bytes = fw_->vram_bytes();
         info_.kv_bytes = static_cast<size_t>(max_ctx_) * fw_->kv_row_bytes();
         info_.kv_format = tona::kv8::state_name(fw_->kv_state_format());  // what Forward::alloc_buffers allocated
+        kv_pool_.init(seqs(), backend::priority());
+        kv_pool_.set_vram_reserve_bytes(reserve_, reserve_, 0, vram_tick_.snapshot().adaptive);
+        sync_kv_pool();
         log_load(m);
     }
 
     backend::Info info() const override { return info_; }
 
-    // The reserve the start kept free, reported like the other backends (/status vram_reserve)
-    backend::KvPoolStats kv_pool_stats() const override {
-        backend::KvPoolStats st = backend::Backend::kv_pool_stats();
-        st.headroom_bytes = st.vram_reserve_floor_bytes = st.vram_effective_reserve_bytes = reserve_;
-        return st;
-    }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
     const backend::Stats& stats() const override { return stats_; }
 
     const float* forward(const int32_t* tokens, int nb) override {
@@ -195,11 +194,21 @@ public:
         regions_.note_used(cur_, pos());
     }
 
+    bool set_image_rows(const backend::ImageRows* rows) override { return fw_->set_image_rows(rows); }
+
+    void record_nll(const float* buf, const int32_t* tokens, int i, int c, int n, std::vector<float>& nll) const {
+        for (int t = 0; t < c && i + t + 1 < n; ++t) {
+            if (backend::is_virtual_token(tokens[i + t + 1])) continue;
+            nll[static_cast<size_t>(i + t)] = static_cast<float>(
+                backend::neg_log_p(buf + static_cast<size_t>(t) * h_.vocab, h_.vocab, tokens[i + t + 1]));
+        }
+    }
+
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
         loan_.check_pass();
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
-        if (nll) backend::check_prompt_ids(tokens, n, h_.vocab, false, "CUDA mistral3 prefill");
+        if (nll) backend::check_prompt_ids(tokens, n, h_.vocab, fw_->has_image_rows(), "CUDA mistral3 prefill");
         if (!sl().pending.empty()) {
             fw_->set_pos(static_cast<int64_t>(sl().tokens.size()));
             sl().pending.clear();
@@ -213,10 +222,7 @@ public:
             throw_if_prefill_aborted();
             const int c = std::min(chunk, n - i);
             fw_->run(tokens + i, c, nll ? c : 0, nll ? buf.data() : nullptr);
-            for (int t = 0; nll && t < c && i + t + 1 < n; ++t) {
-                (*nll)[static_cast<size_t>(i) + static_cast<size_t>(t)] = static_cast<float>(
-                    backend::neg_log_p(buf.data() + static_cast<size_t>(t) * h_.vocab, h_.vocab, tokens[i + t + 1]));
-            }
+            if (nll) record_nll(buf.data(), tokens, i, c, n, *nll);
             sl().tokens.insert(sl().tokens.end(), tokens + i, tokens + i + c);
             regions_.note_used(cur_, pos());
         }
@@ -230,6 +236,7 @@ public:
         sl() = Slot{};
         bind();
         fw_->reset();
+        sync_kv_pool();
     }
     void recover() override { reset(); }
     int64_t pos() const override { return static_cast<int64_t>(sl().tokens.size()); }
@@ -306,12 +313,14 @@ public:
         if (s < 0 || s >= kSlots) throw std::out_of_range("CUDA mistral3: no such slot");
         cur_ = s;
         bind();
+        sync_kv_pool();
     }
     bool deactivate_slot(int s) override {
         if (s < 0 || s >= kSlots) return false;
         regions_.release(s);
         slots_[static_cast<size_t>(s)] = Slot{};
         if (s == cur_) bind(), fw_->set_pos(0);
+        sync_kv_pool();
         return true;
     }
     // Room for `positions` rows in the current conversation, between passes. False: the rows after its region belong to
@@ -324,13 +333,15 @@ public:
         return regions_.fits(slot, std::min(positions, max_ctx_));
     }
     int kv_blocker() const override { return blocker_; }
-    bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes); }
+    bool vram_tick() override { return vram_tick_.tick_pool(info_.vram_bytes, kv_pool_); }
     bool take_park_request() override { return vram_tick_.take_park_request(); }
 
     void draft(int, const float*, int) override { unsupported("DFlash"); }
     const float* draft_logits() const override { return nullptr; }
     const float* draft_gate() const override { return nullptr; }
     bool has_mtp() const override { return false; }
+    // Pure dense model without a drafter: PassCostModel learns timings online.
+    const backend::PassCosts* pass_costs() const override { return nullptr; }
     backend::MtpPick mtp_fill(int32_t) override { unsupported("MTP"); }
     backend::MtpPick mtp_step(int32_t) override { unsupported("MTP"); }
     void mtp_step_multi(const int*, const int32_t*, int, backend::MtpPick*) override { unsupported("MTP"); }
@@ -370,7 +381,15 @@ private:
             fw_->move_rows(g.move.from, g.move.to, g.move.rows);
         }
         bind();
+        sync_kv_pool();
         return true;
+    }
+    void sync_kv_pool() {
+        for (int s = 0; s < seqs(); s++) {
+            const backend::KvSeg* seg = regions_.find(s);
+            const size_t kb = seg ? static_cast<size_t>(seg->rows) * fw_->kv_row_bytes() : 0;
+            kv_pool_.set_slot_state(s, slot_active(s), kb, 0);
+        }
     }
     bool blocked_by_other() {
         for (int s = 0; s < kSlots; s++)
@@ -429,6 +448,7 @@ private:
     std::array<Slot, kSlots> slots_;
     int cur_ = 0;
     int blocker_ = -1;
+    backend::KvPool kv_pool_;
     CudaVramTicker vram_tick_;
     backend::ScratchLoan loan_;
     BlockLoan block_loan_;

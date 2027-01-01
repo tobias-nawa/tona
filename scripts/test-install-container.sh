@@ -201,7 +201,7 @@ check_libraries() {
     local missing=0 f out
     for f in tona tona-server; do
         out=$(in_box ldd "/home/tona/.local/share/tona/current/bin/$f")
-        if printf '%s\n' "$out" | grep -q 'not found'; then
+        if grep -q 'not found' <<< "$out"; then
             printf '%s: missing\n%s\n' "$f" "$(printf '%s\n' "$out" | grep 'not found')"
             missing=1
         fi

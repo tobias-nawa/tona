@@ -179,6 +179,10 @@ Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
     rs_.set_rows(max_ctx_);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = fwd_->kv_row_bytes();
+    vram_tick_.init(static_cast<size_t>(std::max<int64_t>(0, vram_info_sysfs().total)));
+    kv_pool_.init(seqs(), backend::priority());
+    vram_tick_.sync_reserve(kv_pool_);
+    sync_kv_pool();
 }
 
 void Backend::unsupported(const char* what) {
@@ -212,6 +216,7 @@ const float* Backend::forward(const int32_t* tokens, int nb) {
     if (sl().pending != 0) throw std::logic_error("Inkling backend: forward before the commit of the last pass");
     if ((int64_t)sl().tokens.size() + nb > max_ctx_) throw std::runtime_error("Inkling backend: context full");
     if (!rs_.reserve(pos() + nb)) throw std::runtime_error("Inkling backend: no KV rows left for this pass");
+    sync_kv_pool();
     ensure_loaded();
     const size_t V = m_.hp().vocab_real, row = m_.hp().vocab;
     sl().last_tokens.assign(tokens, tokens + nb);
@@ -262,7 +267,7 @@ void Backend::draft(int m, const float* emb, int nb) {
     if (!fwd_->has_dspark()) unsupported("draft");
     loan_.check_pass();
     ensure_loaded();
-    fwd_->draft(m, sl().draft_anchor, emb, nb, sl().draft_toks, sl().draft_probs);
+    fwd_->draft(m, backend::table_id(sl().draft_anchor), emb, nb, sl().draft_toks, sl().draft_probs);
 }
 
 bool Backend::draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const {
@@ -272,11 +277,18 @@ bool Backend::draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<fl
     return true;
 }
 
+bool Backend::set_image_rows(const backend::ImageRows* rows) {
+    if (rows && rows->width != static_cast<int>(m_.hp().d)) return false;
+    fwd_->set_image_rows(rows);
+    return true;
+}
+
 void Backend::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
     loan_.check_pass();
     if (sl().pending != 0) throw std::logic_error("Inkling backend: prefill before the commit of the last pass");
     if ((int64_t)sl().tokens.size() + n > max_ctx_) throw std::runtime_error("Inkling backend: context full");
     if (!rs_.reserve(pos() + n)) throw std::runtime_error("Inkling backend: no KV rows left for this prompt");
+    sync_kv_pool();
     ensure_loaded();
     const int64_t p0 = fwd_->pos();
     fwd_->set_stop(&prefill_abort());
@@ -295,6 +307,7 @@ void Backend::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
 void Backend::reset() {
     rs_.reset();
     if (rs_.loaded() == rs_.cur()) fwd_->set_pos(0);
+    sync_kv_pool();
 }
 
 void Backend::save_state() {
@@ -357,6 +370,7 @@ size_t Backend::stash_bytes() const {
 void Backend::unstash(const backend::HostSnap& s) {
     if (!snap_fits(s)) throw std::runtime_error("Inkling backend: incompatible snapshot");
     if (!rs_.reserve(s.pos)) throw std::runtime_error("Inkling backend: no KV rows left for the conversation");
+    sync_kv_pool();
     ensure_loaded(false);
     sl().saved_state = s.state;
     fwd_->import_state(sl().saved_state.data());
@@ -379,9 +393,28 @@ bool Backend::snap_fits(const backend::HostSnap& s) const {
 
 size_t Backend::state_bytes() const { return fwd_->state_bytes(); }
 
-void Backend::use_slot(int s) { rs_.use(s); }
+void Backend::use_slot(int s) {
+    rs_.use(s);
+    sync_kv_pool();
+}
 
-bool Backend::deactivate_slot(int s) { return rs_.deactivate(s); }
+bool Backend::deactivate_slot(int s) {
+    const bool ok = rs_.deactivate(s);
+    if (ok) sync_kv_pool();
+    return ok;
+}
+
+bool Backend::vram_tick() {
+    return vram_tick_.tick(fwd_->vram_bytes(), kv_pool_, hipStreamQuery(nullptr) == hipSuccess);
+}
+
+void Backend::sync_kv_pool() {
+    for (int s = 0; s < seqs(); s++) {
+        const backend::KvSeg* seg = rs_.regions().find(s);
+        const size_t kb = seg ? static_cast<size_t>(seg->rows) * kv_row_ : 0;
+        kv_pool_.set_slot_state(s, rs_.active(s), kb, 0);
+    }
+}
 
 // The first pass of a turn pays the swap (about the state size over the card's link); a lone chat never does
 void Backend::ensure_loaded(bool import) {
@@ -398,7 +431,11 @@ void Backend::SwapOps::export_live(int slot) {
     out.live_valid = true;
 }
 
-bool Backend::kv_reserve(int64_t positions) { return rs_.reserve(positions); }
+bool Backend::kv_reserve(int64_t positions) {
+    const bool ok = rs_.reserve(positions);
+    sync_kv_pool();
+    return ok;
+}
 
 size_t Forward::state_bytes() const {
     const uint32_t n_core = h_.loop_end - h_.loop_start;

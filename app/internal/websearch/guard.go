@@ -100,11 +100,6 @@ func (g *PrivacyGuard) CheckQueriesForChat(chatID string, queries []string) Guar
 	return summarizeGuard(all, encoded, checkErr)
 }
 
-// CheckURL inspects an outgoing URL (host, path, and query string) for local document/note overlap or encoded blobs.
-func (g *PrivacyGuard) CheckURL(rawURL string) GuardResult {
-	return g.CheckURLForChat("", rawURL)
-}
-
 // CheckURLForChat inspects an outgoing URL against shared local data and chat-local docs/sources for chatID.
 func (g *PrivacyGuard) CheckURLForChat(chatID, rawURL string) GuardResult {
 	u, err := url.Parse(rawURL)

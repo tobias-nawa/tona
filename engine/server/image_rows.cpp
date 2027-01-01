@@ -10,11 +10,14 @@ namespace {
 
 std::string key_of(const vision::ImageSpan& sp) {
     return std::string(reinterpret_cast<const char*>(sp.hash.data()), sp.hash.size()) + std::to_string(sp.plan.px_w) +
-           "x" + std::to_string(sp.plan.px_h);
+           "x" + std::to_string(sp.plan.px_h) + "/" + std::to_string(sp.plan.eff_resize_w()) + "x" +
+           std::to_string(sp.plan.eff_resize_h()) + "+" + std::to_string(sp.plan.extra_rows);
 }
 
 bool same_image_row(const vision::ImageSpan& a, int row_a, const vision::ImageSpan& b, int row_b) {
-    return row_a == row_b && a.hash == b.hash && a.plan.px_w == b.plan.px_w && a.plan.px_h == b.plan.px_h;
+    return row_a == row_b && a.hash == b.hash && a.plan.px_w == b.plan.px_w && a.plan.px_h == b.plan.px_h &&
+           a.plan.eff_resize_w() == b.plan.eff_resize_w() && a.plan.eff_resize_h() == b.plan.eff_resize_h() &&
+           a.plan.extra_rows == b.plan.extra_rows;
 }
 
 }  // namespace
@@ -51,7 +54,10 @@ ImageRowCache::Rows ImageRowCache::rows_of(const vision::ImageSpan& sp, const st
             return it->second;
         }
     const vision::Image& src = *images.at(size_t(sp.image)).img;
-    const vision::Image tiny = vision::resize_bicubic(src, sp.plan.px_w, sp.plan.px_h);
+    const int rw = sp.plan.eff_resize_w(), rh = sp.plan.eff_resize_h();
+    const bool same_size = src.w == rw && src.h == rh;
+    const vision::Image resized = same_size ? vision::Image{} : vision::resize_bicubic(src, rw, rh);
+    const vision::Image& input = same_size ? src : resized;
     void* lent = lend_ ? lend_(lend_bytes_) : nullptr;
     enc_->set_scratch(lent, lent ? lend_bytes_ : 0);
     struct Release {
@@ -62,7 +68,7 @@ ImageRowCache::Rows ImageRowCache::rows_of(const vision::ImageSpan& sp, const st
             if (lent && c.give_back_) c.give_back_();
         }
     } release{*this, lent != nullptr};
-    Rows r = std::make_shared<const std::vector<float>>(enc_->encode(tiny, sp.plan));
+    Rows r = std::make_shared<const std::vector<float>>(enc_->encode(input, sp.plan));
     if (r->size() != size_t(sp.rows) * size_t(width_)) throw std::runtime_error("encoder returned a wrong row count");
     encoded_++;
     lru_.emplace_front(key, r);

@@ -11,8 +11,10 @@
 #include <memory>
 #include <vector>
 
+#include "backends/hip/platform/vram_tick.h"
 #include "backends/hip/runtime/inkling/forward.h"
 #include "core/backend.h"
+#include "core/memory/kv_pool.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/resident_slots.h"
 #include "core/scratch_loan.h"
@@ -44,6 +46,9 @@ public:
     void inject_swap_fault() override { rs_.inject_import_fault(); }
     bool kv_reserve(int64_t positions) override;
     bool kv_fits(int slot, int64_t positions) const override { return rs_.fits(slot, positions); }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
+    bool vram_tick() override;
+    bool take_park_request() override { return vram_tick_.take_park_request(); }
     // The cache block of the global layers (lend.hip): the used rows of every conversation go to host memory for the
     // time of the loan and back to the same addresses
     void* lend_scratch(size_t bytes) override;
@@ -57,6 +62,7 @@ public:
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override;
     void commit(int m) override;
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override;
+    bool set_image_rows(const backend::ImageRows* rows) override;
     int prefill_chunk() const override { return fwd_->chunk(); }
     void reset() override;
     int64_t pos() const override { return (int64_t)sl().tokens.size(); }
@@ -109,6 +115,7 @@ private:
     // The device buffers hold the state of the current conversation: the other's goes to host memory, this one's comes
     // back (or starts empty); `import` false: the caller overwrites the state at once
     void ensure_loaded(bool import = true);
+    void sync_kv_pool();
 
     std::array<Slot, kSlots> slots_;
     // What ResidentSlots asks of this backend (core/memory/resident_slots.h): the copies of the state and the rows
@@ -132,6 +139,8 @@ private:
     SwapOps ops_{*this};
     backend::ResidentSlots<SwapOps, kSlots> rs_{ops_};
     backend::ScratchLoan loan_;
+    HipVramTicker vram_tick_;
+    backend::KvPool kv_pool_;
     std::vector<uint8_t> parked_;  // the live rows of both conversations while the block is lent
     std::vector<backend::RowSpan> live_rows() const;
     std::vector<float> logits_;  // [BMAX][vocab_real]

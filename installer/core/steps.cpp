@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/steps.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -51,6 +52,20 @@ int link_tona(const std::string& repo, const LineFn& out) {
     return 0;
 }
 
+void append_mmproj_steps(std::vector<Step>& st, const Hardware& h, const Settings& s,
+                         const std::vector<ModelInfo>& cat) {
+    std::vector<std::string> seen;
+    for (const std::string& id : models_of(s)) {
+        const std::string mid = mmproj_entry_id(id);
+        if (mid.empty() || std::find(seen.begin(), seen.end(), mid) != seen.end()) continue;
+        seen.push_back(mid);
+        st.push_back({"Fetch and verify vision tower " + mid + " (SHA-256)",
+                      get_model(python_of(h), mid, id == s.model ? s.model_from : ""),
+                      model_present(cat, mid),
+                      {}});
+    }
+}
+
 }  // namespace
 
 std::vector<Step> plan_steps(const Hardware& h, const Settings& s, const Target& t) {
@@ -76,6 +91,7 @@ std::vector<Step> plan_steps(const Hardware& h, const Settings& s, const Target&
                       model_present(cat, id),
                       {}});
     }
+    append_mmproj_steps(st, h, s, cat);
     // Only the HIP backend's models have an expert profile (Metal keeps every expert in the mapping)
     for (const std::string& id : models_of(s)) {
         const std::string prof = "work/profile/" + id + ".bin";

@@ -124,8 +124,16 @@ std::vector<float> NemotronHOracle::moe(uint32_t l, const std::vector<float>& x,
 
 std::vector<float> NemotronHOracle::step(int32_t token, Trace* trace) {
     if (token < 0 || token >= (int32_t)h_.vocab) throw std::runtime_error("ref::step: token outside the vocabulary");
-    std::vector<float> R = dequant(*m_.tok_embd(), token, h_.d);
+    return step_from(dequant(*m_.tok_embd(), token, h_.d), trace);
+}
 
+std::vector<float> NemotronHOracle::step_image_row(const float* row, int width, Trace* trace) {
+    if (!row || width != static_cast<int>(h_.d))
+        throw std::invalid_argument("ref::step_image_row: embedding row width mismatch");
+    return step_from(std::vector<float>(row, row + h_.d), trace);
+}
+
+std::vector<float> NemotronHOracle::step_from(std::vector<float> R, Trace* trace) {
     for (uint32_t l = 0; l < h_.n_layer; l++) {
         const NemotronLayer& L = m_.layers()[l];
         // Test only (tona-check --layers): block l > 0 starts from the residual the backend had after block l - 1

@@ -81,16 +81,85 @@ void test_claude_settings_and_order() {
     EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: shop\nX-Tona-Compact: 128000");
     EXPECT(env_of(cmd, "CLAUDE_CODE_MAX_CONTEXT_TOKENS") == "262144");
     EXPECT(env_of(cmd, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "128k");
-    const std::vector<std::string> head = {
-        "--permission-mode", "acceptEdits", "--append-system-prompt", c.hint_text, "--effort", "medium", "-p",
-        "hi there"};
+    const std::string settings_file = dir.path().string() + "/claude-settings.json";
+    const std::vector<std::string> head = {"--permission-mode", "acceptEdits", "--append-system-prompt",
+                                           c.hint_text,         "--settings",  settings_file,
+                                           "--effort",          "medium",      "-p",
+                                           "hi there"};
     EXPECT(cmd.args == head);  // the user's own arguments come last and arrive unsplit
+    const json claude_cfg = json::parse(read_text(settings_file));
+    EXPECT(claude_cfg["availableModels"] == json::array({"local-model"}));
 
     c.n_ctx = 65536;  // below 128K compacting at 128k would never happen
     c.model_name.clear();
     AgentCommand tiny;
     EXPECT(claude_command(c, {}, tiny).empty() && env_of(tiny, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "<unset>" &&
            env_of(tiny, "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME") == "<unset>");
+}
+
+void test_claude_multi_model_settings() {
+    TempDir dir("agent-claude-models");
+    AgentContext c = context(dir.path().string());
+    c.model_id = "ornith-1.5-35b-a3b";
+    c.model_name = "Ornith 1.5";
+    c.models = {
+        {"coder-iq1_m", "Qwen3.8 Coder", 262144, true, true, false, false},
+        {"ornith-1.5-35b-a3b", "Ornith 1.5", 131072, true, false, true, true},
+        {"qwen4-35b-a3b", "Qwen4 35B", 131072, true, false, false, false},
+        {"qwen4-35b-a3b", "Duplicate", 131072, true, false, false, false},
+        {"cohere-transcribe-2.0", "Audio", 0, false, false, false, false},
+        {"mineru-2.5-pro", "OCR", 0, false, false, false, false},
+        {"coder-iq1_m-mmproj", "MMProj", 0, false, false, false, false},
+        {"mtp-qwen4-35b-a3b-q8_0", "Drafter", 0, false, false, false, false},
+        {"qwen3-embedding", "Embed", 0, false, false, false, false},
+    };
+    AgentCommand cmd;
+    EXPECT(claude_command(c, {}, cmd).empty());
+    const std::string settings_file = dir.path().string() + "/claude-settings.json";
+    EXPECT(has_arg(cmd, "--settings") && has_arg(cmd, settings_file));
+    const json doc = json::parse(read_text(settings_file));
+    EXPECT(doc["availableModels"] == json::array({"ornith-1.5-35b-a3b", "coder-iq1_m", "qwen4-35b-a3b"}));
+    EXPECT(env_of(cmd, "ANTHROPIC_MODEL") == "ornith-1.5-35b-a3b");
+    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_HAIKU_MODEL") == "ornith-1.5-35b-a3b");
+    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_SONNET_MODEL") == "ornith-1.5-35b-a3b");
+    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_OPUS_MODEL") == "ornith-1.5-35b-a3b");
+
+    // User-supplied --settings (either separate or --settings=...) is respected; tona adds no second --settings
+    AgentCommand user_file;
+    EXPECT(claude_command(c, {"--settings", "/custom/settings.json"}, user_file).empty());
+    EXPECT(std::count(user_file.args.begin(), user_file.args.end(), "--settings") == 1 &&
+           has_arg(user_file, "/custom/settings.json"));
+    AgentCommand user_eq;
+    EXPECT(claude_command(c, {"--settings=/custom/settings.json"}, user_eq).empty());
+    EXPECT(!has_arg(user_eq, "--settings") && has_arg(user_eq, "--settings=/custom/settings.json"));
+
+    // Without state_dir, inline JSON is passed directly to --settings
+    AgentContext no_state = c;
+    no_state.state_dir.clear();
+    AgentCommand inline_cmd;
+    EXPECT(claude_command(no_state, {}, inline_cmd).empty());
+    const auto it = std::find(inline_cmd.args.begin(), inline_cmd.args.end(), "--settings");
+    EXPECT(it != inline_cmd.args.end() && it + 1 != inline_cmd.args.end());
+    EXPECT(json::parse(*(it + 1))["availableModels"] ==
+           json::array({"ornith-1.5-35b-a3b", "coder-iq1_m", "qwen4-35b-a3b"}));
+
+    // merge_catalog_chat_models loads models-catalog.json, deduplicates, puts active first, and filters side models
+    std::ofstream(dir.path() / "models-catalog.json")
+        << json({
+                    {"version", 1},
+                    {"models", json::array({{{"id", "qwen4-35b-a3b"}, {"display_name", "Qwen4 35B"}},
+                                            {{"id", "cohere-transcribe-2.0"}, {"display_name", "Audio"}},
+                                            {{"id", "coder-iq1_m-mmproj"}, {"display_name", "Vision"}}})},
+                })
+               .dump();
+    AgentContext merged;
+    merged.model_id = "ornith-1.5-35b-a3b";
+    merged.model_name = "Ornith 1.5";
+    merged.models = {{"coder-iq1_m", "Coder", 0, true, false, false, false},
+                     {"ornith-1.5-35b-a3b", "Ornith 1.5", 0, true, false, true, true}};
+    merge_catalog_chat_models(dir.path().string(), "", merged);
+    EXPECT(merged.models.size() == 3 && merged.models[0].id == "ornith-1.5-35b-a3b" &&
+           merged.models[1].id == "coder-iq1_m" && merged.models[2].id == "qwen4-35b-a3b");
 }
 
 void test_claude_effort_tools_and_mode() {
@@ -326,6 +395,7 @@ int main() {
     return run("agent_commands", [] {
         test_project_memory_headers_and_hint();
         test_claude_settings_and_order();
+        test_claude_multi_model_settings();
         test_claude_effort_tools_and_mode();
         test_opencode_inline_config();
         test_junie_writes_its_model_profile();

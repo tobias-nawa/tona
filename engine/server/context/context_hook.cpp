@@ -14,6 +14,7 @@
 #include "context/session/persist.h"
 #include "context/summary.h"
 #include "server/api_internal.h"
+#include "server/context/memory_embedder.h"
 #include "server/engine.h"
 #include "server/routes/http_util.h"
 #include "server/routes/request_options.h"
@@ -49,15 +50,7 @@ std::shared_ptr<context::PersistStore> make_persist_store(const ContextSettings&
 }  // namespace
 
 const char* lookback_mode_name(LookbackMode m) {
-    switch (m) {
-        case LookbackMode::Off:
-            return "off";
-        case LookbackMode::Auto:
-            return "auto";
-        case LookbackMode::On:
-            return "on";
-    }
-    return "off";
+    return m == LookbackMode::Auto ? "auto" : (m == LookbackMode::On ? "on" : "off");
 }
 
 LookbackMode parse_lookback_mode(const char* raw) {
@@ -186,6 +179,7 @@ ContextHook::ContextHook(ServerContext& ctx, ContextSettings s)
     // The loaded model judges what the user's own sentences say, in idle time (TONA_MEMORY_JUDGE=0 leaves it to the
     // phrase tables alone: the sentences they find become noted entries)
     memory_.set_judge_enabled(set_.summaries && tona::env::integer("TONA_MEMORY_JUDGE", 1) != 0);
+    memory_.set_semantic(make_memory_semantic_matcher(ctx_.opt.models_dir));
 }
 
 ContextHook::~ContextHook() {

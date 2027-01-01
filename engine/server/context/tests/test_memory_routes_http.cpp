@@ -104,16 +104,25 @@ void test_memory_routes_http() {
         const std::string gone = "/nonexistent-folder-" + std::to_string(nonce);
 
         const json listing = answer(cli.Get(base + "projects", hdr), 200);
-        CHECK_M(listing["projects"].empty() && listing["lookback_enabled"] == true);
-        // The switch for every project, then back
-        CHECK_M(answer(cli.Put(base + "default", hdr, R"({"enabled":true})", kJson), 200)["default_enabled"] == true);
+        CHECK_M(listing["projects"].empty() && listing["lookback_enabled"] == true &&
+                listing["default_enabled"] == true);
+        // Unknown project reports enabled by default
+        CHECK_M(answer(cli.Get(proj, hdr), 200)["enabled"] == true);
+        // The switch for every project off, then back on
         CHECK_M(answer(cli.Put(base + "default", hdr, R"({"enabled":false})", kJson), 200)["default_enabled"] == false);
+        CHECK_M(answer(cli.Get(proj, hdr), 200)["enabled"] == false);
+        CHECK_M(answer(cli.Put(base + "default", hdr, R"({"enabled":true})", kJson), 200)["default_enabled"] == true);
         // One project on, with the name and folder the CLI sends, and an old one whose folder is gone
         const json on =
             answer(cli.Put(proj, hdr, R"({"enabled":true,"name":"shop","path":"/home/me/shop"})", kJson), 200);
         CHECK_M(on["enabled"] == true && on["key"] == kKey);
         answer(cli.Put(base + kOld, hdr, json({{"enabled", true}, {"name", "shop"}, {"path", gone}}).dump(), kJson),
                200);
+        // `tona memory off --all` disables existing projects too, and `on --all` brings them back
+        CHECK_M(answer(cli.Put(base + "default", hdr, R"({"enabled":false})", kJson), 200)["default_enabled"] == false);
+        CHECK_M(answer(cli.Get(proj, hdr), 200)["enabled"] == false);
+        CHECK_M(answer(cli.Put(base + "default", hdr, R"({"enabled":true})", kJson), 200)["default_enabled"] == true);
+        CHECK_M(answer(cli.Get(proj, hdr), 200)["enabled"] == true);
         // Add, edit, make firm, preview, delete an entry
         const json made =
             answer(cli.Post(proj + "/entries", hdr, R"({"kind":"rule","text":"Always use tabs."})", kJson), 201);

@@ -28,13 +28,13 @@ int32_t virtual_id(const Digest& hash, const Plan& plan, int k) {
 
 void append_image(std::vector<int32_t>& ids, std::vector<ImageSpan>& spans, const ImageSpan& image,
                   const Delimiters& d) {
-    ids.push_back(d.start);
+    if (d.start >= 0) ids.push_back(d.start);
     ImageSpan sp = image;  // image, plan and hash are given; begin and rows follow from the prompt
     sp.begin = ids.size(), sp.rows = image.plan.tokens();
     const uint32_t base = virtual_base(image.hash, image.plan);
     for (int k = 0; k < sp.rows; k++)
         ids.push_back(kVirtualBase | int32_t((base + static_cast<uint32_t>(k)) & kVirtualMask));
-    ids.push_back(d.end);
+    if (d.end >= 0) ids.push_back(d.end);
     spans.push_back(sp);
 }
 

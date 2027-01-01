@@ -10,6 +10,7 @@
 #include "backends/metal/profile.h"
 #include "backends/metal/switches.h"
 #include "core/backend.h"
+#include "core/memory/slot_life.h"
 
 namespace tona::metal::kol {
 
@@ -49,6 +50,9 @@ public:
 
     int seqs() const { return (int)slots_.size(); }
     int slot() const { return cur_; }
+    bool slot_active(int s) const { return life_.active(s); }
+    bool deactivate_slot(int s);
+    uint64_t kv_bytes(int s) const { return life_.active(s) ? (uint64_t)max_ctx_ * layout_.kv_row() : 0; }
     void use(int s);
     int chunk() const { return chunk_; }
     const Slot& cur() const { return *slots_[cur_]; }
@@ -66,6 +70,8 @@ private:
     void prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total);
     void nll_of(const int32_t* next, int t0, int n, float* out);
     void copy_rings(const RingState& from, RingState& to);
+    size_t alloc_slot(int s);
+    void free_slot(int s);
 
     Device& dev_;
     Pass pass_;
@@ -77,6 +83,7 @@ private:
     Buf logits_, head_;
     std::unique_ptr<Profiler> prof_;
     std::vector<std::unique_ptr<Slot>> slots_;
+    backend::SlotLife life_;
     int cur_ = 0;
     uint64_t nans_ = 0;
 };

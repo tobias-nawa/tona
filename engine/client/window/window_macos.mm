@@ -12,6 +12,10 @@
 @interface TonaWindowDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate>
 @property(nonatomic, weak) NSWindow* window;
 @property(nonatomic, copy) NSString* allowedOrigin;
+@property(nonatomic, strong) NSStatusItem* statusItem;
+- (void)showTonaWindow:(id)sender;
+- (void)quitTonaApp:(id)sender;
+- (void)removeStatusItem;
 @end
 
 namespace {
@@ -74,9 +78,58 @@ NSMenu* build_main_menu(NSString* title) {
     return mainMenu;
 }
 
+NSStatusItem* build_status_item(TonaWindowDelegate* delegate) {
+    NSStatusItem* item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+    if (item == nil) return nil;
+    if (item.button != nil) {
+        item.button.title = @"Tona";
+        item.button.toolTip = @"Tona";
+        [item.button setAccessibilityLabel:@"Tona"];
+    }
+    NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Tona"];
+    NSMenuItem* showItem = [[NSMenuItem alloc] initWithTitle:@"Show Tona"
+                                                      action:@selector(showTonaWindow:)
+                                               keyEquivalent:@""];
+    showItem.target = delegate;
+    [menu addItem:showItem];
+    [menu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem* quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit Tona"
+                                                      action:@selector(quitTonaApp:)
+                                               keyEquivalent:@""];
+    quitItem.target = delegate;
+    [menu addItem:quitItem];
+    item.menu = menu;
+    return item;
+}
+
 }  // namespace
 
 @implementation TonaWindowDelegate
+
+- (void)showTonaWindow:(id)sender {
+    (void)sender;
+    NSApplication* app = [NSApplication sharedApplication];
+    if (@available(macOS 14.0, *)) {
+        [app activate];
+    }
+    if (self.window != nil) {
+        if ([self.window isMiniaturized]) [self.window deminiaturize:nil];
+        [self.window makeKeyAndOrderFront:nil];
+    }
+}
+
+- (void)quitTonaApp:(id)sender {
+    (void)sender;
+    if (self.window != nil) [self.window orderOut:nil];
+    stop_app_loop();
+}
+
+- (void)removeStatusItem {
+    if (self.statusItem != nil) {
+        [[NSStatusBar systemStatusBar] removeStatusItem:self.statusItem];
+        self.statusItem = nil;
+    }
+}
 
 - (void)windowWillClose:(NSNotification*)notification {
     (void)notification;
@@ -164,6 +217,7 @@ Result open_native(const Spec& spec, std::string& reason) {
         TonaWindowDelegate* delegate = [[TonaWindowDelegate alloc] init];
         delegate.window = win;
         delegate.allowedOrigin = [NSString stringWithUTF8String:s.url.c_str()];
+        delegate.statusItem = build_status_item(delegate);
         app.delegate = delegate;
         win.delegate = delegate;
         view.navigationDelegate = delegate;
@@ -176,6 +230,7 @@ Result open_native(const Spec& spec, std::string& reason) {
             [app activate];
         }
         [app run];
+        [delegate removeStatusItem];
         app.delegate = nil;
     }
     return Result::Closed;

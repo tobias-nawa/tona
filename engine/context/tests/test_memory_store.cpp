@@ -33,13 +33,22 @@ NewEntry entry(MemoryKind k, const std::string& text, bool by_hand = true) {
 void test_off_writes_nothing() {
     Scratch s("mem-off");
     MemoryStore st(s.dir / "projects");
+    // Global opt-out: turning an unknown project off writes no project file, and add refuses it
+    CHECK(st.set_default(1, false) == StoreResult::Ok);
     CHECK(st.set_enabled(1, kKeyA, false) == StoreResult::Ok);
-    CHECK(files_below(s.dir) == 0);
+    CHECK(!st.get(1, kKeyA).has_value());
     CHECK(st.add(1, kKeyA, entry(MemoryKind::Rule, "Always run the formatter.")) == StoreResult::NotFound);
-    CHECK(files_below(s.dir) == 0);
     CHECK(st.set_enabled(1, kKeyA, true, {"repo", "/work/repo"}) == StoreResult::Ok);
     CHECK(st.set_enabled(1, kKeyA, false) == StoreResult::Ok);
     CHECK(st.add(1, kKeyA, entry(MemoryKind::Rule, "Always run the formatter.")) == StoreResult::Disabled);
+    // With default on (tenant 2): per-project off writes `"enabled": false` and persists over restarts
+    CHECK(st.default_enabled(2) && st.effective_enabled(2, kKeyA));
+    CHECK(st.set_enabled(2, kKeyA, false) == StoreResult::Ok);
+    CHECK(!st.effective_enabled(2, kKeyA));
+    CHECK(st.add(2, kKeyA, entry(MemoryKind::Rule, "Always run the formatter.")) == StoreResult::Disabled);
+    MemoryStore again(s.dir / "projects");
+    CHECK(again.default_enabled(2) && !again.effective_enabled(2, kKeyA));
+    CHECK(again.get(2, kKeyA).has_value() && !must(again.get(2, kKeyA)).enabled);
 }
 
 void test_round_trip_and_permissions() {
@@ -199,14 +208,28 @@ void test_forget_best() {
 void test_default_setting() {
     Scratch s("mem-default");
     MemoryStore st(s.dir / "projects");
-    CHECK(!st.default_enabled(1));
-    CHECK(st.set_default(1, true) == StoreResult::Ok);
-    CHECK(st.default_enabled(1) && !st.default_enabled(2));
+    // On by default for every tenant
+    CHECK(st.default_enabled(1) && st.default_enabled(2));
     CHECK(st.effective_enabled(1, kKeyA));
-    CHECK(st.set_enabled(1, kKeyA, false) == StoreResult::Ok);  // the project's own setting wins
-    CHECK(!st.effective_enabled(1, kKeyA));
+    // Per-project off overrides the default and persists
+    CHECK(st.set_enabled(1, kKeyA, false) == StoreResult::Ok);
+    CHECK(!st.effective_enabled(1, kKeyA) && st.effective_enabled(1, kKeyB));
+    // Enable project B on disk, then switch all projects of tenant 1 off (`tona memory off --all`)
+    CHECK(st.set_enabled(1, kKeyB, true, {"repo", "/work/repo"}) == StoreResult::Ok);
+    CHECK(st.set_enabled(2, kKeyB, true, {"other", "/work/other"}) == StoreResult::Ok);
+    CHECK(st.set_default(1, false) == StoreResult::Ok);
+    CHECK(!st.default_enabled(1) && st.default_enabled(2));
+    CHECK(!st.effective_enabled(1, kKeyB) && !must(st.get(1, kKeyB)).enabled);
+    CHECK(st.effective_enabled(2, kKeyB) && must(st.get(2, kKeyB)).enabled);
+    // Persists across restart; re-enabling one project overrides the off default
     MemoryStore again(s.dir / "projects");
-    CHECK(again.default_enabled(1));
+    CHECK(!again.default_enabled(1) && again.default_enabled(2));
+    CHECK(!again.effective_enabled(1, kKeyB) && !again.effective_enabled(1, kKeyA));
+    CHECK(again.set_enabled(1, kKeyB, true) == StoreResult::Ok);
+    CHECK(!again.default_enabled(1) && again.effective_enabled(1, kKeyB) && !again.effective_enabled(1, kKeyA));
+    // `tona memory on --all` turns the default and existing projects of tenant 1 back on
+    CHECK(again.set_default(1, true) == StoreResult::Ok);
+    CHECK(again.default_enabled(1) && again.effective_enabled(1, kKeyA) && again.effective_enabled(1, kKeyB));
 }
 
 void test_erased_text_does_not_come_back() {

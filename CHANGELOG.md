@@ -30,6 +30,58 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.11] - 2027-01-01
+
+Eleventh release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.11`).
+
+### Added
+
+- Out-of-the-box image reading for all six multimodal models (`Inkling 2 Mini`, `Ornith 1.5 35B`, `Qwen4 35B`,
+  `Ministral 3 14B`, `Nemotron 3.5 Bolt 74B`, and `Qwen3.8 Flash Next Coder`) across AMD HIP, NVIDIA CUDA, Apple
+  Metal, and CPU:
+  - `tona setup` and `tona models get` automatically download and verify the companion vision tower (`mmproj`) alongside
+    each model and wire it into `models-catalog.json`.
+  - Added full `inkling2v`, `pixtral`, and `nemotron_omni` vision towers plus mixed `Q8_0`+`F16` tower support for
+    `Qwen4 35B`, native Metal `qwen3vl_merger` GPU vision encoding, and `set_image_rows` across HIP, CUDA, Metal, and
+    CPU.
+- Multi-model switching in `tona claude`: passes all installed chat models via `--settings` `availableModels` so `/model`
+  can hot-swap models directly on the running local server.
+- Native desktop tray icon for `tona app` on Linux (StatusNotifierItem via D-Bus), macOS (menu bar item), and Windows
+  (system tray icon) to bring the window to the front or quit cleanly.
+- Automatic server stop when closing the `tona app` window if no coding agent (`tona claude`, `opencode`, `junie`, `pi`)
+  or active API request is running (unless `close` is set to `keep`).
+- Platform parity (`#1638`): unified `kv_pool_stats` across all 15 HIP, CUDA, and Metal chat backends, desktop VRAM
+  parking (`vram_tick` / `take_park_request`) on HIP Inkling and Ministral 3, lazy slot deactivation on Metal, and
+  `pass_costs` parity on Ministral 3.
+
+### Changed
+
+- Project memory is now on by default for projects (`tona memory off`, `tona memory off --all`, and `[tona:no-memory]`
+  in the first message opt out), expanded from 5 to 16 phrase-table languages, proposes `noted` rules from repeated
+  corrections (`#1640`), and uses local `Qwen3-Embedding-0.6B` on CPU when installed for paraphrase updates,
+  whole-sentence forget, and cross-lingual recall (`TONA_MEMORY_EMBED=0` opts out).
+- Streamlined the installer (`Knowledge (optional - for app usage)`, removed redundant uninstall notes on the Finish
+  screen, simplified the Ready screen to `tona`, `tona app`, and coding agents).
+- Redesigned `tona` Control Center screens:
+  - `1 Start`: clear idle status (`Ready - no active requests` / `Server is stopped.`), binary GiB VRAM display clamped
+    to total, `Chats` instead of `Slots`, removed `priority` and `KV pool` jargon, and quiet background update checks.
+  - `2 Models`: groups the active and installed models at the top above an `Available to download` divider.
+  - Slimmed all confirmation and close dialogs to one short sentence and a single action bar.
+- Replaced the web search approval checkbox in the web app with a three-option permission dropdown (`Allow this time`,
+  `Always allow`, `Never allow` in English and German) with persistent opt-out and a re-enable control in Sources.
+- Localized inline tool activity lines (`Searched the web`, `Fetched`, and related tool summaries) in German.
+- Replaced internal `"vision tower"` error text with plain `"This model cannot read images."`.
+
+### Fixed
+
+- Updated Go, npm, Python, pre-commit, and GitHub Actions dependencies (`golang.org/x/crypto`, `typescript`,
+  `minimatch`, `js-yaml`, `clang-tidy`, `pyyaml`, `lizard`, `ruff-pre-commit`, `shellcheck-py`, `codeql-action`).
+- Fixed a hardcoded `2027-01-01` date in an app server unit test and updated `docs/maintain/release.md` to document
+  automatic `seq` computation in `scripts/release-sign.sh`.
+- Added zero-dependency static-analysis gates (`dead-code`, `error-handling`, `duplication`), cleaned up unreferenced
+  C++, Go, and WebUI helpers, removed duplicated Go sync and mDNS socket option code, and converted silent Python
+  `except: pass` blocks in tooling to `contextlib.suppress`.
+
 ## [1.0.0-rc.10] - 2026-12-31
 
 Tenth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.10`). Includes everything under 1.0.0-rc.8 and

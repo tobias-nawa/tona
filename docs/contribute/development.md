@@ -188,6 +188,9 @@ Most gates are [pre-commit](https://pre-commit.com) hooks (`.pre-commit-config.y
 | Android state generation | `state.update` after a server call in `data/` follows a generation check | `tools/gates/android_generation.py` | the repository |
 | SQLite opens and URIs | SQLite opens and `file:` DSN construction stay inside `app/internal/migrate/` | `tools/gates/sqlite_open.py` | the repository |
 | Go safety | HTTP body read deadlines in `app/internal/server/` and `ESCAPE` clauses on parameterized SQL `LIKE` | `tools/gates/go_safety.py` | the repository |
+| Dead code | orphaned C++/GPU headers, unreferenced C++/Go functions, unreferenced WebUI files and JS exports, and unreachable statements | `tools/gates/dead_code.py` | the repository |
+| Error handling | empty C++/JS `catch` blocks, silent Python `except: pass` / bare `except:`, and unclosed Go HTTP response bodies | `tools/gates/error_handling.py` | the repository |
+| Duplication | cross-file duplicated blocks of 25+ normalized lines within each module boundary | `tools/gates/duplication.py` | the repository |
 | Conflict markers | no unresolved git merge conflict markers in tracked text files | `tools/gates/conflict_markers.py` | the repository |
 | Layers | every `#include "..."` and `#include <...>` of `engine/` follows `engine/layers.toml`; models stay isolated | `tools/gates/layers.py` | the repository |
 | Directory size | at most 60 files per directory in `engine/` and `installer/` | `tools/gates/dir_size.py` | the repository |

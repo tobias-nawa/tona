@@ -6,6 +6,7 @@
 #include <exception>
 
 #include "backends/metal/attn_slice.h"
+#include "backends/metal/embed_image.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/models/qwen4exp/ple_rows.h"
 #include "backends/metal/stop_wait.h"
@@ -33,6 +34,14 @@ void rope() {
     const auto c3 = rope_table(8, 3, 10000.0f);
     EXPECT(std::fabs(c3[0] - std::cos(3.0f)) < 1e-6f && std::fabs(c3[4] - std::sin(3.0f)) < 1e-6f);
     EXPECT(std::fabs(c3[1] - (float)std::cos(3.0 * std::pow(10000.0, -0.25))) < 1e-6f);
+    // Interleaved M-RoPE: equal axes match plain RoPE; distinct axes select t/h/w by pair % 3
+    EXPECT(mrope_table(64, 7, 7, 7, 10000.0f) == rope_table(64, 7, 10000.0f));
+    const auto mr = mrope_table(64, 2, 5, 9, 10000.0f);
+    const auto r2 = rope_table(64, 2, 10000.0f), r5 = rope_table(64, 5, 10000.0f), r9 = rope_table(64, 9, 10000.0f);
+    for (int i = 0; i < 32; i++) {
+        const auto& ref = (i % 3 == 0) ? r2 : (i % 3 == 1) ? r5 : r9;
+        EXPECT(mr[i] == ref[i] && mr[32 + i] == ref[32 + i]);
+    }
 }
 
 void cells() {
@@ -238,6 +247,41 @@ void arena_governor_defaults() {
     EXPECT(metal_arena_purgeable_enabled("1", true));
 }
 
+void embed_image_rows_helper() {
+    // 2 vocabulary tokens of width 4 in F32 (type 0), plus 1 virtual image row.
+    const float table[8] = {1.0f, 2.0f, 3.0f, 4.0f, 0.5f, -0.5f, 1.5f, -1.5f};
+    const float norm_w[4] = {2.0f, 2.0f, 2.0f, 2.0f};
+    const float img_row[4] = {10.0f, 20.0f, 30.0f, 40.0f};
+    tona::TensorInfo te{};
+    te.type = 0;
+    te.dims = {4, 2};
+    te.data = reinterpret_cast<const uint8_t*>(table);
+    te.bytes = sizeof(table);
+    const int32_t vid = tona::backend::kVirtualIdBase + 7;
+    tona::backend::ImageRows rows;
+    rows.width = 4;
+    rows.lookup = [&](int32_t id) -> const float* { return id == vid ? img_row : nullptr; };
+
+    const int32_t toks[3] = {0, vid, 1};
+    EXPECT(has_virtual_tokens(toks, 3));
+    const int32_t text_only[2] = {0, 1};
+    EXPECT(!has_virtual_tokens(text_only, 2));
+
+    // Without tok_norm (Ministral 3 / Nemotron H): text rows dequantized raw, virtual row copied raw.
+    float dst[12] = {};
+    fill_mixed_embeddings({&te, 2, 4, nullptr, 0.0f}, toks, 3, &rows, dst);
+    EXPECT(std::memcmp(dst, table, 4 * sizeof(float)) == 0);
+    EXPECT(std::memcmp(dst + 4, img_row, 4 * sizeof(float)) == 0);
+    EXPECT(std::memcmp(dst + 8, table + 4, 4 * sizeof(float)) == 0);
+
+    // With tok_norm (Inkling 2): text rows get tok_norm, virtual row MUST stay untouched!
+    float dst_norm[12] = {};
+    fill_mixed_embeddings({&te, 2, 4, norm_w, 1e-6f}, toks, 3, &rows, dst_norm);
+    EXPECT(std::memcmp(dst_norm + 4, img_row, 4 * sizeof(float)) == 0);
+    EXPECT(std::fabs(dst_norm[0] - table[0]) > 1e-3f);
+    EXPECT(std::fabs(dst_norm[8] - table[4]) > 1e-3f);
+}
+
 }  // namespace
 
 int main() {
@@ -257,6 +301,7 @@ int main() {
         mvg_mb2_policy();
         mvg_mb2_policy_narrow();
         arena_governor_defaults();
+        embed_image_rows_helper();
     } catch (const std::exception& e) {
         printf("metal host: %s\n", e.what());
         return 1;

@@ -83,7 +83,7 @@ void test_no_space() {
         EXPECT(code == in::kExitNoSpace);
         expect_reason(err,
                       "Not enough space in " + in::native_path(in::models_dir_of(r.t)) +
-                          ": need 26.7 GB (download 21.7 GB + buffer 5.0 GB), free 1.0 GB",
+                          ": need 27.6 GB (download 22.6 GB + buffer 5.0 GB), free 1.0 GB",
                       dry);
         EXPECT(err.contains("--models") && err.contains("--models-dir DIR"));
     }
@@ -340,7 +340,7 @@ void test_steps_before_install() {
 // recommended model, and both are in the plan
 void test_coding_and_knowledge_from_the_pages() {
     Session s(amd_pc());
-    SEE(s, "Knowledge (optional)");
+    SEE(s, "Knowledge (optional - for app usage)");
     SEE(s, "[ ] General questions and research");
     s.keys("down down down space");  // the Knowledge row is the last one of the page
     SEE(s, "[x] General questions and research");

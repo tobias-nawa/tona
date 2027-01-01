@@ -1,6 +1,7 @@
 // Texts of the client (text.cpp): key, English. {} is filled in order by fill().
     {"sec_now", "Now"},
-    {"now_idle", "Nothing is running."},
+    {"now_idle", "Ready - no active requests"},
+    {"now_stopped", "Server is stopped."},
     {"now_more", "… and {} more"},
     {"conv_writes", "writes"},
     {"conv_reads", "reads in"},

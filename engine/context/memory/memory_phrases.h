@@ -48,10 +48,11 @@ struct PhraseTable {
     std::span<const std::string_view> forget_suffix;  // "... no longer applies": what comes before names it
 };
 
-// The tables of the languages, defined in memory_phrases.cpp and memory_phrases_more.cpp.
-extern const PhraseTable kDe, kFr, kEs, kIt;
+// The tables of the languages, defined in memory_phrases.cpp, memory_phrases_more.cpp, memory_phrases_extra.cpp and
+// memory_phrases_extra2.cpp.
+extern const PhraseTable kDe, kFr, kEs, kIt, kPt, kNl, kPl, kRu, kSv, kDa, kNo, kTr, kJa, kZh, kKo;
 
-// German, English, French, Spanish and Italian.
+// All 16 language tables checked by the gate.
 const std::vector<const PhraseTable*>& phrase_tables();
 
 }  // namespace tona::context

@@ -7,6 +7,7 @@ import { notesApi as api } from "./api.js";
 import { isPaired } from "./paired.js";
 import { t } from "./i18n.js";
 import { ScrollPinner, createStreamCoalescer } from "./stream-buffer.js";
+import { localizeToolSummary, splitRanSummary } from "./tool-summary.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -21,11 +22,11 @@ function el(tag, cls, text) {
   return node;
 }
 
-// ran builds the line for a function call: the first word in bold, as in "Created page X".
+// ran builds the line for a function call: the leading action in bold, localized into the active UI locale.
 function ran(summary, failed) {
   const line = el("li", failed ? "ran failed" : "ran");
-  const [verb, ...rest] = summary.split(" ");
-  line.append(el("b", "", verb), ` ${rest.join(" ")}`);
+  const [lead, tail] = splitRanSummary(localizeToolSummary(summary));
+  line.append(el("b", "", lead), tail);
   return line;
 }
 

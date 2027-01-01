@@ -8,6 +8,7 @@
 #include <cstddef>
 
 #include "backends/cuda/plan.h"
+#include "core/memory/kv_pool.h"
 #include "core/memory/priority.h"
 #include "core/memory/vram_monitor.h"
 
@@ -43,6 +44,18 @@ public:
         size_t free_b = 0, total_b = 0;
         if (cudaMemGetInfo(&free_b, &total_b) != cudaSuccess) return true;
         return monitor_.sample(total_b, free_b, tona_vram_bytes, now_s);
+    }
+
+    bool tick_pool(size_t tona_vram_bytes, backend::KvPool& pool, cudaStream_t stream = nullptr) {
+        const bool active = tick(tona_vram_bytes, stream);
+        if (active) sync_reserve(pool);
+        return active;
+    }
+
+    void sync_reserve(backend::KvPool& pool) const {
+        const auto s = monitor_.snapshot();
+        pool.set_vram_reserve_bytes(static_cast<size_t>(s.effective_reserve_bytes), static_cast<size_t>(s.floor_bytes),
+                                    static_cast<size_t>(s.observed_other_bytes), s.adaptive);
     }
 
     bool take_park_request() { return monitor_.take_park_request(); }

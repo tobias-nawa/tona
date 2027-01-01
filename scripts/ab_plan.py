@@ -7,6 +7,7 @@ a result. It holds the scope, the expectation of the user (B against A in percen
 source) and the tooling that is on, read from the environment each arm actually gets.
 """
 
+import contextlib
 import itertools
 import re
 import subprocess
@@ -68,12 +69,10 @@ def build_commit(build: Path) -> str:
 
     Without a stamp (a build from before the stamp existed) it falls back to the source HEAD at run time, which can
     be newer than the binary, and says so; 'unknown' when even that is not available."""
-    try:
+    with contextlib.suppress(OSError):
         stamp = (build / "tona-server.commit").read_text().strip()
         if stamp:
             return stamp
-    except OSError:
-        pass
     try:
         cache = (build / "CMakeCache.txt").read_text()
         src = re.search(r"^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$", cache, re.M).group(1)

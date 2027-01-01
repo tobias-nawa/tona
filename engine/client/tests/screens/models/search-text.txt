@@ -2,24 +2,24 @@
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Filter: all tasks · any language · fits this PC   f filter  t language  m size                                         
  / qwen▏               sort recommended ▼                                1 of 2  │                                      
-   Model                    Quality             This PC      Size       Status   │ Qwen4 35B                            
- ▸ Qwen4 35B                ████░ 77%          95 tok/s   34.9 GB  to download   │ Recommended for Knowledge and resear…
- ── Other models ────────────────────────────────────────────────────────────    │                                      
-   Qwen3.8 Flash Next Coder ███░░ 58%          95 tok/s   62.5 GB       active   │ Good for   Python, TypeScript,       
-                                                                                 │            JavaScript, Rust, C#, Go  
-                                                                                 │ Used for   Coding with agents,       
-                                                                                 │            Knowledge and research    
+   Model                    Quality             This PC      Size       Status   │ Qwen3.8 Flash Next Coder             
+ ▸ Qwen3.8 Flash Next Coder ███░░ 58%          95 tok/s   63.5 GB       active   │ Alternative for Coding with agents   
+ ── Available to download ───────────────────────────────────────────────────    │                                      
+   Qwen4 35B                ████░ 77%          95 tok/s   35.5 GB  to download   │ Good for   Python, TypeScript,       
+                                                                                 │            JavaScript, C#            
+                                                                                 │ Used for   Coding with agents        
+                                                                                 │ Weaker at  Rust, Go                  
                                                                                  │ Still open Java, C++, PHP,           
                                                                                  │            Dart/Flutter, Shell/Bash  
-                                                                                 │ Speed      writes ≈ 94.8 tokens/s at 
+                                                                                 │ Speed      writes ≈ 95.1 tokens/s at 
                                                                                  │            16K context               
                                                                                  │ Fit        ✓ experts stream from RAM 
-                                                                                 │ Size       34.9 GB                   
-                                                                                 │ License    Apache-2.0: free for      
-                                                                                 │            private and commercial use
-                                                                                 │                                      
-                                                                                 │                                      
-                                                                                 │                                      
+                                                                                 │ Size       63.5 GB                   
+                                                                                 │ License    Qwen Community License    
+                                                                                 │            1.0: free for private and 
+                                                                                 │            own use; a coding product 
+                                                                                 │            sold to others needs its  
+                                                                                 │            own license               
                                                                                  │                                      
                                                                                  │                                      
                                                                                  │                                      

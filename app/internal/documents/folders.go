@@ -206,11 +206,6 @@ func (s *Store) Folders() ([]string, error) {
 	return s.FoldersFiltered(false)
 }
 
-// SharedFolders returns the sorted union of explicit folders and folders inferred from shared (non-local) documents.
-func (s *Store) SharedFolders() ([]string, error) {
-	return s.FoldersFiltered(true)
-}
-
 // FoldersFiltered returns the sorted union of explicit folders and folders inferred from documents.
 // When sharedOnly is true, local-scoped documents are excluded.
 func (s *Store) FoldersFiltered(sharedOnly bool) ([]string, error) {

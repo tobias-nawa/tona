@@ -383,3 +383,81 @@ func TestArbitraryURLAndLeakGuardOverHTTP(t *testing.T) {
 		t.Fatalf("unknown approval id: got %d, want 404", r404.StatusCode)
 	}
 }
+
+func TestWebSearchPermissionModesOverHTTP(t *testing.T) {
+	rig := newWebRig(t,
+		sseToolCall("c1", "web_search", `{"queries":["mode once"]}`),
+		sseAnswer("Allowed once."),
+		sseToolCall("c2", "web_search", `{"queries":["mode always"]}`),
+		sseAnswer("Allowed always."),
+		sseToolCall("c3", "web_search", `{"queries":["mode never"]}`),
+		sseAnswer("Disabled."),
+	)
+	chat, _ := rig.store.Create("Modes")
+
+	// Mode 1: Allow this time (once) -> allows search, leaves auto_approve_search=false and disabled=false.
+	_, _ = rig.sendWithApprovals(t, chat.ID, "Once", func(req websearch.ApprovalRequest) {
+		r := rig.do(t, "POST", "/api/web-search/approvals/"+req.ID, `{"allow":true,"queries":["mode once"],"always_skip":false,"never_allow":false}`)
+		r.Body.Close()
+	})
+	st := rig.getSettings(t)
+	if st["auto_approve_search"] != false || st["disabled"] != false {
+		t.Fatalf("after once: settings = %+v", st)
+	}
+
+	// Mode 2: Always allow -> allows search and persists auto_approve_search=true.
+	_, _ = rig.sendWithApprovals(t, chat.ID, "Always", func(req websearch.ApprovalRequest) {
+		r := rig.do(t, "POST", "/api/web-search/approvals/"+req.ID, `{"allow":true,"queries":["mode always"],"always_skip":true}`)
+		r.Body.Close()
+	})
+	st = rig.getSettings(t)
+	if st["auto_approve_search"] != true || st["disabled"] != false {
+		t.Fatalf("after always: settings = %+v", st)
+	}
+
+	// Reset to ask before testing Mode 3: Never allow.
+	reset := rig.do(t, "PUT", "/api/web-search/settings", `{"auto_approve_search":false,"disabled":false}`)
+	reset.Body.Close()
+	if reset.StatusCode != http.StatusOK {
+		t.Fatalf("reset settings: %d", reset.StatusCode)
+	}
+
+	// Mode 3: Never allow -> cancels pending search and persists disabled=true.
+	callsBefore := len(rig.prov.calls())
+	_, done := rig.sendWithApprovals(t, chat.ID, "Never", func(req websearch.ApprovalRequest) {
+		r := rig.do(t, "POST", "/api/web-search/approvals/"+req.ID, `{"allow":false,"never_allow":true}`)
+		r.Body.Close()
+	})
+	if len(rig.prov.calls()) != callsBefore {
+		t.Fatalf("never_allow must not run search provider: calls=%v", rig.prov.calls())
+	}
+	st = rig.getSettings(t)
+	if st["disabled"] != true || st["auto_approve_search"] != false {
+		t.Fatalf("after never_allow: settings = %+v", st)
+	}
+	if len(done.Ran) != 1 || done.Ran[0].Text != "Skipped web search (disabled)" {
+		t.Fatalf("ran summary after never_allow = %+v", done.Ran)
+	}
+
+	// Re-enabling via PUT /api/web-search/settings clears disabled.
+	reenable := rig.do(t, "PUT", "/api/web-search/settings", `{"auto_approve_search":false,"disabled":false}`)
+	reenable.Body.Close()
+	st = rig.getSettings(t)
+	if st["disabled"] != false {
+		t.Fatalf("after re-enable: settings = %+v", st)
+	}
+}
+
+func (r *webRig) getSettings(t *testing.T) map[string]any {
+	t.Helper()
+	resp := r.do(t, "GET", "/api/web-search/settings", "")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET settings: %d", resp.StatusCode)
+	}
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}

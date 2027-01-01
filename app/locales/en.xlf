@@ -2119,6 +2119,22 @@
         <source>Skip web search approval when no note or document matches</source>
       </segment>
     </unit>
+    <unit id="sources.web_disabled">
+      <notes>
+        <note category="context">Status text in the Sources sidebar when web search has been disabled via Never allow.</note>
+      </notes>
+      <segment>
+        <source>Web search is disabled</source>
+      </segment>
+    </unit>
+    <unit id="sources.web_enable">
+      <notes>
+        <note category="context">Button label in the Sources sidebar to re-enable web search.</note>
+      </notes>
+      <segment>
+        <source>Enable</source>
+      </segment>
+    </unit>
     <unit id="sources.add_file">
       <notes>
         <note category="context">Footer button in Sources sidebar to upload files.</note>
@@ -3909,38 +3925,6 @@
       </notes>
       <segment>
         <source>Coding agent waiting for GPU ({seconds}s)</source>
-      </segment>
-    </unit>
-    <unit id="time.just_now">
-      <notes>
-        <note category="context">Relative timestamp for events less than 1 minute ago.</note>
-      </notes>
-      <segment>
-        <source>Just now</source>
-      </segment>
-    </unit>
-    <unit id="time.minutes_ago">
-      <notes>
-        <note category="context">Relative timestamp in minutes. Preserve {count}.</note>
-      </notes>
-      <segment>
-        <source>{count} min ago</source>
-      </segment>
-    </unit>
-    <unit id="time.hours_ago">
-      <notes>
-        <note category="context">Relative timestamp in hours. Preserve {count}.</note>
-      </notes>
-      <segment>
-        <source>{count} h ago</source>
-      </segment>
-    </unit>
-    <unit id="time.days_ago">
-      <notes>
-        <note category="context">Relative timestamp in days. Preserve {count}.</note>
-      </notes>
-      <segment>
-        <source>{count} d ago</source>
       </segment>
     </unit>
     <unit id="error.load_devices">
@@ -7236,20 +7220,68 @@
         <note category="context">Note shown when auto-approved web search was paused by the privacy guard.</note>
       </notes>
       <segment>
-        <source>Always skip is on, paused because a query matched your notes or documents.</source>
+        <source>Always allow is on, paused because a query matched your notes or documents.</source>
       </segment>
     </unit>
-    <unit id="web.always_skip_label">
+    <unit id="web.perm_label">
       <notes>
-        <note category="context">Checkbox label to skip future web search approvals.</note>
+        <note category="context">Label for the 3-option web search permission dropdown on the approval card.</note>
       </notes>
       <segment>
-        <source>Always skip this step</source>
+        <source>Permission</source>
+      </segment>
+    </unit>
+    <unit id="web.perm_once">
+      <notes>
+        <note category="context">Default dropdown option to allow only the pending web search.</note>
+      </notes>
+      <segment>
+        <source>Allow this time</source>
+      </segment>
+    </unit>
+    <unit id="web.perm_always">
+      <notes>
+        <note category="context">Dropdown option to automatically allow future clean web searches.</note>
+      </notes>
+      <segment>
+        <source>Always allow</source>
+      </segment>
+    </unit>
+    <unit id="web.perm_never">
+      <notes>
+        <note category="context">Dropdown option to disable web search in settings and cancel the pending search.</note>
+      </notes>
+      <segment>
+        <source>Never allow</source>
+      </segment>
+    </unit>
+    <unit id="web.save_and_cancel">
+      <notes>
+        <note category="context">Primary button label when Never allow is selected on the web search approval card. Keep concise (1-3 words).</note>
+      </notes>
+      <segment>
+        <source>Save &amp; cancel</source>
+      </segment>
+    </unit>
+    <unit id="web.search_disabled">
+      <notes>
+        <note category="context">Resolved heading after choosing Never allow on a web search approval card.</note>
+      </notes>
+      <segment>
+        <source>Web search disabled</source>
+      </segment>
+    </unit>
+    <unit id="web.search_disabled_detail">
+      <notes>
+        <note category="context">Resolved detail after choosing Never allow on a web search approval card.</note>
+      </notes>
+      <segment>
+        <source>Nothing was sent. You can re-enable web search in Sources.</source>
       </segment>
     </unit>
     <unit id="web.always_skip_hint">
       <notes>
-        <note category="context">Secondary note under the Always skip checkbox.</note>
+        <note category="context">Helper note shown when Always allow is selected in the web search permission dropdown.</note>
       </notes>
       <segment>
         <source>Still asks when a query matches your notes or documents.</source>
@@ -10169,10 +10201,10 @@
     </unit>
     <unit id="memory.none_extra">
       <notes>
-        <note category="context">Small line below the empty state.</note>
+        <note category="context">Small line below the empty state. Keep the literal command tona memory off.</note>
       </notes>
       <segment>
-        <source>Nothing is stored for a project until you switch its memory on.</source>
+        <source>Project memory is on by default. You can switch it off here or with tona memory off.</source>
       </segment>
     </unit>
     <unit id="memory.offline_title">
@@ -10869,6 +10901,430 @@
       </notes>
       <segment>
         <source>Once it is on, Tona picks lasting rules and decisions from your own sentences by itself. Nothing asks you for a confirmation.</source>
+      </segment>
+    </unit>
+    <unit id="tool.searched_web">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after a web search completes.</note>
+      </notes>
+      <segment>
+        <source>Searched the web ({queries}, {results})</source>
+      </segment>
+    </unit>
+    <unit id="tool.query_one">
+      <notes>
+        <note category="context">Singular query count inside the inline web search summary.</note>
+      </notes>
+      <segment>
+        <source>1 query</source>
+      </segment>
+    </unit>
+    <unit id="tool.query_other">
+      <notes>
+        <note category="context">Plural query count inside the inline web search summary.</note>
+      </notes>
+      <segment>
+        <source>{count} queries</source>
+      </segment>
+    </unit>
+    <unit id="tool.result_one">
+      <notes>
+        <note category="context">Singular result count inside the inline web search summary.</note>
+      </notes>
+      <segment>
+        <source>1 result</source>
+      </segment>
+    </unit>
+    <unit id="tool.result_other">
+      <notes>
+        <note category="context">Plural result count inside the inline web search summary.</note>
+      </notes>
+      <segment>
+        <source>{count} results</source>
+      </segment>
+    </unit>
+    <unit id="tool.searched_web_for">
+      <notes>
+        <note category="context">Inline chat tool-activity summary for a named web search query.</note>
+      </notes>
+      <segment>
+        <source>Searched the web for {query}</source>
+      </segment>
+    </unit>
+    <unit id="tool.skipped_web_search">
+      <notes>
+        <note category="context">Inline chat tool-activity summary when a web search was declined.</note>
+      </notes>
+      <segment>
+        <source>Skipped web search (not approved)</source>
+      </segment>
+    </unit>
+    <unit id="tool.skipped_web_search_disabled">
+      <notes>
+        <note category="context">Inline chat tool-activity summary when web search is disabled in settings.</note>
+      </notes>
+      <segment>
+        <source>Skipped web search (disabled)</source>
+      </segment>
+    </unit>
+    <unit id="tool.web_search_unavailable">
+      <notes>
+        <note category="context">Inline chat tool-activity summary when web search is not configured.</note>
+      </notes>
+      <segment>
+        <source>Web search is unavailable</source>
+      </segment>
+    </unit>
+    <unit id="tool.web_search_failed">
+      <notes>
+        <note category="context">Inline chat tool-activity summary when a web search fails.</note>
+      </notes>
+      <segment>
+        <source>Web search failed: {detail}</source>
+      </segment>
+    </unit>
+    <unit id="tool.fetched_host">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after fetching a web page from a host.</note>
+      </notes>
+      <segment>
+        <source>Fetched {host}</source>
+      </segment>
+    </unit>
+    <unit id="tool.skipped_web_fetch">
+      <notes>
+        <note category="context">Inline chat tool-activity summary when fetching a URL was declined.</note>
+      </notes>
+      <segment>
+        <source>Skipped fetching URL (not approved)</source>
+      </segment>
+    </unit>
+    <unit id="tool.web_fetch_unavailable">
+      <notes>
+        <note category="context">Inline chat tool-activity summary when web fetch is not configured.</note>
+      </notes>
+      <segment>
+        <source>Web fetch is unavailable</source>
+      </segment>
+    </unit>
+    <unit id="tool.web_fetch_failed">
+      <notes>
+        <note category="context">Inline chat tool-activity summary when fetching a web page fails.</note>
+      </notes>
+      <segment>
+        <source>Fetching page failed: {detail}</source>
+      </segment>
+    </unit>
+    <unit id="tool.queried_documents">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after querying local documents.</note>
+      </notes>
+      <segment>
+        <source>Queried documents ({rows})</source>
+      </segment>
+    </unit>
+    <unit id="tool.row_one">
+      <notes>
+        <note category="context">Singular row count inside the inline document query summary.</note>
+      </notes>
+      <segment>
+        <source>1 row</source>
+      </segment>
+    </unit>
+    <unit id="tool.row_other">
+      <notes>
+        <note category="context">Plural row count inside the inline document query summary.</note>
+      </notes>
+      <segment>
+        <source>{count} rows</source>
+      </segment>
+    </unit>
+    <unit id="tool.read_source">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after reading a source file.</note>
+      </notes>
+      <segment>
+        <source>Read a source</source>
+      </segment>
+    </unit>
+    <unit id="tool.looked_sources">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after searching sources.</note>
+      </notes>
+      <segment>
+        <source>Looked through the sources ({count} found)</source>
+      </segment>
+    </unit>
+    <unit id="tool.checked_todos_empty">
+      <notes>
+        <note category="context">Inline chat tool-activity summary when no todos were found.</note>
+      </notes>
+      <segment>
+        <source>Checked todos (0 found)</source>
+      </segment>
+    </unit>
+    <unit id="tool.listed_todos">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after listing todos.</note>
+      </notes>
+      <segment>
+        <source>Listed {count} todos ({view})</source>
+      </segment>
+    </unit>
+    <unit id="tool.added_todo">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after adding a todo.</note>
+      </notes>
+      <segment>
+        <source>Added todo "{title}"</source>
+      </segment>
+    </unit>
+    <unit id="tool.completed_todo">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after completing a todo.</note>
+      </notes>
+      <segment>
+        <source>Completed todo "{title}"</source>
+      </segment>
+    </unit>
+    <unit id="tool.reopened_todo">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after reopening a todo.</note>
+      </notes>
+      <segment>
+        <source>Reopened todo "{title}"</source>
+      </segment>
+    </unit>
+    <unit id="tool.updated_todo">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after updating a todo.</note>
+      </notes>
+      <segment>
+        <source>Updated todo "{title}"</source>
+      </segment>
+    </unit>
+    <unit id="tool.checked_schedule_empty">
+      <notes>
+        <note category="context">Inline chat tool-activity summary when no scheduled entries were found.</note>
+      </notes>
+      <segment>
+        <source>Checked scheduled list (0 entries)</source>
+      </segment>
+    </unit>
+    <unit id="tool.listed_schedule">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after listing scheduled entries.</note>
+      </notes>
+      <segment>
+        <source>Listed scheduled entries ({count})</source>
+      </segment>
+    </unit>
+    <unit id="tool.deleted_schedule">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after deleting a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Deleted a scheduled entry</source>
+      </segment>
+    </unit>
+    <unit id="tool.skipped_schedule">
+      <notes>
+        <note category="context">Inline chat tool-activity summary when scheduling was declined.</note>
+      </notes>
+      <segment>
+        <source>Skipped scheduling (not approved)</source>
+      </segment>
+    </unit>
+    <unit id="tool.declined_schedule">
+      <notes>
+        <note category="context">Inline chat tool-activity summary when scheduling approval was unavailable.</note>
+      </notes>
+      <segment>
+        <source>Scheduling declined (approval unavailable)</source>
+      </segment>
+    </unit>
+    <unit id="tool.scheduled_entries">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after creating scheduled entries.</note>
+      </notes>
+      <segment>
+        <source>Scheduled {count} entries</source>
+      </segment>
+    </unit>
+    <unit id="tool.checked_time">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after checking the current time.</note>
+      </notes>
+      <segment>
+        <source>Checked current time ({detail})</source>
+      </segment>
+    </unit>
+    <unit id="tool.added_clock">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after adding a clock widget to Canvas.</note>
+      </notes>
+      <segment>
+        <source>Added clock "{title}" to the canvas</source>
+      </segment>
+    </unit>
+    <unit id="tool.calculated">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after evaluating a calculation.</note>
+      </notes>
+      <segment>
+        <source>Calculated {expr} = {result}</source>
+      </segment>
+    </unit>
+    <unit id="tool.opened_calculator">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after opening the calculator widget.</note>
+      </notes>
+      <segment>
+        <source>Opened the calculator on the canvas</source>
+      </segment>
+    </unit>
+    <unit id="tool.looked_canvas">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after inspecting Canvas widgets.</note>
+      </notes>
+      <segment>
+        <source>Looked at the canvas ({count} widgets)</source>
+      </segment>
+    </unit>
+    <unit id="tool.added_canvas">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after adding a widget to Canvas.</note>
+      </notes>
+      <segment>
+        <source>Added {kind} "{title}" to the canvas</source>
+      </segment>
+    </unit>
+    <unit id="tool.changed_canvas">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after updating a Canvas widget.</note>
+      </notes>
+      <segment>
+        <source>Changed "{title}" on the canvas</source>
+      </segment>
+    </unit>
+    <unit id="tool.removed_canvas">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after removing a Canvas widget.</note>
+      </notes>
+      <segment>
+        <source>Removed a widget from the canvas</source>
+      </segment>
+    </unit>
+    <unit id="tool.inspected_sheet">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after inspecting one spreadsheet sheet.</note>
+      </notes>
+      <segment>
+        <source>Inspected sheet "{sheet}" of {file}</source>
+      </segment>
+    </unit>
+    <unit id="tool.inspected_spreadsheet">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after inspecting a spreadsheet workbook.</note>
+      </notes>
+      <segment>
+        <source>Inspected spreadsheet {file} ({count} sheets)</source>
+      </segment>
+    </unit>
+    <unit id="tool.updated_chart">
+      <notes>
+        <note category="context">Inline chat tool-activity summary after updating a chart widget.</note>
+      </notes>
+      <segment>
+        <source>Updated chart "{title}" (v{rev})</source>
+      </segment>
+    </unit>
+    <unit id="tool.listed_pages">
+      <notes>
+        <note category="context">Inline tool-activity summary after listing note pages.</note>
+      </notes>
+      <segment>
+        <source>Listed {count} pages</source>
+      </segment>
+    </unit>
+    <unit id="tool.searched_notes">
+      <notes>
+        <note category="context">Inline tool-activity summary after searching note pages.</note>
+      </notes>
+      <segment>
+        <source>Searched for "{query}" ({count} pages)</source>
+      </segment>
+    </unit>
+    <unit id="tool.read_page">
+      <notes>
+        <note category="context">Inline tool-activity summary after reading a note page.</note>
+      </notes>
+      <segment>
+        <source>Read {path}</source>
+      </segment>
+    </unit>
+    <unit id="tool.created_page">
+      <notes>
+        <note category="context">Inline tool-activity summary after creating a note page.</note>
+      </notes>
+      <segment>
+        <source>Created {path}</source>
+      </segment>
+    </unit>
+    <unit id="tool.wrote_page">
+      <notes>
+        <note category="context">Inline tool-activity summary after writing a note page.</note>
+      </notes>
+      <segment>
+        <source>Wrote {path}</source>
+      </segment>
+    </unit>
+    <unit id="tool.added_to_page">
+      <notes>
+        <note category="context">Inline tool-activity summary after appending to a note page.</note>
+      </notes>
+      <segment>
+        <source>Added to {path}</source>
+      </segment>
+    </unit>
+    <unit id="tool.renamed_page">
+      <notes>
+        <note category="context">Inline tool-activity summary after renaming a note page.</note>
+      </notes>
+      <segment>
+        <source>Renamed {from} to {to}</source>
+      </segment>
+    </unit>
+    <unit id="tool.moved_page">
+      <notes>
+        <note category="context">Inline tool-activity summary after moving a note page.</note>
+      </notes>
+      <segment>
+        <source>Moved {from} to {to}</source>
+      </segment>
+    </unit>
+    <unit id="tool.deleted_pages">
+      <notes>
+        <note category="context">Inline tool-activity summary after deleting note pages.</note>
+      </notes>
+      <segment>
+        <source>Deleted {path} ({count} pages)</source>
+      </segment>
+    </unit>
+    <unit id="tool.attached_source">
+      <notes>
+        <note category="context">Inline tool-activity summary after attaching a source to a note page.</note>
+      </notes>
+      <segment>
+        <source>Attached {name} to {path}</source>
+      </segment>
+    </unit>
+    <unit id="tool.stopped_too_many_calls">
+      <notes>
+        <note category="context">Inline tool-activity summary when the tool call limit is reached.</note>
+      </notes>
+      <segment>
+        <source>Stopped: too many calls</source>
       </segment>
     </unit>
   </file>

@@ -21,6 +21,8 @@ public:
     Mistral3Oracle(const Mistral3Model& m, std::optional<kv8::RowFormat> row);
     void reset() override;
     std::vector<float> step(int32_t token, Trace* trace = nullptr) override;
+    std::vector<float> step_image_row(const float* row, int width, Trace* trace = nullptr) override;
+    bool supports_image_rows() const override { return true; }
     int64_t pos() const override { return pos_; }
     int64_t max_ctx() const override { return h_.native_context; }
 
@@ -28,6 +30,7 @@ private:
     void apply_rope_norm(float* v, uint32_t n_heads, int64_t pos, float q_scale) const;
     std::vector<float> attention(uint32_t l, const std::vector<float>& x);
     std::vector<float> ffn(uint32_t l, const std::vector<float>& x) const;
+    std::vector<float> step_from(std::vector<float> x, Trace* trace);
 
     const Mistral3Model& m_;
     const Mistral3Hparams& h_;

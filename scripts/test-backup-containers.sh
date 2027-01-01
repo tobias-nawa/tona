@@ -29,7 +29,7 @@ pick_runtime() {
 
 RUNTIME="$(pick_runtime)"
 IS_PODMAN=0
-if [ "$RUNTIME" = "podman" ] || "$RUNTIME" --version 2>&1 | grep -qi podman; then
+if [ "$RUNTIME" = "podman" ] || grep -qi podman < <("$RUNTIME" --version 2>&1); then
   IS_PODMAN=1
 fi
 

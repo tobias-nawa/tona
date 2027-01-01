@@ -397,6 +397,30 @@ func TestAutoApproveOverriddenByLocalNotesAndDocsGuard(t *testing.T) {
 	}
 }
 
+func TestNeverAllowPersistsDisabledAndSkipsFutureSearches(t *testing.T) {
+	svc, prov, approvals, st := newGuardTestService(t)
+	out, err := svc.Search(context.Background(), "chat1", []string{"weather berlin"}, func(req ApprovalRequest) {
+		go approvals.Resolve(req.ID, ApprovalResponse{Allow: false, NeverAllow: true})
+	})
+	if err != nil || !out.Denied || !out.Disabled {
+		t.Fatalf("NeverAllow search = (%+v, %v), want denied+disabled", out, err)
+	}
+	if !st.Get().Disabled || st.Get().AutoApproveSearch {
+		t.Fatalf("settings after NeverAllow = %+v, want disabled=true auto=false", st.Get())
+	}
+	if len(prov.recorded()) != 0 {
+		t.Fatalf("NeverAllow reached provider: %v", prov.recorded())
+	}
+
+	prompted := false
+	out2, err := svc.Search(context.Background(), "chat1", []string{"weather munich"}, func(_ ApprovalRequest) {
+		prompted = true
+	})
+	if err != nil || prompted || !out2.Denied || !out2.Disabled || len(prov.recorded()) != 0 {
+		t.Fatalf("disabled search must fail closed without prompt: out=%+v prompted=%v err=%v calls=%v", out2, prompted, err, prov.recorded())
+	}
+}
+
 func TestDDGProviderAndHTTPFetcher(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

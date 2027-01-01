@@ -14,6 +14,7 @@
 #include "backends/metal/device.h"
 #include "backends/metal/matmul.h"
 #include "backends/metal/weights.h"
+#include "core/image_rows.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 
 namespace tona::metal::nh {
@@ -55,6 +56,7 @@ struct PassIn {
     int feat_t0 = 0;  // first token in [0, nb) to tap for DFlash
     int feat_n = 0;   // tokens to tap (0: disabled)
     bool split_backup = false;  // read recurrent state from live and write to backup (zero-blit speculative pass)
+    const backend::ImageRows* image_rows = nullptr;
 };
 
 class Pass {

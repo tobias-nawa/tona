@@ -47,7 +47,7 @@ while kill -0 "$pid" 2>/dev/null; do
         fired=1
         echo "$(date +%T) HANG: age ${age} s, gpu ${busy}%, ${beat#* }" | tee -a "$log"
         # umr instance of the RX 9060 XT (0 is the iGPU); GFXOFF off, otherwise umr reads only zeros
-        inst=$(for i in 0 1 2 3; do sudo -n umr -i $i -lb 2>/dev/null | head -1 | grep -q amd7590 && echo $i && break; done)
+        inst=$(for i in 0 1 2 3; do grep -q amd7590 < <(sudo -n umr -i $i -lb 2>/dev/null | head -1) && echo $i && break; done)
         if [ -n "$inst" ]; then
             sudo -n umr -i "$inst" -go 0 > /dev/null 2>&1
             for r in GRBM_STATUS GRBM_STATUS2 CP_STAT CP_BUSY_STAT CP_CPC_STATUS CP_CPC_BUSY_STAT; do

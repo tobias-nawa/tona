@@ -79,11 +79,6 @@ func (r *ToolRegistry) MustRegister(h ToolHandler) {
 	}
 }
 
-// RegisterFunc registers a spec and execution callback as a ToolHandler.
-func (r *ToolRegistry) RegisterFunc(spec engine.Tool, run func(ctx context.Context, rawArgs json.RawMessage, emit EmitFunc) Result) error {
-	return r.Register(NewToolHandler(spec, run))
-}
-
 // MustRegisterFunc registers a spec and execution callback and panics on error.
 func (r *ToolRegistry) MustRegisterFunc(spec engine.Tool, run func(ctx context.Context, rawArgs json.RawMessage, emit EmitFunc) Result) {
 	r.MustRegister(NewToolHandler(spec, run))

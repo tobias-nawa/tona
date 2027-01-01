@@ -164,6 +164,10 @@ func serveWebSearchFlow(w http.ResponseWriter, toolCount int, lastTool string) b
 		writeToolCallSSE(w, "call_ws_1", "web_search", `{"queries":["quokka habitat Western Australia","Rottnest Island conservation status"]}`)
 		return true
 	}
+	if strings.Contains(lastTool, "disabled") {
+		writeTextSSE(w, "Understood, web search is disabled.")
+		return true
+	}
 	if strings.Contains(lastTool, "declined") {
 		writeTextSSE(w, "Understood, I did not search the web.")
 		return true
@@ -207,7 +211,7 @@ func serveCleanAutoFlow(w http.ResponseWriter, toolCount int, lastTool string) b
 		writeToolCallSSE(w, "call_auto_1", "web_search", `{"queries":["Go 1.27 standard library changes"]}`)
 		return true
 	}
-	if strings.Contains(lastTool, "declined") {
+	if strings.Contains(lastTool, "declined") || strings.Contains(lastTool, "disabled") {
 		writeTextSSE(w, "Search skipped.")
 		return true
 	}

@@ -279,6 +279,7 @@ void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<floa
     history.insert(history.end(), tok, tok + nb);
     PassIn in{tok, nb, s.pos, &history, Buf{}, true, nll != nullptr};
     in.next = tok + nb, in.next_nb = (int)std::min<int64_t>(chunk_, total - (int64_t)at - nb);  // tok runs to the end
+    in.rope_delta = s.rope_delta, in.image_rows = image_rows_;
     // The target's h before the chunk for its first MTP entry, before the chunk overwrites the residual
     std::vector<float> h0;
     bool stale = false;
@@ -290,6 +291,7 @@ void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<floa
     note_nans("router logits", s.pos);
     s.tokens.insert(s.tokens.end(), tok, tok + nb);
     s.pos += nb;
+    if (image_rows_ && !image_rows_->rope.empty()) s.rope_delta = backend::rope_delta_after(image_rows_->rope, s.pos);
     for (int t0 = 0; nll && t0 < nb && (int64_t)at + t0 + 1 < total; t0 += NLL_ROWS) {
         const int n = (int)std::min<int64_t>({NLL_ROWS, nb - t0, total - 1 - (int64_t)at - t0});
         nll_of(tok + t0 + 1, t0, n, nll->data() + at + t0);  // tok runs on past the chunk to the end of the prompt
@@ -314,7 +316,10 @@ void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
         enc_guard.end();
         finish(cb);
     }
-    for (int t = 0; t < n; t++) out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
+    for (int t = 0; t < n; t++) {
+        if (backend::is_virtual_token(next[t])) continue;
+        out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
+    }
 }
 
 // Read-ahead of the n-gram rows of tok[skip, n), the tokens tok[0, n) following the slot's accepted ones

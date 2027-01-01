@@ -313,11 +313,19 @@ void Forward::ensure_decode_graph() {
     decode_graphs_[row0_] = exec;
 }
 
-void Forward::stage_decode_input(int32_t token, bool with_pos) {
+void Forward::fill_token_emb(int32_t token, float* dst) const {
+    if (image_rows_ && backend::is_virtual_token(token)) {
+        std::memcpy(dst, backend::image_row(image_rows_, token), (size_t)h_.d * sizeof(float));
+        return;
+    }
     if (token < 0 || token >= static_cast<int32_t>(h_.vocab))
         throw std::runtime_error("HIP mistral3: token outside vocabulary");
     const std::vector<float> emb = ref::dequant(*m_.tok_embd(), token, h_.d);
-    std::memcpy(host_emb_pin_, emb.data(), (size_t)h_.d * sizeof(float));
+    std::memcpy(dst, emb.data(), (size_t)h_.d * sizeof(float));
+}
+
+void Forward::stage_decode_input(int32_t token, bool with_pos) {
+    fill_token_emb(token, host_emb_pin_);
     HIPCHECK(hipMemcpyAsync(x_, host_emb_pin_, (size_t)h_.d * sizeof(float), hipMemcpyHostToDevice, st_));
     if (with_pos) {
         *host_pos_pin_ = pos_;
@@ -439,12 +447,7 @@ void Forward::run_wide_ffn(uint32_t l, int n) {
 void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits_out) {
     const int d = (int)h_.d;
     host_emb_.resize((size_t)n * d);
-    for (int t = 0; t < n; ++t) {
-        if (tokens[t] < 0 || tokens[t] >= static_cast<int32_t>(h_.vocab))
-            throw std::runtime_error("HIP mistral3: token outside vocabulary");
-        const std::vector<float> e = ref::dequant(*m_.tok_embd(), tokens[t], h_.d);
-        std::memcpy(host_emb_.data() + (size_t)t * d, e.data(), (size_t)d * 4);
-    }
+    for (int t = 0; t < n; ++t) fill_token_emb(tokens[t], host_emb_.data() + (size_t)t * d);
     HIPCHECK(hipMemcpyAsync(x_, host_emb_.data(), host_emb_.size() * 4, hipMemcpyHostToDevice, st_));
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         run_wide_attn(l, n), run_wide_ffn(l, n);

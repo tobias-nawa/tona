@@ -14,6 +14,7 @@
 #include "backends/metal/device.h"
 #include "backends/metal/matmul.h"
 #include "backends/metal/weights.h"
+#include "core/image_rows.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::metal::q35 {
@@ -40,6 +41,7 @@ struct BatchSlot {
     State* st = nullptr;
     int64_t pos = 0;
     int row0 = 0, nb = 0;
+    int64_t rope_delta = 0;
 };
 
 struct PassIn {
@@ -51,6 +53,8 @@ struct PassIn {
     const BatchSlot* batch = nullptr;
     int n_batch = 0;            // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
     bool split_backup = false;  // read recurrent state from live and write to backup (zero-blit speculative pass)
+    int64_t rope_delta = 0;     // M-RoPE: RoPE position minus cache index after an image
+    const backend::ImageRows* image_rows = nullptr;
 };
 
 // One pass of the MTP layer (blk.<n_layer>, engine/backends/hip/models/qwen35moe/mtp.cpp): entries [pos, pos + nb). The
@@ -62,6 +66,8 @@ struct MtpIn {
     int64_t pos = 0;
     bool kv_only = false;
     bool prefill = false;  // GEMMs, KV only, nb up to mtp_part()
+    int64_t rope_delta = 0;
+    const backend::ImageRows* image_rows = nullptr;
 };
 
 struct MtpBufs {
@@ -137,8 +143,15 @@ private:
     void attend_decode(Dispatch& d, int i, State& st, const PassIn& in);
     void attend_decode_one(Dispatch& d, int i, const AttnSlice& s);
     void attend_prefill(Dispatch& d, int i, State& st, const PassIn& in);
+    struct PosSpec {
+        int64_t pos = 0;
+        int nb = 0, row0 = 0;
+        int64_t rope_delta = 0;
+        const backend::ImageRows* image_rows = nullptr;
+    };
     void moe(Dispatch& d, const MoeWeights& w, int nb);
-    void write_positions(int64_t pos, int nb, int row0 = 0);
+    void write_positions(const PosSpec& ps);
+    void fill_mixed_embeddings(const PassIn& in);
     void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);
     }

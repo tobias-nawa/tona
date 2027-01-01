@@ -14,6 +14,7 @@
 #include "backends/metal/models/qwen35moe/shape_check.h"
 #include "backends/metal/slot_kv.h"
 #include "backends/metal/switches.h"
+#include "gguf/quant.h"
 #include "models/qwen35moe/slot_state.h"
 
 namespace tona::metal::q35 {
@@ -129,28 +130,54 @@ void Pass::shrink_kv(State& st, int64_t cap) {
     st.kv_cap = cap;
 }
 
-void Pass::write_positions(int64_t pos, int nb, int row0) {
-    for (int t = 0; t < nb; t++) {
-        const auto cs = rope_table(h_.rope_dims, pos + t, h_.rope_base);
-        std::copy(cs.begin(), cs.end(), cs_pos_.f32() + (size_t)(row0 + t) * h_.rope_dims);
+void Pass::write_positions(const PosSpec& ps) {
+    for (int t = 0; t < ps.nb; t++) {
+        const int64_t p = ps.pos + t;
+        std::vector<float> cs;
+        if (ps.image_rows && p >= 0 && static_cast<size_t>(p) < ps.image_rows->rope.size()) {
+            const backend::RopePos& rp = ps.image_rows->rope[static_cast<size_t>(p)];
+            cs = mrope_table(h_.rope_dims, rp.t, rp.h, rp.w, h_.rope_base);
+        } else {
+            cs = rope_table(h_.rope_dims, p + ps.rope_delta, h_.rope_base);
+        }
+        std::copy(cs.begin(), cs.end(), cs_pos_.f32() + (size_t)(ps.row0 + t) * h_.rope_dims);
+    }
+}
+
+void Pass::fill_mixed_embeddings(const PassIn& in) {
+    const TensorInfo& te = *m_.tok_embd();
+    for (int t = 0; t < in.nb; t++) {
+        float* dst = R_.f32() + (size_t)t * h_.d;
+        if (backend::is_virtual_token(in.tokens[t])) {
+            std::memcpy(dst, backend::image_row(in.image_rows, in.tokens[t]), (size_t)h_.d * sizeof(float));
+        } else {
+            if (in.tokens[t] < 0 || static_cast<uint64_t>(in.tokens[t]) >= h_.vocab)
+                throw std::out_of_range("Metal: token outside vocabulary");
+            dequantize_rows(te.type, te.data, in.tokens[t], 1, h_.d, dst);
+        }
     }
 }
 
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     if (in.nb < 1 || in.nb > (in.prefill ? cap_ : BMAX)) throw std::logic_error("Metal: pass width out of range");
-    validate_tokens(in.tokens, in.nb, h_.vocab);
+    const bool mixed = std::any_of(in.tokens, in.tokens + in.nb, backend::is_virtual_token);
+    if (!mixed) validate_tokens(in.tokens, in.nb, h_.vocab);
     gemm_ = in.prefill, pending_add_ = false;
-    for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
     if (in.n_batch > 0) {
         for (int j = 0; j < in.n_batch; j++) {
             if (in.batch[j].pos + in.batch[j].nb > max_ctx_) throw std::runtime_error("Metal: context full");
-            write_positions(in.batch[j].pos, in.batch[j].nb, in.batch[j].row0);
+            write_positions({in.batch[j].pos, in.batch[j].nb, in.batch[j].row0, in.batch[j].rope_delta, nullptr});
         }
     } else {
         if (in.pos + in.nb > max_ctx_) throw std::runtime_error("Metal: context full");
-        write_positions(in.pos, in.nb);
+        write_positions({in.pos, in.nb, 0, in.rope_delta, in.image_rows});
     }
     nan_.i32()[0] = 0;
+    if (mixed) {
+        fill_mixed_embeddings(in);
+        return;
+    }
+    for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
     Dispatch d{enc, dev_};
     const Mat te = w_.mat(m_.tok_embd());
     d.run("gather_" + te.kernel_type, {te.w, tok_, R_}, GatherParams{h_.d, te.row_bytes, 1},

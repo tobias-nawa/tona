@@ -4,6 +4,7 @@
 // backend/register_all.cpp.in) calls it when the build links this backend
 #include "backends/metal/metal.h"
 #include "backends/metal/reader_register.h"
+#include "backends/metal/vision/encoder_metal.h"
 #include "core/registry.h"
 #include "models/granite_docling/granite_docling.h"
 #include "models/inkling/inkling2_loop.h"
@@ -37,6 +38,12 @@ void register_backend() {
                   return create(model_as<Qwen4ExpModel>(m), o);
               }});
     add_mineru_reader();
+    reg::add_vision({"metal", probe,
+                     [](const vision::Mmproj& tower, bool resident) {
+                         return std::make_shared<vision::MetalEncoder>(
+                             tower, resident ? vision::TowerPlacement::Resident : vision::TowerPlacement::Streamed);
+                     },
+                     /*auto_pick=*/true});
 }
 
 }  // namespace tona::metal

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	syncpkg "github.com/tobias-nawa/tona/app/internal/sync"
 	"github.com/tobias-nawa/tona/app/internal/todos"
@@ -190,13 +191,14 @@ func TestHTTPSyncUpsertEnforcesMaxTodos(t *testing.T) {
 	if _, err := ts.Create(todos.CreateInput{ID: id3, Title: "Slot 3"}); err != nil {
 		t.Fatal(err)
 	}
+	futureTS := time.Now().UTC().Add(time.Hour).Format(time.RFC3339Nano)
 	pushRevive := doSyncPush(t, f, syncpkg.PushRequest{
 		ClientID: "ios-1025-cap",
 		Ops: []syncpkg.PushOp{{
 			OpID:     "cap-revive",
 			Kind:     syncpkg.OpTodoUpsert,
 			EntityID: id1,
-			ClientTS: "2027-01-01T00:00:00.000000000Z",
+			ClientTS: futureTS,
 			Payload:  json.RawMessage(`{"title":"Revived over quota"}`),
 		}},
 	})

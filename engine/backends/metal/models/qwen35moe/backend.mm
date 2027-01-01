@@ -18,6 +18,7 @@
 #include "backends/metal/switches.h"
 #include "base/env.h"
 #include "core/host_logits.h"
+#include "core/memory/kv_pool.h"
 
 namespace tona::metal {
 
@@ -72,7 +73,9 @@ public:
               [](const q35::Runner& r) { return r.slot_held(0); })),
           run_(dev_, w_, m, plan_.ctx, seqs_from_env(), env_chunk()),
           max_ctx_(plan_.ctx),
-          vocab_(m.hp().vocab) {
+          vocab_(m.hp().vocab),
+          hidden_(m.hp().d),
+          mrope_ok_(m.hp().rope_sections[0] == 11 && m.hp().rope_sections[1] == 11 && m.hp().rope_sections[2] == 10) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("an MTP head file");
         dev_.keepalive_reads(w_.buffers());
@@ -90,6 +93,8 @@ public:
         info_.kv_format = run_.layout().kv_format;
         refuse_if_pool_short({"Ornith", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
                               dev_.others_in_use(), max_ctx_, (int64_t)kv_row});
+        kv_pool_.init(run_.seqs(), backend::priority());
+        sync_kv_pool();
     }
 
     backend::Info info() const override { return info_; }
@@ -103,20 +108,30 @@ public:
         const float* lg = run_.forward(slots, n, k, tok, true);
         stats_.launches += k;
         stats_.nan_rows = run_.router_nans();
+        sync_kv_pool();
         return lg;
     }
     void commit(int m) override { run_.commit(m); }
 
+    bool set_image_rows(const backend::ImageRows* rows) override {
+        if (rows && (rows->width != static_cast<int>(hidden_) || !mrope_ok_)) return false;
+        run_.set_image_rows(rows);
+        return true;
+    }
+
     // With TONA_PREFILL_CHUNK=0 decode passes of up to BMAX tokens, all accepted, so no backup
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
-        if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal qwen35moe prefill");
+        if (nll) backend::check_prompt_ids(tokens, n, vocab_, run_.image_rows() != nullptr, "Metal qwen35moe prefill");
         run_.set_stop(&prefill_abort());
         if (run_.chunk() > 0) {
             run_.prefill(tokens, n, nll);
             if (run_.has_mtp())
                 counted({});  // the prompt's MTP entries count in the stats at once, not at the next fill
+            sync_kv_pool();
             return;
         }
+        if (run_.image_rows() && std::any_of(tokens, tokens + n, backend::is_virtual_token))
+            throw std::runtime_error("Metal qwen35moe: a prompt with images needs chunked prefill");
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
         for (int i = 0; i < n; i += q35::BMAX) {
@@ -129,8 +144,14 @@ public:
         }
     }
     int prefill_chunk() const override { return run_.chunk(); }
-    void reset() override { run_.reset(); }
-    void recover() override { run_.reset(); }
+    void reset() override {
+        run_.reset();
+        sync_kv_pool();
+    }
+    void recover() override {
+        run_.reset();
+        sync_kv_pool();
+    }
     int64_t pos() const override { return run_.cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return run_.cur().tokens; }
@@ -151,7 +172,10 @@ public:
     const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t, uint8_t*) const override {
         return run_.stash_kv_rows(plane, row0);  // shared memory: the rows are read where they are, no copy
     }
-    void unstash(const backend::HostSnap& s) override { run_.unstash(s); }
+    void unstash(const backend::HostSnap& s) override {
+        run_.unstash(s);
+        sync_kv_pool();
+    }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.layout().recurrent + 4; }
     size_t dring_bytes() const override { return run_.mtp_part_bytes(); }
@@ -159,12 +183,24 @@ public:
 
     int seqs() const override { return run_.seqs(); }
     int slot() const override { return run_.slot(); }
-    void use_slot(int s) override { run_.use(s); }
+    void use_slot(int s) override {
+        run_.use(s);
+        sync_kv_pool();
+    }
     bool slot_active(int s) const override { return run_.slot_active(s); }
-    bool deactivate_slot(int s) override { return run_.deactivate_slot(s); }
-    bool kv_reserve(int64_t positions) override { return run_.kv_reserve(positions); }
+    bool deactivate_slot(int s) override {
+        if (!run_.deactivate_slot(s)) return false;
+        sync_kv_pool();
+        return true;
+    }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_.kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
+    }
     bool kv_fits(int slot, int64_t positions) const override { return run_.slot_fits(slot, positions); }
     int kv_blocker() const override { return run_.kv_blocker(); }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
 
     void draft(int, const float*, int) override { unsupported("the DFlash drafter"); }
     const float* draft_logits() const override { return nullptr; }
@@ -192,6 +228,14 @@ private:
         return p;
     }
 
+    void sync_kv_pool() {
+        const size_t row = run_.layout().kv_row() + (run_.has_mtp() ? 2 * run_.layout().kv : 0);
+        for (int s = 0; s < run_.seqs(); s++) {
+            const bool act = run_.slot_active(s);
+            kv_pool_.set_slot_state(s, act, act ? static_cast<size_t>(run_.kv_cap(s)) * row : 0, 0);
+        }
+    }
+
     int env_chunk() const { return chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize); }
 
     Device dev_;
@@ -200,6 +244,9 @@ private:
     q35::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;
+    uint32_t hidden_;
+    bool mrope_ok_ = false;
+    backend::KvPool kv_pool_;
     backend::Info info_;
     backend::Stats stats_;
 };

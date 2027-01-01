@@ -186,7 +186,7 @@ void test_close_dialog_keys() {
         int row = 0;
         for (const std::string& line : render(s)) {
             const std::string text = plain(Lines{line});
-            if (!has(text, "Stop the server too") && !has(text, "Close the center only") && !has(text, "Cancel "))
+            if (!has(text, "Stop server and free memory") && !has(text, "Keep server running") && !has(text, "Cancel "))
                 continue;
             EXPECT(has(text, "Enter") == (row == cursor) && has(text, "▸") == (row == cursor));
             row++;

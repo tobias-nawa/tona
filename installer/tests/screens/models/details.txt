@@ -1,6 +1,6 @@
 Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Inkling 2 Mini · 11.9 GB
+Inkling 2 Mini · 12.6 GB
 
 Writing speed: 62–85 tok/s at 16K context
 Reading speed: 1700–2900 tok/s

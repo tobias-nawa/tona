@@ -15,6 +15,7 @@
 
 #include "backends/hip/kernels/matvec/matvec.h"
 #include "backends/hip/platform/guarded_copy.h"
+#include "core/image_rows.h"
 #include "core/memory/state_block.h"
 #include "models/ministral3/kv_format.h"
 #include "models/ministral3/ministral3.h"
@@ -46,6 +47,12 @@ public:
 
     // Run n tokens starting at pos_, returning logits for the last n_logits tokens (0 <= n_logits <= n).
     void run(const int32_t* tokens, int n, int n_logits, float* logits_out);
+    bool set_image_rows(const backend::ImageRows* rows) {
+        if (rows && rows->width != static_cast<int>(h_.d)) return false;
+        image_rows_ = rows;
+        return true;
+    }
+    bool has_image_rows() const { return image_rows_ != nullptr; }
     void reset() { pos_ = 0; }
     // Test only: the residual after every layer of each width-1 pass is appended to `rows` (d floats per layer); the
     // decode graph is off, since a copy cannot be captured
@@ -132,6 +139,7 @@ private:
     void record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool with_logits);
     void ensure_decode_graph();
     void stage_decode_input(int32_t token, bool with_pos);
+    void fill_token_emb(int32_t token, float* dst) const;
     void fetch_logits_pinned(float* dst) const;
     void run_decode_one(int32_t token, float* logits_out);
     void run_wide_attn(uint32_t l, int n);
@@ -204,6 +212,7 @@ private:
     void tap_residual();
     std::vector<float> copy_x() const;
     std::vector<float> host_emb_;
+    const backend::ImageRows* image_rows_ = nullptr;
 };
 
 }  // namespace tona::gpu::ministral3

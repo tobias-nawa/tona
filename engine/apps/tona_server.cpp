@@ -56,39 +56,27 @@ using tona::server::ServerOptions;
 
 namespace {
 
-// The tower of the model: explicit mmproj, else the one mmproj*.gguf next to the model file. A tower that fails to load
-// turns vision off with a warning, except when the user named it (then the error stops the start).
+// The tower of the model: explicit mmproj, else the companion mmproj*.gguf or *-mmproj.gguf next to the model file. A
+// tower that fails to load turns vision off with a warning, except when the user named it (then the error stops start).
 void load_tower(const ServerOptions& opt, const ModelSlotSpec& spec, ModelSlot& c) {
     if (!opt.vision) return;
     const std::string explicit_path = !spec.mmproj_path.empty() ? spec.mmproj_path : opt.mmproj_path;
-    std::string path = explicit_path;
-    if (path.empty()) {
-        std::vector<std::string> found;
-        std::error_code ec;
-        for (const auto& f :
-             std::filesystem::directory_iterator(std::filesystem::path(spec.model_path).parent_path(), ec)) {
-            const std::string name = f.path().filename().string();
-            if (name.starts_with("mmproj") && name.ends_with(".gguf")) found.push_back(f.path().string());
-        }
-        std::sort(found.begin(), found.end());
-        if (found.empty()) return;
-        path = found.front();
-    }
+    const std::string path = explicit_path.empty() ? tona::server::find_mmproj_path(spec.model_path) : explicit_path;
+    if (path.empty()) return;
     try {
         auto tower = std::make_unique<tona::vision::Mmproj>(path);
         const auto& d = tower->dims();
         if (d.proj_dim != int(c.model->dims().d_model))
             throw std::runtime_error("the tower is made for a model of width " + std::to_string(d.proj_dim));
-        const int32_t start = c.tok->find("<|vision_start|>"), end = c.tok->find("<|vision_end|>");
-        if (start < 0 || end < 0)
-            throw std::runtime_error("the model has no <|vision_start|> and <|vision_end|> tokens");
+        const tona::vision::Delimiters delims = tona::server::resolve_vision_delimiters(*c.tok, tower->kind());
         c.vision_setup.dims = &tower->dims();
-        c.vision_setup.start_id = start, c.vision_setup.end_id = end;
+        c.vision_setup.start_id = delims.start, c.vision_setup.end_id = delims.end;
         // The plan of the backend reserves the workspace for the default budget; a request that asks for more
         // (detail "high") is scaled down to it instead of running out of memory
         c.vision_setup.hard_max_tokens = c.vision_setup.budget.max_tokens;
         c.tower = std::move(tower);
-        fprintf(stderr, "Vision tower: %s (%.0f MB, patch %d)\n", path.c_str(), c.tower->weight_bytes() / 1e6, d.patch);
+        fprintf(stderr, "Vision tower: %s (%.0f MB, patch %d, %s)\n", path.c_str(), c.tower->weight_bytes() / 1e6,
+                d.patch, c.tower->projector().c_str());
     } catch (const std::exception& e) {
         if (!explicit_path.empty()) throw;
         fprintf(stderr, "Warning: vision off: %s: %s\n", path.c_str(), e.what());
@@ -115,14 +103,21 @@ int64_t vision_lend_bytes(const ModelSlot& c, const std::string& backend_name) {
     return tona::vision::tower_vram(*c.tower, c.vision_setup.hard_max_tokens, tower_resident()).lent();
 }
 
-// Attaches the backend-registered GPU image encoder (if any). Weights stream layer by layer by default so the text
-// path's VRAM budget stays free between images; TONA_VISION_TOWER=resident keeps the tower in VRAM instead.
+// Attaches the backend-registered GPU image encoder, or falls back to the CPU reference encoder when the active backend
+// has no GPU vision encoder. Weights stream layer by layer by default so text VRAM stays free between images;
+// TONA_VISION_TOWER=resident keeps the tower in VRAM instead.
 void attach_encoder(ModelSlot& c, const std::string& backend_name) {
     if (!c.tower) return;
     try {
         auto enc = tona::backend::registry::create_vision(backend_name, *c.tower, tower_resident());
-        if (!enc) return;
-        c.engine->set_image_encoder(std::move(enc), c.tower->dims().proj_dim, vision_lend_bytes(c, backend_name));
+        int64_t lend = 0;
+        if (enc) {
+            lend = vision_lend_bytes(c, backend_name);
+        } else {
+            enc = std::make_shared<tona::vision::CpuEncoder>(*c.tower);
+            fprintf(stderr, "Vision encoder: CPU reference fallback\n");
+        }
+        c.engine->set_image_encoder(std::move(enc), c.tower->dims().proj_dim, lend);
         c.vision_encoder = true;
     } catch (const std::exception& e) {
         fprintf(stderr, "Warning: image encoder off: %s\n", e.what());

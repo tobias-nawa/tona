@@ -22,6 +22,7 @@ var ErrUnsupportedSettingsVersion = errors.New("web-search.json: unsupported con
 type Settings struct {
 	Version           int  `json:"version"`
 	AutoApproveSearch bool `json:"auto_approve_search"`
+	Disabled          bool `json:"disabled,omitempty"`
 }
 
 // SettingsStore reads and atomically writes web search settings to an owner-only JSON file.
@@ -85,6 +86,9 @@ func OpenSettings(path string) (*SettingsStore, error) {
 	if err := json.Unmarshal(data, &st); err != nil {
 		return nil, fmt.Errorf("parse web-search.json: %w", err)
 	}
+	if st.Disabled {
+		st.AutoApproveSearch = false
+	}
 	st.Version = SettingsConfigVersion
 	s.cur = st
 	return s, nil
@@ -104,6 +108,9 @@ func (s *SettingsStore) Get() Settings {
 func (s *SettingsStore) Set(st Settings) error {
 	if s == nil {
 		return nil
+	}
+	if st.Disabled {
+		st.AutoApproveSearch = false
 	}
 	st.Version = SettingsConfigVersion
 	s.mu.Lock()

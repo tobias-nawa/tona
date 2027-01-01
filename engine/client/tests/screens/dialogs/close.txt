@@ -2,21 +2,21 @@
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Active                                                                                                   avg 116 tok/s 
    pi         api-core      writing   116 tok/s                                                                         
-   ┌─ Close the center ─────────────────────────────────────────────────────┐                                           
-   │                                                                        │                                           
-   │ The server is a program of its own in the background.                  │                                           
-   │ If it keeps running, agents can keep using Tona.                       │                                           
-   │ The server holds 13.4 GB graphics memory and 22.0 GB main memory.      │                                           
-   │ Graphics memory in use now: 14.2 of 16 GB, other programs included.    │                                           
-   │                                                                        │                                           
-   │ ▸ Close the center only, the server keeps running     Enter            │                                           
-   │   Stop the server too, memory is freed                s                │                                           
-   │     2 running conversations are cut                                    │                                           
-   │   Cancel                                              Esc              │                                           
-   │                                                                        │                                           
-   │ [ ] Remember my choice and do not ask again  (Space)                   │                                           
-   │     change under Settings › Start, updates                             │                                           
-   └────────────────────────────────────────────────────────────────────────┘                                           
+   ┌─ Close Tona? ────────────────────────────────────────────────────┐                                                 
+   │                                                                  │                                                 
+   │ 2 active chats will be interrupted if you stop the server.       │                                                 
+   │                                                                  │                                                 
+   │ ▸ Keep server running                                 Enter      │                                                 
+   │   Stop server and free memory                         s          │                                                 
+   │   Cancel                                              Esc        │                                                 
+   │                                                                  │                                                 
+   │ [ ] Remember my choice (Space)                                   │                                                 
+   └──────────────────────────────────────────────────────────────────┘                                                 
+   18:02      pi            shop        612 tokens · 121 tok/s                                                          
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
                                                                                                                         
                                                                                                                         
                                                                                                                         
@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ↑↓ choose  Enter run  s stop server  Esc cancel                                                                        
+                                                                                                                        

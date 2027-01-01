@@ -358,6 +358,24 @@ void test_oracle(const tona::test::TempDir& dir) {
     (*oracle).reset();
     EXPECT(oracle->pos() == 0);
     for (int32_t t = 0; t < 12; t++) EXPECT(oracle->step(t % 7) == first[t]);
+
+    // step_embed bypasses tok_embd_norm: feeding rms_norm(tok_embd[2], tok_embd_norm) matches step(2) bit-identically,
+    // whereas feeding raw tok_embd[2] differs because tok_embd_norm is not applied to image rows.
+    const auto& im = tona::model_as<tona::Inkling2LoopModel>(*base);
+    const std::vector<float> raw = tona::ref::dequant(*im.tok_embd(), 2, im.hp().d);
+    std::vector<float> normed = raw;
+    const std::vector<float> norm_w = tona::ref::dequant_all(*im.tok_embd_norm());
+    tona::ref::rms_norm(normed.data(), im.hp().d, im.hp().rms_eps, norm_w.data());
+    (*oracle).reset();
+    const std::vector<float> from_normed = oracle->step_image_row(normed.data(), static_cast<int>(im.hp().d));
+    (*oracle).reset();
+    const std::vector<float> from_raw = oracle->step_image_row(raw.data(), static_cast<int>(im.hp().d));
+    EXPECT(oracle->supports_image_rows());
+    (*oracle).reset();
+    const std::vector<float> ref_tok2 = oracle->step(2);
+    EXPECT(from_normed == ref_tok2);
+    EXPECT(from_raw != ref_tok2);
+    EXPECT(throws([&] { (void)oracle->step_image_row(raw.data(), static_cast<int>(im.hp().d) + 1); }));
 }
 
 }  // namespace

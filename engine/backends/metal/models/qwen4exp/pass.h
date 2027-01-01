@@ -18,6 +18,7 @@
 #include "backends/metal/switches.h"
 #include "backends/metal/weights.h"
 #include "base/env.h"
+#include "core/image_rows.h"
 #include "models/qwen4exp/ple_stats.h"
 #include "models/qwen4exp/qwen4exp.h"
 
@@ -50,6 +51,7 @@ struct BatchSlot {
     int64_t pos = 0;
     int row0 = 0, nb = 0;
     const std::vector<int32_t>* history = nullptr;
+    int64_t rope_delta = 0;
 };
 
 struct PassIn {
@@ -65,6 +67,8 @@ struct PassIn {
     const int32_t* next =
         nullptr;  // prefill: the next chunk's tokens, whose n-gram rows are copied ahead (ple_ahead.h)
     int next_nb = 0;
+    int64_t rope_delta = 0;  // M-RoPE: RoPE position minus cache index after an image
+    const backend::ImageRows* image_rows = nullptr;
 };
 
 // One MTP pass: entries [pos, pos + nb) of the MTP head (engine/backends/hip/runtime/mega_build_mtp.cpp). The caller
@@ -76,6 +80,8 @@ struct MtpPassIn {
     int64_t pos = 0;
     bool kv_only = false;
     bool prefill = false;  // GEMMs, KV only, nb up to mtp_part()
+    int64_t rope_delta = 0;
+    const backend::ImageRows* image_rows = nullptr;
 };
 
 // MTP entries of a prompt per GEMM part (the reference's C/2, prefill_mtp.cpp): 4 buffers of 16 MB on the Coder
@@ -180,9 +186,18 @@ private:
     void shared_expert(Dispatch& d, const Layer& L, int nb);
     std::vector<int32_t> next_rows(const PassIn& in) const;
     void stage_rows(const PassIn& in, const std::vector<int32_t>& rows, backend::PleStats::Copy& timed);
-    void write_inputs(const PassIn& in);
-    void append_positions(int slot, int64_t pos, int nb, int row0);
-    void write_positions(int64_t pos, int nb);  // RoPE tables, completed blocks, tails of the indexer cells
+    struct PosSpec {
+        int slot = 0;
+        int64_t pos = 0;
+        int nb = 0, row0 = 0;
+        int64_t rope_delta = 0;
+        const backend::ImageRows* image_rows = nullptr;
+    };
+    std::vector<float> rope_at(int64_t p, int64_t rope_delta, const backend::ImageRows* image_rows) const;
+    void write_inputs(const PassIn& in, bool mixed);
+    void fill_mixed_embeddings(const PassIn& in);
+    void append_positions(const PosSpec& ps);
+    void write_positions(const PosSpec& ps);  // RoPE tables, completed blocks, tails of the indexer cells
     void mtp_init(const MtpHead& mtp);
     void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);

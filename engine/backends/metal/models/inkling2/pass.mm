@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/embed_image.h"
 #include "backends/metal/guards.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
@@ -22,9 +23,7 @@ namespace {
 MTLSize n1(uint64_t x) { return MTLSizeMake(x, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 
-// Bits per value of the global visits' quantized rows (8 or 4), 0 for F16. inkling_kv_commit8 takes one scale per 32
-// values as the simd_max of one simdgroup, so it needs simdgroups of 32 lanes; another width is refused, never written
-// with wrong scales.
+// Bits per value of quantized global visits (8 or 4), 0 for F16; inkling_kv_commit8 requires 32-lane simdgroups.
 uint32_t quant_kv_bits(Device& dev, const Inkling2Hparams& h) {
     const inkling::KvFormat f = inkling::kv_format_for(h);
     if (!tona::kv8::is_quantized(f)) return 0u;
@@ -115,10 +114,10 @@ void Pass::write_tau(int64_t pos, int nb, int row0) {
 
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     if (in.nb < 1 || in.nb > (in.prefill ? cap_ : BMAX)) throw std::logic_error("Metal: pass width out of range");
-    validate_tokens(in.tokens, in.nb, h_.vocab_real);
+    const bool mixed = in.image_rows && has_virtual_tokens(in.tokens, in.nb);
+    if (!mixed) validate_tokens(in.tokens, in.nb, h_.vocab_real);
     gemm_ = in.prefill;
     n_blocks_ = 0, prelude_blocks_ = 0, bank_n_ = 0;
-    for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
     if (in.n_batch > 0) {
         for (int j = 0; j < in.n_batch; j++) {
             if (in.batch[j].pos + in.batch[j].nb > max_ctx_) throw std::runtime_error("Metal: context full");
@@ -129,6 +128,12 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
         write_tau(in.pos, in.nb);
     }
     nan_.i32()[0] = 0;
+    if (mixed) {
+        fill_mixed_embeddings({m_.tok_embd(), h_.vocab_real, h_.d, w_.vec(m_.tok_embd_norm()).f32(), h_.rms_eps},
+                              in.tokens, in.nb, in.image_rows, cur_.f32());
+        return;
+    }
+    for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
     Dispatch d{enc, dev_};
     const Mat te = w_.mat(m_.tok_embd());
     d.run("gather_" + te.kernel_type, {te.w, tok_, cur_}, GatherParams{h_.d, te.row_bytes, 1},
@@ -138,14 +143,6 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
           n1(in.nb), n1(256));
     bar(d);
 }
-
-MvConfig Pass::mv_config() const {
-    MvConfig c = mvc_;
-    c.gemm = gemm_;
-    return c;
-}
-
-void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) { metal::mv(d, mv_config(), w, x, y, nb); }
 
 void Pass::copy(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
     d.run("inkling_copy", {src, dst}, u32(n), n1(ceil_div(n, 256)), n1(256));
@@ -466,11 +463,6 @@ void Pass::visit(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, 
         capture_feat(d, (int)vi, cur_, in.nb);
         bar(d);
     }
-}
-
-void Pass::softcap(Dispatch& d, const Buf& src, const Buf& dst, int nb) {
-    const InklingSoftcapParams p{h_.vocab, h_.vocab_real, (uint32_t)nb, h_.final_softcap};
-    d.run("inkling_softcap", {src, dst}, p, n1(ceil_div((uint64_t)nb * h_.vocab_real, 256)), n1(256));
 }
 
 void Pass::finish(id<MTLComputeCommandEncoder> enc, const PassIn& in) {

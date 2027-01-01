@@ -7,9 +7,11 @@
 #include <vector>
 
 #include "backends/metal/device.h"
+#include "backends/metal/kernels/params.h"
 #include "backends/metal/matmul.h"
 #include "backends/metal/models/inkling2/kv_step.h"
 #include "backends/metal/weights.h"
+#include "core/image_rows.h"
 #include "models/inkling/inkling2_loop.h"
 
 namespace tona::metal::ink {
@@ -47,6 +49,7 @@ struct PassIn {
     bool prefill = false;
     const BatchSlot* batch = nullptr;
     int n_batch = 0;
+    const backend::ImageRows* image_rows = nullptr;
 };
 
 struct Slice {
@@ -99,9 +102,13 @@ private:
     void bar(Dispatch& d) const {
         if (concurrent) [d.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
     }
-    MvConfig mv_config() const;
+    MvConfig mv_config() const {
+        MvConfig c = mvc_;
+        c.gemm = gemm_;
+        return c;
+    }
     void capture_feat(Dispatch& d, int visit_idx, const Buf& src, int nb);
-    void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
+    void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) { metal::mv(d, mv_config(), w, x, y, nb); }
     void copy(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n);
     void add(Dispatch& d, const Buf& a, const Buf& b, const Buf& dst, uint32_t n);
     void depth_mix(Dispatch& d, const DepthOp& op);
@@ -114,7 +121,11 @@ private:
     void attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, uint32_t slot);
     void attend_slice(Dispatch& d, const Inkling2Layer& L, int kvi, const Buf& rb, bool tiled_pf, const Slice& s);
     void moe(Dispatch& d, const MoeWeights& w, int nb);
-    void softcap(Dispatch& d, const Buf& src, const Buf& dst, int nb);
+    void softcap(Dispatch& d, const Buf& src, const Buf& dst, int nb) {
+        const InklingSoftcapParams p{h_.vocab, h_.vocab_real, (uint32_t)nb, h_.final_softcap};
+        d.run("inkling_softcap", {src, dst}, p, MTLSizeMake(((uint64_t)nb * h_.vocab_real + 255) / 256, 1, 1),
+              MTLSizeMake(256, 1, 1));
+    }
     void write_tau(int64_t pos, int nb, int row0 = 0);
 
     Device& dev_;

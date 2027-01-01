@@ -279,13 +279,13 @@ def run_key_values() -> dict[str, str]:
     import winreg
 
     found: dict[str, str] = {}
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
-            for name in ("Tona", "TonaAgent"):
-                with contextlib.suppress(FileNotFoundError):
-                    found[name] = winreg.QueryValueEx(key, name)[0]
-    except FileNotFoundError:
-        pass
+    with (
+        contextlib.suppress(FileNotFoundError),
+        winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key,
+    ):
+        for name in ("Tona", "TonaAgent"):
+            with contextlib.suppress(FileNotFoundError):
+                found[name] = winreg.QueryValueEx(key, name)[0]
     return found
 
 

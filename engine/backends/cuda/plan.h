@@ -254,13 +254,6 @@ inline size_t estimate_prefill_pool_bytes(const Qwen35Hparams& h, int chunk, siz
     return base + std::max({ph_dn, ph_at, ph_moe}) + (4ull * 1024 * 1024);
 }
 
-inline size_t estimate_prefill_scratch(int chunk) {
-    if (chunk <= 0) return 0;
-    if (chunk >= 2048) return 288ull * 1024 * 1024;
-    if (chunk >= 1024) return 192ull * 1024 * 1024;
-    return 128ull * 1024 * 1024;
-}
-
 // Calibrated NVIDIA speculative cost table (ms) for Generator width selection, scaled by memory bandwidth vs 448 GB/s.
 inline backend::PassCosts cuda_pass_costs_qwen35(bool offload, double bw_gbps = 448.0) {
     backend::PassCosts c{};
@@ -433,13 +426,6 @@ inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& 
     p.slots_per_layer = slots;
     p.expert_vram_bytes = static_cast<size_t>(slots) * per_slot;
     p.resident = (slots >= p.n_expert);
-}
-
-// Bytes the arena of the borrowed tail layers holds at least (Weights::alloc_borrow_arena adds the 256-byte alignment
-// of each matrix): the room a lender has for the image encoder; 0 where prefill borrows nothing
-inline size_t borrow_arena_min_bytes(const OffloadPlan& p, size_t expert_bytes) {
-    if (!p.borrow_prefill_scratch || p.resident || p.borrow_layers <= 0 || p.slots_per_layer <= 0) return 0;
-    return static_cast<size_t>(p.borrow_layers) * static_cast<size_t>(p.slots_per_layer) * expert_bytes;
 }
 
 // Bytes the lendable block can reach: the slots of all layers, since layers behind the prefill part join it on request

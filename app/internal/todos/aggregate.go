@@ -55,15 +55,6 @@ func (s *Store) scanNoteTodosForce(ns *notes.Store, now time.Time, force bool) (
 	return newNoteTodoCache().scan(ns, now, force, ttl)
 }
 
-func extractNoteCheckboxes(pg notes.Page, now time.Time) []Todo {
-	parsed := parseNoteCheckboxes(pg.Path, pg.Name, pg.Text)
-	out := make([]Todo, 0, len(parsed))
-	for _, p := range parsed {
-		out = append(out, p.toTodo(now))
-	}
-	return out
-}
-
 func skipFrontmatter(lines []string) int {
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
 		return 0
