@@ -40,6 +40,8 @@ else()
         add_compile_options(-march=${TONA_MARCH} -Wall -Wextra -Werror)
     endif()
 endif()
+# Catch unreachable returns on Clang/AppleClang without false positives on template/constexpr branches
+add_compile_options($<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:Clang,AppleClang>>:-Wunreachable-code-return>)
 # macOS and Windows have no io_uring: the same DirectRows interface over pread / ReadFile
 if(WIN32 AND NOT MSVC)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0A00)

@@ -135,19 +135,6 @@ public:
     }
     backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
 
-    void draft(int, const float*, int) override { unsupported("the DFlash drafter"); }
-    const float* draft_logits() const override { return nullptr; }
-    const float* draft_gate() const override { return nullptr; }
-    bool has_mtp() const override { return false; }
-    const backend::PassCosts* pass_costs() const override { return nullptr; }
-    backend::MtpPick mtp_fill(int32_t) override { unsupported("MTP"); }
-    backend::MtpPick mtp_step(int32_t) override { unsupported("MTP"); }
-    void mtp_step_multi(const int*, const int32_t*, int, backend::MtpPick*) override { unsupported("MTP"); }
-    void mtp_keep_logits(bool) override {}
-    const float* mtp_logits() const override { return nullptr; }
-    size_t mtp_rows() const override { return 0; }
-    int32_t mtp_token(size_t) const override { return -1; }
-
 private:
     void sync_kv_pool() {
         for (int s = 0; s < run_.seqs(); s++) kv_pool_.set_slot_state(s, run_.slot_active(s), run_.kv_bytes(s), 0);

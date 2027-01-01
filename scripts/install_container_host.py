@@ -12,6 +12,7 @@ The key is kept in D, so a build made once keeps trusting later releases. Reuses
 """
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -72,12 +73,12 @@ def serve(work: Path, build: Path) -> None:
 def chat(port: int, seconds: int) -> None:
     end = time.monotonic() + seconds
     while time.monotonic() < end:
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=2) as r:
-                if json.load(r).get("ready"):
-                    break
-        except (urllib.error.URLError, OSError, ValueError):
-            pass
+        with (
+            contextlib.suppress(urllib.error.URLError, OSError, ValueError),
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=2) as r,
+        ):
+            if json.load(r).get("ready"):
+                break
         time.sleep(0.5)
     else:
         raise SystemExit(f"the server on port {port} was not ready after {seconds} s")

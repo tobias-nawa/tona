@@ -78,6 +78,9 @@ Eleventh release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.11`).
   `minimatch`, `js-yaml`, `clang-tidy`, `pyyaml`, `lizard`, `ruff-pre-commit`, `shellcheck-py`, `codeql-action`).
 - Fixed a hardcoded `2027-01-01` date in an app server unit test and updated `docs/maintain/release.md` to document
   automatic `seq` computation in `scripts/release-sign.sh`.
+- Added zero-dependency static-analysis gates (`dead-code`, `error-handling`, `duplication`), cleaned up unreferenced
+  C++, Go, and WebUI helpers, removed duplicated Go sync and mDNS socket option code, and converted silent Python
+  `except: pass` blocks in tooling to `contextlib.suppress`.
 
 ## [1.0.0-rc.10] - 2026-12-31
 

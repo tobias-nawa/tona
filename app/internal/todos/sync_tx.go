@@ -5,9 +5,7 @@ package todos
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -16,12 +14,10 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/syncstore"
 )
 
-const (
-	syncKindVirtualTodo = "virtual_todo"
-	metaWorkspaceEpoch  = "workspace_epoch"
-)
+const syncKindVirtualTodo = "virtual_todo"
 
 type virtualSyncState struct {
 	initialized   bool
@@ -70,62 +66,18 @@ func (s *Store) withImmediateTxLocked(fn func(q sqlExecer) error) error {
 	return nil
 }
 
-func newUUIDv4() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
-}
-
 // WorkspaceEpoch returns the persisted workspace epoch UUID from sync_meta, creating one if absent.
 func (s *Store) WorkspaceEpoch() (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var val string
-	err := s.db.QueryRow(`SELECT value FROM sync_meta WHERE key = ?`, metaWorkspaceEpoch).Scan(&val)
-	if err == nil && strings.TrimSpace(val) != "" {
-		return strings.TrimSpace(val), nil
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	fresh, err := newUUIDv4()
-	if err != nil {
-		return "", err
-	}
-	if err := s.withImmediateTxLocked(func(q sqlExecer) error {
-		if _, err := q.Exec(
-			`INSERT OR IGNORE INTO sync_meta (key, value) VALUES (?, ?)`,
-			metaWorkspaceEpoch, fresh,
-		); err != nil {
-			return err
-		}
-		return q.QueryRow(`SELECT value FROM sync_meta WHERE key = ?`, metaWorkspaceEpoch).Scan(&val)
-	}); err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(val), nil
+	return syncstore.WorkspaceEpochDB(s.db)
 }
 
 // RotateWorkspaceEpoch replaces workspace_epoch in sync_meta with a new random UUIDv4.
 func (s *Store) RotateWorkspaceEpoch() (string, error) {
-	fresh, err := newUUIDv4()
-	if err != nil {
-		return "", err
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	err = s.withImmediateTxLocked(func(q sqlExecer) error {
-		_, err := q.Exec(
-			`INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-			metaWorkspaceEpoch, fresh,
-		)
-		return err
-	})
-	return fresh, err
+	return syncstore.RotateWorkspaceEpochDB(s.db)
 }
 
 func (s *Store) invalidateVirtSyncLocked() {

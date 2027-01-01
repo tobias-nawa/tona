@@ -14,6 +14,7 @@ Standard library only. The server runs on a free port other than 8662, 8667, 866
 """
 
 import argparse
+import contextlib
 import http.client
 import json
 import os
@@ -85,11 +86,9 @@ def wait_ready(proc: subprocess.Popen, base: str, timeout: int) -> str:
     """Empty when the server answers ready, else the reason it did not."""
     deadline = time.time() + timeout
     while time.time() < deadline and proc.poll() is None:
-        try:
+        with contextlib.suppress(OSError):
             if get_json(base + "/status").get("ready"):
                 return ""
-        except OSError:
-            pass
         time.sleep(2)
     return "server exited" if proc.poll() is not None else "not ready in time"
 

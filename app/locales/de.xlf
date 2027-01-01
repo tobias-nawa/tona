@@ -4417,42 +4417,6 @@
         <target>Coding-Agent wartet auf die GPU ({seconds} s)</target>
       </segment>
     </unit>
-    <unit id="time.just_now">
-      <notes>
-        <note category="context">Relative timestamp for events less than 1 minute ago.</note>
-      </notes>
-      <segment>
-        <source>Just now</source>
-        <target>Gerade eben</target>
-      </segment>
-    </unit>
-    <unit id="time.minutes_ago">
-      <notes>
-        <note category="context">Relative timestamp in minutes. Preserve {count}.</note>
-      </notes>
-      <segment>
-        <source>{count} min ago</source>
-        <target>vor {count} Min.</target>
-      </segment>
-    </unit>
-    <unit id="time.hours_ago">
-      <notes>
-        <note category="context">Relative timestamp in hours. Preserve {count}.</note>
-      </notes>
-      <segment>
-        <source>{count} h ago</source>
-        <target>vor {count} Std.</target>
-      </segment>
-    </unit>
-    <unit id="time.days_ago">
-      <notes>
-        <note category="context">Relative timestamp in days. Preserve {count}.</note>
-      </notes>
-      <segment>
-        <source>{count} d ago</source>
-        <target>vor {count} T.</target>
-      </segment>
-    </unit>
     <unit id="error.load_devices">
       <notes>
         <note category="context">Error shown when fetching device pairing info fails.</note>

@@ -47,20 +47,20 @@ backend use the same class.
 | `kv_row_bytes` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `set_draft_anchor` | no | no | yes | no | no | no | yes | no | no | no | no | no | no | yes | no | no | no | no | no |
 | `draft` | no | no | yes | yes | no | no | yes | no | no | yes | no | no | no | yes | no | no | yes | no | no |
-| `draft_logits` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
-| `draft_gate` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
+| `draft_logits` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | no | no | yes | yes | yes |
+| `draft_gate` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | no | no | yes | yes | yes |
 | `draft_hidden` | no | no | no | yes | no | no | no | no | no | yes | no | no | no | no | no | no | yes | no | no |
 | `draft_anchor` | no | no | no | yes | no | no | no | no | no | yes | no | no | no | no | no | no | yes | no | no |
 | `draft_lilicorr_result` | no | no | yes | yes | no | no | yes | no | no | yes | no | no | no | yes | no | no | yes | no | no |
-| `has_mtp` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
-| `pass_costs` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
+| `has_mtp` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | no | no | yes | yes | yes |
+| `pass_costs` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | yes | no | no | yes | yes | yes |
 | `mtp_fill` | no | no | no | yes | no | no | no | no | no | no | yes | yes | no | no | no | no | no | yes | yes |
 | `mtp_step` | no | no | no | yes | no | no | no | no | no | no | yes | yes | no | no | no | no | no | yes | yes |
 | `mtp_step_multi` | no | no | no | yes | no | no | no | no | no | no | yes | yes | no | no | no | no | no | yes | yes |
-| `mtp_keep_logits` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
-| `mtp_logits` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
-| `mtp_rows` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
-| `mtp_token` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
+| `mtp_keep_logits` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | no | no | yes | yes | yes |
+| `mtp_logits` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | no | no | yes | yes | yes |
+| `mtp_rows` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | no | no | yes | yes | yes |
+| `mtp_token` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | no | no | yes | yes | yes |
 | `lend_scratch` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
 | `return_scratch` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
 | `kv_blocker` | no | no | yes | yes | yes | no | yes | no | yes | no | no | no | no | no | no | no | yes | yes | no |
@@ -116,23 +116,23 @@ backend use the same class.
 - `set_draft_anchor`, only Inkling uses the DSpark anchor: cpu, hip/granite_docling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `draft`, the class refuses it (throws not supported): cpu, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
 - `draft`, this model has no drafter: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `draft_logits`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `draft_gate`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `draft_logits`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling, metal/kolibri1, metal/ministral3
+- `draft_gate`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling, metal/kolibri1, metal/ministral3
 - `draft_hidden`, only Bolt and Inkling use the LiLiCorr drafter: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
 - `draft_anchor`, only Bolt and Inkling use the LiLiCorr drafter: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
 - `draft_lilicorr_result`, only Bolt and Inkling use the LiLiCorr drafter: cpu, hip/granite_docling, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
-- `has_mtp`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `pass_costs`, no pass cost model for this class: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `has_mtp`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling, metal/kolibri1, metal/ministral3
+- `pass_costs`, no pass cost model for this class: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling, metal/kolibri1, metal/ministral3
 - `mtp_fill`, the class refuses it (throws not supported): cpu, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h
 - `mtp_fill`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `mtp_step`, the class refuses it (throws not supported): cpu, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h
 - `mtp_step`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `mtp_step_multi`, the class refuses it (throws not supported): cpu, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h
 - `mtp_step_multi`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `mtp_keep_logits`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `mtp_logits`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `mtp_rows`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `mtp_token`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `mtp_keep_logits`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling, metal/kolibri1, metal/ministral3
+- `mtp_logits`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling, metal/kolibri1, metal/ministral3
+- `mtp_rows`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling, metal/kolibri1, metal/ministral3
+- `mtp_token`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling, metal/kolibri1, metal/ministral3
 - `lend_scratch`, no graphics memory to lend: cpu
 - `lend_scratch`, OCR runs one document at a time with its own encoder: hip/granite_docling, cuda/granite_docling
 - `lend_scratch`, unified memory: the image encoder allocates its own transient buffers: metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp

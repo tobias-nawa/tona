@@ -165,9 +165,9 @@ func (c connExecer) Exec(query string, args ...any) (sql.Result, error) {
 	return c.conn.ExecContext(context.Background(), query, args...)
 }
 
-func (s *Store) withImmediateTxLocked(fn func(q sqlExecer) error) error {
+func withImmediateTxDB(db *sql.DB, fn func(q sqlExecer) error) error {
 	ctx := context.Background()
-	conn, err := s.db.Conn(ctx)
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
@@ -184,6 +184,10 @@ func (s *Store) withImmediateTxLocked(fn func(q sqlExecer) error) error {
 		return err
 	}
 	return nil
+}
+
+func (s *Store) withImmediateTxLocked(fn func(q sqlExecer) error) error {
+	return withImmediateTxDB(s.db, fn)
 }
 
 func readCursorExec(q sqlExecer) (int64, error) {
@@ -260,12 +264,10 @@ func newUUIDv4() (string, error) {
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
-// WorkspaceEpoch returns the persisted workspace epoch UUID from sync_meta, creating one if absent.
-func (s *Store) WorkspaceEpoch() (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// WorkspaceEpochDB returns workspace_epoch from sync_meta in db, creating a UUIDv4 if absent.
+func WorkspaceEpochDB(db *sql.DB) (string, error) {
 	var val string
-	err := s.db.QueryRow(`SELECT value FROM sync_meta WHERE key = ?`, metaWorkspaceEpoch).Scan(&val)
+	err := db.QueryRow(`SELECT value FROM sync_meta WHERE key = ?`, metaWorkspaceEpoch).Scan(&val)
 	if err == nil && strings.TrimSpace(val) != "" {
 		return strings.TrimSpace(val), nil
 	}
@@ -276,7 +278,7 @@ func (s *Store) WorkspaceEpoch() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := s.withImmediateTxLocked(func(q sqlExecer) error {
+	if err := withImmediateTxDB(db, func(q sqlExecer) error {
 		if _, err := q.Exec(
 			`INSERT OR IGNORE INTO sync_meta (key, value) VALUES (?, ?)`,
 			metaWorkspaceEpoch, fresh,
@@ -290,15 +292,13 @@ func (s *Store) WorkspaceEpoch() (string, error) {
 	return strings.TrimSpace(val), nil
 }
 
-// RotateWorkspaceEpoch replaces workspace_epoch in sync_meta with a new random UUIDv4.
-func (s *Store) RotateWorkspaceEpoch() (string, error) {
+// RotateWorkspaceEpochDB replaces workspace_epoch in sync_meta in db with a new random UUIDv4.
+func RotateWorkspaceEpochDB(db *sql.DB) (string, error) {
 	fresh, err := newUUIDv4()
 	if err != nil {
 		return "", err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	err = s.withImmediateTxLocked(func(q sqlExecer) error {
+	err = withImmediateTxDB(db, func(q sqlExecer) error {
 		_, err := q.Exec(
 			`INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
 			metaWorkspaceEpoch, fresh,
@@ -308,12 +308,10 @@ func (s *Store) RotateWorkspaceEpoch() (string, error) {
 	return fresh, err
 }
 
-// LookupIdempotency returns a cached operation result JSON if opID was already applied.
-func (s *Store) LookupIdempotency(opID string) ([]byte, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// LookupIdempotencyDB returns a cached operation result JSON from sync_idempotency in db.
+func LookupIdempotencyDB(db *sql.DB, opID string) ([]byte, bool, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT response_json FROM sync_idempotency WHERE op_id = ?`, opID).Scan(&raw)
+	err := db.QueryRow(`SELECT response_json FROM sync_idempotency WHERE op_id = ?`, opID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -323,16 +321,48 @@ func (s *Store) LookupIdempotency(opID string) ([]byte, bool, error) {
 	return []byte(raw), true, nil
 }
 
+// SaveIdempotencyDB records an applied operation result in sync_idempotency in db.
+func SaveIdempotencyDB(db *sql.DB, opID, appliedAt string, responseJSON []byte) error {
+	_, err := db.Exec(
+		`INSERT OR IGNORE INTO sync_idempotency (op_id, applied_at, response_json) VALUES (?, ?, ?)`,
+		opID, appliedAt, string(responseJSON),
+	)
+	return err
+}
+
+// PruneIdempotencyDB removes idempotency records older than cutoff from sync_idempotency in db.
+func PruneIdempotencyDB(db *sql.DB, cutoff string) error {
+	_, err := db.Exec(`DELETE FROM sync_idempotency WHERE applied_at < ?`, cutoff)
+	return err
+}
+
+// WorkspaceEpoch returns the persisted workspace epoch UUID from sync_meta, creating one if absent.
+func (s *Store) WorkspaceEpoch() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return WorkspaceEpochDB(s.db)
+}
+
+// RotateWorkspaceEpoch replaces workspace_epoch in sync_meta with a new random UUIDv4.
+func (s *Store) RotateWorkspaceEpoch() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return RotateWorkspaceEpochDB(s.db)
+}
+
+// LookupIdempotency returns a cached operation result JSON if opID was already applied.
+func (s *Store) LookupIdempotency(opID string) ([]byte, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return LookupIdempotencyDB(s.db, opID)
+}
+
 // SaveIdempotency records an applied operation result so replays return duplicate without re-applying.
 func (s *Store) SaveIdempotency(opID string, responseJSON []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ts := s.now().UTC().Format(syncpkg.FixedNanoLayout)
-	_, err := s.db.Exec(
-		`INSERT OR IGNORE INTO sync_idempotency (op_id, applied_at, response_json) VALUES (?, ?, ?)`,
-		opID, ts, string(responseJSON),
-	)
-	return err
+	return SaveIdempotencyDB(s.db, opID, ts, responseJSON)
 }
 
 // PruneIdempotency removes idempotency records older than olderThan.
@@ -340,6 +370,5 @@ func (s *Store) PruneIdempotency(olderThan time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cutoff := s.now().Add(-olderThan).UTC().Format(syncpkg.FixedNanoLayout)
-	_, err := s.db.Exec(`DELETE FROM sync_idempotency WHERE applied_at < ?`, cutoff)
-	return err
+	return PruneIdempotencyDB(s.db, cutoff)
 }

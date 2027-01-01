@@ -384,3 +384,31 @@ func TestOpenEnforcesOwnerOnlyDirAndDBPerms(t *testing.T) {
 		}
 	}
 }
+
+type stubSemanticArm struct {
+	ids []int64
+}
+
+func (a stubSemanticArm) Name() string { return "stub" }
+
+func (a stubSemanticArm) Rank(string, []string, int) ([]int64, error) { return a.ids, nil }
+
+func TestSetSemanticFusesArmForQuestion(t *testing.T) {
+	r := newRig(t)
+	r.note("Alpha", "# Alpha\n\nFirst document about orchards.\n")
+	if err := r.sync.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	var cid int64
+	if err := r.ix.db.QueryRow(`SELECT id FROM chunks WHERE src = 'Alpha' LIMIT 1`).Scan(&cid); err != nil {
+		t.Fatal(err)
+	}
+	r.ix.SetSemantic(stubSemanticArm{ids: []int64{cid}})
+	hits, err := r.ix.Search("what is the answer?", Options{Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Src != "Alpha" {
+		t.Fatalf("expected semantic hit Alpha, got %+v", hits)
+	}
+}
