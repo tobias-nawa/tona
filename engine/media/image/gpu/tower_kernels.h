@@ -41,14 +41,19 @@ __device__ __forceinline__ float gelu_tanh(float x) {
     return 0.5f * x * (1.0f + tanhf(0.79788456080286535588f * x * (1.0f + 0.044715f * x * x)));
 }
 
-enum class Epilogue : int { Bias, BiasGelu, BiasAdd };
+__device__ __forceinline__ float gelu_erf(float x) { return 0.5f * x * (1.0f + erff(x * 0.70710678118654752440f)); }
+
+__device__ __forceinline__ float relu_sqr(float x) { return x > 0.0f ? x * x : 0.0f; }
+
+enum class Epilogue : int { Bias, BiasGelu, BiasGeluErf, BiasAdd, BiasReluSqr };
 
 struct GemmArgs {
     const float* x;  // [m][k]
     const void* w;   // [n][k] in the weight type
-    const float* b;  // [n]
-    float* y;        // [m][n]; BiasAdd adds into it
+    const float* b;  // optional [n] (nullptr for bias-free linear layers)
+    float* y;        // [m][y_stride ? y_stride : n]; BiasAdd adds into it
     int m, n, k;
+    int y_stride = 0;  // 0 means contiguous stride == n
 };
 
 constexpr int kTile = 64, kStep = 16;
@@ -68,13 +73,16 @@ __device__ __forceinline__ void load_tiles(const GemmArgs& a, int row0, int col0
 template <Epilogue E>
 __device__ __forceinline__ void store_value(const GemmArgs& a, int r, int c, float acc) {
     if (r >= a.m || c >= a.n) return;
-    float v = acc + a.b[c];
+    float v = acc + (a.b ? a.b[c] : 0.0f);
     if constexpr (E == Epilogue::BiasGelu) v = gelu_tanh(v);
-    float* out = &a.y[size_t(r) * a.n + c];
+    if constexpr (E == Epilogue::BiasGeluErf) v = gelu_erf(v);
+    if constexpr (E == Epilogue::BiasReluSqr) v = relu_sqr(v);
+    const int stride = a.y_stride ? a.y_stride : a.n;
+    float* out = &a.y[size_t(r) * stride + c];
     *out = E == Epilogue::BiasAdd ? *out + v : v;
 }
 
-// y = x * w^T + b (+ GELU, or added to y): 64 x 64 tile, 16 x 16 threads of 4 x 4 outputs, K in steps of 16 through LDS
+// y = x * w^T + b (+ activation, or added to y): 64 x 64 tile, 16 x 16 threads of 4 x 4 outputs, K in steps of 16
 template <int T, Epilogue E>
 __global__ __launch_bounds__(256) void k_gemm(GemmArgs a) {
     __shared__ float sx[kStep][kTile + 1], sw[kStep][kTile + 1];

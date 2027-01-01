@@ -29,6 +29,7 @@ constexpr uint32_t kActTanh = 2u;  // tanh GELU in mt_bias_act
 MTLSize grid1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 
 bool supported_gpu_shape(const TowerDims& d) {
+    if (d.kind != ProjectorKind::Qwen3VlMerger) return false;
     const int hd = d.head_dim();
     return (hd == 64 || hd == 72 || hd == 80) && d.n_embd % 8 == 0 && d.n_ff % 8 == 0 && d.proj_dim % 8 == 0;
 }

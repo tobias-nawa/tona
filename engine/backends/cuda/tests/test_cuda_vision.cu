@@ -1,8 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// CUDA tower encoder against the CPU reference on the tiny hand-written tower (F32 weights): resident and streamed
-// placement, two image sizes. Row cosine and relative error stay far below the thresholds of the real tower because
-// both sides compute in F32; the gap is the order of summation. Needs the GPU, no model.
+// CUDA tower encoder against the CPU reference across all four projector families (qwen3vl_merger, inkling2v, pixtral,
+// nemotron_omni): resident and streamed placement, lent scratch with sentinel check, and multiple image sizes.
 #include <cuda_runtime.h>
 
 #include <cmath>
@@ -28,9 +27,11 @@ Image gradient(int w, int h) {
     return im;
 }
 
-Plan plan_of(int w, int h) {
+Plan plan_of(const Mmproj& m, int w, int h, int rw = 0, int rh = 0) {
     Plan p;
-    p.px_w = w, p.px_h = h, p.grid_w = w / 2, p.grid_h = h / 2;
+    p.px_w = w, p.px_h = h, p.grid_w = w / m.dims().patch, p.grid_h = h / m.dims().patch;
+    p.resize_w = rw, p.resize_h = rh;
+    if (m.kind() == ProjectorKind::Pixtral) p.extra_rows = p.grid_h / 2 - 1;
     return p;
 }
 
@@ -47,10 +48,7 @@ void compare(const std::vector<float>& a, const std::vector<float>& b, int width
     for (size_t i = 0; i < a.size(); i++) EXPECT(std::abs(a[i] - b[i]) < 1e-3 * (1.0 + std::abs(a[i])));
 }
 
-}  // namespace
-
-// The same image in memory lent for the call: the rows are those of the allocating path, and the range was used
-// (garbage written beyond what the encode touches stays; the sentinel after the range must survive)
+// The same image in memory lent for the call: the rows match the allocating path, and the sentinel survives.
 void check_lent(CudaEncoder& enc, const Mmproj& m, const Image& img, const Plan& p, const std::vector<float>& want) {
     const int64_t lent = tower_vram(m, p.tokens(), false).lent();
     const size_t sentinel = 4096;
@@ -72,31 +70,43 @@ void check_lent(CudaEncoder& enc, const Mmproj& m, const Image& img, const Plan&
     (void)cudaFree(range);
 }
 
+void verify_tower(const Mmproj& m) {
+    for (const TowerPlacement where : {TowerPlacement::Resident, TowerPlacement::Streamed}) {
+        CudaEncoder enc(m, where);
+        const int64_t planned = tower_vram(m, 1, where == TowerPlacement::Resident).weights;
+        if (where == TowerPlacement::Resident)
+            EXPECT(int64_t(enc.resident_bytes()) == planned && enc.resident_bytes() > 0);
+        else
+            EXPECT(enc.resident_bytes() == 0);
+        for (const int side : {8, 32}) {
+            const bool pad = (m.kind() == ProjectorKind::Inkling2v && side == 8);
+            const int rw = pad ? 5 : side, rh = pad ? 7 : side;
+            const Image img = gradient(rw, rh);
+            const Plan p = plan_of(m, side, side, pad ? rw : 0, pad ? rh : 0);
+            const std::vector<float> rows = enc.encode(img, p);
+            printf("%s rows sha256 %s side %d %s\n", m.projector().c_str(),
+                   sha256_hex(rows.data(), rows.size() * sizeof(float)).c_str(), side,
+                   where == TowerPlacement::Resident ? "resident" : "streamed");
+            compare(rows, encode_ref(m, img, p), m.dims().proj_dim);
+            if (where == TowerPlacement::Streamed) check_lent(enc, m, img, p, rows);
+        }
+    }
+}
+
+}  // namespace
+
 int main() {
     return tona::test::run("cuda_vision", [] {
         tona::test::TempDir tmp("gpuvision");
         tona::test::TinyTower two;
         two.n_layer = 2;  // streamed placement holds one layer, resident both
-        tona::test::write_tiny_mmproj(tmp.path() / "t.gguf", two);
-        const Mmproj m((tmp.path() / "t.gguf").string());
-        for (const TowerPlacement where : {TowerPlacement::Resident, TowerPlacement::Streamed}) {
-            CudaEncoder enc(m, where);
-            // Streamed: the matrices and the buffers of an image exist only while it is encoded
-            const int64_t planned = tower_vram(m, 1, where == TowerPlacement::Resident).weights;
-            if (where == TowerPlacement::Resident)
-                EXPECT(int64_t(enc.resident_bytes()) == planned && enc.resident_bytes() > 0);
-            else
-                EXPECT(enc.resident_bytes() == 0);
-            for (const int side : {8, 32}) {
-                const Image img = gradient(side, side);
-                const Plan p = plan_of(side, side);
-                const std::vector<float> rows = enc.encode(img, p);
-                // Bit-exactness record for refactors of the encoder: the same digest before and after
-                printf("rows sha256 %s side %d %s\n", sha256_hex(rows.data(), rows.size() * sizeof(float)).c_str(),
-                       side, where == TowerPlacement::Resident ? "resident" : "streamed");
-                compare(rows, encode_ref(m, img, p), m.dims().proj_dim);
-                if (where == TowerPlacement::Streamed) check_lent(enc, m, img, p, rows);
-            }
-        }
+        tona::test::write_tiny_mmproj(tmp.path() / "qwen.gguf", two);
+        tona::test::write_tiny_inkling2v(tmp.path() / "ik.gguf", two);
+        tona::test::write_tiny_pixtral(tmp.path() / "px.gguf", two);
+        tona::test::write_tiny_nemotron_omni(tmp.path() / "nm.gguf", two);
+        verify_tower(Mmproj((tmp.path() / "qwen.gguf").string()));
+        verify_tower(Mmproj((tmp.path() / "ik.gguf").string()));
+        verify_tower(Mmproj((tmp.path() / "px.gguf").string()));
+        verify_tower(Mmproj((tmp.path() / "nm.gguf").string()));
     });
 }

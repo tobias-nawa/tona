@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
         Budget b;
         if (argc > 4) b.max_tokens = int(std::strtol(argv[4], nullptr, 10));
         const Plan plan = plan_image(img.w, img.h, tower.dims(), b);
-        const Image tiny = resize_bicubic(img, plan.px_w, plan.px_h);
+        const Image tiny = resize_bicubic(img, plan.eff_resize_w(), plan.eff_resize_h());
         const auto t0 = std::chrono::steady_clock::now();
         const std::vector<float> rows = encode_ref(tower, tiny, plan);
         const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

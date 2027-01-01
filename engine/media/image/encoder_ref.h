@@ -1,8 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// CPU reference of the Qwen3-VL tower (qwen3vl_merger): the ground truth the HIP and CUDA encoders are checked against,
-// and the fallback where no GPU encoder exists. Plain F32 arithmetic, deterministic (every output element is computed
-// by one thread in a fixed order). The structure follows llama.cpp tools/mtmd/models/qwen3vl.cpp, the yardstick.
+// CPU reference of the vision towers (qwen3vl_merger, inkling2v, pixtral, nemotron_omni): the ground truth the HIP and
+// CUDA encoders are checked against, and the fallback where no GPU encoder exists. Plain F32 arithmetic, deterministic
+// (every output element is computed by one thread in a fixed order).
 #pragma once
 
 #include <vector>
@@ -12,14 +12,15 @@
 
 namespace tona::vision {
 
-// Rows for the language model: plan.tokens() x dims.proj_dim floats, in the order of the 2 x 2 merge blocks
+// Rows for the language model: plan.tokens() x dims.proj_dim floats
 std::vector<float> encode_ref(const Mmproj& tower, const Image& resized, const Plan& plan);
 
 // Pieces, exposed for the unit tests and for stage-by-stage comparison with the GPU encoder
 std::vector<float> tensor_f32(const TensorInfo& t);  // F32, F16 or BF16 to float
-// Patch embedding + bias + position embedding, in merge order: n_patches x n_embd
+// Patch embedding (+ bias / position / class tokens depending on projector kind): n_seq x n_embd
 std::vector<float> embed_patches(const Mmproj& tower, const Image& resized, const Plan& plan);
-// Learned position table resized (bilinear, corners aligned) to the grid and rearranged in merge order
+// Learned position table resized to the grid (Qwen3VL: align_corners=true in merge order;
+// Inkling2v / NemotronOmni: align_corners=false in raster order; empty when the tower has no position table)
 std::vector<float> position_rows(const Mmproj& tower, const Plan& plan);
 
 }  // namespace tona::vision

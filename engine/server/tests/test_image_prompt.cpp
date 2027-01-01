@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 // The server side of an image request on the tiny tower: prompt ids with virtual rows (encode_prompt) and the row
 // cache that encodes each image once (ImageRowCache).
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <stdexcept>
 
@@ -219,6 +221,68 @@ void test_duplicate_and_colliding_spans(const Mmproj& m) {
     EXPECT(tona::test::throws([&] { cache.begin(col_spans, col_imgs, col_ids.size()); }));
 }
 
+void test_multi_projector_prompt_and_discovery(const Tokenizer& tok, const std::filesystem::path& dir) {
+    // Inkling2v setup: start_id == -1 and end_id == -1 must be accepted without error
+    tona::test::write_tiny_inkling2v(dir / "ik.gguf");
+    const Mmproj mik((dir / "ik.gguf").string());
+    server::VisionSetup vik;
+    vik.dims = &mik.dims(), vik.budget = {16, 1}, vik.hard_max_tokens = 16;
+    vik.start_id = -1, vik.end_id = -1;
+    auto img57 = std::make_shared<Image>();
+    img57->w = 5, img57->h = 7, img57->rgb.assign(size_t{5} * 7 * 3, 128), img57->hash[0] = 9;
+    server::Request q;
+    q.images.push_back({img57, 0});
+    const std::vector<server::ChatPiece> pieces = {{"", false, 0}};
+    const server::PromptIds out_ik = server::encode_prompt(tok, pieces, q, &vik);
+    EXPECT(out_ik.spans.size() == 1 && out_ik.spans[0].rows == 4 && out_ik.ids.size() == 4);
+    EXPECT(out_ik.spans[0].plan.eff_resize_w() == 5 && out_ik.spans[0].plan.eff_resize_h() == 7);
+    // ImageRowCache must pass eff_resize_w/h (5x7), not px_w/h (8x8), to Inkling2v encoder
+    server::ImageRowCache cache_ik(std::make_shared<CpuEncoder>(mik), mik.dims().proj_dim, 2);
+    const backend::ImageRows* rows_ik = cache_ik.begin(out_ik.spans, q.images, out_ik.ids.size());
+    EXPECT(rows_ik && rows_ik->lookup(out_ik.ids[0]) != nullptr);
+    cache_ik.end();
+
+    // Pixtral setup: start_id == -1, end_id >= 0, and extra_rows counted in token budget
+    tona::test::write_tiny_pixtral(dir / "px.gguf");
+    const Mmproj mpx((dir / "px.gguf").string());
+    server::VisionSetup vpx;
+    vpx.dims = &mpx.dims(), vpx.budget = {16, 1}, vpx.hard_max_tokens = 16;
+    vpx.start_id = -1, vpx.end_id = 77;
+    const server::PromptIds out_px = server::encode_prompt(tok, pieces, q, &vpx);
+    EXPECT(out_px.spans.size() == 1 && out_px.spans[0].rows == 5 && out_px.ids.size() == 6 && out_px.ids.back() == 77);
+    EXPECT(tona::test::throws([&] { server::encode_prompt(tok, pieces, q, &vpx, 5); }));
+    EXPECT(server::encode_prompt(tok, pieces, q, &vpx, 6).ids.size() == 6);
+
+    // Error string preserves "cannot read images" for client NoVision() detection
+    std::string msg;
+    try {
+        (void)server::encode_prompt(tok, pieces, q, nullptr);
+    } catch (const std::invalid_argument& e) {
+        msg = e.what();
+    }
+    EXPECT(msg == "This model cannot read images.");
+
+    // Delimiter resolution: Inkling2v needs no extra tokenizer tokens; missing tokens throw for others
+    const vision::Delimiters ik_d = server::resolve_vision_delimiters(tok, ProjectorKind::Inkling2v);
+    EXPECT(ik_d.start == -1 && ik_d.end == -1);
+    EXPECT(tona::test::throws([&] { (void)server::resolve_vision_delimiters(tok, ProjectorKind::Pixtral); }));
+
+    // Auto-discovery finds both mmproj*.gguf and *-mmproj.gguf
+    const auto d1 = dir / "disc_prefix", d2 = dir / "disc_suffix", d3 = dir / "disc_empty";
+    std::filesystem::create_directories(d1);
+    std::filesystem::create_directories(d2);
+    std::filesystem::create_directories(d3);
+    std::ofstream(d1 / "model.gguf") << "";
+    std::ofstream(d1 / "mmproj-f16.gguf") << "";
+    EXPECT(server::find_mmproj_path((d1 / "model.gguf").string()) == (d1 / "mmproj-f16.gguf").string());
+    std::ofstream(d2 / "Ministral-3-14B-Instruct-2512-Q4_K_M.gguf") << "";
+    std::ofstream(d2 / "Ministral-3-14B-Instruct-2512-BF16-mmproj.gguf") << "";
+    EXPECT(server::find_mmproj_path((d2 / "Ministral-3-14B-Instruct-2512-Q4_K_M.gguf").string()) ==
+           (d2 / "Ministral-3-14B-Instruct-2512-BF16-mmproj.gguf").string());
+    std::ofstream(d3 / "model.gguf") << "";
+    EXPECT(server::find_mmproj_path((d3 / "model.gguf").string()).empty());
+}
+
 }  // namespace
 
 int main() {
@@ -232,5 +296,6 @@ int main() {
         test_prompt(tok, m.dims());
         test_rows(m);
         test_duplicate_and_colliding_spans(m);
+        test_multi_projector_prompt_and_discovery(tok, tmp.path());
     });
 }

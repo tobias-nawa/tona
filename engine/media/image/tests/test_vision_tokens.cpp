@@ -89,6 +89,28 @@ void test_large_image_contiguous_ids() {
     EXPECT(ids[1] == first && ids[static_cast<size_t>(big.tokens())] == virtual_id(h, big, big.tokens() - 1));
 }
 
+void test_optional_delimiters() {
+    Plan p = plan_4x6();
+    p.extra_rows = 1;  // Pixtral-style 2x3 + 1 [IMG_BREAK] = 7 rows
+    EXPECT(p.tokens() == 7);
+    ImageSpan sp;
+    sp.image = 0, sp.plan = p, sp.hash = hash_of(5);
+
+    // Pixtral: no start delimiter, only end delimiter
+    std::vector<int32_t> ids = {10};
+    std::vector<ImageSpan> spans;
+    append_image(ids, spans, sp, {-1, 902});
+    EXPECT(ids.size() == 1 + 7 + 1 && spans.size() == 1 && spans[0].begin == 1 && spans[0].rows == 7);
+    EXPECT(is_virtual_id(ids[1]) && ids.back() == 902);
+
+    // Inkling2v: neither start nor end delimiter
+    ids = {10}, spans.clear();
+    p.extra_rows = 0, sp.plan = p;
+    append_image(ids, spans, sp, {-1, -1});
+    EXPECT(ids.size() == 1 + 6 && spans.size() == 1 && spans[0].begin == 1 && spans[0].rows == 6);
+    EXPECT(is_virtual_id(ids[1]) && is_virtual_id(ids.back()));
+}
+
 }  // namespace
 
 int main() {
@@ -96,5 +118,6 @@ int main() {
         test_virtual_ids();
         test_append_and_positions();
         test_large_image_contiguous_ids();
+        test_optional_delimiters();
     });
 }
