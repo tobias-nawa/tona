@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU waits for a CPU signal inside a command buffer (MTLSharedEvent): latency, work before the wait, another queue
 // during the wait, long waits (timeout check).
 // Plan and evaluation: research/measurements/2026-11-11-mac-event.md

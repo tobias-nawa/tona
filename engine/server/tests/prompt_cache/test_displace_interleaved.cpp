@@ -27,8 +27,8 @@
 #include "models/model_registry.h"
 #include "server/cache/chat_tags.h"
 #include "server/engine.h"
-#include "server/tests/preempt_fixture.h"
 #include "server/tests/prompt_cache/pieces_fixture.h"
+#include "server/tests/scheduler/preempt_fixture.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 
@@ -74,8 +74,10 @@ struct StderrCapture {
     explicit StderrCapture(std::string p) : path(std::move(p)) {
         fflush(stderr);
         FILE* f = fopen(path.c_str(), "w");
-        fd_dup2(file_fd(f), 2);
-        fclose(f);
+        if (f != nullptr) {
+            fd_dup2(file_fd(f), 2);
+            fclose(f);
+        }
     }
     std::string finish() const {
         fflush(stderr);

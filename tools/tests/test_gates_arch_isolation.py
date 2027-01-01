@@ -124,6 +124,7 @@ def test_without_arguments_and_no_sources_is_an_error(repo, monkeypatch):
         "engine/backends/cuda/models/kolibri1/nvfp4_dev.h",
         "engine/backends/cuda/models/qwen4exp/q4_dense_mv.h",
         "engine/backends/metal/kernels/decode.metal",
+        "engine/backends/metal/kernels/models/kolibri.metal",
         "engine/backends/metal/kernels/params.h",
     ],
 )
@@ -141,3 +142,28 @@ def test_comment_markers_inside_string_literals_do_not_hide_arch_branch(repo, mo
     text = 'const char* open = "/*";\ncase ArchId::Qwen4Exp: break;\nconst char* close = "*/";\n'
     err = violation(repo, monkeypatch, capsys, "engine/server/engine.cpp", text)
     assert "engine/server/engine.cpp:2: case ArchId::" in err
+
+
+@pytest.mark.parametrize("header", ["inkling2_loop.h", "kolibri1.h", "ministral3.h", "granite_docling.h"])
+def test_newer_model_headers_are_blocked_in_kernel_headers(repo, monkeypatch, capsys, header):
+    err = violation(repo, monkeypatch, capsys, KERNEL, f'#include "{header}"\n')
+    assert f"kernel header includes {header}" in err
+
+
+@pytest.mark.parametrize(
+    ("path", "expr"),
+    [
+        ("engine/server/tona_v1/routes_v1.cpp", "if (m->arch() == tona::ArchId::GraniteDocling) return;\n"),
+        ("engine/apps/tona_server.cpp", "if (ArchId::Qwen4Exp != m.arch()) return;\n"),
+        ("engine/core/options.h", "bool x = (a == ArchId::Kolibri1);\n"),
+    ],
+)
+def test_arch_id_comparison_in_shared_code_is_reported(repo, monkeypatch, capsys, path, expr):
+    err = violation(repo, monkeypatch, capsys, path, expr)
+    assert f"{path}:1: ArchId comparison outside the mapping files" in err
+
+
+def test_arch_id_comparison_in_mapping_file_and_tests_passes(repo, monkeypatch):
+    write(repo, "engine/core/registry.cpp", "if (a == ArchId::Qwen4Exp) return;\n")
+    write(repo, "engine/server/tests/test_x.cpp", "if (m->arch() == ArchId::GraniteDocling) return;\n")
+    assert run(monkeypatch, "engine/core/registry.cpp", "engine/server/tests/test_x.cpp") == 0

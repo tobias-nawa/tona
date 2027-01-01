@@ -29,24 +29,28 @@ endif()
 find_package(OpenMP REQUIRED COMPONENTS CXX)
 include(${PROJECT_SOURCE_DIR}/openmp_pragmas.cmake)  # tona_openmp_for_pragmas(): -fopenmp for HIP sources with a pragma
 
-# Fedora's /usr/include/hip (7.1) must never be picked up
-set(TONA_HIP_ISYSTEM -isystem $ENV{ROCM_PATH}/include)
+# Fedora's /usr/include/hip (7.1) must never be picked up; SHELL: keeps -isystem paired with its path against CMake deduplication
+set(_tona_rocm_path "$ENV{ROCM_PATH}")
+if(WIN32)
+    file(TO_CMAKE_PATH "${_tona_rocm_path}" _tona_rocm_path)
+endif()
+set(TONA_HIP_ISYSTEM "SHELL:-isystem \"${_tona_rocm_path}/include\"")
 
 set(TONA_GPU_CPP_SOURCES
     runtime/mega_dump.cpp runtime/mega_launch.cpp
-    runtime/prefill_plan.cpp runtime/prefill_entry.cpp
-    runtime/prefill_run.cpp runtime/prefill/yield.cpp
-    runtime/prefill_dense.cpp
+    runtime/prefill/prefill_plan.cpp runtime/prefill/prefill_entry.cpp
+    runtime/prefill/prefill_run.cpp runtime/prefill/yield.cpp
+    runtime/prefill/prefill_dense.cpp
     models/qwen4exp/prefill_layer.cpp models/qwen4exp/prefill_residual.cpp models/qwen4exp/prefill_mtp.cpp
     models/qwen35moe/prefill_layer.cpp models/qwen35moe/prefill_mtp.cpp
-    runtime/prefill_moe_run.cpp runtime/prefill_mtp.cpp
-    runtime/mega_alloc.cpp platform/vram_sysfs.cpp platform/runtime_probe.hip runtime/alloc_trace.cpp
+    runtime/prefill/prefill_moe_run.cpp runtime/prefill/prefill_mtp.cpp
+    runtime/mega_alloc.cpp platform/vram_sysfs.cpp runtime/alloc_trace.cpp
     platform/trace_path.cpp platform/kfd_smi.cpp
     runtime/kv_vmm.cpp runtime/mega_kv_dyn.cpp
     runtime/mega_seq.cpp runtime/mega_init.cpp
     platform/cu_mask.cpp platform/pcie_link.cpp platform/gtt.cpp
     runtime/mega_build_ops.cpp runtime/mega_build_bufs.cpp runtime/mega_build_slots.cpp
-    runtime/mega_extra.cpp runtime/mega_elastic.cpp runtime/mega_vram.cpp runtime/prefill/lend.cpp
+    runtime/mega_extra.cpp runtime/pin/mega_elastic.cpp runtime/mega_vram.cpp runtime/prefill/lend.cpp
     models/qwen4exp/layer.cpp models/qwen4exp/moe.cpp
     models/qwen4exp/mtp.cpp models/qwen4exp/mtp_dyn.cpp
     runtime/mega_mtp_dyn.cpp models/qwen4exp/draft.cpp
@@ -55,11 +59,11 @@ set(TONA_GPU_CPP_SOURCES
     models/qwen35moe/moe.cpp models/qwen35moe/mtp.cpp
     models/qwen4exp/residual.cpp runtime/mega_upload.cpp
     runtime/mega_select.cpp runtime/mega_select_cpu.cpp
-    runtime/mega_experts.cpp runtime/pin/mega_pin_tier.cpp runtime/mega_prefetch.cpp
+    runtime/mega_experts.cpp runtime/pin/mega_pin_tier.cpp runtime/pin/mega_prefetch.cpp
     runtime/mega_serve.cpp runtime/mega_tap.cpp
-    runtime/evict_counter.cpp runtime/mega_abort.cpp
+    runtime/pin/evict_counter.cpp runtime/mega_abort.cpp
     models/qwen4exp/mega_mtp.cpp runtime/mega_state.cpp
-    platform/guarded_copy.cpp platform/clock_hold.cpp platform/wall_clock_rate.cpp
+    platform/guarded_copy.cpp
     register.cpp platform/device_probe.cpp
     models/nemotron_h/state.cpp models/nemotron_h/moe_prefill.cpp models/nemotron_h/moe.cpp
     models/nemotron_h/program.cpp models/nemotron_h/blocks.cpp models/nemotron_h/buffers.cpp
@@ -69,9 +73,10 @@ set(TONA_GPU_CPP_SOURCES
     runtime/arch_registry.cpp)
 
 add_library(tona_gpu STATIC
-    kernels/matvec/matvec.hip kernels/ops.hip
+    kernels/matvec/matvec.hip kernels/ops.hip kernels/ops_recur.hip
     kernels/forward.hip kernels/forward_moe.hip
-    models/qwen4exp/kernel.hip models/qwen4exp/kernel_512.hip
+    platform/runtime_probe.hip platform/clock_hold.hip platform/wall_clock_rate.hip
+    models/qwen4exp/kernel.hip models/qwen4exp/kernel_mrope.hip models/qwen4exp/kernel_512.hip
     models/qwen35moe/kernel.hip kernels/mega_weight_kernels.hip
     kernels/gemm/gemm_f16.hip kernels/gemm/gemm_q.hip kernels/gemm/gemm_q_gu.hip
     kernels/gemm/gemm_fp8.hip kernels/gemm/gemm_dequant.hip
@@ -99,14 +104,13 @@ add_library(tona_gpu STATIC
     kernels/prefill_attn.hip kernels/prefill_fattn.hip kernels/prefill_moe.hip
     models/nemotron_h/prefill_route_sig.hip models/qwen4exp/prefill_ple.hip kernels/prefill_head.hip
     models/nemotron_h/prefill_mamba.hip models/nemotron_h/prefill_mamba_ssd.hip
-    models/nemotron_h/prefill_moe_latent.hip models/nemotron_h/kernel.hip
+    models/nemotron_h/prefill_moe_latent.hip models/nemotron_h/kernel.hip models/nemotron_h/kernel_wide.hip
     models/nemotron_h/draft_kernel.hip models/nemotron_h/prefill_kvstore.hip
     models/nemotron_h/lilicorr_gpu_kernels.hip
-    models/kolibri1/kernel.hip models/kolibri1/prefill_kernels.hip models/kolibri1/prefill_attn_wmma.hip
+    models/kolibri1/kernel.hip models/kolibri1/kernel_kolibri.hip
+    models/kolibri1/prefill_kernels.hip models/kolibri1/prefill_attn_wmma.hip
     ${PROJECT_SOURCE_DIR}/core/spec/mtp_scorer.cpp
     ${TONA_GPU_CPP_SOURCES})
-
-set_source_files_properties(${TONA_GPU_CPP_SOURCES} PROPERTIES LANGUAGE HIP)
 
 # The architectures this backend serves: one register.cpp per model module, called by the generated
 # register_models() (runtime/arch_registry.h)
@@ -117,13 +121,17 @@ foreach(m IN LISTS TONA_HIP_MODELS)
     string(APPEND TONA_HIP_MODEL_DECLS "void register_${m}();\n")
     string(APPEND TONA_HIP_MODEL_CALLS "    register_${m}();\n")
     target_sources(tona_gpu PRIVATE models/${m}/register.cpp)
-    set_source_files_properties(models/${m}/register.cpp PROPERTIES LANGUAGE HIP)
 endforeach()
 configure_file(models/register_models.cpp.in ${CMAKE_BINARY_DIR}/hip_register_models.cpp @ONLY)
 target_sources(tona_gpu PRIVATE ${CMAKE_BINARY_DIR}/hip_register_models.cpp)
 
 target_include_directories(tona_gpu PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_options(tona_gpu PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
+target_compile_definitions(tona_gpu PUBLIC $<$<COMPILE_LANGUAGE:CXX>:__HIP_PLATFORM_AMD__>)
+target_compile_options(tona_gpu PUBLIC "$<$<COMPILE_LANGUAGE:HIP,CXX>:${TONA_HIP_ISYSTEM}>")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_options(
+        tona_gpu PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/platform/hip_host_prefix.h>")
+endif()
 # Line tables in GPU code: on a hang rocgdb shows the source line of every wave (scripts/gpu-watch.sh)
 target_compile_options(tona_gpu PUBLIC $<$<COMPILE_LANGUAGE:HIP>:-gline-tables-only>)
 target_link_libraries(tona_gpu PUBLIC tona_backend tona_model tona_cpu tona_mineru_models)
@@ -147,6 +155,7 @@ else()
     target_link_libraries(tona_gpu PUBLIC "${TONA_AMDHIP64_LIB}")
     if(TONA_LLVM_OMP_LIB)
         target_link_libraries(tona_gpu PUBLIC "${TONA_LLVM_OMP_LIB}")
+        target_compile_options(tona_gpu PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${OpenMP_CXX_FLAGS}>)
     else()
         target_link_libraries(tona_gpu PUBLIC OpenMP::OpenMP_CXX)
     endif()
@@ -171,7 +180,7 @@ endif()
 # HIP encoder of the vision tower against the CPU reference
 add_library(tona_vision_hip STATIC vision/encoder_hip.hip)
 target_include_directories(tona_vision_hip PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_options(tona_vision_hip PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
+target_compile_options(tona_vision_hip PUBLIC "$<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>")
 target_link_libraries(tona_vision_hip PUBLIC tona_vision)
 target_link_libraries(tona_gpu PUBLIC tona_vision_hip)
 if(WIN32)
@@ -189,11 +198,9 @@ set(TONA_GPU_GEN_SOURCES
     tools/tona_hip_gen_batch.cpp tools/tona_hip_gen_multi.cpp tools/tona_hip_gen_spec.cpp
     tools/tona_hip_gen_spec_report.cpp tools/tona_hip_gen_plain.cpp tools/tona_prompt_list.cpp)
 tona_hip_exe(tona-hip-gen ${TONA_GPU_GEN_SOURCES})
-set_source_files_properties(${TONA_GPU_GEN_SOURCES} PROPERTIES LANGUAGE HIP)
 target_link_libraries(tona-hip-gen PRIVATE tona_gpu tona_cpu)
 
 tona_hip_exe(tona-hip-layers tools/tona_hip_layers.cpp)
-set_source_files_properties(tools/tona_hip_layers.cpp PROPERTIES LANGUAGE HIP)
 target_link_libraries(tona-hip-layers PRIVATE tona_gpu tona_cpu tona_backend tona_backends)
 
 tona_hip_exe(tona-hip-chain tools/tona_hip_chain.hip)
@@ -258,7 +265,7 @@ set_tests_properties(gpu_route PROPERTIES LABELS gpu)
 
 add_library(tona_gpu_probe_route STATIC probe/route_sig_step.hip)
 target_include_directories(tona_gpu_probe_route PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_options(tona_gpu_probe_route PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
+target_compile_options(tona_gpu_probe_route PUBLIC "$<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>")
 target_compile_definitions(tona_gpu_probe_route PRIVATE CHAIN_WAVES=${TONA_CHAIN_WAVES})
 target_link_libraries(tona_gpu_probe_route PUBLIC tona_gpu)
 tona_hip_exe(test_gpu_route_sig tests/test_gpu_route_sig.hip)
@@ -295,7 +302,7 @@ target_include_directories(test_gpu_fattn_stages PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_gpu_fattn_stages PRIVATE tona_gpu)
 add_test(NAME gpu_fattn_stages COMMAND test_gpu_fattn_stages)
 set_tests_properties(gpu_fattn_stages PROPERTIES LABELS gpu)
-tona_hip_exe(test_gpu_attn_wmma tests/test_gpu_attn_wmma.hip)
+tona_hip_exe(test_gpu_attn_wmma tests/wmma/test_gpu_attn_wmma.hip)
 target_include_directories(test_gpu_attn_wmma PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
 target_link_libraries(test_gpu_attn_wmma PRIVATE tona_gpu)
 add_test(NAME gpu_attn_wmma COMMAND test_gpu_attn_wmma)
@@ -306,7 +313,7 @@ add_library(tona_gpu_probes STATIC
     probe/fattn_kernels.hip probe/resnorm_kernels.hip probe/hc_kernels.hip probe/quant_matvec_kernels.hip
     probe/inkling_quant_kernels.hip probe/mamba_kernels.hip probe/latent_moe_kernels.hip)
 target_include_directories(tona_gpu_probes PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_options(tona_gpu_probes PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
+target_compile_options(tona_gpu_probes PUBLIC "$<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>")
 target_compile_definitions(tona_gpu_probes PRIVATE CHAIN_WAVES=${TONA_CHAIN_WAVES})
 target_link_libraries(tona_gpu_probes PUBLIC tona_gpu)
 
@@ -314,6 +321,7 @@ tona_hip_exe(test_gpu_gemm_q_gu tests/test_gpu_gemm_q_gu.hip)
 target_include_directories(test_gpu_gemm_q_gu PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
 target_link_libraries(test_gpu_gemm_q_gu PRIVATE tona_gpu_probes tona_cpu)
 add_test(NAME gpu_gemm_q_gu COMMAND test_gpu_gemm_q_gu)
+set_tests_properties(gpu_gemm_q_gu PROPERTIES LABELS gpu)
 tona_hip_exe(test_gpu_fattn tests/test_gpu_fattn.hip)
 target_include_directories(test_gpu_fattn PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
 target_link_libraries(test_gpu_fattn PRIVATE tona_gpu_probes tona_cpu)
@@ -345,12 +353,12 @@ target_link_libraries(test_gpu_inkling_quant PRIVATE tona_gpu_probes tona_cpu to
 add_test(NAME gpu_inkling_quant COMMAND test_gpu_inkling_quant)
 set_tests_properties(gpu_inkling_quant PROPERTIES LABELS gpu)
 
-tona_hip_exe(test_gpu_inkling_ops tests/test_gpu_inkling_ops.hip)
+tona_hip_exe(test_gpu_inkling_ops tests/inkling/test_gpu_inkling_ops.hip)
 target_include_directories(test_gpu_inkling_ops PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
 target_link_libraries(test_gpu_inkling_ops PRIVATE tona_gpu tona_cpu)
 add_test(NAME gpu_inkling_ops COMMAND test_gpu_inkling_ops)
 set_tests_properties(gpu_inkling_ops PROPERTIES LABELS gpu)
-tona_hip_exe(test_gpu_inkling_moe tests/test_gpu_inkling_moe.hip)
+tona_hip_exe(test_gpu_inkling_moe tests/inkling/test_gpu_inkling_moe.hip)
 target_include_directories(test_gpu_inkling_moe PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
 target_link_libraries(test_gpu_inkling_moe PRIVATE tona_gpu tona_cpu)
 add_test(NAME gpu_inkling_moe COMMAND test_gpu_inkling_moe)
@@ -369,18 +377,16 @@ add_test(NAME gpu_ministral3_widths COMMAND test_gpu_ministral3_widths)
 set_tests_properties(gpu_ministral3_widths PROPERTIES LABELS gpu)
 
 tona_hip_exe(test_gpu_ministral3_slots tests/ministral3/test_gpu_ministral3_slots.cpp)
-set_source_files_properties(tests/ministral3/test_gpu_ministral3_slots.cpp PROPERTIES LANGUAGE HIP)
 target_include_directories(test_gpu_ministral3_slots PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_gpu_ministral3_slots PRIVATE tona_gpu tona_cpu tona_model)
 add_test(NAME gpu_ministral3_slots COMMAND test_gpu_ministral3_slots)
 set_tests_properties(gpu_ministral3_slots PROPERTIES LABELS gpu)
-tona_hip_exe(test_gpu_inkling_slots tests/test_gpu_inkling_slots.cpp)
-set_source_files_properties(tests/test_gpu_inkling_slots.cpp PROPERTIES LANGUAGE HIP)
+tona_hip_exe(test_gpu_inkling_slots tests/inkling/test_gpu_inkling_slots.cpp)
 target_include_directories(test_gpu_inkling_slots PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_gpu_inkling_slots PRIVATE tona_gpu tona_cpu tona_model)
-if(EXISTS ${PROJECT_SOURCE_DIR}/work/models/mini-inkling/mini-inkling.gguf)
+if(EXISTS ${PROJECT_SOURCE_DIR}/../work/models/mini-inkling/mini-inkling.gguf)
     add_test(NAME gpu_inkling_slots
-             COMMAND test_gpu_inkling_slots ${PROJECT_SOURCE_DIR}/work/models/mini-inkling/mini-inkling.gguf)
+             COMMAND test_gpu_inkling_slots ${PROJECT_SOURCE_DIR}/../work/models/mini-inkling/mini-inkling.gguf)
     set_tests_properties(gpu_inkling_slots PROPERTIES LABELS "gpu;model")
 endif()
 
@@ -391,9 +397,7 @@ target_link_libraries(test_gpu_ministral3_layers PRIVATE tona_gpu tona_cpu tona_
 # exits 2 without a file
 
 # Always built, so a compile break shows on every machine with ROCm; only the runs need the model file
-tona_hip_exe(test_gpu_inkling_forward tests/test_gpu_inkling_forward.cpp)
-# forward.h reaches device_arena.h, which includes the HIP runtime header
-set_source_files_properties(tests/test_gpu_inkling_forward.cpp PROPERTIES LANGUAGE HIP)
+tona_hip_exe(test_gpu_inkling_forward tests/inkling/test_gpu_inkling_forward.cpp)
 target_include_directories(test_gpu_inkling_forward PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_gpu_inkling_forward PRIVATE tona_gpu tona_cpu tona_model)
 if(EXISTS ${TONA_INKLING_MODEL})
@@ -405,12 +409,12 @@ if(EXISTS ${TONA_INKLING_MODEL})
                          gpu_inkling_forward_graph PROPERTIES LABELS "gpu;model")
     find_program(TONA_SYS_PYTHON python3 PATHS /usr/bin NO_DEFAULT_PATH)
     if(TONA_SYS_PYTHON)
-        add_test(NAME gpu_inkling_api COMMAND ${TONA_SYS_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/api_inkling.py
+        add_test(NAME gpu_inkling_api COMMAND ${TONA_SYS_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/inkling/api_inkling.py
                  $<TARGET_FILE:tona-server> ${TONA_INKLING_MODEL})
         set_tests_properties(gpu_inkling_api PROPERTIES LABELS "gpu;model" TIMEOUT 900)
         # The start the setup installs: with the DSpark drafter. A model that loads alone can still refuse its drafter
         if(EXISTS ${TONA_INKLING_DRAFTER})
-            add_test(NAME gpu_inkling_api_dspark COMMAND ${TONA_SYS_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/api_inkling.py
+            add_test(NAME gpu_inkling_api_dspark COMMAND ${TONA_SYS_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/inkling/api_inkling.py
                      $<TARGET_FILE:tona-server> ${TONA_INKLING_MODEL} ${TONA_INKLING_DRAFTER})
             set_tests_properties(gpu_inkling_api_dspark PROPERTIES LABELS "gpu;model" TIMEOUT 900)
         endif()

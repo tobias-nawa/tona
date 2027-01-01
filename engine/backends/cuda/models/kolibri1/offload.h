@@ -11,7 +11,7 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/models/kolibri1/weights.h"
-#include "backends/cuda/offload.h"
+#include "backends/cuda/offload/offload.h"
 #include "backends/cuda/plan.h"
 #include "core/backend.h"
 #include "cpu/experts/experts.h"

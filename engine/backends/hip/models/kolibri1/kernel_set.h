@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The megakernel of Kolibri 1.1 (kolibri1), as the host sees it: defined in models/kolibri1/kernel.hip.
+// The megakernel of Kolibri 1.1 (kolibri1), as the host sees it: defined in models/kolibri1/kernel.hip and
+// models/kolibri1/kernel_kolibri.hip.
 #pragma once
 
 #include "backends/hip/runtime/kernel_set.h"

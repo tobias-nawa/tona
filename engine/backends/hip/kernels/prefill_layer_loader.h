@@ -20,8 +20,8 @@
 #include <vector>
 
 #include "backends/hip/kernels/prefill_run.h"
-#include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "backends/hip/runtime/pin/expert_parts.h"
 
 namespace tona::gpu {
 

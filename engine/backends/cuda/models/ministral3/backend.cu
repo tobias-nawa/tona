@@ -13,7 +13,7 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/fp8_limits.h"
-#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv/kv_pieces.h"
 #include "backends/cuda/models/ministral3/forward.h"
 #include "backends/cuda/models/ministral3/kernels.h"
 #include "backends/cuda/models/ministral3/work_shapes.h"

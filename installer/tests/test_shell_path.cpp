@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-#include "core/shell_path.h"
+#include "core/service/shell_path.h"
 #include "testing/test_support.h"
 #include "update/tests/update_testkit.h"
 

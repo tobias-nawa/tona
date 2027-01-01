@@ -8,9 +8,9 @@
 #include <format>
 #include <vector>
 
-#include "core/autostart.h"
-#include "core/release_steps.h"
-#include "core/shell_path.h"
+#include "core/release/release_steps.h"
+#include "core/service/autostart.h"
+#include "core/service/shell_path.h"
 #include "core/sys.h"
 #include "core/win/user_path.h"
 #include "tui.h"

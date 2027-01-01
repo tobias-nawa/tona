@@ -32,6 +32,7 @@ add_library(tona_model ${PROJECT_SOURCE_DIR}/gguf/gguf.cpp ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/base/core_layout.cpp
     ${PROJECT_SOURCE_DIR}/base/progress.cpp ${TONA_ROWS_SOURCE})
 target_include_directories(tona_model PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona_model PUBLIC tona_base_host_mem)
 if(TONA_THREAD_LIB)
     target_link_libraries(tona_model PUBLIC ${TONA_THREAD_LIB})
 endif()

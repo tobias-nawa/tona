@@ -7,7 +7,7 @@
 #include <sstream>
 #include <string>
 
-#include "context/private_file.h"
+#include "context/session/private_file.h"
 #include "third_party/nlohmann/json.hpp"
 
 namespace tona::context {

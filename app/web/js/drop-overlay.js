@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Unified pane-scoped file dropzone overlay (flicker-free dragDepth ref-counting) and Note source chip builder.
+import { sourcesApi } from "./api.js";
 import { t } from "./i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -177,7 +178,7 @@ export function buildSourceChip(id, label, onSource) {
 
 // appendSourceMarkdown appends a portable source link into unsaved Markdown text (matches notes.AppendSourceLink).
 export function appendSourceMarkdown(text, name, id) {
-  const dest = `/api/sources/${id}/original`;
+  const dest = sourcesApi.originalUrl(id);
   if (text.includes(dest)) {
     return text;
   }

@@ -11,9 +11,9 @@
 
 #include "base/json_safe.h"
 #include "base/sha256.h"
-#include "core/licence.h"
-#include "nlohmann/json.hpp"
+#include "core/release/licence.h"
 #include "offer/offer.h"
+#include "third_party/nlohmann/json.hpp"
 #include "update/fetch.h"
 
 namespace fs = std::filesystem;

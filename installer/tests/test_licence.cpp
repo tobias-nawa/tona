@@ -7,8 +7,8 @@
 #include <string>
 
 #include "core/catalog.h"
-#include "core/licence.h"
-#include "core/model_fetch.h"
+#include "core/release/licence.h"
+#include "core/release/model_fetch.h"
 #include "testing/test_support.h"
 #include "update/fetch.h"
 #include "update/tests/update_testkit.h"

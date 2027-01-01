@@ -1441,9 +1441,9 @@ jobs:
 
   release-build-windows:
     needs: changes
-    # Dry run of the Windows release build (scripts/release-build-windows.sh, the script of the job build-windows in
-    # release.yml): same toolchain, same script, version 0.0.1 from a throw-away changelog. Nothing is uploaded or
-    # published; the release workflow itself cannot run on a pull request. engine-windows (~12 min) already builds and
+    # Dry run of the Windows release build (scripts/release-build-windows.sh, the script of the jobs build-windows-cpu
+    # and build-windows-cuda in release.yml): same toolchain, same script, version 0.0.1 from a throw-away changelog.
+    # Nothing is uploaded or published; the release workflow itself cannot run on a pull request. engine-windows (~12 min) already builds and
     # unit-tests MSVC host, client, and installer changes, and engine-windows-cuda (~25 min) already builds CUDA
     # changes with MSVC and nvcc. This job runs on PRs for release packaging or toolchain changes (win_release) and on
     # every push to main, never on drafts.
@@ -1503,7 +1503,7 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           printf '## [0.0.1] - 2026-01-01\n\n- dry run\n' > "$RUNNER_TEMP/changelog-dry.md"
-          scripts/release-build-windows.sh "$RUNNER_TEMP/assets" --version 0.0.1 --changelog-file "$RUNNER_TEMP/changelog-dry.md" --work "$RUNNER_TEMP/work" --cuda-archs "89"
+          scripts/release-build-windows.sh "$RUNNER_TEMP/assets" --variant both --version 0.0.1 --changelog-file "$RUNNER_TEMP/changelog-dry.md" --work "$RUNNER_TEMP/work" --cuda-archs "89"
           ls -l "$RUNNER_TEMP/assets"
       - name: The assets are what the release promises
         run: |

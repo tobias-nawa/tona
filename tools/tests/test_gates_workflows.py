@@ -14,6 +14,7 @@ permissions: {}
 jobs:
   a:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -30,7 +31,7 @@ def run(monkeypatch, *files):
 
 
 def with_job(extra: str) -> str:
-    return f"name: t\non: push\njobs:\n  a:\n{extra}\n"
+    return f"name: t\non: push\njobs:\n  a:\n    timeout-minutes: 10\n{extra}\n"
 
 
 @pytest.mark.parametrize(
@@ -131,7 +132,10 @@ def test_without_arguments_checks_the_tracked_workflows(repo, monkeypatch):
     assert run(monkeypatch) == 1
 
 
-TARGET = "name: t\non:\n  pull_request_target:\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n{step}\n"
+TARGET = (
+    "name: t\non:\n  pull_request_target:\njobs:\n  a:\n"
+    "    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n{step}\n"
+)
 
 
 @pytest.mark.parametrize(
@@ -153,7 +157,10 @@ def test_pull_request_target_on_the_base_and_head_outside_it_pass(repo, monkeypa
     base = "      - uses: actions/checkout@abc\n        with:\n          ref: main  # not pull_request.head\n"
     write(repo, ".github/workflows/w.yml", TARGET.format(step=base))
     write(repo, ".github/workflows/x.yml", GOOD.replace("echo", "echo $X # pull_request.head.sha"))
-    other = "name: t\non: pull_request\njobs:\n  a:\n    steps:\n      - with:\n          ref: ${{ github.head_ref }}\n"
+    other = (
+        "name: t\non: pull_request\njobs:\n  a:\n    timeout-minutes: 10\n"
+        "    steps:\n      - with:\n          ref: ${{ github.head_ref }}\n"
+    )
     write(repo, ".github/workflows/y.yml", other)
     assert run(monkeypatch, *(f".github/workflows/{n}.yml" for n in "wxy")) == 0
 
@@ -352,10 +359,10 @@ def test_structural_yaml_checks_cover_all_rules(monkeypatch):
     assert "github.event" in joined
     assert "pull_request_target" in joined
 
-    with_doc({"on": "pull_request_target", "jobs": {"j": {"runs-on": "ubuntu-latest"}}})
+    with_doc({"on": "pull_request_target", "jobs": {"j": {"runs-on": "ubuntu-latest", "timeout-minutes": 10}}})
     assert workflows.check_file(".github/workflows/w.yml", "name: x\n") == []
 
-    with_doc({"on": {"pull_request_target": {}}, "jobs": {"j": {"runs-on": "ubuntu-latest"}}})
+    with_doc({"on": {"pull_request_target": {}}, "jobs": {"j": {"runs-on": "ubuntu-latest", "timeout-minutes": 10}}})
     assert workflows.check_file(".github/workflows/w.yml", "name: x\n") == []
 
     with_doc(["not-a-dict"])
@@ -483,7 +490,7 @@ def test_workflow_run_untrusted_head_ref_is_rejected(repo, monkeypatch, capsys, 
 def test_workflow_run_without_untrusted_head_passes(repo, monkeypatch):
     text = (
         "name: t\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\n"
-        "jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "jobs:\n  a:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n"
         "      - uses: actions/checkout@abc\n        with:\n          ref: main\n"
     )
     write(repo, ".github/workflows/w.yml", text)

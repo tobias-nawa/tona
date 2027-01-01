@@ -69,14 +69,6 @@ public:
     virtual std::vector<AudioSpeakerSpan> diarize(const float* pcm16k, size_t n_samples, const AudioRunOptions& opts);
 };
 
-class AudioEngineBackend {
-public:
-    virtual ~AudioEngineBackend() = default;
-    virtual std::string name() const = 0;
-    virtual bool available() const = 0;
-    virtual std::unique_ptr<AudioModel> load(const std::string& gguf_path, int device = 0) = 0;
-};
-
 // Loads any supported native audio GGUF model on CPU by inspecting general.architecture.
 // GPU audio backends register through core/registry.h (add_audio / create_audio).
 std::unique_ptr<AudioModel> load_cpu_model(const std::string& gguf_path);

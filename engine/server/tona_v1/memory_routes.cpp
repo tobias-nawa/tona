@@ -8,7 +8,7 @@
 #include "base/project_key.h"
 #include "context/memory/memory_filters.h"
 #include "server/context/context_hook.h"
-#include "server/request_guard.h"
+#include "server/routes/request_guard.h"
 #include "server/schema/json_schema.h"
 
 namespace tona::server {

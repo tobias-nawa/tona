@@ -290,6 +290,7 @@ extension OfflineWorkspaceStore {
         guard !hits.isEmpty else { return [] }
         let visibleDocIDs = Set(state.documents.filter { !$0.isDeleted && !$0.isLocalScope }.map(\.id))
         let visibleChatIDs = Set(state.chats.filter { !$0.isDeleted && !$0.isLocalScope }.map(\.id))
+        let visibleTodoIDs = Set(state.todos.filter { !$0.isDeleted && !$0.isLocalScope }.map(\.id))
         return hits.filter { hit in
             guard !hit.isLocalScope else { return false }
             switch hit.kind {
@@ -301,6 +302,8 @@ extension OfflineWorkspaceStore {
                 return visibleDocIDs.contains(hit.src)
             case "chat":
                 return visibleChatIDs.contains(hit.src)
+            case "todo":
+                return visibleTodoIDs.contains(hit.src)
             default:
                 return false
             }

@@ -188,7 +188,7 @@ if(TONA_E2E_PUBLIC_KEY)
         ${PROJECT_SOURCE_DIR}/update/install.cpp
         ${PROJECT_SOURCE_DIR}/update/keys.cpp
         ${PROJECT_SOURCE_DIR}/update/tests/test_update_minisig.cpp
-        ${PROJECT_SOURCE_DIR}/../installer/core/model_fetch.cpp
+        ${PROJECT_SOURCE_DIR}/../installer/core/release/model_fetch.cpp
         PROPERTIES COMPILE_DEFINITIONS "TONA_E2E_PUBLIC_KEY=\"${TONA_E2E_PUBLIC_KEY}\"")
 endif()
 

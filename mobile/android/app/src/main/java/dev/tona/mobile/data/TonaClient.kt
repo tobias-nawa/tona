@@ -335,32 +335,22 @@ class TonaClient(
     }
 
     suspend fun search(query: String): List<SearchHitItem> = withContext(Dispatchers.IO) {
-        val url = apiUrl("api", "search", query = mapOf("q" to query, "limit" to "20", "kinds" to "note,document,chat"))
+        val url = apiUrl("api", "search", query = mapOf("q" to query, "limit" to "20", "kinds" to "note,document,chat,todo"))
         TonaJsonMappers.parseSearchHits(getJson(url))
     }
 
     suspend fun transcribeAudio(wavBytes: ByteArray, language: String): String = withContext(Dispatchers.IO) {
         val body = buildAudioMultipartBody(wavBytes, language)
-        val endpoints = listOf(apiUrl("api", "audio", "transcriptions"), apiUrl("api", "audio", "transcribe"))
-        var lastError: Exception? = null
-        for (url in endpoints) {
-            currentCoroutineContext().ensureActive()
-            try {
-                val text = withAutoReauth(httpClient = uploadClient, buildRequest = { requestBuilder(url, mutating = true).post(body).build() }) { resp ->
-                    if (resp.code == 404) {
-                        null
-                    } else {
-                        (parseStrictJsonResponse(resp)["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                    }
-                }
-                if (text != null) return@withContext text
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                lastError = e
+        val url = apiUrl("api", "audio", "transcriptions")
+        currentCoroutineContext().ensureActive()
+        val text = withAutoReauth(httpClient = uploadClient, buildRequest = { requestBuilder(url, mutating = true).post(body).build() }) { resp ->
+            if (resp.code == 404) {
+                null
+            } else {
+                (parseStrictJsonResponse(resp)["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             }
         }
-        throw lastError ?: localizedApiError(404, R.string.error_api_transcription_unavailable, stringProvider)
+        text ?: throw localizedApiError(404, R.string.error_api_transcription_unavailable, stringProvider)
     }
 
     /**

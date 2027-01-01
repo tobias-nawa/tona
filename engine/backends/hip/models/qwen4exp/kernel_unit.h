@@ -20,36 +20,31 @@ namespace {
 
 using MegaKernel = void (*)(const MegaOp*, const DevTask*, MegaParams*, unsigned*, unsigned long long*, MegaScalars);
 
-// One instantiation per width class and Q6_K layout variant (see Q6Layout); Profile<L> is the Coder's or the
-// 512-expert one
-template <template <Q6Layout, bool> class Profile, int NB>
+// One instantiation per width class and Q6_K layout variant (see Q6Layout); Profile<L, M> is the Coder's (text or
+// mRoPE) or the 512-expert one
+template <template <Q6Layout, bool> class Profile, int NB, bool M>
 MegaKernel kernel_of(KernelTraits traits) {
-    if constexpr (Profile<Q6Layout::kPlain, false>::vision) {
-        if (traits.mrope)
-            return traits.q6_tile ? MegaKernel(&k_mega<NB, Profile<Q6Layout::kBoth, true>>)
-                                  : MegaKernel(&k_mega<NB, Profile<Q6Layout::kPlain, true>>);
-    }
-    return traits.q6_tile ? MegaKernel(&k_mega<NB, Profile<Q6Layout::kBoth, false>>)
-                          : MegaKernel(&k_mega<NB, Profile<Q6Layout::kPlain, false>>);
+    return traits.q6_tile ? MegaKernel(&k_mega<NB, Profile<Q6Layout::kBoth, M>>)
+                          : MegaKernel(&k_mega<NB, Profile<Q6Layout::kPlain, M>>);
 }
 
-template <template <Q6Layout, bool> class Profile>
+template <template <Q6Layout, bool> class Profile, bool M>
 MegaKernel kernel_ptr(int width_class, KernelTraits traits) {
-    return width_class == 0   ? kernel_of<Profile, 1>(traits)
-           : width_class == 1 ? kernel_of<Profile, 4>(traits)
-                              : kernel_of<Profile, 8>(traits);
+    return width_class == 0   ? kernel_of<Profile, 1, M>(traits)
+           : width_class == 1 ? kernel_of<Profile, 4, M>(traits)
+                              : kernel_of<Profile, 8, M>(traits);
 }
 
-template <template <Q6Layout, bool> class Profile>
+template <template <Q6Layout, bool> class Profile, bool M>
 void init_tables(const rope::YarnTable& yarn) {
     upload_tables();
     upload_yarn(yarn);
-    check_yarn(yarn, Profile<Q6Layout::kPlain, false>::unit);
+    check_yarn(yarn, Profile<Q6Layout::kPlain, M>::unit);
 }
 
-template <template <Q6Layout, bool> class Profile>
+template <template <Q6Layout, bool> class Profile, bool M>
 KernelProbe probe(int width_class, KernelTraits traits) {
-    const void* kernel = reinterpret_cast<const void*>(kernel_ptr<Profile>(width_class, traits));
+    const void* kernel = reinterpret_cast<const void*>(kernel_ptr<Profile, M>(width_class, traits));
     hipFuncAttributes fa{};
     HIPCHECK(hipFuncGetAttributes(&fa, kernel));
     KernelProbe p;
@@ -59,16 +54,16 @@ KernelProbe probe(int width_class, KernelTraits traits) {
     return p;
 }
 
-template <template <Q6Layout, bool> class Profile>
+template <template <Q6Layout, bool> class Profile, bool M>
 void launch(int width_class, KernelTraits traits, const KernelArgs& a) {
-    hipLaunchKernelGGL(kernel_ptr<Profile>(width_class, traits), dim3(a.blocks), dim3(THREADS), 0, 0,
-                       static_cast<const MegaOp*>(a.ops), static_cast<const DevTask*>(a.tasks), a.dparams, a.bar,
-                       a.prof, a.scalars);
+    const MegaKernel kernel = kernel_ptr<Profile, M>(width_class, traits);
+    hipLaunchKernelGGL(kernel, dim3(a.blocks), dim3(THREADS), 0, 0, static_cast<const MegaOp*>(a.ops),
+                       static_cast<const DevTask*>(a.tasks), a.dparams, a.bar, a.prof, a.scalars);
 }
 
-template <template <Q6Layout, bool> class Profile>
+template <template <Q6Layout, bool> class Profile, bool M = false>
 const KernelSet& kernel_set() {
-    static constexpr KernelSet set{init_tables<Profile>, probe<Profile>, launch<Profile>};
+    static constexpr KernelSet set{init_tables<Profile, M>, probe<Profile, M>, launch<Profile, M>};
     return set;
 }
 

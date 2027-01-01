@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Prefill kernels for the residual streams (hyper-connections) and the gated residual: broadcast, norm, mix, combine,
 // conversions and the ring store.
+#include "backends/hip/kernels/hip_arch.h"
 #include "backends/hip/kernels/prefill_dev.h"
 #include "backends/hip/kernels/prefill_kernels.h"
 #include "backends/hip/kernels/prefill_split.h"
@@ -106,7 +107,7 @@ __device__ __forceinline__ void acc_inj4(float (&ia)[4], float x, const half4v& 
 }
 
 __device__ __forceinline__ uint32_t pack_fp8x4(const float4& v, float inv) {
-#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+#ifdef TONA_HIP_RDNA3
     (void)v;
     (void)inv;
     return 0;

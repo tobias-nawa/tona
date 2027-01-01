@@ -8,9 +8,9 @@
 
 #include "core/cli_args.h"
 #include "core/cli_plan.h"
-#include "core/model_fetch.h"
 #include "core/policy/use_policy.h"
-#include "core/start.h"
+#include "core/release/model_fetch.h"
+#include "core/service/start.h"
 #include "core/steps.h"
 
 namespace tona::install {

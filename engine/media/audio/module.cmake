@@ -80,6 +80,9 @@ if(WIN32)
                    LIBS tona_audio ws2_32 ARGS ${PROJECT_SOURCE_DIR}/testing/fuzz/seeds/audio)
     add_dependencies(test_audio_aac_win_isolation tona_aac_test_helper tona_aac_win_child tona)
     add_dependencies(test_audio_containers tona_aac_test_helper)
+    # All four tests share the Tona.AacDecode.Sandbox AppContainer profile and update helper executable DACLs.
+    set_tests_properties(audio_wav audio_containers audio_readable_formats audio_aac_win_isolation
+                         PROPERTIES RESOURCE_LOCK win_appcontainer)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The AAC helper with the test-only options (the shipped `tona` refuses them).

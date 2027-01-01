@@ -124,10 +124,13 @@ private:
             if (!p.nt[g]) continue;
             const float* lg = mg_.forward(x_[g].data() + pos, p.nt[g]);
             for (int b = 0; b < p.nt[g]; b++) {
-                if (!half_)
+                if (!half_) {
                     out.rows.emplace_back(lg + b * vocab_, lg + (b + 1) * vocab_);
-                else if (b < p.acc[g])
-                    out.rows_half.emplace_back(lg + b * vocab_, lg + (b + 1) * vocab_);
+                } else if (b < p.acc[g]) {
+                    std::vector<_Float16> row(vocab_);
+                    for (size_t i = 0; i < vocab_; i++) row[i] = static_cast<_Float16>(lg[b * vocab_ + i]);
+                    out.rows_half.push_back(std::move(row));
+                }
             }
             mg_.commit(p.acc[g]);
             pos += p.acc[g];

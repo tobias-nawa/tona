@@ -8,8 +8,8 @@
 #include <vector>
 
 #include "core/catalog.h"
-#include "core/licence.h"
 #include "core/policy/use_policy.h"
+#include "core/release/licence.h"
 #include "offer/offer.h"
 #include "tui.h"
 #include "tui_widgets.h"

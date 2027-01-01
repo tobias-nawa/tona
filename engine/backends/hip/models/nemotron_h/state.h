@@ -9,7 +9,7 @@
 
 #include <cstddef>
 
-#include "backends/hip/runtime/mega_prefill_types.h"
+#include "backends/hip/runtime/prefill/mega_prefill_types.h"
 #include "models/blocks.h"
 
 namespace tona::gpu {

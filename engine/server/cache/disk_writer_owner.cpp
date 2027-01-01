@@ -3,8 +3,8 @@
 // Who owns the files of the prompt-cache folder, and removing the files of a deleted chat (#1644)
 #include <filesystem>
 
+#include "server/cache/disk_writer.h"
 #include "server/checkpoint_file.h"
-#include "server/disk_writer.h"
 
 namespace tona::server {
 

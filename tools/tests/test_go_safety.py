@@ -302,7 +302,7 @@ def test_rule_d_allows_bounded_formatters_comments_strings_and_tests():
             "app/parse/internal/doc/fmt_test.go",
             'package doc\nfunc TestF(t *testing.T) { _ = json.Indent(nil, nil, "", "  ") }\n',
         ),
-        ("app/cmd/main.go", 'package main\nfunc f() { _ = json.Indent(nil, nil, "", "  ") }\n'),
+        ("tools/other/main.go", 'package main\nfunc f() { _ = json.Indent(nil, nil, "", "  ") }\n'),
     ]
     for path, src in clean_cases:
         assert go_safety.check_file(path, src) == [], f"unexpected violation for {path}"
@@ -438,7 +438,7 @@ def test_cli_runs_on_repo(repo):
     assert go_safety.main([]) == 1
 
 
-def test_pre_commit_go_safety_hook_covers_internal_and_parse_and_excludes_tests():
+def test_pre_commit_go_safety_hook_covers_internal_parse_and_cmd_and_excludes_tests():
     cfg = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
     m = re.search(r"- id: go-safety\n((?:[ \t]+.*\n)+)", cfg)
     assert m, "go-safety hook not found in .pre-commit-config.yaml"
@@ -454,6 +454,8 @@ def test_pre_commit_go_safety_hook_covers_internal_and_parse_and_excludes_tests(
         "app/internal/extract/fmt.go",
         "app/parse/cmd/tona-parse/main.go",
         "app/parse/internal/doc/fmt.go",
+        "app/cmd/tona-app/main.go",
+        "app/cmd/tona-agent/main.go",
     ):
         assert files_re.search(path), f"go-safety files regex missed {path}"
         assert not exclude_re.search(path), f"go-safety exclude regex unexpectedly excluded {path}"
@@ -461,7 +463,10 @@ def test_pre_commit_go_safety_hook_covers_internal_and_parse_and_excludes_tests(
     for test_path in (
         "app/internal/server/handler_test.go",
         "app/parse/internal/doc/fmt_test.go",
+        "app/cmd/tona-agent/main_test.go",
     ):
         assert exclude_re.search(test_path), f"go-safety exclude regex missed {test_path}"
 
-    assert not files_re.search("app/cmd/tona-app/main.go")
+    bad_cmd = 'package main\nfunc bad(b []byte) { _ = json.Indent(nil, b, "", "  ") }\n'
+    assert len(go_safety.check_file("app/cmd/tona-app/main.go", bad_cmd)) == 1
+    assert go_safety.check_file("app/cmd/tona-app/main_test.go", bad_cmd) == []

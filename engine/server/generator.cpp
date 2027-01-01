@@ -11,11 +11,12 @@
 #include <string_view>
 #include <tuple>
 
-#include "base/env.h"
 #include "base/progress.h"
 #include "core/host_trace.h"
 #include "core/memory/budget.h"
 #include "core/option_probs.h"
+#include "models/chat/chat_format.h"
+#include "models/nemotron_h/dflash.h"
 #include "server/cache/keep_check.h"
 #include "server/generator_env.h"
 #include "watermark/detect.h"

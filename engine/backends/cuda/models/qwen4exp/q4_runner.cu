@@ -17,7 +17,7 @@
 #include "backends/cuda/models/qwen4exp/q4_dense_mv.h"
 #include "backends/cuda/models/qwen4exp/q4_ple.h"
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
-#include "backends/cuda/offload_split.h"
+#include "backends/cuda/offload/offload_split.h"
 #include "base/stall.h"
 
 namespace tona::cuda {
@@ -58,7 +58,7 @@ void Q4Runner::encode_ple(int slot_idx, int nb) {
                          d,
                          hc,
                          h_.rms_eps};
-    kern::k_ple_gate_norm<<<dim3(hc, nb), 256, 0, st>>>(ga);
+    kern::launch_ple_gate_norm(ga, nb, st);
     if (nb > 1) {
         float* dst = pend_ple_.as<float>() + static_cast<int64_t>(slot_idx) * backend::BMAX * hcd;
         cuda_check(cudaMemcpyAsync(dst, sc_.ple_normed.raw(), static_cast<size_t>(nb) * hcd * sizeof(float),
@@ -74,7 +74,7 @@ void Q4Runner::encode_ple(int slot_idx, int nb) {
                          static_cast<int>(h_.ple_conv),
                          static_cast<int>(h_.ple_ngram),
                          nb};
-    kern::k_ple_conv_silu<<<(hcd + 255) / 256, 256, 0, st>>>(ca);
+    kern::launch_ple_conv_silu(ca, st);
 }
 
 void Q4Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb) {
@@ -113,7 +113,7 @@ void Q4Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb
                           ch,
                           static_cast<int>(h_.dn_conv),
                           nb};
-    kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>(ca);
+    kern::launch_dn_conv_silu(ca, st);
     kern::DnL2Args la{sc_.conv.as<float>(),
                       sc_.dn_q.as<float>(),
                       sc_.dn_k.as<float>(),
@@ -123,8 +123,7 @@ void Q4Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb
                       static_cast<int>(h_.dn_k_heads),
                       static_cast<int>(h_.dn_head_dim),
                       h_.rms_eps};
-    const int split_blks = 2 * static_cast<int>(h_.dn_k_heads) + (vd + 127) / 128;
-    kern::k_dn_split_l2norm<<<dim3(split_blks, nb), 128, 0, st>>>(la);
+    kern::launch_dn_split_l2norm(la, nb, st);
     kern::DeltaNetArgs da{sc_.dn_q.as<float>(),
                           sc_.dn_k.as<float>(),
                           sc_.dn_v.as<float>(),
@@ -184,7 +183,7 @@ void Q4Runner::encode_qsa_proj(int slot_idx, uint32_t l, uint32_t qsa_idx, int n
                               static_cast<int>(h_.rope_dims),
                               w_.rope_mscale(),
                               h_.rms_eps};
-    kern::k_qsa_idx_update<<<1, kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
+    kern::launch_qsa_idx_update(ua, st);
 
     kern::AttnPrepArgs pa{sc_.qfull.as<float>(),
                           sc_.k.as<float>(),
@@ -204,8 +203,8 @@ void Q4Runner::encode_qsa_proj(int slot_idx, uint32_t l, uint32_t qsa_idx, int n
                           w_.rope_mscale(),
                           h_.rms_eps};
     bind_kv_cold(slots_[slot_idx], qsa_idx, pa);
-    kern::k_attn_prep_q<<<dim3(nh, nb), 256, 0, st>>>(pa);
-    kern::k_attn_prep_kv<<<dim3(nkv, nb), 256, 0, st>>>(pa);
+    kern::launch_attn_prep_q(pa, nb, st);
+    kern::launch_attn_prep_kv(pa, nb, st);
 }
 
 void Q4Runner::encode_qsa(int slot_idx, uint32_t l, uint32_t qsa_idx, int nb) {
@@ -225,8 +224,7 @@ void Q4Runner::encode_qsa(int slot_idx, uint32_t l, uint32_t qsa_idx, int nb) {
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
-    kern::k_qsa_idx_q_prep<<<dim3(h_.idx_heads, nb), kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0, st>>>(
-        iqa);
+    kern::launch_qsa_idx_q_prep(iqa, nb, st);
 
     kern::QsaScoreArgs sa{sc_.idx_q.as<float>(),
                           slots_[slot_idx].idx_pool[qsa_idx].as<float>(),
@@ -241,7 +239,7 @@ void Q4Runner::encode_qsa(int slot_idx, uint32_t l, uint32_t qsa_idx, int nb) {
                           sc_.score_stride,
                           sc_.max_cells};
     kern::launch_qsa_score_blocks(sa, sc_.score_stride, nb, st);
-    kern::k_qsa_topk_blocks<<<nb, 256, 0, st>>>(sa);
+    kern::launch_qsa_topk_blocks(sa, nb, st);
 
     kern::QsaSparseAttnArgs da{sc_.q.as<float>(),
                                slots_[slot_idx].kv_k[qsa_idx].as<__half>(),
@@ -260,7 +258,7 @@ void Q4Runner::encode_qsa(int slot_idx, uint32_t l, uint32_t qsa_idx, int nb) {
                                static_cast<int>(h_.idx_top_k)};
     bind_kv_cold(slots_[slot_idx], qsa_idx, da);
     if (hd == 256 && (nh / nkv) <= 32) {
-        kern::k_qsa_sparse_split_256<256, 16><<<dim3(da.splits, nkv, nb), (nh / nkv) * 32, 0, st>>>(da);
+        kern::launch_qsa_sparse_split_256(da, nb, st);
         kern::AttnDecodeArgs ca{nullptr,
                                 nullptr,
                                 nullptr,
@@ -273,9 +271,9 @@ void Q4Runner::encode_qsa(int slot_idx, uint32_t l, uint32_t qsa_idx, int nb) {
                                 hd,
                                 nb,
                                 da.splits};
-        kern::k_gqa_combine_256<<<dim3(nh, nb), 256, 0, st>>>(ca);
+        kern::launch_gqa_combine_256(ca, nb, st);
     } else {
-        kern::k_qsa_sparse_gen<<<dim3(nh, nb), 32, 0, st>>>(da);
+        kern::launch_qsa_sparse_gen(da, nb, st);
     }
     const int aq = nh * hd;
     kern::launch_attn_gate_q8(
@@ -302,7 +300,7 @@ void Q4Runner::encode_layer_pre(int slot_idx, uint32_t l, int nb) {
                         q4_dense_mv(dl.moe.router, sc_, sc_.mixed.as<float>(), sc_.router.as<float>(), nb), st);
     kern::RouterArgs ra{sc_.router.as<float>(), sc_.exp_ids.as<int>(),         sc_.exp_w.as<float>(),
                         sc_.nan_rows.as<int>(), static_cast<int>(h_.n_expert), static_cast<int>(h_.n_expert_used)};
-    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
+    kern::launch_router_topk(ra, nb, st);
 }
 
 // The router of layer l + 1 on the input of layer l, the top Lookahead::kK experts per token, on the stream of the
@@ -314,7 +312,7 @@ void Q4Runner::encode_lookahead(uint32_t l, int nb) {
     require_float_router(next.type);
     kern::launch_matvec(next.type, q4_dense_mv(next, sc_, sc_.mixed.as<float>(), la.d_logits(), nb), st);
     kern::RouterArgs ra{la.d_logits(), la.d_ids(), la.d_w(), nullptr, static_cast<int>(h_.n_expert), Lookahead::kK};
-    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
+    kern::launch_router_topk(ra, nb, st);
     la.finish(nb);
 }
 
@@ -363,8 +361,7 @@ void Q4Runner::encode_moe_resident(uint32_t l, int nb) {
                             d,
                             n_used,
                             true};
-    kern::k_moe_hc_combine<<<dim3(nb, (d + 255) / 256), 256, 0, st>>>(
-        {mc, sc_.R.as<float>(), sc_.inject.as<float>(), static_cast<int>(h_.n_hc)});
+    kern::launch_moe_hc_combine({mc, sc_.R.as<float>(), sc_.inject.as<float>(), static_cast<int>(h_.n_hc)}, nb, st);
 }
 
 void Q4Runner::encode_layer_sh(uint32_t l, int nb) {
@@ -390,10 +387,9 @@ void Q4Runner::encode_pass_resident(int slot_idx, int nb) {
     cudaStream_t st = stream_.get();
     const int d = static_cast<int>(h_.d);
     const DevMat& emb = w_.tok_embd();
-    kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(emb.ptr(), emb.type, emb.row_bytes, d,
-                                                             sc_.step.as<kern::StepParams>(), sc_.emb.as<float>());
-    kern::k_bcast_hc<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(sc_.emb.as<float>(), sc_.R.as<float>(), d,
-                                                                static_cast<int>(h_.n_hc), nb);
+    kern::launch_embed(
+        {emb.ptr(), emb.type, emb.row_bytes, d, sc_.step.as<kern::StepParams>(), sc_.emb.as<float>(), nb}, st);
+    kern::launch_bcast_hc(sc_.emb.as<float>(), sc_.R.as<float>(), d, static_cast<int>(h_.n_hc), nb, st);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         encode_layer_pre(slot_idx, l, nb);
         encode_moe_resident(l, nb);
@@ -407,10 +403,9 @@ void Q4Runner::run_pass_offload(int slot_idx, int nb) {
     cudaStream_t st = stream_.get();
     const int d = static_cast<int>(h_.d);
     const DevMat& emb = w_.tok_embd();
-    kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(emb.ptr(), emb.type, emb.row_bytes, d,
-                                                             sc_.step.as<kern::StepParams>(), sc_.emb.as<float>());
-    kern::k_bcast_hc<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(sc_.emb.as<float>(), sc_.R.as<float>(), d,
-                                                                static_cast<int>(h_.n_hc), nb);
+    kern::launch_embed(
+        {emb.ptr(), emb.type, emb.row_bytes, d, sc_.step.as<kern::StepParams>(), sc_.emb.as<float>(), nb}, st);
+    kern::launch_bcast_hc(sc_.emb.as<float>(), sc_.R.as<float>(), d, static_cast<int>(h_.n_hc), nb, st);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         if (l == h_.ple_layer && !ple_rows_.empty()) {
             dequant_ple_rows(model_, ple_rows_, nb, h_ple_.as<float>());

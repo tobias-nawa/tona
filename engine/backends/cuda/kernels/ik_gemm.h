@@ -20,7 +20,7 @@
 #include "backends/cuda/kernels/dequant_q8_iq1.h"
 #include "backends/cuda/kernels/dequant_q8_staged.h"
 #include "backends/cuda/kernels/flash_attn_tc.h"
-#include "backends/cuda/kernels/ik_gemm_check.h"
+#include "backends/cuda/kernels/inkling/ik_gemm_check.h"
 
 namespace tona::cuda {
 

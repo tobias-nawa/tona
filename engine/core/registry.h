@@ -23,8 +23,12 @@
 
 #include "core/backend.h"
 #include "core/options.h"
-#include "models/mineru/gpu_reader.h"
 #include "models/model_base.h"
+
+namespace tona::mineru {
+struct GpuParts;
+struct ReaderBuild;
+}  // namespace tona::mineru
 
 namespace tona::qwen3_embed {
 class Embedder;
@@ -155,7 +159,7 @@ void add_embed(EmbedEntry e);
 void remove_embed(std::string_view name);
 const std::vector<EmbedEntry>& embed_entries();
 bool has_embed(std::string_view name);
-const EmbedEntry& pick_embed(std::string_view name);
+EmbedEntry pick_embed(std::string_view name);
 std::unique_ptr<qwen3_embed::Embedder> create_embed(std::string_view name, const qwen3_embed::Model& m, int device = 0);
 
 // Vision modality registration & selection (replaces media/image ad-hoc encoder factory)
@@ -176,7 +180,7 @@ void add_audio(AudioEntry e);
 void remove_audio(std::string_view name);
 const std::vector<AudioEntry>& audio_entries();
 bool has_audio(std::string_view name);
-const AudioEntry& pick_audio(std::string_view name);
+AudioEntry pick_audio(std::string_view name);
 std::unique_ptr<models::audio::AudioModel> create_audio(std::string_view name, const std::string& gguf_path,
                                                         int device = 0);
 

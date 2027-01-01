@@ -145,11 +145,5 @@ __device__ __forceinline__ void row_q8(const Q8RowArgs a, const Tabs& tb, float 
     reduce_lanes<NB>(a.L, s);
 }
 
-// Largest power of two <= 32 that divides the number of sub-blocks
-int lanes_per_row(int64_t in) {
-    const int64_t subs = in / 32;
-    return (int)std::min<int64_t>(WAVE, subs & -subs);
-}
-
 }  // namespace
 }  // namespace tona::gpu

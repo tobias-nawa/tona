@@ -8,8 +8,8 @@
 #include "backends/cuda/kernels/deltanet.h"
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/ops.h"
-#include "backends/cuda/kv_layout_widths.h"
-#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv/kv_layout_widths.h"
+#include "backends/cuda/kv/kv_pieces.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/q35_shape_check.h"
 #include "backends/cuda/vmm/pool_helpers.h"
@@ -95,7 +95,6 @@ void Runner::replay_deltanet(int slot_idx, int m) {
     const int vd = static_cast<int>(h_.dn_v_heads * h_.dn_head_dim);
     const int ch = 2 * kd + vd;
     const int vh = static_cast<int>(h_.dn_v_heads);
-    const int split_blks = 2 * static_cast<int>(h_.dn_k_heads) + (vd + 127) / 128;
     auto encode = [&] {
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
             if (w_.layers()[l].kind != Qwen35LayerKind::DeltaNet) continue;
@@ -105,12 +104,13 @@ void Runner::replay_deltanet(int slot_idx, int m) {
             const float* pq = pend_dn_qkv_.as<float>() + off * backend::BMAX * ch;
             const float* pb = pend_dn_ba_.as<float>() + off * 2 * backend::BMAX * vh;
             const float* pa = pb + static_cast<int64_t>(backend::BMAX) * vh;
-            kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>({pq, dn.conv1d.as<float>(), s.live.dn_conv[di],
-                                                                    sc_.conv.as<float>(), ch,
-                                                                    static_cast<int>(h_.dn_conv), m});
-            kern::k_dn_split_l2norm<<<dim3(split_blks, m), 128, 0, st>>>(
+            kern::launch_dn_conv_silu({pq, dn.conv1d.as<float>(), s.live.dn_conv[di], sc_.conv.as<float>(), ch,
+                                       static_cast<int>(h_.dn_conv), m},
+                                      st);
+            kern::launch_dn_split_l2norm(
                 {sc_.conv.as<float>(), sc_.dn_q.as<float>(), sc_.dn_k.as<float>(), sc_.dn_v.as<float>(), kd, vd,
-                 static_cast<int>(h_.dn_k_heads), static_cast<int>(h_.dn_head_dim), h_.rms_eps});
+                 static_cast<int>(h_.dn_k_heads), static_cast<int>(h_.dn_head_dim), h_.rms_eps},
+                m, st);
             kern::launch_deltanet_replay(
                 {sc_.dn_q.as<float>(), sc_.dn_k.as<float>(), sc_.dn_v.as<float>(), sc_.dn_z.as<float>(), pb, pa,
                  dn.dt_bias.as<float>(), dn.a_log.as<float>(), dn.ssm_norm.as<float>(), s.live.dn_state[di],

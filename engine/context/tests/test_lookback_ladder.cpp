@@ -16,9 +16,9 @@
 
 #include "context/compactor.h"
 #include "context/last_resort.h"
-#include "context/ledger.h"
-#include "context/ledger_guard.h"
-#include "context/session.h"
+#include "context/ledger/ledger.h"
+#include "context/ledger/ledger_guard.h"
+#include "context/session/session.h"
 #include "context/summary.h"
 #include "shape_session.h"
 #include "testing/sanitizer.h"

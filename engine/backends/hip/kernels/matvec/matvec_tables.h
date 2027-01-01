@@ -7,15 +7,14 @@
 #include <hip/hip_runtime.h>
 
 #include <cstdint>
+#include <mutex>
 #include <stdexcept>
 
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "gguf/quant_tables.h"
 
 namespace tona::gpu {
 namespace {
-
-constexpr int WAVE = 32;
-constexpr int ROWS_PER_BLOCK = 8;  // 8 waves = 256 threads
 
 // Small enough to stay in cache. Every translation unit has its own copies and uploads them itself.
 __device__ __attribute__((aligned(16))) uint64_t d_iq2s_grid[1024];
@@ -69,38 +68,6 @@ __device__ __forceinline__ float wave_sum(float s) {
     return s;
 }
 
-// Elements and bytes per block of a format; the sub-blocks of 32 values live inside (see dot_sub). F32, F16 and BF16
-// are listed with the block of 32 that dot_sub reads; their rows are sized by row_bytes_of directly.
-struct BlockFmt {
-    uint32_t type;
-    int elems, bytes;
-};
-constexpr BlockFmt kBlockFmts[] = {
-    {0, 32, 128},   {1, 32, 64},    {30, 32, 64},     {8, 32, 34},   {20, 32, 18},  {42, 64, 18},   {12, 256, 144},
-    {13, 256, 176}, {14, 256, 210}, {1019, 256, 210}, {22, 256, 82}, {18, 256, 98}, {21, 256, 110}, {23, 256, 136},
-    {16, 256, 66},  {40, 64, 36},   {17, 256, 74},    {19, 256, 50}, {29, 256, 56},
-};
-constexpr BlockFmt block_fmt(uint32_t type) {
-    for (const BlockFmt& f : kBlockFmts)
-        if (f.type == type) return f;
-    return {type, 0, 0};
-}
-template <uint32_t T>
-constexpr int blk_bytes() {
-    return block_fmt(T).bytes;
-}
-template <uint32_t T>
-constexpr int blk_elems() {
-    return block_fmt(T).elems ? block_fmt(T).elems : 256;
-}
-
-int64_t row_bytes_of(uint32_t type, int64_t in) {
-    if (type == 0) return in * 4;
-    if (type == 1 || type == 30) return in * 2;
-    const BlockFmt f = block_fmt(type);
-    return f.elems ? in / f.elems * f.bytes : -1;
-}
-
 // Byte masks (0xFF per set bit) of the IQ sign table, as the unpacking of the int8 path applies them.
 void make_mask_tables(uint64_t (&m8)[256], uint64_t (&m3)[128]) {
     for (int i = 0; i < 256; i++) {
@@ -112,22 +79,22 @@ void make_mask_tables(uint64_t (&m8)[256], uint64_t (&m3)[128]) {
 }
 
 void upload_tables() {
-    static bool done = false;
-    if (done) return;
-    using namespace tona::tables;
-    auto up = [](const void* sym, const void* src, size_t n) {
-        if (hipMemcpyToSymbol(sym, src, n) != hipSuccess) throw std::runtime_error("hipMemcpyToSymbol failed");
-    };
-    up(HIP_SYMBOL(d_iq2s_grid), iq2s_grid, sizeof iq2s_grid);
-    up(HIP_SYMBOL(d_iq3xxs_grid), iq3xxs_grid, sizeof iq3xxs_grid);
-    up(HIP_SYMBOL(d_iq3s_grid), iq3s_grid, sizeof iq3s_grid);
-    up(HIP_SYMBOL(d_ksigns), ksigns_iq2xs, sizeof ksigns_iq2xs);
-    up(HIP_SYMBOL(d_kvalues), kvalues_iq4nl, sizeof kvalues_iq4nl);
-    uint64_t m8[256], m3[128];
-    make_mask_tables(m8, m3);
-    up(HIP_SYMBOL(d_kmask8), m8, sizeof m8);
-    up(HIP_SYMBOL(d_kmask3), m3, sizeof m3);
-    done = true;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        using namespace tona::tables;
+        auto up = [](const void* sym, const void* src, size_t n) {
+            if (hipMemcpyToSymbol(sym, src, n) != hipSuccess) throw std::runtime_error("hipMemcpyToSymbol failed");
+        };
+        up(HIP_SYMBOL(d_iq2s_grid), iq2s_grid, sizeof iq2s_grid);
+        up(HIP_SYMBOL(d_iq3xxs_grid), iq3xxs_grid, sizeof iq3xxs_grid);
+        up(HIP_SYMBOL(d_iq3s_grid), iq3s_grid, sizeof iq3s_grid);
+        up(HIP_SYMBOL(d_ksigns), ksigns_iq2xs, sizeof ksigns_iq2xs);
+        up(HIP_SYMBOL(d_kvalues), kvalues_iq4nl, sizeof kvalues_iq4nl);
+        uint64_t m8[256], m3[128];
+        make_mask_tables(m8, m3);
+        up(HIP_SYMBOL(d_kmask8), m8, sizeof m8);
+        up(HIP_SYMBOL(d_kmask3), m3, sizeof m3);
+    });
 }
 
 }  // namespace

@@ -3,7 +3,7 @@
 #include "client/commands/transcribe_cmd.h"
 
 #include "client/commands/help.h"
-#include "client/reach.h"
+#include "client/reach_http.h"
 
 #ifdef _WIN32
 #include <fcntl.h>

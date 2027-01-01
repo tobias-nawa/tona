@@ -12,7 +12,7 @@
 
 #include "context/compact_passage.h"
 #include "context/compactor.h"
-#include "context/session.h"
+#include "context/session/session.h"
 #include "context/text.h"
 
 namespace {

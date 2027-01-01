@@ -16,8 +16,8 @@
 #include "models/chat/chat_format.h"
 #include "models/model_registry.h"
 #include "server/engine.h"
-#include "server/http_util.h"
-#include "server/tests/preempt_fixture.h"
+#include "server/routes/http_util.h"
+#include "server/tests/scheduler/preempt_fixture.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 

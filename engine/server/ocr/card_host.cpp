@@ -7,6 +7,7 @@
 #include <mutex>
 #include <thread>
 
+#include "server/engine.h"
 #include "server/ocr/standalone_host.h"
 
 namespace tona::server {

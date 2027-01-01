@@ -97,14 +97,13 @@ struct AttnBench::Impl {
                                hd,
                                nb,
                                splits};
-        const int thr = (n_head / n_kv) * 32;
         switch (kind) {
             case AttnKind::Dense256:
                 kern::launch_gqa_decode(a, st);
                 break;
             case AttnKind::Dense128:
-                kern::k_gqa_split_128<16><<<dim3(splits, n_kv, nb), thr, 0, st>>>(a);
-                kern::k_gqa_combine_128<<<dim3(n_head, nb), 128, 0, st>>>(a);
+                kern::launch_gqa_split_128(a, nb, st);
+                kern::launch_gqa_combine_128(a, nb, st);
                 break;
             case AttnKind::Qsa256: {
                 kern::QsaSparseAttnArgs s{q.as<float>(),
@@ -123,8 +122,8 @@ struct AttnBench::Impl {
                                           blk,
                                           top_k,
                                           splits};
-                kern::k_qsa_sparse_split_256<256, 16><<<dim3(splits, n_kv, nb), thr, 0, st>>>(s);
-                kern::k_gqa_combine_256<<<dim3(n_head, nb), 256, 0, st>>>(a);
+                kern::launch_qsa_sparse_split_256(s, nb, st);
+                kern::launch_gqa_combine_256(a, nb, st);
                 break;
             }
         }

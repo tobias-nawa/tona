@@ -14,9 +14,9 @@
 #include <vector>
 
 #include "core/describe.h"
-#include "core/progress.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "core/space.h"
+#include "core/ui/progress.h"
 #include "testing/test_support.h"
 #include "tui.h"
 

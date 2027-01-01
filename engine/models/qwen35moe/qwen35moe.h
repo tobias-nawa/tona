@@ -90,6 +90,7 @@ public:
     MtpSource mtp_source() const override { return hp_.n_mtp ? MtpSource::EmbeddedInModel : MtpSource::None; }
     void fingerprint(Hasher& h) const override;
     std::string describe() const override;
+    std::string_view default_task() const override { return "knowledge"; }
 
 private:
     Qwen35Hparams hp_;

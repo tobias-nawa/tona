@@ -1,0 +1,403 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The 2-step wizard of `tona setup` operated by keys, end to end in the process: what a person sees after each key.
+// Covers Step 1 -> Step 2 -> `c` all models -> `o` options -> `e` advanced -> install -> Finish, cancel, errors,
+// Windows and Mac machines. Usage: test_tui_flows
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <future>
+#include <string>
+#include <thread>
+
+#include "core/policy/use_policy.h"
+#include "tests/tui/tui_driver.h"
+
+using namespace tona::test;
+using namespace tona::test::tui;
+
+namespace {
+
+struct ScopedPolicySource {
+    explicit ScopedPolicySource(in::PolicySource src) { in::set_policy_source(std::move(src)); }
+    ~ScopedPolicySource() { in::set_policy_source({}); }
+    ScopedPolicySource(const ScopedPolicySource&) = delete;
+    ScopedPolicySource& operator=(const ScopedPolicySource&) = delete;
+};
+
+void test_two_step_navigation_and_overlays() {
+    Session s(amd_pc());
+    SEE(s, "Set up tona");
+    SEE(s, "1 / 2");
+    SEE(s, "Spoken languages");
+    SEE(s, "English");
+    SEE(s, "Deutsch");
+    SEE(s, "Français");
+    SEE(s, "Español");
+    SEE(s, "Italiano");
+    SEE(s, "+ More");
+    NOT_SEE(s, "Other");
+    SEE(s, "Coding languages (optional)");
+    NOT_SEE(s, "[x] None");  // coding is on from the start: no language narrows it
+    NOT_SEE(s, "Matched for your setup");
+    s.keys("esc backspace");  // nothing before Step 1 when Hardware was auto-skipped
+    SEE(s, "1 / 2");
+
+    // Enter on the first run -> Step 2 shows the coding table and the audio table with the recommended models ticked
+    // and nothing the user did not choose; knowledge is off
+    s.keys("enter");
+    SEE(s, "2 / 2");
+    SEE(s, "You chose");
+    SEE(s, "[x] Inkling 2 Mini");
+    SEE(s, "[ ] Ornith 1.5 35B   ");  // the alternative row, not ticked
+    SEE(s, "Recommended");
+    SEE(s, "[ ] Qwen4 35B");
+    SEE(s, "[ ] Qwen3.8 Flash Next Coder");
+    NOT_SEE(s, "Bienenelfe 1.1");
+    NOT_SEE(s, "Ministral 3 14B");
+    NOT_SEE(s, "Nemotron 3.5 Bolt 74B");
+    SEE(s, "Coding  ");
+    NOT_SEE(s, "tok/s write");
+    SEE(s, "Audio to text");
+    SEE(s, "[x] Cohere Transcribe 2.0");
+    SEE(s, "[ ] Moondream Parakeet Ultra");
+    SEE(s, "1 h of audio takes");
+    SEE(s, "[x] Speaker labels (Nemotron 3 Diarization)");
+    SEE(s, "Read scanned documents");
+    SEE(s, "[x] MinerU 2.5 Pro 1.2B");
+    SEE(s, "1 page takes");
+    SEE(s, "Download: 16.2 GB (4 models)");
+    NOT_SEE(s, "OpenAI & Anthropic API");
+    NOT_SEE(s, "Recommended: fewest");
+    NOT_SEE(s, "Recommended for");
+    NOT_SEE(s, "Local only");
+    NOT_SEE(s, "c all models");
+
+    // `o` options -> `e` advanced -> Esc -> Esc back to Step 2
+    s.keys("o");
+    NOT_SEE(s, "Parallel agents");
+    SEE(s, "Context per agent");
+    SEE(s, "Room");
+    SEE(s, "Directory");
+    s.keys("e");
+    SEE(s, "Parallel agents");
+    SEE(s, "RAM limit of the engine");
+    s.keys("esc");
+    SEE(s, "Context per agent");
+    s.keys("esc");
+    SEE(s, "You chose");
+
+    // Esc back to Step 1
+    s.keys("esc");
+    SEE(s, "1 / 2");
+    SEE(s, "Spoken languages");
+}
+
+void test_coding_chip_selection_updates_step2() {
+    Session s(amd_pc());
+    s.keys("down space");  // select Python -> clears None
+    SEE(s, "[x] Python");
+    SEE(s, "[ ] None");
+    s.keys("enter");
+    SEE(s, "2 / 2");
+    SEE(s, "[x] Inkling 2 Mini");  // a language: the models that win it, here Inkling
+    SEE(s, "[ ] Ornith");
+    SEE(s, "Download: 16.2 GB (4 models)");
+
+    // Back to Step 1, select None -> clears Python -> coding is off, Step 2 keeps the audio table only
+    s.keys("esc down down right space");
+    SEE(s, "[ ] Python");
+    SEE(s, "[x] None");
+    s.keys("enter");
+    SEE(s, "Download: 4.3 GB (3 models)");
+    SEE(s, "[ ] Inkling 2 Mini");
+}
+
+void test_spoken_language_required() {
+    Session s(amd_pc());
+    s.keys("space enter");  // uncheck English with None coding -> warning
+    SEE(s, "Choose at least one spoken language.");
+    SEE(s, "1 / 2");
+    s.keys("space enter");  // English back on -> Step 2
+    SEE(s, "2 / 2");
+}
+
+void test_all_models_moves_toggles_and_details() {
+    Session s(amd_pc());
+    s.keys("down space enter");  // select Python -> Step 2 with the coding table first
+    SEE(s, "[x] Inkling 2 Mini");
+    SEE(s, "You chose");
+    SEE(s, "Qwen4 35B");
+    s.keys("down down space");  // tick the 3rd model of the coding table
+    SEE(s, "5 models");
+    s.keys("space");  // untick it again
+    SEE(s, "4 models");
+    s.keys("i");  // details of focused model
+    SEE(s, "Writing speed: ");
+    SEE(s, "Reading speed: ");
+    s.keys("esc");
+    SEE(s, "You chose");
+    NOT_SEE(s, "Writing speed");
+}
+
+void test_step2_none_chosen_blocked() {
+    Session s(amd_pc());
+    s.keys("enter");
+    SEE(s, "[x] Inkling");
+    // untick the coding model, the audio model (the labels go with it) and the document reader
+    s.keys("space down down down down space down down down space");
+    SEE(s, "Download: 0.0 GB (0 models)");
+    EXPECT(s.wizard().settings().models.empty());
+    s.keys("enter");
+    SEE(s, "Tick at least one model.");
+    SEE(s, "2 / 2");
+}
+
+void test_options_and_advanced_controls() {
+    Session s(amd_pc());
+    s.keys("enter o");
+    EXPECT(!s.wizard().settings().service);
+    EXPECT(s.wizard().settings().idle_unload);
+    EXPECT(!s.wizard().settings().network);
+    EXPECT(s.wizard().settings().api_key);
+    s.keys("down right");  // Context -> Room: balanced -> tona first
+    EXPECT(s.wizard().settings().priority == "tona");
+    s.keys("down down down space");  // Unload when idle -> off
+    EXPECT(!s.wizard().settings().idle_unload);
+    s.keys("down space");  // Server access -> Network / LAN
+    EXPECT(s.wizard().settings().network && s.wizard().settings().api_key);
+    s.keys("down down space");  // try to toggle API key off while LAN is on -> blocked
+    EXPECT(s.wizard().settings().api_key);
+    SEE(s, "API key is required when Network access is enabled.");
+    s.keys("esc");
+    SEE(s, "You chose");
+}
+
+void test_help_overlay() {
+    Session s(amd_pc());
+    s.keys("?");
+    SEE(s, "Help");
+    SEE(s, "tick or untick a choice");
+    s.keys("enter");  // swallowed: help is not a page
+    SEE(s, "Help");
+    s.keys("esc");
+    SEE(s, "Spoken languages");
+    EXPECT(!s.wizard().done());
+}
+
+void test_confirm_runs_the_steps() {
+    Session s(amd_pc());
+    s.keys("down space enter");  // Python -> Step 2 (Inkling Mini + Ornith)
+    SEE(s, "You chose");
+    s.keys("enter");  // start install directly from Step 2
+    s.wizard().wait_installed();
+    SEE(s, "Tona is installed");
+    SEE(s, "Last three things");
+    EXPECT(!std::filesystem::exists(s.home() / ".zshrc"));
+    s.keys("enter");
+    SEE(s, "What next");
+    NOT_SEE(s, "tona app");
+    NOT_SEE(s, "tona-app");
+    SEE(s, "OpenAI API");
+#ifndef _WIN32
+    EXPECT(std::filesystem::exists(s.home() / ".zshrc"));
+#endif
+    s.keys("enter");
+    EXPECT(s.wizard().done());
+}
+
+void test_cancel() {
+    {
+        Session s(amd_pc());
+        s.keys("q");
+        EXPECT(s.wizard().done());
+    }
+    {
+        Session s(amd_pc());
+        s.keys("enter q");
+        EXPECT(s.wizard().done());
+    }
+    {
+        Session s(amd_pc());
+        std::promise<void> go;
+        std::shared_future<void> gate = go.get_future().share();
+        s.wizard().set_step_runner([gate](const in::Step&, const std::string&, const in::LineFn&) {
+            gate.wait();
+            return 0;
+        });
+        s.keys("enter enter");  // Step 1 -> Step 2 -> install
+        SEE(s, "Setting up Tona");
+        s.keys("esc");
+        SEE(s, "Setting up Tona");
+        s.keys("q");
+        SEE(s, "Still running. Ctrl+C stops now; finished downloads stay");
+        EXPECT(!s.wizard().done());
+        go.set_value();
+        s.wizard().wait_installed();
+        SEE(s, "Tona is installed");
+    }
+}
+
+// Ctrl+C ends the screen loop while a model downloads: the download is asked to stop at its next chunk, the partial
+// file stays, and the installation ends instead of running on to the end of the transfer.
+void test_ctrl_c_during_download_keeps_the_partial_file() {
+    Session s(amd_pc());
+    const TempDir dir("tui-ctrl-c-part");
+    const std::filesystem::path part = dir.path() / "model.gguf.part";
+    std::atomic<bool> downloading = false;
+    s.wizard().set_step_runner([&](const in::Step& st, const std::string&, const in::LineFn&) {
+        if (!st.title.starts_with("Fetch and verify")) return 0;
+        std::ofstream(part) << "partial bytes";
+        downloading = true;
+        while (!in::download_stop().load()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return 1;  // what a download returns when the flag is set
+    });
+    s.keys("enter enter");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!downloading && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    EXPECT(downloading);
+    EXPECT(s.wizard().stop_running_install());
+    s.wizard().wait_installed();
+    EXPECT(std::filesystem::exists(part));
+    EXPECT(in::download_stopped_text().contains("the part already downloaded stay"));
+    in::download_stop() = false;
+}
+
+void test_failed_step_offers_resume() {
+    Session s(amd_pc());
+    s.wizard().set_step_runner([](const in::Step& st, const std::string&, const in::LineFn& l) {
+        if (!st.title.starts_with("Fetch and verify")) return 0;
+        l("Failed: connection reset by peer");
+        return 1;
+    });
+    s.keys("enter enter");
+    s.wizard().wait_installed();
+    SEE(s, "Download failed");
+    SEE(s, "connection reset by peer");
+    SEE(s, "Resume");
+    s.keys("down enter");
+    EXPECT(s.wizard().done());
+}
+
+void test_not_enough_space() {
+    in::Hardware h = amd_pc();
+    h.disk_free = static_cast<int64_t>(25e9);  // Inkling Mini + Ornith + audio (36.1 GB) do not fit; Inkling + audio do
+    Session s(h);
+    s.keys("enter down space enter");  // Step 2, tick Ornith too -> Enter -> Not enough space
+    SEE(s, "Not enough space:");
+    SEE(s, "Nothing is downloaded before it fits.");
+    s.keys("esc");
+    SEE(s, "You chose");
+    s.keys("down space enter");  // uncheck Ornith -> only Inkling Mini (11.9 GB) -> fits and installs
+    s.wizard().wait_installed();
+    SEE(s, "Tona is installed");
+}
+
+void test_windows_machine() {
+    Session s(amd_pc("windows"));
+    SEE(s, "Set up tona");
+    s.keys("enter");
+    SEE(s, "You chose");
+    SEE(s, "Download: 16.2 GB (4 models)");
+    NOT_SEE(s, "GiB");
+    s.keys("enter");
+    s.wizard().wait_installed();
+    SEE(s, "Tona is installed");
+}
+
+void test_mac_machine() {
+    Session s(mac_pc());
+    SEE(s, "Apple M1 Max");
+    s.keys("enter");
+    SEE(s, "You chose");
+    SEE(s, "Ornith");
+    s.keys("o");
+    SEE(s, "Start at login");
+    SEE(s, "Unload when idle");
+}
+
+void test_more_languages_expand_and_select() {
+    Session s(amd_pc());
+    NOT_SEE(s, "Polski");
+    NOT_SEE(s, "Other");
+    s.keys("right right right right right space");  // move to "+ More" and expand
+    SEE(s, "Português");
+    SEE(s, "Polski");
+    SEE(s, "Türkçe");
+    SEE(s, "日本語");
+    SEE(s, "- Less");
+    s.keys("right right space");  // select Polski (index 7: 5=pt, 6=nl, 7=pl)
+    SEE(s, "[x] Polski");
+    s.keys("enter");
+    SEE(s, "2 / 2");
+    SEE(s, "[x] Inkling");
+}
+
+void test_too_small_terminal_is_not_a_page() {
+    Session s(amd_pc());
+    EXPECT(s.screen().contains("Set up tona"));
+}
+
+// Custom RAM limit and drafter edited in Advanced survive returning to Step 2 and pressing Enter to install.
+void test_advanced_ram_and_drafter_survive_step2_enter() {
+    Session s(amd_pc());
+    s.keys("down space enter");  // select Python -> Step 2 (primary model: inkling-2-mini-iq3_s, drafter: dflash)
+    EXPECT(s.wizard().settings().model == "inkling-2-mini-iq3_s");
+    EXPECT(s.wizard().settings().drafter == "dflash");
+    const double default_ram = s.wizard().settings().ram_gb;
+    EXPECT(default_ram != 25.0);
+
+    // Open Advanced (`e`; the cursor starts on Parallel agents), set custom RAM limit (25 GB) and change drafter
+    // (dflash -> none), return to Step 2
+    s.keys("e down text:25 enter down down right esc");
+    EXPECT(s.wizard().settings().ram_gb == 25.0);
+    EXPECT(s.wizard().settings().drafter == "none");
+
+    // Opening Options (`o`) and changing an unrelated option (context) keeps custom RAM and drafter
+    s.keys("o right esc");
+    EXPECT(s.wizard().settings().ram_gb == 25.0);
+    EXPECT(s.wizard().settings().drafter == "none");
+
+    // Pressing Enter on Step 2 to install must preserve custom RAM limit and drafter
+    s.keys("enter");
+    s.wizard().wait_installed();
+    EXPECT(s.wizard().settings().ram_gb == 25.0);
+    EXPECT(s.wizard().settings().drafter == "none");
+
+    // Changing Room in Options resets custom RAM limit to the chosen room plan
+    Session s2(amd_pc());
+    s2.keys("down space enter e down text:25 enter esc");
+    EXPECT(s2.wizard().settings().ram_gb == 25.0);
+    s2.keys("o down right esc");  // Room: balanced -> tona first
+    EXPECT(s2.wizard().settings().ram_gb != 25.0 && s2.wizard().settings().priority == "tona");
+}
+
+}  // namespace
+
+int main() {
+    return run("tui_flows", [] {
+        {
+            const ScopedPolicySource no_policies([](const in::CatalogEntry&) { return in::UsePolicy{}; });
+            test_two_step_navigation_and_overlays();
+            test_coding_chip_selection_updates_step2();
+            test_spoken_language_required();
+            test_all_models_moves_toggles_and_details();
+            test_step2_none_chosen_blocked();
+            test_options_and_advanced_controls();
+            test_help_overlay();
+            test_confirm_runs_the_steps();
+            test_cancel();
+            test_ctrl_c_during_download_keeps_the_partial_file();
+            test_failed_step_offers_resume();
+            test_not_enough_space();
+            test_windows_machine();
+            test_mac_machine();
+            test_more_languages_expand_and_select();
+            test_too_small_terminal_is_not_a_page();
+            test_advanced_ram_and_drafter_survive_step2_enter();
+        }
+        return 0;
+    });
+}

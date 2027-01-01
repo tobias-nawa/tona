@@ -7,9 +7,9 @@
 #include <limits>
 #include <string>
 
-#include "context/ledger_guard.h"
+#include "context/ledger/ledger_guard.h"
 #include "context/rank.h"
-#include "context/session.h"
+#include "context/session/session.h"
 #include "context/shape.h"
 
 namespace tona::context {

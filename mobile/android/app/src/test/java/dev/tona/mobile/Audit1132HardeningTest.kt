@@ -458,23 +458,18 @@ class Audit1132HardeningTest {
         private val pending = mutableListOf<Pair<CoroutineContext, Runnable>>()
         private val lock = Any()
 
-        fun pauseNext() {
-            pauseNextCount.incrementAndGet()
-        }
+        fun pauseNext() { pauseNextCount.incrementAndGet() }
 
         fun awaitPaused(timeoutMs: Long = 5_000L): Boolean = pausedSignal.await(timeoutMs, TimeUnit.MILLISECONDS)
 
         fun releaseAll() {
             pauseNextCount.set(0L)
-            val drained = synchronized(lock) {
-                pending.toList().also { pending.clear() }
-            }
+            val drained = synchronized(lock) { pending.toList().also { pending.clear() } }
             drained.forEach { (ctx, block) -> delegate.dispatch(ctx, block) }
         }
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
-            val shouldPause = pauseNextCount.getAndUpdate { if (it > 0L) it - 1L else 0L } > 0L
-            if (shouldPause) {
+            if (pauseNextCount.getAndUpdate { if (it > 0L) it - 1L else 0L } > 0L) {
                 synchronized(lock) { pending += context to block }
                 pausedSignal.countDown()
                 return

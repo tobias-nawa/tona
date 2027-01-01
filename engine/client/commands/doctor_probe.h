@@ -8,11 +8,11 @@
 #pragma once
 
 #include <functional>
-#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
 #include "client/commands/doctor.h"
+#include "third_party/nlohmann/json.hpp"
 
 namespace tona::client {
 

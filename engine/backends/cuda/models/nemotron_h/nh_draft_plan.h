@@ -14,7 +14,7 @@
 #include <variant>
 #include <vector>
 
-#include "backends/cuda/prefill_scratch.h"
+#include "backends/cuda/prefill/prefill_scratch.h"
 #include "gguf/gguf.h"
 #include "models/nemotron_h/ref/lilicorr.h"
 

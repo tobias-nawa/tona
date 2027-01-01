@@ -104,7 +104,11 @@ func (s *api) noteCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) noteSave(w http.ResponseWriter, r *http.Request) {
-	var b struct{ Path, Text, Rev string }
+	var b struct {
+		Path string `json:"path"`
+		Text string `json:"text"`
+		Rev  string `json:"rev"`
+	}
 	if !readJSONMax(w, r, &b, maxNoteBody) {
 		return
 	}
@@ -164,7 +168,10 @@ func (s *api) attachNoteSyncRev(pg *notes.Page) {
 }
 
 func (s *api) noteRename(w http.ResponseWriter, r *http.Request) {
-	var b struct{ Path, Name string }
+	var b struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
 	if !readJSONMax(w, r, &b, 4<<10) {
 		return
 	}
@@ -177,7 +184,10 @@ func (s *api) noteRename(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) noteMove(w http.ResponseWriter, r *http.Request) {
-	var b struct{ Path, Parent string }
+	var b struct {
+		Path   string `json:"path"`
+		Parent string `json:"parent"`
+	}
 	if !readJSONMax(w, r, &b, 4<<10) {
 		return
 	}
@@ -195,8 +205,8 @@ func (s *api) noteMove(w http.ResponseWriter, r *http.Request) {
 
 func (s *api) noteDelete(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		Path     string
-		Children bool
+		Path     string `json:"path"`
+		Children bool   `json:"children"`
 	}
 	if !readJSONMax(w, r, &b, 4<<10) {
 		return

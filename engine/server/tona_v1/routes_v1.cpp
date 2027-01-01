@@ -10,8 +10,10 @@
 #include "base/io/httplib_include.h"
 #include "base/progress.h"
 #include "media/audio/service.h"
-#include "server/http_util.h"
-#include "server/system_status.h"
+#include "models/qwen3_embed/service.h"
+#include "server/engine.h"
+#include "server/routes/http_util.h"
+#include "server/routes/system_status.h"
 #include "server/tona_v1/ledger_export.h"
 #include "server/tona_v1/memory_routes.h"
 
@@ -40,26 +42,7 @@ bool require_admin_confirm(const httplib::Request& req, httplib::Response& res) 
     return false;
 }
 
-#if __cplusplus >= 202302L
-bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
-#else
-bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
-#endif
-
-// Fallback task inference used only for raw --model paths without explicit catalog or model metadata.
-std::string infer_fallback_task_from_id(const std::string& id) {
-    const std::string low = lower_copy(id);
-    if (has_sub(low, "embed")) return "embeddings";
-    if (has_sub(low, "docling") || has_sub(low, "ocr")) return "documents";
-    if (has_sub(low, "coder") || has_sub(low, "inkling")) return "coding";
-    if (has_sub(low, "ornith") || has_sub(low, "qwen4") || has_sub(low, "kolibri") || has_sub(low, "bienenelfe") ||
-        has_sub(low, "nemotron") || has_sub(low, "ministral"))
-        return "knowledge";
-    return "chat";
-}
-
-std::string resolve_slot_task(const ServerContext& ctx, const ModelSlot& slot, const SlotIdentity& ident,
-                              const std::string& id, bool loaded) {
+std::string resolve_slot_task(const ServerContext& ctx, const ModelSlot& slot, const SlotIdentity& ident, bool loaded) {
     if (ctx.audio_only) return "transcription";
     if (!ident.task.empty()) return ident.task;
     if (ctx.embedding || (loaded && slot.embed != nullptr)) return "embeddings";
@@ -68,9 +51,9 @@ std::string resolve_slot_task(const ServerContext& ctx, const ModelSlot& slot, c
             const std::string meta_task = slot.model->gguf().get_string("tona.task");
             if (!meta_task.empty()) return meta_task;
         }
-        if (slot.model->arch() == tona::ArchId::GraniteDocling) return "documents";
+        return std::string(slot.model->default_task());
     }
-    return infer_fallback_task_from_id(id);
+    return "chat";
 }
 
 int64_t effective_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
@@ -94,7 +77,7 @@ json v1_model_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded,
     const std::string display = ident.display_name.empty() ? id : ident.display_name;
     return {{"id", id},
             {"display_name", display},
-            {"task", resolve_slot_task(ctx, slot, ident, id, loaded)},
+            {"task", resolve_slot_task(ctx, slot, ident, loaded)},
             {"loaded", loaded},
             {"active", ctx.pool.is_active(slot)},
             {"state", state_name},

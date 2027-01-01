@@ -11,8 +11,8 @@
 #include <stdexcept>
 #include <vector>
 
-#include "backends/cuda/kernels/ik_gemm_check.h"
-#include "backends/cuda/kv_plane_widths.h"
+#include "backends/cuda/kernels/inkling/ik_gemm_check.h"
+#include "backends/cuda/kv/kv_plane_widths.h"
 #include "backends/cuda/models/kolibri1/nvfp4_dev.h"
 #include "backends/cuda/plan.h"
 #include "models/kolibri1/kolibri1.h"

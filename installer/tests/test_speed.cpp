@@ -10,8 +10,8 @@
 #include "core/flow.h"
 #include "core/module.h"
 #include "core/speed.h"
-#include "nlohmann/json.hpp"
 #include "testing/test_support.h"
+#include "third_party/nlohmann/json.hpp"
 
 namespace in = tona::install;
 using namespace tona::test;

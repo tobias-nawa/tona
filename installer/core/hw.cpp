@@ -13,6 +13,7 @@
 #include <thread>
 #include <utility>
 
+#include "base/host_mem.h"
 #include "core/hw/hw_amd.h"
 #include "core/hw/hw_nvidia.h"
 #include "core/hw/hw_rocm.h"
@@ -73,9 +74,8 @@ void detect_cpu_and_memory(Hardware& h) {
     h.avx2 = parse::has_flag(flags, "avx2");
     h.avx512 = parse::has_flag(flags, "avx512f");
     h.avx512_vnni = parse::has_flag(flags, "avx512_vnni");
-    const std::string mem = read_file("/proc/meminfo");
-    h.ram_total = num(field(mem, "MemTotal", ':')) * 1024;  // "… kB": stoll reads only the number
-    h.ram_avail = num(field(mem, "MemAvailable", ':')) * 1024;
+    h.ram_total = static_cast<int64_t>(tona::base::total_ram_bytes());
+    h.ram_avail = static_cast<int64_t>(tona::base::available_ram_bytes());
 }
 
 // number of the render node of a DRM device (renderD128 → 128), -1 if none

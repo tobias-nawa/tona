@@ -10,6 +10,7 @@ include(${TONA_INSTALLER_CORE_DIR}/setup.cmake)  # `tona setup` and FTXUI
 set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT_LIST_DIR}/views/format.cpp
     ${CMAKE_CURRENT_LIST_DIR}/views/server_view.cpp
     ${CMAKE_CURRENT_LIST_DIR}/offer.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/reach.cpp
     ${CMAKE_CURRENT_LIST_DIR}/env.cpp ${CMAKE_CURRENT_LIST_DIR}/control.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/doctor.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/doctor_probe.cpp ${CMAKE_CURRENT_LIST_DIR}/settings.cpp
     ${CMAKE_CURRENT_LIST_DIR}/views/ui.cpp ${CMAKE_CURRENT_LIST_DIR}/views/keys.cpp
@@ -67,14 +68,14 @@ target_link_libraries(tona_client PUBLIC tona_install_core tona_update tona_wate
 add_executable(tona ${PROJECT_SOURCE_DIR}/apps/tona.cpp)
 target_link_libraries(tona PRIVATE tona_client tona_setup tona_aac_helper)
 tona_embed_win32_manifest(tona)
-tona_unit_test(client_update SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_update.cpp LIBS tona_client)
-tona_unit_test(agent_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_commands.cpp LIBS tona_client)
-tona_unit_test(agent_launch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_launch.cpp LIBS tona_client)
-tona_unit_test(agent_wake SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_wake.cpp LIBS tona_client)
-tona_unit_test(service_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_service_cmd.cpp LIBS tona_client)
-tona_unit_test(memory_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_cmd.cpp LIBS tona_client)
-tona_unit_test(manage_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_manage_cmd.cpp LIBS tona_client)
-tona_unit_test(manage_paths SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_manage_paths.cpp LIBS tona_client)
+tona_unit_test(client_update SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_update.cpp LIBS tona_client)
+tona_unit_test(agent_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_agent_commands.cpp LIBS tona_client)
+tona_unit_test(agent_launch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_agent_launch.cpp LIBS tona_client)
+tona_unit_test(agent_wake SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_agent_wake.cpp LIBS tona_client)
+tona_unit_test(service_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_service_cmd.cpp LIBS tona_client)
+tona_unit_test(memory_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_memory_cmd.cpp LIBS tona_client)
+tona_unit_test(manage_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_manage_cmd.cpp LIBS tona_client)
+tona_unit_test(manage_paths SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_manage_paths.cpp LIBS tona_client)
 # The server that test_background starts is a program of ours (tests/fake_server.cpp), copied as tona-server
 add_executable(fake_server ${CMAKE_CURRENT_LIST_DIR}/tests/fake_server.cpp)
 tona_unit_test(supervisor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_supervisor.cpp LIBS tona_client)
@@ -88,7 +89,7 @@ tona_unit_test(server_reach SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_server_
 # Their time limits belong to what they test: without neighbors that take the processor from them
 set_tests_properties(background server_reach PROPERTIES RUN_SERIAL ON)
 set_tests_properties(server_reach PROPERTIES COST 500)
-tona_unit_test(update_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_cmd.cpp LIBS tona_client)
+tona_unit_test(update_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_update_cmd.cpp LIBS tona_client)
 tona_unit_test(tona_main SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main.cpp LIBS tona_client ARGS
     $<TARGET_FILE:tona>)
 add_dependencies(test_tona_main tona)
@@ -102,65 +103,65 @@ tona_unit_test(tona_main_help SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_
 add_dependencies(test_tona_main_help tona)
 # Both start a stub server on the same test port
 set_tests_properties(tona_main tona_main_help PROPERTIES RESOURCE_LOCK tona_main_port)
-tona_unit_test(client_text SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_text.cpp LIBS tona_client)
+tona_unit_test(client_text SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_text.cpp LIBS tona_client)
 tona_unit_test(client_state SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_state.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_messages SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_messages.cpp LIBS tona_client
+tona_unit_test(client_messages SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_messages.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_views SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_views.cpp LIBS tona_client
+tona_unit_test(client_views SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_views.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_settings_keys SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_settings_keys.cpp LIBS tona_client
+tona_unit_test(client_settings_keys SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_settings_keys.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_start_page SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_start_page.cpp LIBS tona_client
+tona_unit_test(client_start_page SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_start_page.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_server_log SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_server_log.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_tui SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_tui.cpp LIBS tona_client
+tona_unit_test(client_tui SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_tui.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_models_view SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_models_view.cpp LIBS tona_client
+tona_unit_test(client_models_view SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_models_view.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_commands.cpp LIBS tona_client
+tona_unit_test(client_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_commands.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_doctor_probe SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_doctor_probe.cpp LIBS tona_client)
-tona_unit_test(client_first_start SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_first_start.cpp LIBS tona_client
+tona_unit_test(client_doctor_probe SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_doctor_probe.cpp LIBS tona_client)
+tona_unit_test(client_first_start SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_first_start.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_models_get SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_models_get.cpp LIBS tona_client
+tona_unit_test(client_models_get SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_models_get.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_doctor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_doctor.cpp LIBS tona_client)
-tona_unit_test(client_names SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_names.cpp LIBS tona_client
+tona_unit_test(client_doctor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_doctor.cpp LIBS tona_client)
+tona_unit_test(client_names SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_names.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_release_env SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_release_env.cpp LIBS tona_client)
-tona_unit_test(client_update_notice SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_update_notice.cpp LIBS tona_client
+tona_unit_test(client_update_notice SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_update_notice.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_center SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_center.cpp LIBS tona_client)
-tona_unit_test(client_center_update SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_center_update.cpp
+tona_unit_test(client_center SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_center.cpp LIBS tona_client)
+tona_unit_test(client_center_update SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_center_update.cpp
                LIBS tona_client)
 tona_unit_test(client_switch_back SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_switch_back.cpp LIBS tona_client)
-tona_unit_test(client_settings_page SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_settings_page.cpp
+tona_unit_test(client_settings_page SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/views/test_client_settings_page.cpp
                LIBS tona_client ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_save SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_save.cpp LIBS tona_client)
 tona_unit_test(client_stub SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_stub.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(client_detect SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_detect.cpp LIBS tona_client)
+tona_unit_test(client_detect SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_detect.cpp LIBS tona_client)
 tona_unit_test(client_api SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_api.cpp LIBS tona_client)
-tona_unit_test(client_completions SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_completions.cpp LIBS tona_client)
-tona_unit_test(client_transcribe SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_transcribe.cpp LIBS tona_client)
+tona_unit_test(client_completions SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_completions.cpp LIBS tona_client)
+tona_unit_test(client_transcribe SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_transcribe.cpp LIBS tona_client)
 tona_unit_test(client_ocr SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/ocr/test_client_ocr.cpp LIBS tona_client)
 tona_unit_test(client_ocr_exit SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/ocr/test_client_ocr_exit.cpp LIBS tona_client)
 tona_unit_test(client_ocr_join SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/ocr/test_client_ocr_join.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/../data/contracts/vectors)
 tona_unit_test(client_ocr_markdown SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/ocr/test_client_ocr_markdown.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/testing/data)
-tona_unit_test(client_help SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_help.cpp LIBS tona_client)
-tona_unit_test(client_cache SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_cache.cpp LIBS tona_client)
+tona_unit_test(client_help SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_help.cpp LIBS tona_client)
+tona_unit_test(client_cache SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_cache.cpp LIBS tona_client)
 tona_unit_test(live_switch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_live_switch.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
-tona_unit_test(app_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_app_cmd.cpp LIBS tona_client)
-tona_unit_test(client_app_cli SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_app_cli.cpp LIBS tona_client)
+tona_unit_test(app_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_app_cmd.cpp LIBS tona_client)
+tona_unit_test(client_app_cli SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_client_app_cli.cpp LIBS tona_client)
 tona_unit_test(client_env SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_env.cpp LIBS tona_client)
 tona_unit_test(client_window SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_window.cpp LIBS tona_client)
 tona_unit_test(client_security SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_security.cpp LIBS tona_client)
-tona_unit_test(settings_get SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_settings_get.cpp LIBS tona_client)
+tona_unit_test(settings_get SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/commands/test_settings_get.cpp LIBS tona_client)
 # The screen walker: every page, dialog and server state of tona at three sizes, with and without color, against a fake
 # server and the real poller and updater (tests/walk/). The snapshots are in tests/screens/.
 tona_unit_test(screen_walk SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_screen_walk.cpp

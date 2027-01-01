@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "core/catalog.h"
-#include "core/model_fetch.h"
+#include "core/release/model_fetch.h"
 
 namespace tona::install {
 

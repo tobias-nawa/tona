@@ -27,16 +27,18 @@ class DemoRepositoryTest {
     }
 
     @Test
-    fun unifiedSearchFindsMatchesAcrossNotesDocsAndChats() {
+    fun unifiedSearchFindsMatchesAcrossNotesDocsChatsAndTodos() {
         val chats = DemoRepository.initialChats()
         val docs = DemoRepository.initialDocuments()
         val notes = DemoRepository.initialNotes()
+        val todos = DemoRepository.initialTodos()
 
-        val hits = DemoRepository.demoSearch("Helios-9", chats, docs, notes)
+        val hits = DemoRepository.demoSearch("Helios-9", chats, docs, notes, todos)
         val kinds = hits.map { it.kind }.toSet()
         assertTrue("note" in kinds)
         assertTrue("document" in kinds)
         assertTrue("chat" in kinds)
+        assertTrue("todo" in kinds)
     }
 
     @Test

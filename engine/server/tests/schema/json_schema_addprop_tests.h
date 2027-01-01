@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-#include "server/schema/json_schema.h"
+#include "server/schema/json_schema_compile.h"
 #include "testing/test_support.h"
 
 namespace tona::test::schema_addprop {

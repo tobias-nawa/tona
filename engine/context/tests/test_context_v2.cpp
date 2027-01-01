@@ -11,10 +11,10 @@
 
 #include "context/compactor.h"
 #include "context/extractor.h"
-#include "context/ledger.h"
+#include "context/ledger/ledger.h"
 #include "context/rank.h"
 #include "context/section.h"
-#include "context/session.h"
+#include "context/session/session.h"
 #include "context/summary.h"
 
 namespace {

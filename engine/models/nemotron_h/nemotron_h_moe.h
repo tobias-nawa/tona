@@ -97,6 +97,7 @@ public:
     DrafterSupport drafters() const override { return {true, false, false}; }
     void fingerprint(Hasher& h) const override;
     std::string describe() const override;
+    std::string_view default_task() const override { return "knowledge"; }
 
 private:
     NemotronHparams hp_;

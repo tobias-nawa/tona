@@ -90,6 +90,7 @@ public:
     MtpSource mtp_source() const override { return MtpSource::None; }
     void fingerprint(Hasher& h) const override;
     std::string describe() const override;
+    std::string_view default_task() const override { return "knowledge"; }
 
 private:
     Kolibri1Hparams hp_;

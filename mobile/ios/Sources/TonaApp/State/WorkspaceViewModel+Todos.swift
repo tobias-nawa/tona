@@ -5,6 +5,13 @@ import Foundation
 import TonaCore
 
 extension WorkspaceViewModel {
+    public func cachedTodo(id: String) async -> TodoItem? {
+        let gen = sessionGeneration
+        let todo = await offlineStore.cachedTodo(id: id)
+        guard sessionGeneration == gen else { return nil }
+        return todo
+    }
+
     /// Returns false when nothing was queued so the caller can put the typed text back.
     @discardableResult
     public func addTodo(raw: String, expectedSessionGeneration: UInt64? = nil) async -> Bool {
@@ -63,6 +70,7 @@ extension WorkspaceViewModel {
         do {
             try await syncEngine.deleteTodo(id: id)
             guard currentSessionGeneration == gen else { return }
+            removeSearchHit(kind: "todo", src: id)
             await loadTodos()
         } catch {
             guard currentSessionGeneration == gen else { return }

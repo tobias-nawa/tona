@@ -15,9 +15,9 @@
 #include <vector>
 
 #include "context/compactor.h"
-#include "context/ledger_guard.h"
+#include "context/ledger/ledger_guard.h"
 #include "context/memory/project_memory.h"
-#include "context/session.h"
+#include "context/session/session.h"
 
 namespace tona::context::shape_test {
 

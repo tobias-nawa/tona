@@ -218,6 +218,7 @@ internal object TonaStateReducers {
             notes = if (update.notesAuthoritative) nextNotes else null,
             documents = if (update.docsAuthoritative) nextDocs else null,
             chats = if (chatsAuthoritative) nextChats else null,
+            todos = if (update.todosAuthoritative) nextTodos else null,
         )
         return cur.copy(
             models = update.models.ifEmpty { cur.models },
@@ -239,6 +240,7 @@ internal object TonaStateReducers {
         notes: List<NoteItem>?,
         documents: List<DocumentItem>?,
         chats: List<ChatThread>?,
+        todos: List<TodoItem>? = null,
     ): List<SearchHitItem> {
         if (hits.isEmpty()) return hits
         val noteKeys = notes?.let { list ->
@@ -246,11 +248,13 @@ internal object TonaStateReducers {
         }
         val docIds = documents?.mapTo(HashSet()) { it.id }
         val chatIds = chats?.mapTo(HashSet()) { it.id }
+        val todoIds = todos?.mapTo(HashSet()) { it.id }
         return hits.filter { hit ->
             when (hit.kind) {
                 "note" -> noteKeys == null || hit.id.substringBefore("#") in noteKeys
                 "document" -> docIds == null || hit.id in docIds
                 "chat" -> chatIds == null || hit.id in chatIds
+                "todo" -> todoIds == null || hit.id in todoIds
                 else -> true
             }
         }
@@ -321,7 +325,7 @@ internal object TonaStateReducers {
             cur.activeChatId
         }
         val nextSearchHits = when {
-            authoritative -> pruneSearchHitsForCollections(cur.searchHits, nextNotes, nextDocs, nextChats)
+            authoritative -> pruneSearchHitsForCollections(cur.searchHits, nextNotes, nextDocs, nextChats, nextTodos)
             evictedNotes.isNotEmpty() -> cur.searchHits.filterNot { it.kind == "note" && it.id.substringBefore("#") in evictedNotes }
             else -> cur.searchHits
         }

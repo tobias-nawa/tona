@@ -21,10 +21,10 @@
 //           Coder add the indexer pool of qwen4exp/seq.mm (one f32 row of idx_dim per block of idx_block positions and
 //           layer) and their MTP layer the raw indexer key (idx_dim f32 per position); int4 for Inkling, int8 for
 //           Ministral
-// The layouts are the hyperparameters of the shipped files; engine/backends/cuda/tests/test_setup_plan_matrix.cpp
-// derives each from them with the engine's own functions (is_attn, is_qsa, the visit list of the loop) and the Ornith
-// CUDA row from compute_seq_layout. A cache format or placement that changes is one line in the block "formats and
-// placements" below.
+// The layouts are the hyperparameters of the shipped files;
+// engine/backends/cuda/tests/cache_rule/test_setup_plan_matrix.cpp derives each from them with the engine's own
+// functions (is_attn, is_qsa, the visit list of the loop) and the Ornith CUDA row from compute_seq_layout. A cache
+// format or placement that changes is one line in the block "formats and placements" below.
 #pragma once
 
 #include <algorithm>

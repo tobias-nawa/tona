@@ -24,6 +24,8 @@ import spdx  # noqa: E402
         ("engine/backends/metal/k.metal", "c"),
         ("app/internal/main.go", "c"),
         ("app/web/app.js", "c"),
+        ("mobile/ios/Client.swift", "c"),
+        ("mobile/android/Client.kt", "c"),
         ("tools/gates/spdx.py", "hash"),
         ("scripts/setup.sh", "hash"),
         ("scripts/install.ps1", "hash"),
@@ -57,6 +59,8 @@ def test_header_lines_all_kinds() -> None:
         ("engine/foo.metal", "// Copyright 2026 Tona\n// SPDX-License-Identifier: MIT\nkernel void f() {}\n"),
         ("app/main.go", "// Copyright the Tona contributors.\n// SPDX-License-Identifier: MIT\n//go:build linux\n"),
         ("app/web/app.js", "// Copyright the Tona contributors.\n// SPDX-License-Identifier: MIT\nexport {};\n"),
+        ("mobile/ios/A.swift", "// Copyright the Tona contributors.\n// SPDX-License-Identifier: MIT\nstruct A {}\n"),
+        ("mobile/android/B.kt", "// Copyright the Tona contributors.\n// SPDX-License-Identifier: MIT\nclass B\n"),
         ("app/web/style.css", "/* Copyright the Tona contributors. */\n/* SPDX-License-Identifier: MIT */\nbody {}\n"),
         (
             "tools/foo.py",

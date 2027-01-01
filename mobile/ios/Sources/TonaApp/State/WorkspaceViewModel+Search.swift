@@ -72,7 +72,7 @@ extension WorkspaceViewModel {
         }
         let syncGen = await offlineStore.syncMutationGeneration
         guard isSearchCurrent(session: gen, query: query) else { return }
-        if isOnline {
+        if isOnline && !client.isDemoMode {
             do {
                 let remoteHits = try await client.search(query: trimmed, limit: 6)
                 guard isSearchCurrent(session: gen, query: query) else { return }

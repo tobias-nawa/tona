@@ -15,21 +15,39 @@
 #include <string>
 #include <vector>
 
-#include "core/backend.h"
-#include "gguf/tokenizer.h"
-#include "media/image/mmproj.h"
-#include "models/chat/chat_format.h"
-#include "models/model_base.h"
-#include "models/nemotron_h/dflash.h"
-#include "models/qwen3_embed/service.h"
-#include "models/qwen4exp/qwen4exp.h"
-#include "server/engine.h"
-#include "server/generator.h"
 #include "server/lifecycle.h"
 #include "server/prompt_images.h"
 #include "watermark/mark.h"
 
+namespace tona {
+class Gguf;
+class ModelBase;
+struct MtpHead;
+class Tokenizer;
+}  // namespace tona
+
+namespace tona::backend {
+class Backend;
+using TextBackend = Backend;
+}  // namespace tona::backend
+
+namespace tona::vision {
+class Mmproj;
+}  // namespace tona::vision
+
+namespace tona::ref {
+class DFlash;
+}  // namespace tona::ref
+
+namespace tona::qwen3_embed {
+class EmbeddingService;
+}  // namespace tona::qwen3_embed
+
 namespace tona::server {
+
+class ChatFormat;
+class Engine;
+class Generator;
 
 struct ModelSlotSpec {
     std::string model_path;
@@ -41,6 +59,9 @@ struct ModelSlotSpec {
 };
 
 struct ModelSlot : std::enable_shared_from_this<ModelSlot> {
+    ModelSlot();
+    ~ModelSlot();
+
     std::string id;
     std::string display_name;
     std::string task;  // optional catalog task ("coding", "knowledge", "documents", "embeddings", "chat")
@@ -68,28 +89,8 @@ struct ModelSlot : std::enable_shared_from_this<ModelSlot> {
     // it, before the engine and the backend go, so nothing built in a lent range outlives the backend it borrowed from
     std::mutex card_mu;
     std::map<const void*, std::function<void()>> card_release;
-    void release_card() {
-        std::lock_guard lk(card_mu);
-        for (auto& [key, release] : card_release) release();
-    }
-
-    void reset_runtime() {
-        release_card();
-        embed = nullptr;
-        engine = nullptr;
-        gen = nullptr;
-        backend = nullptr;
-        mtp = nullptr;
-        dfl = nullptr;
-        dg = nullptr;
-        vision_encoder = false;
-        vision_setup = {};
-        tower = nullptr;
-        wm_gates = {};
-        tok = nullptr;
-        chat = nullptr;
-        model = nullptr;
-    }
+    void release_card();
+    void reset_runtime();
 };
 
 struct SlotIdentity {

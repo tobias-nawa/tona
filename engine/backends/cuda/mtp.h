@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/kv_plane_widths.h"
+#include "backends/cuda/kv/kv_plane_widths.h"
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"
 #include "core/backend_types.h"

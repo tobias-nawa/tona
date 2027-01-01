@@ -92,6 +92,7 @@ MSG_SELF_HOSTED = "self-hosted runner; use GitHub-hosted runners for code from p
 MSG_LLM = "sends repository or pull request content to an LLM service; no model runs in CI"
 MSG_PR_HEAD = "a `pull_request_target` or `workflow_run` workflow must not touch the head of the pull request"
 MSG_EVENT_RUN = "github.event.* inside `run:`; pass it through `env:` and use the variable"
+MSG_TIMEOUT = "job is missing a positive `timeout-minutes` limit"
 
 
 def strip_comment(line: str) -> str:
@@ -404,11 +405,22 @@ def _yaml_permission_bad(perms: object) -> bool:
     return False
 
 
-def _check_yaml_job(name: str, job: dict[object, object], problems: list[tuple[str, str]]) -> None:
+def _has_valid_timeout(job: dict[object, object]) -> bool:
+    if isinstance(job.get("uses"), str):
+        return True
+    val = job.get("timeout-minutes")
+    if isinstance(val, int) and not isinstance(val, bool):
+        return val > 0
+    return isinstance(val, str) and "${{" in val and "}}" in val
+
+
+def _check_yaml_job(name: str, job_id: object, job: dict[object, object], problems: list[tuple[str, str]]) -> None:
     if _yaml_permission_bad(job.get("permissions")):
         problems.append(("statuses", f"{name}: {MSG_STATUSES}"))
     if any(SELF_HOSTED.search(s) for s in _iter_strings(job.get("runs-on"))):
         problems.append(("self-hosted", f"{name}: {MSG_SELF_HOSTED}"))
+    if not _has_valid_timeout(job):
+        problems.append((f"timeout:{job_id}", f"{name}: job `{job_id}`: {MSG_TIMEOUT}"))
     job_uses = job.get("uses")
     if isinstance(job_uses, str) and LLM_ACTION_REF.match(job_uses.strip()):
         problems.append(("llm", f"{name}: {MSG_LLM}"))
@@ -443,9 +455,9 @@ def _check_yaml(name: str, text: str) -> list[tuple[str, str]]:
         problems.append(("llm", f"{name}: {MSG_LLM}"))
     jobs = doc.get("jobs")
     if isinstance(jobs, dict):
-        for job in jobs.values():
+        for job_id, job in jobs.items():
             if isinstance(job, dict):
-                _check_yaml_job(name, job, problems)
+                _check_yaml_job(name, job_id, job, problems)
     if _yaml_has_target_trigger(doc):
         scope = [doc.get("jobs"), doc.get("env"), doc.get("run-name")]
         if any(PULL_REQUEST_HEAD.search(s) for s in _iter_strings(scope)):

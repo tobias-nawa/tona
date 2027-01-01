@@ -7,7 +7,7 @@
 #include <stdexcept>
 
 #include "backends/cuda/cache_rule/state_block_copy.h"
-#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv/kv_pieces.h"
 #include "backends/cuda/models/ministral3/forward.h"
 #include "backends/cuda/models/ministral3/kernels.h"
 #include "models/kv_int8.h"

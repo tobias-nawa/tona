@@ -154,14 +154,12 @@ inline int64_t metal_dspark_scratch_bytes(const BufferShape& s, const DsparkShap
     return floats * kFloat;
 }
 
-// Unified memory (Metal): what one pool holds for the model, the smaller of the GPU working set and the RAM left
-// after the engine's reserve
+// Unified memory pool helpers (canonical home: core/memory/unified_pool.h; kept inline here for inkling callers
+// because models/* sits below core/ in engine/layers.toml)
 inline int64_t unified_pool_bytes(int64_t working_set, int64_t ram_total, int64_t ram_reserve) {
     return std::max<int64_t>(0, std::min(working_set, ram_total - ram_reserve));
 }
 
-// True when the load (weights, buffers and the first part of the context) holds more than the pool; the backend then
-// refuses with core/memory/memory_refusal.h
 inline bool unified_pool_short(int64_t needed, int64_t pool) { return needed > pool; }
 
 // DSpark drafter on the device, split like the main model's cache: a fixed part (weights, the rings of the

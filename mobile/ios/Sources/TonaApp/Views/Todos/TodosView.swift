@@ -11,13 +11,15 @@ public struct TodosView: View {
 
     @State private var quickAddText = ""
     @State private var isReordering = false
+    @State private var navPath: [TodoItem] = []
+    @State private var openTodoTask: Task<Void, Never>?
     @FocusState private var quickAddFocused: Bool
 
     public init() {}
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             VStack(spacing: 0) {
                 VStack(spacing: 12) {
                     TonaSegmentedControl(
@@ -110,6 +112,20 @@ public struct TodosView: View {
                     )
                 }
             }
+            .navigationDestination(for: TodoItem.self) { todo in
+                TodoDetailView(item: todo)
+                    .id(todo.id)
+            }
+            .onChange(of: appState.pendingTodoID) { _, newID in
+                openPendingTodo(id: newID)
+            }
+            .onAppear {
+                openPendingTodo(id: appState.pendingTodoID)
+            }
+            .onDisappear {
+                openTodoTask?.cancel()
+                openTodoTask = nil
+            }
         }
     }
 
@@ -197,9 +213,7 @@ public struct TodosView: View {
                 .accessibilityLabel(item.title)
                 .accessibilityValue(item.done ? appState.t("common.done") : appState.t("common.open"))
 
-                NavigationLink {
-                    TodoDetailView(item: item)
-                } label: {
+                NavigationLink(value: item) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.title)
@@ -299,6 +313,20 @@ public struct TodosView: View {
                 }
             }
             .font(TonaFont.caption())
+        }
+    }
+
+    private func openPendingTodo(id: String?) {
+        guard let id else { return }
+        appState.pendingTodoID = nil
+        openTodoTask?.cancel()
+        let gen = workspaceVM.currentSessionGeneration
+        openTodoTask = Task {
+            if let todo = await workspaceVM.cachedTodo(id: id),
+               !Task.isCancelled,
+               workspaceVM.currentSessionGeneration == gen {
+                navPath = [todo]
+            }
         }
     }
 

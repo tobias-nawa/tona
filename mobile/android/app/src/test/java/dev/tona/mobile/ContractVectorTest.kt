@@ -7,6 +7,7 @@ import dev.tona.mobile.data.ApiCompatibility
 import dev.tona.mobile.data.CompatibilityState
 import dev.tona.mobile.data.FormulaEvaluator
 import dev.tona.mobile.data.ServerInfo
+import dev.tona.mobile.data.TonaClient
 import dev.tona.mobile.data.TonaJsonMappers
 import dev.tona.mobile.sync.CachedNote
 import dev.tona.mobile.sync.CachedTodo
@@ -21,6 +22,7 @@ import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.WorkspaceSnapshot
 import dev.tona.mobile.sync.SyncWireMappers
 import java.io.File
+import java.net.URLDecoder
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -450,6 +452,30 @@ class ContractVectorTest {
                 m["role"]!!.jsonPrimitive.content to m["content"]!!.jsonPrimitive.content
             }
             assertEquals(name, expected, actual)
+        }
+    }
+
+    @Test
+    fun queryEncodingVectorsMatchContract() {
+        val doc = loadVectorObject("query_encoding_vectors.json")
+        val cases = doc["cases"]!!.jsonArray
+        assertTrue(cases.isNotEmpty())
+        val client = TonaClient("https://tona.ts.net")
+
+        for (el in cases) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            val raw = tc["raw"]!!.jsonPrimitive.content
+            val encoded = tc["encoded"]!!.jsonPrimitive.content
+            val decoded = tc["decoded"]!!.jsonPrimitive.content
+            assertEquals(name, decoded, URLDecoder.decode(encoded, Charsets.UTF_8.name()))
+
+            val url = client.apiUrl("api", "documents", query = mapOf("name" to raw))
+            val wireQuery = requireNotNull(url.encodedQuery) { name }
+            assertTrue(name, wireQuery.startsWith("name="))
+            val wireVal = wireQuery.removePrefix("name=")
+            assertTrue("$name: literal '+' left in query: $wireVal", '+' !in wireVal)
+            assertEquals(name, decoded, URLDecoder.decode(wireVal, Charsets.UTF_8.name()))
         }
     }
 }

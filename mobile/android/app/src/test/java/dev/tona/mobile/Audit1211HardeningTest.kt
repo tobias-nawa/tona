@@ -102,7 +102,6 @@ class Audit1211HardeningTest {
         server.createContext("/api/devices/info") { ex -> send(ex, 200, "text/html", html) }
         server.createContext("/api/documents") { ex -> send(ex, 200, "application/json", "not-json") }
         server.createContext("/api/audio/transcriptions") { ex -> send(ex, 200, "text/html", html) }
-        server.createContext("/api/audio/transcribe") { ex -> send(ex, 200, "application/json", "") }
         server.createContext("/api/models/use") { ex -> send(ex, 204, null, "") }
         server.createContext("/api/todos/t1/toggle") { ex -> send(ex, 200, "application/json", "") }
         server.start()

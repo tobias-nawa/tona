@@ -83,6 +83,11 @@ public actor OfflineWorkspaceStore {
         return SyncMerge.sortTodos(state.todos.filter { !$0.isDeleted && !$0.isLocalScope })
     }
 
+    public func cachedTodo(id: String) -> TodoItem? {
+        ensureLoaded()
+        return state.todos.first { $0.id == id && !$0.isDeleted && !$0.isLocalScope }
+    }
+
     internal func matchesStoreGeneration(_ expected: UInt64?) -> Bool {
         expected == nil || storeGeneration == expected
     }
@@ -215,7 +220,27 @@ public actor OfflineWorkspaceStore {
                 hits.append(SearchHit(kind: "chat", src: chat.id, title: chat.title, snippet: "\(visibleMessages.count)"))
             }
         }
-        return Array(hits.prefix(max(1, limit * 3)))
+        hits.append(contentsOf: offlineTodoHits(matching: needle))
+        return Array(hits.prefix(max(1, limit * 4)))
+    }
+
+    private func offlineTodoHits(matching needle: String) -> [SearchHit] {
+        var hits: [SearchHit] = []
+        for todo in state.todos where !todo.isDeleted && !todo.isLocalScope {
+            let matchesTitle = todo.title.lowercased().contains(needle)
+            let matchesList = (todo.listName ?? "").lowercased().contains(needle)
+            let matchesStep = todo.subtasks.contains { $0.text.lowercased().contains(needle) }
+            if matchesTitle || matchesList || matchesStep {
+                let parts = [todo.listName ?? "", todo.effectiveDueText].filter { !$0.isEmpty }
+                hits.append(SearchHit(
+                    kind: "todo",
+                    src: todo.id,
+                    title: todo.title,
+                    snippet: parts.joined(separator: " \u{00B7} ")
+                ))
+            }
+        }
+        return hits
     }
 
     public func seedIfEmpty(

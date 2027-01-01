@@ -4,6 +4,9 @@
 // block list of the depth attention and the scratch vectors of one token.
 #pragma once
 
+#include <cuda_bf16.h>
+#include <cuda_fp16.h>
+
 #include <array>
 #include <climits>
 #include <map>
@@ -13,13 +16,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/kernels/ik_attn.h"
-#include "backends/cuda/kernels/ik_conv.h"
-#include "backends/cuda/kernels/ik_draft_ops.h"
-#include "backends/cuda/kernels/ik_head.h"
-#include "backends/cuda/kernels/ik_mix.h"
-#include "backends/cuda/kernels/ik_moe.h"
-#include "backends/cuda/kernels/ik_rowgemm.h"
+#include "backends/cuda/kernels/inkling/ik_mix.h"
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
@@ -32,6 +29,8 @@
 #include "models/ref/ref_ops.h"
 
 namespace tona::cuda {
+
+struct IkConvArgs;
 
 // An int8 copy of a vector the matvecs read (per 32 values with a scale)
 struct IkQuantX {

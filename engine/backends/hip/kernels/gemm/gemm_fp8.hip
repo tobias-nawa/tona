@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // FP8 GEMM (E4M3, WMMA fp8, gfx12) and the f16 -> E4M3 conversion of its operands.
 #include "backends/hip/kernels/gemm/gemm_dev.h"
+#include "backends/hip/kernels/hip_arch.h"
 #include "base/env.h"
 
 namespace tona::gpu {
@@ -87,7 +88,7 @@ __global__ __launch_bounds__(256) void k_gemm8(Gemm8Args a) {
             for (int i = 0; i < 4; i++)
 #pragma unroll
                 for (int j = 0; j < 2; j++)
-#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+#ifdef TONA_HIP_RDNA3
                 {
                     (void)av;
                     (void)bv;
@@ -187,7 +188,7 @@ __device__ __forceinline__ void g8_mma(const uint8_t* sa, const uint8_t* sb, con
             for (int i = 0; i < 4; i++)
 #pragma unroll
                 for (int j = 0; j < FJ; j++)
-#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+#ifdef TONA_HIP_RDNA3
                 {
                     (void)av;
                     (void)bv;
@@ -247,7 +248,7 @@ __global__ __launch_bounds__(256) void k_to_fp8(const _Float16* in, int64_t ld_i
     if (threadIdx.x == 0) scale[blockIdx.x] = sc;
     uint32_t* o = reinterpret_cast<uint32_t*>(out + (int64_t)blockIdx.x * ld_out);
     for (int64_t i = threadIdx.x; i < k / 4; i += 256) {
-#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+#ifdef TONA_HIP_RDNA3
         int p = 0;
         (void)inv;
 #else

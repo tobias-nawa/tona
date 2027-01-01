@@ -7,7 +7,9 @@
 
 #include "backends/metal/attn_slice.h"
 #include "backends/metal/host_math.h"
+#include "backends/metal/models/qwen4exp/ple_rows.h"
 #include "backends/metal/stop_wait.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 static int g_fail = 0;
 #define EXPECT(c)                                                                       \

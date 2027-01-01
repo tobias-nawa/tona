@@ -69,6 +69,12 @@ export async function call(method, path, body, signal) {
   return res;
 }
 
+// sendKeepalive dispatches a best-effort request with keepalive so it can outlive page unload.
+export function sendKeepalive(method, path) {
+  const init = { method, headers: { "X-Tona-App": "1" }, credentials: "same-origin", keepalive: true };
+  fetch(path, init).catch(() => {});
+}
+
 export async function json(method, path, body, signal) {
   const res = await call(method, path, body, signal);
   return res.status === 204 ? null : res.json();

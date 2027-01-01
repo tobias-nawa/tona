@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -39,27 +40,56 @@ std::string tables_msl(const std::filesystem::path& header) {
     return t;
 }
 
-// all.metal with its local includes expanded in place (newLibraryWithSource has no include path)
-std::string expand_sources(const std::filesystem::path& dir) {
-    std::istringstream in(slurp(dir / "all.metal"));
-    std::string out, line;
-    const std::regex inc("#include \"([^\"]+)\"");
+// Resolve a local #include "..." relative to the including file first, then the kernels root (-I kernels).
+std::filesystem::path resolve_include(const std::filesystem::path& root, const std::filesystem::path& file,
+                                      const std::string& name) {
+    const std::filesystem::path rel = (file.parent_path() / name).lexically_normal();
+    if (std::filesystem::exists(rel)) return rel;
+    return (root / name).lexically_normal();
+}
+
+std::filesystem::path generated_table_header(const std::filesystem::path& root, const std::string& name) {
+    if (name == "quant_tables.metal") return (root / "../../../gguf/quant_tables.h").lexically_normal();
+    if (name == "quant_tables_iq2xs.metal") return (root / "../../../gguf/quant_tables_iq2xs.h").lexically_normal();
+    if (name == "quant_tables_iq1s.metal") return (root / "../../../gguf/quant_tables_iq1s.h").lexically_normal();
+    return {};
+}
+
+constexpr int kMaxIncludeDepth = 16;
+
+// Expand local #include "..." directives recursively with include-once deduplication (newLibraryWithSource has no
+// include search path).
+void expand_file(const std::filesystem::path& root, const std::filesystem::path& file,
+                 std::set<std::filesystem::path>& visited, int depth, std::string& out) {
+    if (depth > kMaxIncludeDepth)
+        throw std::runtime_error("Metal: include depth exceeded while expanding " + file.string());
+    const std::filesystem::path norm = file.lexically_normal();
+    if (!visited.insert(norm).second) return;
+    std::istringstream in(slurp(norm));
+    std::string line;
+    static const std::regex inc(R"re(\s*#\s*include\s+"([^"]+)"\s*(?://.*)?)re");
+    static const std::regex pragma_once(R"re(\s*#\s*pragma\s+once\s*(?://.*)?)re");
     std::smatch m;
     while (std::getline(in, line)) {
+        if (std::regex_match(line, pragma_once)) continue;
         if (!std::regex_match(line, m, inc)) {
             out += line + "\n";
             continue;
         }
         const std::string name = m[1];
-        if (name == "quant_tables.metal")
-            out += tables_msl(dir / "../../../gguf/quant_tables.h");
-        else if (name == "quant_tables_iq2xs.metal")
-            out += tables_msl(dir / "../../../gguf/quant_tables_iq2xs.h");
-        else if (name == "quant_tables_iq1s.metal")
-            out += tables_msl(dir / "../../../gguf/quant_tables_iq1s.h");
-        else
-            out += slurp(dir / name);
+        if (const auto table = generated_table_header(root, name); !table.empty()) {
+            if (visited.insert(table).second) out += tables_msl(table) + "\n";
+            continue;
+        }
+        expand_file(root, resolve_include(root, norm, name), visited, depth + 1, out);
     }
+}
+
+// all.metal with its local includes expanded in place (newLibraryWithSource has no include path)
+std::string expand_sources(const std::filesystem::path& dir) {
+    std::set<std::filesystem::path> visited;
+    std::string out;
+    expand_file(dir, dir / "all.metal", visited, 0, out);
     return out;
 }
 

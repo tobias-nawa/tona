@@ -4,7 +4,6 @@
 // how much of it Metal lets a process keep resident is read from the Metal device (hw_macos_gpu.mm), as the engine
 // reads it at start, and estimated only where the device does not say.
 #ifdef __APPLE__
-#include <mach/mach.h>
 #include <sys/sysctl.h>
 
 #include <algorithm>
@@ -12,6 +11,7 @@
 #include <cstring>
 
 #include "backends/metal/gpu_in_use.h"
+#include "base/host_mem.h"
 #include "core/hw.h"
 #include "core/hw/hw_macos_gpu.h"
 
@@ -32,16 +32,6 @@ int64_t sysctl_number(const char* name) {
     int64_t v = 0;  // some values are 32 bits wide: they fill the low half of the zeroed value
     size_t len = sizeof v;
     return sysctlbyname(name, &v, &len, nullptr, 0) == 0 ? v : 0;
-}
-
-// Free, inactive and purgeable pages: what the system hands out without swapping
-int64_t available_bytes() {
-    vm_statistics64_data_t vm{};
-    mach_msg_type_number_t n = HOST_VM_INFO64_COUNT;
-    if (host_statistics64(mach_host_self(), HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vm), &n) != KERN_SUCCESS)
-        return 0;
-    const auto pages = static_cast<int64_t>(vm.free_count) + vm.inactive_count + vm.purgeable_count;
-    return pages * static_cast<int64_t>(vm_kernel_page_size);
 }
 
 // The GPU working set: the wired limit if the user set one (iogpu.wired_limit_mb), else what the Metal device
@@ -72,8 +62,8 @@ void detect_macos(Hardware& h) {
     h.cpu_vendor = "Apple";
     h.cores = static_cast<int>(sysctl_number("hw.physicalcpu"));
     h.threads = static_cast<int>(sysctl_number("hw.logicalcpu"));
-    h.ram_total = sysctl_number("hw.memsize");
-    h.ram_avail = available_bytes();
+    h.ram_total = static_cast<int64_t>(tona::base::total_ram_bytes());
+    h.ram_avail = static_cast<int64_t>(tona::base::available_ram_bytes());
     if (!h.cpu.starts_with("Apple M")) return;  // an Intel Mac: no Metal backend for it
     Gpu g;
     g.vendor = "Apple";

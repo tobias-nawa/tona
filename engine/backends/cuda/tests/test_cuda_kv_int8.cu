@@ -99,10 +99,10 @@ void bolt_decode_case(int64_t ctx, int64_t hot) {
                                    nb};
             c.bind(a, m);
             if (plain) {
-                kern::k_gqa_plain_gen<<<dim3(sh.nh, nb), 32, 0, nullptr>>>(a);
+                kern::launch_gqa_plain_gen(a, nb, nullptr);
             } else {
-                kern::k_gqa_split_128<16><<<dim3(a.splits, sh.nkv, nb), (sh.nh / sh.nkv) * 32, 0, nullptr>>>(a);
-                kern::k_gqa_combine_128<<<dim3(sh.nh, nb), 128, 0, nullptr>>>(a);
+                kern::launch_gqa_split_128(a, nb, nullptr);
+                kern::launch_gqa_combine_128(a, nb, nullptr);
             }
             cuda_check(cudaDeviceSynchronize(), "bolt decode");
             return download_f(out, out_n);
@@ -131,7 +131,7 @@ void prefill_case(Pf kind, int64_t pos0, int n_tok, int64_t hot) {
         } else if (kind == Pf::Tc128) {
             kern::launch_gqa_prefill_tc_128(a, nullptr);
         } else {
-            kern::k_gqa_prefill_256<16><<<dim3(n_tok, sh.nkv), (sh.nh / sh.nkv) * 32, 0, nullptr>>>(a);
+            kern::launch_gqa_prefill_256(a, nullptr);
         }
         cuda_check(cudaDeviceSynchronize(), "prefill");
         return download_f(out, out_n);
@@ -146,15 +146,15 @@ struct QsaBufs {
 
 void qsa_launch(const Shape& sh, bool prefill, int nb, kern::QsaSparseAttnArgs& a, QsaBufs& b) {
     if (sh.hd == 256 && prefill) {
-        kern::k_qsa_sparse_prefill_256<256, 16><<<dim3(nb, sh.nkv), (sh.nh / sh.nkv) * 32, 0, nullptr>>>(a);
+        kern::launch_qsa_sparse_prefill_256(a, nb, nullptr);
     } else if (sh.hd == 256) {
-        kern::k_qsa_sparse_split_256<256, 16><<<dim3(a.splits, sh.nkv, nb), (sh.nh / sh.nkv) * 32, 0, nullptr>>>(a);
+        kern::launch_qsa_sparse_split_256(a, nb, nullptr);
         kern::AttnDecodeArgs ca{
             nullptr, nullptr, nullptr, nullptr, b.po.as<float>(), b.pm.as<float>(), b.out.as<float>(),
             sh.nh,   sh.nkv,  sh.hd,   nb,      a.splits};
-        kern::k_gqa_combine_256<<<dim3(sh.nh, nb), 256, 0, nullptr>>>(ca);
+        kern::launch_gqa_combine_256(ca, nb, nullptr);
     } else {
-        kern::k_qsa_sparse_gen<<<dim3(sh.nh, nb), 32, 0, nullptr>>>(a);
+        kern::launch_qsa_sparse_gen(a, nb, nullptr);
     }
 }
 

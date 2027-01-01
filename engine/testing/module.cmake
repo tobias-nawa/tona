@@ -23,7 +23,7 @@ target_link_libraries(tona_fuzz_wav PRIVATE tona_audio)
 add_library(tona_fuzz_audio OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/fuzz/fuzz_audio.cpp)
 target_link_libraries(tona_fuzz_audio PRIVATE tona_audio)
 add_library(tona_fuzz_checkpoint OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/fuzz/fuzz_checkpoint.cpp)
-target_link_libraries(tona_fuzz_checkpoint PRIVATE tona_chat_lib)
+target_link_libraries(tona_fuzz_checkpoint PRIVATE tona_chat_lib tona_core_mem)
 
 if(EXISTS ${TONA_MODEL})
     add_test(NAME model_shapes COMMAND tona-model ${TONA_MODEL})

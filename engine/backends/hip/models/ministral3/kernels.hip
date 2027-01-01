@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <cmath>
 
+#include "backends/hip/kernels/hip_arch.h"
 #include "backends/hip/kernels/kv8_store.h"
 #include "backends/hip/models/ministral3/kernels.h"
 #include "backends/hip/models/ministral3/kv8_read.h"
@@ -53,7 +54,7 @@ __device__ __forceinline__ float block_max_256(float v, float* smem) {
 }
 
 __device__ __forceinline__ uint32_t pack_fp8x4(float a, float b, float c, float d, float inv) {
-#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+#ifdef TONA_HIP_RDNA3
     (void)a;
     (void)b;
     (void)c;

@@ -164,7 +164,7 @@ def test_rule12_flags_unsafe_windows_dll_loads(rel, src, expected_call):
             'package notify\nvar d = syscall.NewLazyDLL("userenv.dll")\n',
         ),
         (
-            "app/cmd/main.go",
+            "tools/other/main.go",
             'package main\nvar d = syscall.NewLazyDLL("userenv.dll")\n',
         ),
     ],

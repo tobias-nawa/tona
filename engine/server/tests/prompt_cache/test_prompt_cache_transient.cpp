@@ -21,6 +21,7 @@
 #include "server/cache/chat_tags.h"
 #include "server/cache/checkpoint_policy.h"
 #include "server/engine.h"
+#include "server/tests/prompt_cache/pieces_fixture.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/recovery_backend.h"
 #include "testing/test_support.h"
@@ -69,8 +70,10 @@ struct StderrCapture {
     explicit StderrCapture(std::string p) : path(std::move(p)) {
         fflush(stderr);
         FILE* f = fopen(path.c_str(), "w");
-        fd_dup2(file_fd(f), 2);
-        fclose(f);
+        if (f != nullptr) {
+            fd_dup2(file_fd(f), 2);
+            fclose(f);
+        }
     }
     std::string finish() const {
         fflush(stderr);
@@ -111,6 +114,7 @@ void warm_once(const tona::ModelBase& model, const tona::Tokenizer& tok, const t
                const std::vector<int32_t>& prompt) {
     RecoveryBackend be(tona::test::lc::VOCAB, 4096);
     Generator gen(model, be, nullptr, tok, chat);
+    gen.set_slice_clock(pieces_fixture::unmeasured_clock());
     gen.prefill_warm(prompt, [] { return false; });
     gen.flush_disk();
 }
@@ -133,6 +137,7 @@ void test_floor_allows_and_restart(const fs::path& base, const Env& e) {
     {
         RecoveryBackend be(tona::test::lc::VOCAB, 4096);
         Generator gen(e.model, be, nullptr, e.tok, e.chat);
+        gen.set_slice_clock(pieces_fixture::unmeasured_clock());
         gen.prefill_warm(prompt, [] { return false; });
         gen.flush_disk();
         EXPECT(gen.stashed() == 0 && gen.on_disk() == 1);
@@ -143,12 +148,14 @@ void test_floor_allows_and_restart(const fs::path& base, const Env& e) {
     {
         RecoveryBackend be(tona::test::lc::VOCAB, 4096, 128);  // another KV row size
         Generator gen(e.model, be, nullptr, e.tok, e.chat);
+        gen.set_slice_clock(pieces_fixture::unmeasured_clock());
         const PrefillInfo info = gen.prefill(longer);
         EXPECT(info.reused == 0 && info.disk_ms == 0.0);
     }
     warm_once(e.model, e.tok, e.chat, prompt);  // the refused file was deleted: written again
     RecoveryBackend be(tona::test::lc::VOCAB, 4096);
     Generator gen(e.model, be, nullptr, e.tok, e.chat);
+    gen.set_slice_clock(pieces_fixture::unmeasured_clock());
     EXPECT(gen.on_disk() == 1);
     const PrefillInfo info = gen.prefill(longer);
     EXPECT(info.reused == prompt.size() && info.disk_ms > 0.0);
@@ -165,6 +172,7 @@ void test_nothing_fits(const fs::path& base, const Env& e) {
     {
         RecoveryBackend be(tona::test::lc::VOCAB, 4096);
         Generator gen(e.model, be, nullptr, e.tok, e.chat);
+        gen.set_slice_clock(pieces_fixture::unmeasured_clock());
         gen.prefill_warm(make_prompt(3000), [] { return false; });
         gen.prefill_warm(make_prompt(3400), [] { return false; });
         gen.flush_disk();
@@ -258,6 +266,7 @@ Displaced displace(const fs::path& dir, const Env& e, bool pieces, bool nostore,
         if (pieces) be.enable_pieces();
         be.set_replays(replays);
         Generator gen(e.model, be, nullptr, e.tok, e.chat);
+        gen.set_slice_clock(pieces_fixture::unmeasured_clock());
         gen.chat.incoming[0] = ChatMark{{a}, nostore};
         (void)gen.prefill(first);
         gen.chat.incoming[0] = ChatMark{{b}, false};

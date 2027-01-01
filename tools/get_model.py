@@ -70,11 +70,11 @@ def verified(path: Path, want: dict, mark: Path) -> bool:
 
 
 LICENCE_NAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt")
-LICENCE_FILE = "TONA-LICENCE.txt"  # same name and layout as installer/core/licence.h
+LICENCE_FILE = "TONA-LICENCE.txt"  # same name and layout as installer/core/release/licence.h
 
 
 def gated_message(page: str, status: int, token_given: bool) -> str:
-    """What the user does when the hub refuses a download (same words as installer/core/licence.cpp)."""
+    """What the user does when the hub refuses a download (same words as installer/core/release/licence.cpp)."""
     text = (
         f"Hugging Face refused the download (HTTP {status}): the repository is gated or private. "
         f"Tona never accepts a licence for you. Open {page}, read the terms and accept them there, signed in to your "

@@ -16,7 +16,7 @@
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
 #include "server/cache/checkpoint_policy.h"
-#include "server/disk_writer.h"
+#include "server/cache/disk_writer.h"
 
 namespace tona::server {
 

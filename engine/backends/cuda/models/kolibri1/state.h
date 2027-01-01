@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/kv_plane_widths.h"
+#include "backends/cuda/kv/kv_plane_widths.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "core/backend_types.h"
 

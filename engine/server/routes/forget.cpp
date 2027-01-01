@@ -8,6 +8,7 @@
 #include "server/cache/forget_files.h"
 #include "server/checkpoint_file.h"
 #include "server/context/context_hook.h"
+#include "server/engine.h"
 #include "server/server_context.h"
 
 namespace tona::server {

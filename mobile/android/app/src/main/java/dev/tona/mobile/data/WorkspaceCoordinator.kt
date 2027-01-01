@@ -171,6 +171,7 @@ internal class WorkspaceCoordinator(
                 cur.copy(
                     todos = syncEngine.visibleTodos(),
                     activeTodoId = if (cur.activeTodoId == id) null else cur.activeTodoId,
+                    searchHits = cur.searchHits.filterNot { it.kind == "todo" && it.id == id },
                 )
             }
             if (syncEngine.isOnline()) onSyncNow()
@@ -377,7 +378,7 @@ internal class WorkspaceCoordinator(
         if (host.state.value.offlineDemo || !syncEngine.isOnline()) {
             val s = host.state.value
             host.state.update {
-                it.copy(searchHits = DemoRepository.demoSearch(trimmed, s.chats, s.documents, s.notes))
+                it.copy(searchHits = DemoRepository.demoSearch(trimmed, s.chats, s.documents, s.notes, s.todos))
             }
             return
         }
@@ -397,7 +398,7 @@ internal class WorkspaceCoordinator(
             // Entries evicted or turned local during the request must not reappear as hits.
             val evicted = syncEngine.evictedNoteKeys()
             host.state.update { cur ->
-                val live = TonaStateReducers.pruneSearchHitsForCollections(hits, cur.notes, cur.documents, cur.chats)
+                val live = TonaStateReducers.pruneSearchHitsForCollections(hits, cur.notes, cur.documents, cur.chats, cur.todos)
                 cur.copy(searchHits = live.filterNot { it.kind == "note" && it.id.substringBefore("#") in evicted })
             }
         }

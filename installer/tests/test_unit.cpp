@@ -6,14 +6,14 @@
 #include <optional>
 #include <string>
 
-#include "core/autostart.h"
 #include "core/catalog.h"
 #include "core/config.h"
 #include "core/flow.h"
 #include "core/model_memory.h"
-#include "core/port.h"
-#include "core/release_steps.h"
-#include "core/start.h"
+#include "core/release/release_steps.h"
+#include "core/service/autostart.h"
+#include "core/service/port.h"
+#include "core/service/start.h"
 #include "core/sys.h"
 #include "core/unit.h"
 #include "port_guard.h"

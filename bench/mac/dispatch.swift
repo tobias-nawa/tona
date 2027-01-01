@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Cost of dependent Metal dispatches: in one encoder, one encoder each, an indirect command buffer, command buffer
 // round trips and pipelined command buffers. Kernel: thread 0 of one threadgroup increments a counter, so every
 // dispatch depends on the previous one; the final counter checks the chain.

@@ -14,8 +14,8 @@
 
 #include "base/env.h"
 #include "core/config.h"
-#include "core/port.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
+#include "core/service/port.h"
 #include "core/sys.h"
 #include "core/unit.h"
 #include "update/config.h"

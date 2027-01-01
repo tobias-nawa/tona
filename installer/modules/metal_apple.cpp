@@ -17,7 +17,7 @@
 #include "core/memory/kv_rows.h"
 #include "core/model_memory.h"
 #include "core/module.h"
-#include "core/pkgs.h"
+#include "core/release/pkgs.h"
 #include "core/room.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/second_chat_plan.h"

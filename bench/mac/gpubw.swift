@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU memory bandwidth on Apple silicon: compute kernels read, write and copy, plus a blit copy, over shared and
 // private buffers. Time from the command buffer's GPU timestamps, one dispatch per command buffer.
 // Plan and evaluation: research/measurements/2026-11-11-mac-bandwidth.md

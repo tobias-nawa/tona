@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "backends/cuda/prefetch_gate.h"
+#include "backends/cuda/offload/prefetch_gate.h"
 
 namespace tona::cuda {
 

@@ -12,8 +12,8 @@
 #include <vector>
 
 #include "backends/cuda/kernels/q4_idx_ring.h"
-#include "backends/cuda/kv_plane_widths.h"
-#include "backends/cuda/kv_realloc.h"
+#include "backends/cuda/kv/kv_plane_widths.h"
+#include "backends/cuda/kv/kv_realloc.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefill/kv_cold_stage.h"
 #include "core/memory/kv_dynamic.h"
@@ -30,8 +30,8 @@ constexpr uint32_t kQ4PleMaxNgram = 8;     // models/qwen4exp/ple.h ple::MAX_NGR
 constexpr uint32_t kQ4MaxExperts = 512;    // ops.h k_router_topk float vals[16] * 32 warp lanes
 constexpr uint32_t kQ4MaxExpertUsed = 32;  // ops.h k_router_topk lane == k (32 warp lanes)
 constexpr uint32_t kQ4MaxHeadDim = 256;    // ops.h k_attn_prep_q / k_attn_prep_kv __shared__ float s_x[256]
-constexpr uint32_t kQ4MinDnConv = 2;       // ops.h / prefill_fast.h km1 = k_size - 1 >= 1
-constexpr uint32_t kQ4MaxDnConv = 8;       // prefill_fast.h float wc[8], win[7], s[7]; ops.h float s[7]
+constexpr uint32_t kQ4MinDnConv = 2;       // ops.h / prefill_ops.h km1 = k_size - 1 >= 1
+constexpr uint32_t kQ4MaxDnConv = 8;       // prefill_ops.h float wc[8], win[7], s[7]; ops.h float s[7]
 constexpr uint32_t kQ4MaxIdxBlock = 256;   // q4_qsa_ops.h k_qsa_topk_blocks 256-thread block tail limit
 
 inline void q4_check_router_shapes(uint32_t n_expert, uint32_t n_used, const char* ctx) {

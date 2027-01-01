@@ -289,7 +289,7 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
                               nkv,
                               hd};
     bind_cold(seq, a_idx, ka);
-    kern::k_kv_store_plain<<<dim3(nkv, n_tok), 128, 0, st>>>(ka);
+    kern::launch_kv_store_plain(ka, n_tok, st);
 
     if (hd == 128) {
         kern::AttnPrefillArgs pa{m_.at_q,
@@ -316,10 +316,10 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
                                 hd,
                                 n_tok};
         bind_cold(seq, a_idx, da);
-        kern::k_gqa_plain_gen<<<dim3(nh, n_tok), 32, 0, st>>>(da);
+        kern::launch_gqa_plain_gen(da, n_tok, st);
     }
     const int total_aq = n_tok * aq;
-    kern::k_f32_to_f16<<<(total_aq + 255) / 256, 256, 0, st>>>(m_.at_out, m_.a_f16, total_aq);
+    kern::launch_f32_to_f16(m_.at_out, m_.a_f16, total_aq, st);
     gemm_mat(at.o, m_.a_f16, m_.xn, n_tok, st);
     kern::k_add_scaled<<<(n_tok * d + 255) / 256, 256, 0, st>>>(m_.R, m_.xn, 1.0f, n_tok * d);
 }
@@ -332,7 +332,7 @@ void NhPrefillEngine::tap_features(const NhPrefillTaps& t, uint32_t l, int nt, i
         if ((*t.layers)[k] != static_cast<int64_t>(l)) continue;
         kern::FeatTapArgs a{
             m_.R, t.feat, nt, d, static_cast<int>(k), static_cast<int>(t.layers->size()), first, pos0 + first - t.base};
-        kern::k_feat_tap<<<dim3((d + 255) / 256, nt - first), 256, 0, st>>>(a);
+        kern::launch_feat_tap(a, st);
     }
 }
 
@@ -355,8 +355,7 @@ void NhPrefillEngine::embed_chunk(const NhPrefillRunReq& req, int off, int nt, c
     }
     cuda_check(cudaMemcpyAsync(m_.toks, chunk, static_cast<size_t>(nt) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
                "nh pf toks");
-    kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
-        {emb.ptr(), emb.type, emb.row_bytes, d, m_.toks, nt, m_.R});
+    kern::launch_embed_batch({emb.ptr(), emb.type, emb.row_bytes, d, m_.toks, nt, m_.R}, st);
     if (!req.rows) return;
     for (int i = 0; i < nt; ++i) {
         if (!backend::is_virtual_token(req.tokens[off + i])) continue;
@@ -372,7 +371,7 @@ void NhPrefillEngine::run_block(const NhPrefillRunReq& req, uint32_t l, int nt, 
     const int d = static_cast<int>(h_.d);
     const NhDevLayer& dl = w_.layers()[l];
     if (req.taps) tap_features(*req.taps, l, nt, pos0, st);
-    kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.R, dl.attn_norm.as<float>(), m_.xn16, m_.xn, d, h_.rms_eps);
+    kern::launch_rmsnorm_to_f16({m_.R, dl.attn_norm.as<float>(), m_.xn16, m_.xn, d, h_.rms_eps}, nt, st);
     prof_.mark(st, "norm");
     if (dl.kind == BoltBlockKind::Mamba2) {
         run_mamba_layer(*req.seq, l, mamba_idx_map_[l], nt, st);

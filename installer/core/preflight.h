@@ -10,7 +10,7 @@
 #include "core/flow.h"
 #include "core/hw.h"
 #include "core/module.h"
-#include "core/port.h"
+#include "core/service/port.h"
 
 namespace tona::install {
 

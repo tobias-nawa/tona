@@ -12,10 +12,10 @@
 #include "models/chat/chat_format.h"
 #include "models/model_registry.h"
 #include "server/context/context_hook.h"
-#include "server/request_options.h"
-#include "server/schema/json_schema.h"
+#include "server/engine.h"
+#include "server/routes/request_options.h"
 #include "server/server_context.h"
-#include "server/tests/preempt_fixture.h"
+#include "server/tests/scheduler/preempt_fixture.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 
@@ -36,11 +36,10 @@ void set_env_var(const char* key, const char* val) {
 #ifdef _WIN32
     _putenv_s(key, val ? val : "");
 #else
-    if (val) {
+    if (val)
         setenv(key, val, 1);
-    } else {
+    else
         unsetenv(key);
-    }
 #endif
 }
 

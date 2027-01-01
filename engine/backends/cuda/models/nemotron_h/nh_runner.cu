@@ -12,7 +12,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
-#include "backends/cuda/offload_split.h"
+#include "backends/cuda/offload/offload_split.h"
 
 namespace tona::cuda {
 
@@ -50,7 +50,7 @@ void NhRunner::tap_features(uint32_t l, int nb) {
         if (tap_layers_[k] != static_cast<int64_t>(l)) continue;
         kern::FeatTapArgs a{
             sc_.R.as<float>(), feat_, nb, d, static_cast<int>(k), static_cast<int>(tap_layers_.size()), 0, 0};
-        kern::k_feat_tap<<<dim3((d + 255) / 256, nb), 256, 0, stream_.get()>>>(a);
+        kern::launch_feat_tap(a, stream_.get());
     }
 }
 
@@ -156,7 +156,7 @@ void NhRunner::encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb) {
                               nkv,
                               hd};
     bind_kv_cold(slots_[slot_idx], a_idx, ka);
-    kern::k_kv_store_plain<<<dim3(nkv, nb), 128, 0, st>>>(ka);
+    kern::launch_kv_store_plain(ka, nb, st);
 
     kern::AttnDecodeArgs da{sc_.q.as<float>(),
                             slots_[slot_idx].kv_k[a_idx].as<__half>(),
@@ -171,10 +171,10 @@ void NhRunner::encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb) {
                             nb};
     bind_kv_cold(slots_[slot_idx], a_idx, da);
     if (hd == 128 && (nh / nkv) <= 32) {
-        kern::k_gqa_split_128<16><<<dim3(da.splits, nkv, nb), (nh / nkv) * 32, 0, st>>>(da);
-        kern::k_gqa_combine_128<<<dim3(nh, nb), 128, 0, st>>>(da);
+        kern::launch_gqa_split_128(da, nb, st);
+        kern::launch_gqa_combine_128(da, nb, st);
     } else {
-        kern::k_gqa_plain_gen<<<dim3(nh, nb), 32, 0, st>>>(da);
+        kern::launch_gqa_plain_gen(da, nb, st);
     }
     const int aq = nh * hd;
     kern::launch_quantize_q8(sc_.attn_out.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), aq, nb, st);
@@ -243,7 +243,7 @@ void NhRunner::encode_moe_pre(uint32_t l, int nb, bool resident) {
     } else {
         kern::launch_matvec(dm.router.type, rmv, st);
         if (resident && sh_fork_ && sh_late_) fork_moe_sh(l, nb);  // streams while the top-k runs
-        kern::k_router_sigmoid_topk<<<nb, 256, 0, st>>>(ra);
+        kern::launch_router_sigmoid_topk(ra, nb, st);
     }
     if (!lat_forked_) encode_moe_latent(l, nb, st, lat_in_kernel);
 }
@@ -265,7 +265,7 @@ void NhRunner::encode_lookahead(int moe_idx, int nb) {
                                static_cast<int>(next.n_expert),
                                Lookahead::kK,
                                h_.expert_scale};
-    kern::k_router_sigmoid_topk<<<nb, 256, 0, st>>>(la);
+    kern::launch_router_sigmoid_topk(la, nb, st);
 }
 
 // after_up: recorded behind the up projection, the point from which sc_.xq may be overwritten
@@ -276,12 +276,11 @@ void NhRunner::encode_moe_sh(uint32_t l, int nb, cudaStream_t st, cudaEvent_t af
                         st);
     if (after_up) cuda_check(cudaEventRecord(after_up, st), "nh rec sh_in");
     if ((sff & 31) == 0) {
-        const int subs = sff >> 5;
-        kern::k_relu_sq_q8<<<dim3((subs + 3) / 4, nb), 128, 0, st>>>(sc_.sh_u.as<float>(), sc_.sh_act.as<float>(),
-                                                                     sc_.sh_xq.as<int8_t>(),
-                                                                     sc_.sh_xmeta.as<kern::Q8Meta>(), sff, nb);
+        kern::launch_relu_sq_q8({sc_.sh_u.as<float>(), sc_.sh_act.as<float>(), sc_.sh_xq.as<int8_t>(),
+                                 sc_.sh_xmeta.as<kern::Q8Meta>(), sff, nb},
+                                st);
     } else {
-        kern::k_relu_sq<<<(nb * sff + 255) / 256, 256, 0, st>>>(sc_.sh_u.as<float>(), sc_.sh_act.as<float>(), nb * sff);
+        kern::launch_relu_sq(sc_.sh_u.as<float>(), sc_.sh_act.as<float>(), nb * sff, st);
         kern::launch_quantize_q8(sc_.sh_act.as<float>(), sc_.sh_xq.as<int8_t>(), sc_.sh_xmeta.as<kern::Q8Meta>(), sff,
                                  nb, st);
     }
@@ -316,13 +315,11 @@ void NhRunner::encode_moe_resident(uint32_t l, int nb) {
     kern::launch_matvec(dm.up_exps.type, ua, st);
     if (sh_fork_) cuda_check(cudaStreamWaitEvent(st, ev_sh_in_.get(), 0), "nh wait sh_in");
     if ((eff & 31) == 0) {
-        const int subs = eff >> 5;
-        kern::k_relu_sq_q8<<<dim3((subs + 3) / 4, nb * n_used), 128, 0, st>>>(
-            sc_.exp_u.as<float>(), sc_.exp_act.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), eff,
-            nb * n_used);
+        kern::launch_relu_sq_q8({sc_.exp_u.as<float>(), sc_.exp_act.as<float>(), sc_.xq.as<int8_t>(),
+                                 sc_.xmeta.as<kern::Q8Meta>(), eff, nb * n_used},
+                                st);
     } else {
-        kern::k_relu_sq<<<(nb * n_used * eff + 255) / 256, 256, 0, st>>>(sc_.exp_u.as<float>(), sc_.exp_act.as<float>(),
-                                                                         nb * n_used * eff);
+        kern::launch_relu_sq(sc_.exp_u.as<float>(), sc_.exp_act.as<float>(), nb * n_used * eff, st);
         kern::launch_quantize_q8(sc_.exp_act.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), eff,
                                  nb * n_used, st);
     }
@@ -355,12 +352,9 @@ void NhRunner::encode_moe_offload_gpu(uint32_t l, int nb, int count, int first) 
     int8_t* xq = sc_.xq.as<int8_t>() + fe;
     kern::Q8Meta* xm = sc_.xmeta.as<kern::Q8Meta>() + fe / 32;
     if ((eff & 31) == 0) {
-        const int subs = eff >> 5;
-        kern::k_relu_sq_q8<<<dim3((subs + 3) / 4, count), 128, 0, st>>>(
-            sc_.exp_u.as<float>() + fe, sc_.exp_act.as<float>() + fe, xq, xm, eff, count);
+        kern::launch_relu_sq_q8({sc_.exp_u.as<float>() + fe, sc_.exp_act.as<float>() + fe, xq, xm, eff, count}, st);
     } else {
-        kern::k_relu_sq<<<(count * eff + 255) / 256, 256, 0, st>>>(sc_.exp_u.as<float>() + fe,
-                                                                   sc_.exp_act.as<float>() + fe, count * eff);
+        kern::launch_relu_sq(sc_.exp_u.as<float>() + fe, sc_.exp_act.as<float>() + fe, count * eff, st);
         kern::launch_quantize_q8(sc_.exp_act.as<float>() + fe, xq, xm, eff, count, st);
     }
     kern::MatvecArgs da =
@@ -387,7 +381,7 @@ void NhRunner::launch_moe_finish(uint32_t l, int nb, bool offloaded, bool has_cp
                                has_cpu ? offload_->d_cpu_fix() : nullptr,
                                lat,
                                static_cast<int>(dm.n_used)};
-    kern::k_latent_moe_combine<<<dim3(nb, (lat + 255) / 256), 256, 0, st>>>(lc);
+    kern::launch_latent_moe_combine(lc, nb, st);
     if (dm.latent_up.ptr()) {
         kern::launch_quantize_q8(sc_.y_lat.as<float>(), sc_.y_lat_xq.as<int8_t>(), sc_.y_lat_xmeta.as<kern::Q8Meta>(),
                                  lat, nb, st);
@@ -395,11 +389,9 @@ void NhRunner::launch_moe_finish(uint32_t l, int nb, bool offloaded, bool has_cp
         lua.xq = sc_.y_lat_xq.as<int8_t>();
         lua.meta = sc_.y_lat_xmeta.as<kern::Q8Meta>();
         kern::launch_matvec(dm.latent_up.type, lua, st);
-        kern::k_add2_residual<<<(nb * d + 255) / 256, 256, 0, st>>>(sc_.R.as<float>(), sc_.y_up.as<float>(),
-                                                                    sc_.sh_down.as<float>(), nb * d);
+        kern::launch_add2_residual(sc_.R.as<float>(), sc_.y_up.as<float>(), sc_.sh_down.as<float>(), nb * d, st);
     } else {
-        kern::k_add2_residual<<<(nb * d + 255) / 256, 256, 0, st>>>(sc_.R.as<float>(), sc_.y_lat.as<float>(),
-                                                                    sc_.sh_down.as<float>(), nb * d);
+        kern::launch_add2_residual(sc_.R.as<float>(), sc_.y_lat.as<float>(), sc_.sh_down.as<float>(), nb * d, st);
     }
 }
 
@@ -408,8 +400,8 @@ void NhRunner::encode_pass_resident(int slot_idx, int nb, uint32_t l0, uint32_t 
     const int d = static_cast<int>(h_.d);
     if (l0 == 0) {
         const DevMat& emb = w_.tok_embd();
-        kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(emb.ptr(), emb.type, emb.row_bytes, d,
-                                                                 sc_.step.as<kern::StepParams>(), sc_.R.as<float>());
+        kern::launch_embed(
+            {emb.ptr(), emb.type, emb.row_bytes, d, sc_.step.as<kern::StepParams>(), sc_.R.as<float>(), nb}, st);
     }
     for (uint32_t l = l0; l < l1; ++l) {
         const NhDevLayer& dl = w_.layers()[l];
@@ -434,8 +426,8 @@ void NhRunner::run_pass_offload(int slot_idx, int nb) {
     cudaStream_t st = stream_.get();
     const int d = static_cast<int>(h_.d);
     const DevMat& emb = w_.tok_embd();
-    kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(emb.ptr(), emb.type, emb.row_bytes, d,
-                                                             sc_.step.as<kern::StepParams>(), sc_.R.as<float>());
+    kern::launch_embed({emb.ptr(), emb.type, emb.row_bytes, d, sc_.step.as<kern::StepParams>(), sc_.R.as<float>(), nb},
+                       st);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         tap_features(l, nb);
         exec_block_pre(slot_idx, l, nb);

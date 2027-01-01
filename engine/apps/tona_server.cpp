@@ -33,16 +33,18 @@
 #include "media/image/image_encoder.h"
 #include "models/model_registry.h"
 #include "models/qwen3_embed/model.h"
+#include "models/qwen3_embed/service.h"
+#include "server/cache/warm_up.h"
 #include "server/cli/server_cli.h"
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
-#include "server/http_util.h"
+#include "server/engine.h"
 #include "server/ocr/mineru_reader.h"
 #include "server/ocr/ocr_service.h"
 #include "server/ocr/routes_ocr.h"
-#include "server/request_guard.h"
+#include "server/routes/http_util.h"
+#include "server/routes/request_guard.h"
 #include "server/server_context.h"
-#include "server/warm_up.h"
 #include "watermark/detect.h"
 
 using tona::server::CliAction;
@@ -232,8 +234,8 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     ctx.pool.set_slot_identity(c, ident.id, ident.display_name);
     if (c.model->gguf().has("tona.task"))
         ctx.pool.set_slot_task(c, c.model->gguf().get_string("tona.task"));
-    else if (c.model->arch() == tona::ArchId::GraniteDocling)
-        ctx.pool.set_slot_task(c, "documents");
+    else
+        ctx.pool.set_slot_task(c, std::string(c.model->default_task()));
     c.chat = &tona::server::chat_format(c.model->chat_family());
     c.tok = std::make_unique<tona::Tokenizer>(c.model->gguf());
     c.wm_gates = tona::watermark::gate_tables(*c.tok);

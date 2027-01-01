@@ -10,8 +10,9 @@
 #include <stdexcept>
 #include <string>
 
-#include "backends/cuda/kernels/ik_head.h"
-#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kernels/inkling/ik_draft_ops.h"
+#include "backends/cuda/kernels/inkling/ik_head.h"
+#include "backends/cuda/kv/kv_pieces.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
 #include "backends/cuda/models/inkling2/ik_draft_plan.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
@@ -24,6 +25,7 @@ namespace {
 
 constexpr uint32_t kGgmlF32 = 0, kGgmlBF16 = 30;
 static_assert(kIkShapeDraftTaps == static_cast<size_t>(kIkDraftTaps));
+static_assert(IkDrafter::kDraftHd == kIkDraftHd);
 
 const TensorInfo& need(const Gguf& g, std::string_view name) {
     const TensorInfo* t = g.find(std::string(name));

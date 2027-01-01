@@ -13,9 +13,9 @@
 #include <vector>
 
 #include "context/client_compact.h"
-#include "context/ledger_guard.h"
-#include "context/persist.h"
-#include "context/session.h"
+#include "context/ledger/ledger_guard.h"
+#include "context/session/persist.h"
+#include "context/session/session.h"
 
 namespace {
 

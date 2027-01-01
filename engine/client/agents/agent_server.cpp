@@ -10,7 +10,7 @@
 
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
-#include "client/reach.h"
+#include "client/reach_http.h"
 #include "client/views/term.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"

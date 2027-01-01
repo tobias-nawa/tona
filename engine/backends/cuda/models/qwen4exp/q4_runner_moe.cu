@@ -70,9 +70,9 @@ void Q4Runner::launch_moe_combine(uint32_t l, int nb, bool has_cpu) {
                             d,
                             static_cast<int>(h_.n_expert_used),
                             true};
-    kern::k_moe_combine<<<dim3(nb, (d + 255) / 256), 256, 0, st>>>(mc);
-    kern::k_hc_combine<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(
-        sc_.R.as<float>(), sc_.y.as<float>(), sc_.inject.as<float>(), d, static_cast<int>(h_.n_hc), nb);
+    kern::launch_moe_combine(mc, nb, st);
+    kern::launch_hc_combine_scalar(
+        {sc_.R.as<float>(), sc_.y.as<float>(), sc_.inject.as<float>(), d, static_cast<int>(h_.n_hc), nb}, st);
 }
 
 }  // namespace tona::cuda

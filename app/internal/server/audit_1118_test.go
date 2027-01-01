@@ -222,13 +222,37 @@ func TestTodoAskSessionIDsAndGraphFiltering(t *testing.T) {
 		t.Fatalf("ask note todo 2: %d %s", r.Code, r.Body.String())
 	}
 
-	wantNoteSess := "tona-todos-" + agent.NotesSessionID("Roadmap")
+	wantNoteSess := todoAskSessionID(listed.Todos[0])
+	wantPrefix := "tona-todos-" + agent.NotesSessionID("Roadmap") + "-"
+	if !strings.HasPrefix(wantNoteSess, wantPrefix) {
+		t.Fatalf("note todo session ID = %q, want prefix %q", wantNoteSess, wantPrefix)
+	}
 	if len(gotSessions) != 2 || gotSessions[0] != wantNoteSess || gotSessions[1] != wantNoteSess {
 		t.Fatalf("note todo ask sessions = %v, want [%q %q]", gotSessions, wantNoteSess, wantNoteSess)
 	}
 
+	assertDistinctNoteTodoSessions(t, env)
+
 	// Now verify collectLocalSessions blocks local note-todo, local doc-todo, and local manual-todo Lookback sessions.
 	assertGraphFiltersLocalTodoSessions(t, env, &ledgerJSON, wantNoteSess)
+}
+
+func assertDistinctNoteTodoSessions(t *testing.T, env audit1118ServerEnv) {
+	t.Helper()
+	pg2, err := env.f.notes.Page("Roadmap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.f.notes.Save("Roadmap", "# Roadmap\n\nIntro line\n\n- [ ] Ship v2 release\n- [ ] Publish changelog\n", pg2.Rev); err != nil {
+		t.Fatal(err)
+	}
+	listed2, err := env.todos.List("all", "")
+	if err != nil || len(listed2.Todos) != 2 {
+		t.Fatalf("expected 2 note todos, got %+v err=%v", listed2, err)
+	}
+	if s1, s2 := todoAskSessionID(listed2.Todos[0]), todoAskSessionID(listed2.Todos[1]); s1 == s2 {
+		t.Fatalf("distinct todos on same note page collided on session ID %q", s1)
+	}
 }
 
 func assertGraphFiltersLocalTodoSessions(t *testing.T, env audit1118ServerEnv, ledgerJSON *string, sharedNoteTodoSess string) {
@@ -260,6 +284,7 @@ func assertGraphFiltersLocalTodoSessions(t *testing.T, env audit1118ServerEnv, l
 	}
 
 	localNoteTodoSess := "tona-todos-" + agent.NotesSessionID("PrivateTasks")
+	localNoteTodoScopedSess := localNoteTodoSess + "-deadbeef0102"
 	localDocTodoSess := "tona-todos-doc:" + localDoc.ID
 	localManualTodoSess := "tona-todos-" + localTodo.ID
 	sharedDocTodoSess := "tona-todos-doc:" + sharedDoc.ID
@@ -269,6 +294,7 @@ func assertGraphFiltersLocalTodoSessions(t *testing.T, env audit1118ServerEnv, l
 		LookbackEnabled: true,
 		Sessions: []engine.LedgerSession{
 			{SessionID: localNoteTodoSess, Entries: []engine.LedgerEntry{{ID: "L1", Kind: "fact", Status: "active", Scope: "general", Text: "Private note todo fact"}}},
+			{SessionID: localNoteTodoScopedSess, Entries: []engine.LedgerEntry{{ID: "L1b", Kind: "fact", Status: "active", Scope: "general", Text: "Private per-todo note fact"}}},
 			{SessionID: localDocTodoSess, Entries: []engine.LedgerEntry{{ID: "L2", Kind: "fact", Status: "active", Scope: "general", Text: "Private doc todo fact"}}},
 			{SessionID: localManualTodoSess, Entries: []engine.LedgerEntry{{ID: "L3", Kind: "fact", Status: "active", Scope: "general", Text: "Private manual todo fact"}}},
 			{SessionID: sharedNoteTodoSess, Entries: []engine.LedgerEntry{{ID: "S1", Kind: "fact", Status: "active", Scope: "general", Text: "Shared note todo fact"}}},

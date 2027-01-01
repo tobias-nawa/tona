@@ -26,7 +26,7 @@ inline void launch_norm_q8(const float* x, const float* w, const Scratch& sc, co
             {x, w, sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, h.rms_eps}, nb, st);
         return;
     }
-    kern::k_rmsnorm<<<nb, 256, 0, st>>>(x, w, sc.xnorm.as<float>(), d, h.rms_eps);
+    kern::launch_rmsnorm({x, w, sc.xnorm.as<float>(), d, h.rms_eps}, nb, st);
     kern::launch_quantize_q8(sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, nb, st);
 }
 
@@ -40,8 +40,8 @@ inline void launch_add_norm_q8(const float* w, const Scratch& sc, const Qwen35Hp
             st);
         return;
     }
-    kern::k_add_residual<<<(nb * d + 255) / 256, 256, 0, st>>>(r, y, nb * d);
-    kern::k_rmsnorm<<<nb, 256, 0, st>>>(r, w, sc.xnorm.as<float>(), d, h.rms_eps);
+    kern::launch_add_residual(r, y, nb * d, st);
+    kern::launch_rmsnorm({r, w, sc.xnorm.as<float>(), d, h.rms_eps}, nb, st);
     kern::launch_quantize_q8(sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, nb, st);
 }
 

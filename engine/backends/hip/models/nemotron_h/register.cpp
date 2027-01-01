@@ -23,10 +23,13 @@ void check_shapes(const ModelBase& m, const backend::ExpertLayout& experts) {
     nemotron_h_check_shapes(model_as<NemotronHMoeModel>(m), experts);
 }
 
+// Bolt has no RoPE, so any image-row sequence of matching embedding width runs directly
+bool supports_image_rows(const ModelBase&, bool) { return true; }
+
 }  // namespace
 
 void register_nemotron_h() {
-    add_arch({ArchId::NemotronHMoe, program, kernels, check_shapes, nemotron_h_prefill_sequence});
+    add_arch({ArchId::NemotronHMoe, program, kernels, check_shapes, nemotron_h_prefill_sequence, supports_image_rows});
 }
 
 }  // namespace tona::gpu

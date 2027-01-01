@@ -8,8 +8,8 @@
 
 #include "core/hw.h"
 #include "core/module.h"
-#include "core/pkgs.h"
 #include "core/plan.h"
+#include "core/release/pkgs.h"
 #include "core/steps.h"
 
 namespace tona::install {

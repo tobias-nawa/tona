@@ -10,7 +10,7 @@
 
 #include "core/catalog.h"
 #include "core/module.h"
-#include "core/pkgs.h"
+#include "core/release/pkgs.h"
 
 namespace tona::install {
 

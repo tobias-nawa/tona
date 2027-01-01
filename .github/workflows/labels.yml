@@ -21,6 +21,7 @@ jobs:
   sync:
     if: github.event_name != 'issues'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: write # create and update labels
@@ -37,6 +38,7 @@ jobs:
   author:
     if: github.event_name == 'issues'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: write # labels and one comment

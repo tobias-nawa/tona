@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/kv_cold.h"
-#include "backends/cuda/kv_plane_widths.h"
+#include "backends/cuda/kv/kv_cold.h"
+#include "backends/cuda/kv/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/vmm/kv_pages.h"
 #include "core/backend_types.h"

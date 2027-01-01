@@ -12,9 +12,9 @@
 
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/platform/mega_poll.h"
-#include "backends/hip/runtime/evict_counter.h"
-#include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "backends/hip/runtime/pin/evict_counter.h"
+#include "backends/hip/runtime/pin/expert_parts.h"
 #include "base/env.h"
 #include "base/nan_guard.h"
 #include "base/omp_guard.h"

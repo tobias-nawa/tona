@@ -11,7 +11,7 @@
 #include <cmath>
 #include <cstdint>
 
-#include "backends/cuda/kernels/ik_kv8.h"
+#include "backends/cuda/kernels/inkling/ik_kv8.h"
 #include "models/kv_int8.h"
 
 namespace tona::cuda::ministral3 {

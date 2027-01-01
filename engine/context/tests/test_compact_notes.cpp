@@ -13,8 +13,8 @@
 
 #include "context/compact_notes.h"
 #include "context/compactor.h"
-#include "context/ledger_guard.h"
-#include "context/session.h"
+#include "context/ledger/ledger_guard.h"
+#include "context/session/session.h"
 #include "shape_session.h"
 #include "testing/test_guard.h"
 

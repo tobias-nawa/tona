@@ -12,6 +12,7 @@
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/models/qwen4exp/shape_check.h"
+#include "models/qwen4exp/ple.h"
 #include "models/qwen4exp/ple_prefetch.h"
 
 namespace tona::metal {

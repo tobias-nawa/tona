@@ -9,6 +9,7 @@
 #include <cstdlib>
 
 #include "base/env.h"
+#include "models/nemotron_h/dflash.h"
 #include "server/draft_walk.h"
 #include "server/generator.h"
 #include "server/generator_env.h"

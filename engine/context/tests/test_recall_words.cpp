@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "base/sha256.h"
-#include "context/ledger.h"
+#include "context/ledger/ledger.h"
 #include "context/rank.h"
-#include "context/session.h"
+#include "context/session/session.h"
 #include "context/summary.h"
 #include "testing/test_guard.h"
 

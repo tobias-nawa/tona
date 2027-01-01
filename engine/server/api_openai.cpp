@@ -4,7 +4,7 @@
 #include "base/json_safe.h"
 #include "server/api.h"
 #include "server/api_internal.h"
-#include "server/schema/json_schema.h"
+#include "server/schema/json_schema_compile.h"
 
 namespace tona::server {
 

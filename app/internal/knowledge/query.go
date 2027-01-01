@@ -168,18 +168,16 @@ func (s *Store) Ask(ctx context.Context, eng Completer, query, entityID string) 
 	}, nil
 }
 
+const knowledgeAskSystemPrompt = "Answer concisely in plain text using only the grounded workspace knowledge context provided. " +
+	"Cite the relevant source labels inline in brackets. If the context does not answer the question, say so directly."
+
 func askWithEngine(ctx context.Context, eng Completer, query string, hits []ContextHit) (string, bool) {
 	callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	ctxBlock := FormatContext(hits, 2400)
 	msgs := []engine.Message{
-		{
-			Role: "system",
-			Content: "Answer concisely in plain text using only the grounded workspace knowledge context below. " +
-				"Cite the relevant source labels inline in brackets. If the context does not answer the question, say so directly.\n\n" +
-				"Workspace knowledge context:\n" + ctxBlock,
-		},
-		{Role: "user", Content: query},
+		{Role: "system", Content: knowledgeAskSystemPrompt},
+		{Role: "user", Content: query + "\n\nWorkspace knowledge context:\n" + ctxBlock},
 	}
 	ans, err := eng.Complete(callCtx, msgs)
 	ans = strings.TrimSpace(ans)

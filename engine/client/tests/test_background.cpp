@@ -16,7 +16,7 @@
 #include "client/commands/service_cmd.h"
 #include "client/control.h"
 #include "client/tests/client_testkit.h"
-#include "core/port.h"
+#include "core/service/port.h"
 #include "core/sys.h"
 #include "update/script_service.h"
 

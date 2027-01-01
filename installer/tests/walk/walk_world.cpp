@@ -5,10 +5,10 @@
 #include <cstdlib>
 
 #include "core/catalog.h"
-#include "core/model_fetch.h"
 #include "core/policy/use_policy.h"
-#include "core/progress.h"
+#include "core/release/model_fetch.h"
 #include "core/sys.h"
+#include "core/ui/progress.h"
 
 namespace tona::walk {
 

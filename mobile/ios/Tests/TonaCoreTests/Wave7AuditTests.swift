@@ -257,14 +257,14 @@ final class Wave7AuditTests: XCTestCase {
         XCTAssertEqual(components.path, "/api/search")
         let queryMap = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
         XCTAssertEqual(queryMap["q"], "invoice")
-        XCTAssertEqual(queryMap["kinds"], "note,document,chat")
+        XCTAssertEqual(queryMap["kinds"], "note,document,chat,todo")
         XCTAssertEqual(queryMap["limit"], "6")
 
         let workspaceSource = try String(
             contentsOf: iosRootURL().appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel.swift"),
             encoding: .utf8
         )
-        XCTAssertTrue(workspaceSource.contains(#"supportedSearchKinds: Set<String> = ["note", "document", "chat"]"#))
+        XCTAssertTrue(workspaceSource.contains(#"supportedSearchKinds: Set<String> = ["note", "document", "chat", "todo"]"#))
         // Search lives in its own extension file; it also drops local-scope hits.
         let searchSource = try String(
             contentsOf: iosRootURL().appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel+Search.swift"),

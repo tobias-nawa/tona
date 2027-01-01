@@ -11,9 +11,9 @@
 #include <vector>
 
 #include "backends/cuda/diag/watchdog_tracker.h"
-#include "backends/cuda/lru_cache.h"
+#include "backends/cuda/offload/lru_cache.h"
 #include "backends/cuda/prefill/kv_cold_stage.h"
-#include "backends/cuda/prefill_scratch.h"
+#include "backends/cuda/prefill/prefill_scratch.h"
 #include "core/backend_types.h"
 #include "core/memory/host_leave.h"
 #include "core/memory/seq_kv_terms.h"

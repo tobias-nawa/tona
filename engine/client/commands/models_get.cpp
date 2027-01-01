@@ -12,8 +12,8 @@
 #include "client/views/text.h"
 #include "client/views/ui.h"
 #include "core/flow.h"
-#include "core/licence.h"
-#include "core/model_fetch.h"
+#include "core/release/licence.h"
+#include "core/release/model_fetch.h"
 
 namespace tona::client {
 

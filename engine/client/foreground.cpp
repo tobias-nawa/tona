@@ -23,7 +23,7 @@
 #include "core/catalog.h"
 #include "core/flow.h"
 #include "core/policy/use_policy.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "core/sys.h"
 #include "offer/offer.h"
 #include "third_party/nlohmann/json.hpp"

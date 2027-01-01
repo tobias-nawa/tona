@@ -45,6 +45,7 @@ func (l layer) String() string {
 // Adding a new directory under app/internal/ without classifying it here fails the test.
 var packageLayers = map[string]layer{
 	// Foundation: pure utilities, OS wrappers, protocols, and shared DB migration helpers.
+	"apptoken":    layerFoundation,
 	"browser":     layerFoundation,
 	"charts":      layerFoundation,
 	"engine":      layerFoundation,

@@ -1,12 +1,12 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-#include "backends/hip/kernels/wmma_f16.h"
 // Extended drafter ops for drafter-only profiles (attention sinks, NVFP4 per-tensor scales, anchor ring persistence).
 // Kept separate from mega_op_draft.h / mega_op_dattn.h so Qwen4Exp kernels keep byte-identical ISA.
 // Part of the drafter kernel translation unit (arch/<name>/draft_kernel.hip, no -fgpu-rdc).
 #pragma once
 
 #include "backends/hip/kernels/ops/mega_op_dattn.h"
+#include "backends/hip/kernels/wmma_f16.h"
 
 namespace tona::gpu {
 namespace {

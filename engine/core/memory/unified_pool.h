@@ -25,6 +25,16 @@ inline constexpr int64_t kIdleDesktopGpuBytes = 570000000;
 // keeps its order
 inline constexpr int64_t kUnifiedMarginDivisor = 4;
 
+// Unified memory (Metal): what one pool holds for the model, the smaller of the GPU working set and the RAM left
+// after the engine's reserve
+inline int64_t unified_pool_bytes(int64_t working_set, int64_t ram_total, int64_t ram_reserve) {
+    return std::max<int64_t>(0, std::min(working_set, ram_total - ram_reserve));
+}
+
+// True when the load (weights, buffers and the first part of the context) holds more than the pool; the backend then
+// refuses with core/memory/memory_refusal.h
+inline bool unified_pool_short(int64_t needed, int64_t pool) { return needed > pool; }
+
 // others: what other programs hold, read before anything of ours is loaded; < 0 when it could not be read
 inline int64_t unified_usable_bytes(int64_t pool, int64_t others, int64_t floor_bytes) {
     return std::max<int64_t>(0, pool - std::max(others, kIdleDesktopGpuBytes) - floor_bytes / kUnifiedMarginDivisor);

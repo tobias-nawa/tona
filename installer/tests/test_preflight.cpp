@@ -10,7 +10,7 @@
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/preflight.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "core/space.h"
 #include "core/ui/model_list.h"
 #include "offer/offer.h"

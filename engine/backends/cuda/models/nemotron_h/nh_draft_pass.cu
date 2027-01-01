@@ -20,7 +20,7 @@ bool needs_q8(uint32_t type) { return type != 0 && type != 1 && type != 30; }
 
 }  // namespace
 
-void NhDrafter::set_step(int64_t pos) { kern::k_dr_set_step<<<1, 1, 0, st_>>>(step_.as<kern::DrStep>(), (int32_t)pos); }
+void NhDrafter::set_step(int64_t pos) { kern::launch_dr_set_step(step_.as<kern::DrStep>(), (int32_t)pos, st_); }
 
 void NhDrafter::quant(const float* x, int k, int nb) {
     kern::launch_quantize_q8(x, xq_.as<int8_t>(), meta_.as<kern::Q8Meta>(), k, nb, st_);
@@ -47,8 +47,9 @@ void NhDrafter::encode_inject(int m) {
     if (!feat_.raw()) throw std::runtime_error("CUDA drafter: null feature buffer");
     const kern::DrStep* step = step_.as<kern::DrStep>();
     mv(fc_, feat_.as<float>(), dg_.as<float>(), m);
-    kern::k_dr_norm<<<m, 256, 0, st_>>>({dg_.as<float>(), enc_norm_.as<float>(), dgn_.as<float>(),
-                                         anchor_ring_.as<float>(), step, d_, m, ring_rows_, eps_, fc_scale_});
+    kern::launch_dr_norm({dg_.as<float>(), enc_norm_.as<float>(), dgn_.as<float>(), anchor_ring_.as<float>(), step, d_,
+                          m, ring_rows_, eps_, fc_scale_},
+                         m, st_);
     for (const Layer& L : layers_) {
         mv(L.k, dgn_.as<float>(), kb_.as<float>(), m);
         mv(L.v, dgn_.as<float>(), vb_.as<float>(), m, !needs_q8(L.k.type));
@@ -70,19 +71,19 @@ void NhDrafter::encode_inject(int m) {
                           1.0f,
                           L.k_s,
                           L.v_s};
-        kern::k_dr_qk<<<(m * nkv_ + 7) / 8, 256, 0, st_>>>(qa);
+        kern::launch_dr_qk(qa, st_);
     }
 }
 
 void NhDrafter::encode_attention(const Layer& L) {
     const kern::DrStep* step = step_.as<kern::DrStep>();
     const int nb = block_;
-    kern::k_dr_norm<<<nb, 256, 0, st_>>>(
-        {x_.as<float>(), L.attn_norm.as<float>(), hn_.as<float>(), nullptr, step, d_, 0, 0, eps_, 1.0f});
+    kern::launch_dr_norm(
+        {x_.as<float>(), L.attn_norm.as<float>(), hn_.as<float>(), nullptr, step, d_, 0, 0, eps_, 1.0f}, nb, st_);
     mv(L.attn_cp, hn_.as<float>(), dyn_.as<float>(), nb);
-    const unsigned cb = (unsigned)((nb * d_ + 255) / 256);
-    kern::k_dr_conv<<<cb, 256, 0, st_>>>(
-        {hn_.as<float>(), dyn_.as<float>(), L.attn_base.as<float>(), h2_.as<float>(), d_, group_, nb, 0, false, 1.0f});
+    kern::launch_dr_conv(
+        {hn_.as<float>(), dyn_.as<float>(), L.attn_base.as<float>(), h2_.as<float>(), d_, group_, nb, 0, false, 1.0f},
+        st_);
     mv(L.q, h2_.as<float>(), qb_.as<float>(), nb);
     mv(L.k, h2_.as<float>(), kb_.as<float>(), nb, !needs_q8(L.q.type));
     mv(L.v, h2_.as<float>(), vb_.as<float>(), nb, !needs_q8(L.q.type) && !needs_q8(L.k.type));
@@ -104,7 +105,7 @@ void NhDrafter::encode_attention(const Layer& L) {
                       L.q_s,
                       L.k_s,
                       L.v_s};
-    kern::k_dr_qk<<<(nb * (nh_ + nkv_) + 7) / 8, 256, 0, st_>>>(qa);
+    kern::launch_dr_qk(qa, st_);
     kern::DrAttnArgs aa{qb_.as<float>(),
                         L.Kc.as<__half>(),
                         L.Vc.as<__half>(),
@@ -117,38 +118,40 @@ void NhDrafter::encode_attention(const Layer& L) {
                         swa_,
                         ring_,
                         1.0f / std::sqrt((float)kHd)};
-    kern::k_dr_attn<<<dim3(nh_, nb), 256, (size_t)(ring_ + 8) * sizeof(float), st_>>>(aa);
+    kern::launch_dr_attn(aa, st_);
     mv(L.o, ob_.as<float>(), ab_.as<float>(), nb);
-    kern::k_dr_conv<<<cb, 256, 0, st_>>>(
-        {ab_.as<float>(), dyn_.as<float>(), L.attn_base.as<float>(), x_.as<float>(), d_, group_, nb, 1, true, L.o_s});
+    kern::launch_dr_conv(
+        {ab_.as<float>(), dyn_.as<float>(), L.attn_base.as<float>(), x_.as<float>(), d_, group_, nb, 1, true, L.o_s},
+        st_);
 }
 
 void NhDrafter::encode_ffn(const Layer& L) {
     const kern::DrStep* step = step_.as<kern::DrStep>();
     const int nb = block_;
-    const unsigned cb = (unsigned)((nb * d_ + 255) / 256);
-    kern::k_dr_norm<<<nb, 256, 0, st_>>>(
-        {x_.as<float>(), L.ffn_norm.as<float>(), hn_.as<float>(), nullptr, step, d_, 0, 0, eps_, 1.0f});
+    kern::launch_dr_norm({x_.as<float>(), L.ffn_norm.as<float>(), hn_.as<float>(), nullptr, step, d_, 0, 0, eps_, 1.0f},
+                         nb, st_);
     mv(L.ffn_cp, hn_.as<float>(), dyn_.as<float>(), nb);
-    kern::k_dr_conv<<<cb, 256, 0, st_>>>(
-        {hn_.as<float>(), dyn_.as<float>(), L.ffn_base.as<float>(), h2_.as<float>(), d_, group_, nb, 0, false, 1.0f});
+    kern::launch_dr_conv(
+        {hn_.as<float>(), dyn_.as<float>(), L.ffn_base.as<float>(), h2_.as<float>(), d_, group_, nb, 0, false, 1.0f},
+        st_);
     mv(L.gate, h2_.as<float>(), fg_.as<float>(), nb);
     mv(L.up, h2_.as<float>(), fu_.as<float>(), nb, !needs_q8(L.gate.type));
-    kern::k_dr_swiglu<<<(unsigned)((nb * ff_ + 255) / 256), 256, 0, st_>>>(
-        {fg_.as<float>(), fu_.as<float>(), fa_.as<float>(), nb * ff_, L.g_s, L.u_s});
+    kern::launch_dr_swiglu({fg_.as<float>(), fu_.as<float>(), fa_.as<float>(), nb * ff_, L.g_s, L.u_s}, st_);
     mv(L.down, fa_.as<float>(), ab_.as<float>(), nb);
-    kern::k_dr_conv<<<cb, 256, 0, st_>>>(
-        {ab_.as<float>(), dyn_.as<float>(), L.ffn_base.as<float>(), x_.as<float>(), d_, group_, nb, 1, true, L.d_s});
+    kern::launch_dr_conv(
+        {ab_.as<float>(), dyn_.as<float>(), L.ffn_base.as<float>(), x_.as<float>(), d_, group_, nb, 1, true, L.d_s},
+        st_);
 }
 
 void NhDrafter::encode_head() {
     const int nb = block_;
-    kern::k_dr_norm<<<nb, 256, 0, st_>>>({x_.as<float>(), out_norm_.as<float>(), hid_.as<float>(), nullptr,
-                                          step_.as<kern::DrStep>(), d_, 0, 0, eps_, 1.0f});
+    kern::launch_dr_norm({x_.as<float>(), out_norm_.as<float>(), hid_.as<float>(), nullptr, step_.as<kern::DrStep>(),
+                          d_, 0, 0, eps_, 1.0f},
+                         nb, st_);
     mv(w_.output(), hid_.as<float>() + d_, log_.as<float>(), nb - 1);
     mark_next();
-    kern::k_dr_anchor<<<(d_ + 255) / 256, 256, 0, st_>>>(anchor_ring_.as<float>(), step_.as<kern::DrStep>(), ring_rows_,
-                                                         d_, anchor_.as<float>());
+    kern::launch_dr_anchor(anchor_ring_.as<float>(), step_.as<kern::DrStep>(), ring_rows_, d_, anchor_.as<float>(),
+                           st_);
     lc_->enqueue(log_.as<float>(), hid_.as<float>() + d_, anchor_.as<float>(), st_,
                  stage_prof_ ? std::function<void()>([this] { mark_next(); }) : std::function<void()>());
 }

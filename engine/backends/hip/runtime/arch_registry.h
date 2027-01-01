@@ -27,6 +27,7 @@ struct ArchEntry {
     const KernelSet& (*kernels)(const ModelBase& m);
     void (*check_shapes)(const ModelBase& m, const backend::ExpertLayout& experts);
     const PrefillSequence& (*prefill)();
+    bool (*supports_image_rows)(const ModelBase& m, bool has_ple) = nullptr;
 };
 
 // Called by the model modules from register_models(); an architecture registers once

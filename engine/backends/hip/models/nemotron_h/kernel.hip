@@ -9,6 +9,7 @@
 #include "backends/hip/kernels/mega_kernel.h"
 #include "backends/hip/models/nemotron_h/draft_kernel.h"
 #include "backends/hip/models/nemotron_h/kernel_set.h"
+#include "backends/hip/models/nemotron_h/kernel_wide.h"
 #include "backends/hip/models/nemotron_h/profile.h"
 #include "backends/hip/runtime/mega_util.h"
 
@@ -21,18 +22,21 @@ static_assert(kBoltFattnSplits == FA_SPL, "the host sizes the partial results of
 
 using MegaKernel = void (*)(const MegaOp*, const DevTask*, MegaParams*, unsigned*, unsigned long long*, MegaScalars);
 
-// One instantiation per width class
+// Width classes 0 (NB = 1) and 1 (NB = 4); class 2 (NB = 8) lives in kernel_wide.hip
 MegaKernel kernel_ptr(int width_class) {
-    return width_class == 0   ? MegaKernel(&k_mega<1, NemotronHProfile>)
-           : width_class == 1 ? MegaKernel(&k_mega<4, NemotronHProfile>)
-                              : MegaKernel(&k_mega<8, NemotronHProfile>);
+    return width_class == 0 ? MegaKernel(&k_mega<1, NemotronHProfile>) : MegaKernel(&k_mega<4, NemotronHProfile>);
 }
 
 // No RoPE in the model, so no YaRN table
-void init_tables(const rope::YarnTable&) { upload_tables(); }
+void init_tables(const rope::YarnTable&) {
+    upload_tables();
+    nemotron_h_wide_init_tables();
+    nemotron_h_draft_init_tables();
+}
 
 KernelProbe probe(int width_class, KernelTraits traits) {
     if (traits.draft) return nemotron_h_draft_probe(width_class);
+    if (width_class != 0 && width_class != 1) return nemotron_h_wide_probe();
     const void* kernel = reinterpret_cast<const void*>(kernel_ptr(width_class));
     hipFuncAttributes fa{};
     HIPCHECK(hipFuncGetAttributes(&fa, kernel));
@@ -46,6 +50,10 @@ KernelProbe probe(int width_class, KernelTraits traits) {
 void launch(int width_class, KernelTraits traits, const KernelArgs& a) {
     if (traits.draft) {
         nemotron_h_draft_launch(width_class, a);
+        return;
+    }
+    if (width_class != 0 && width_class != 1) {
+        nemotron_h_wide_launch(a);
         return;
     }
     hipLaunchKernelGGL(kernel_ptr(width_class), dim3(a.blocks), dim3(THREADS), 0, 0, static_cast<const MegaOp*>(a.ops),

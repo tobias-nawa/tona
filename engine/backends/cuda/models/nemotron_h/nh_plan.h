@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "backends/cuda/kv_plane_widths.h"
+#include "backends/cuda/kv/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
 #include "models/kv_int8.h"
 #include "models/nemotron_h/nemotron_h_moe.h"

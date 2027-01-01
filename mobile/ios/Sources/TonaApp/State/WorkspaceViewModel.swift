@@ -21,7 +21,7 @@ public final class WorkspaceViewModel: ObservableObject {
     @Published public var searchHits: [SearchHit] = []
     @Published public var errorMessage: String?
 
-    static let supportedSearchKinds: Set<String> = ["note", "document", "chat"]
+    static let supportedSearchKinds: Set<String> = ["note", "document", "chat", "todo"]
 
     var client: TonaClientProtocol
     let offlineStore: OfflineWorkspaceStore
@@ -110,6 +110,7 @@ public final class WorkspaceViewModel: ObservableObject {
         todos = cached.todos
         todoCounts = cached.counts
         todoLists = cached.lists
+        await pruneUnavailableSearchHits()
     }
 
     public func loadDocuments(isOnline: Bool = false, isDemoMode: Bool = false) async {

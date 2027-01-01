@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <climits>
 
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/kernels/prefill_res.h"
 #include "backends/hip/models/qwen35moe/prefill_step.h"
 #include "backends/hip/runtime/mega_util.h"

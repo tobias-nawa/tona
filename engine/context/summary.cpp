@@ -7,7 +7,7 @@
 #include <unordered_set>
 
 #include "context/agent_text.h"
-#include "context/ledger_guard.h"
+#include "context/ledger/ledger_guard.h"
 
 namespace tona::context {
 

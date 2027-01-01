@@ -13,7 +13,7 @@
 #include <string_view>
 
 #include "backends/hip/kernels/gemm/gemm.h"
-#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_host.h"
 #include "backends/hip/kernels/mega_kernels.h"
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/models/qwen35moe/prefill.h"

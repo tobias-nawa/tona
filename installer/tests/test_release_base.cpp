@@ -5,7 +5,7 @@
 #include <string>
 
 #include "core/release/release_base.h"
-#include "core/release_steps.h"
+#include "core/release/release_steps.h"
 #include "testing/test_support.h"
 #include "update/activate.h"
 #include "update/tests/update_testkit.h"

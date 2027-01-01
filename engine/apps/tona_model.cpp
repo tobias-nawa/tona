@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
         const auto m = tona::load_model(argv[1]);
         printf("%s: %s, all shapes checked\n", m->gguf().get_string("general.name").c_str(), m->describe().c_str());
         print_plan(m->plan());
-        if (m->arch() == tona::ArchId::Qwen4Exp) print_coder_budget(tona::model_as<tona::Qwen4ExpModel>(*m), ctx);
+        if (const auto* q4 = dynamic_cast<const tona::Qwen4ExpModel*>(m.get())) print_coder_budget(*q4, ctx);
     } catch (const std::exception& e) {
         fprintf(stderr, "Error: %s\n", e.what());
         return 1;

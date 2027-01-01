@@ -14,7 +14,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/models/qwen35moe/runner_ops.h"
-#include "backends/cuda/offload_split.h"
+#include "backends/cuda/offload/offload_split.h"
 #include "base/env.h"
 #include "base/stall.h"
 
@@ -88,7 +88,7 @@ void Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb) 
                           ch,
                           static_cast<int>(h_.dn_conv),
                           nb};
-    kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>(ca);
+    kern::launch_dn_conv_silu(ca, st);
 
     kern::DnL2Args la{sc_.conv.as<float>(),
                       sc_.dn_q.as<float>(),
@@ -99,8 +99,7 @@ void Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb) 
                       static_cast<int>(h_.dn_k_heads),
                       static_cast<int>(h_.dn_head_dim),
                       h_.rms_eps};
-    const int v_blks = (vd + 127) / 128;
-    kern::k_dn_split_l2norm<<<dim3(2 * static_cast<int>(h_.dn_k_heads) + v_blks, nb), 128, 0, st>>>(la);
+    kern::launch_dn_split_l2norm(la, nb, st);
 
     kern::DeltaNetArgs da{sc_.dn_q.as<float>(),
                           sc_.dn_k.as<float>(),
@@ -154,8 +153,8 @@ void Runner::encode_attn(int slot_idx, uint32_t l, uint32_t attn_idx, int nb) {
                           w_.rope_mscale(),
                           h_.rms_eps};
     bind_kv_cold(slots_[slot_idx], attn_idx, pa);
-    kern::k_attn_prep_q<<<dim3(h_.n_head, nb), 256, 0, st>>>(pa);
-    kern::k_attn_prep_kv<<<dim3(h_.n_head_kv, nb), 256, 0, st>>>(pa);
+    kern::launch_attn_prep_q(pa, nb, st);
+    kern::launch_attn_prep_kv(pa, nb, st);
 
     kern::AttnDecodeArgs da{sc_.q.as<float>(),
                             slots_[slot_idx].kv_k[attn_idx].as<__half>(),
@@ -196,7 +195,7 @@ void Runner::encode_layer_pre(int slot_idx, uint32_t l, int nb, bool resident) {
                         sc_.nan_rows.as<int>(), static_cast<int>(h_.n_expert), static_cast<int>(h_.n_expert_used)};
     sh_forked_ = resident && sh_fork_;
     if (sh_forked_) fork_layer_sh(l, nb);
-    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
+    kern::launch_router_topk(ra, nb, st);
 }
 
 // The router of layer l + 1 on the input of layer l, the top Lookahead::kK experts per token, on the stream of the
@@ -208,7 +207,7 @@ void Runner::encode_lookahead(uint32_t l, int nb) {
     require_float_router(next.type);
     kern::launch_matvec(next.type, dense_mv(next, sc_, sc_.xnorm.as<float>(), la.d_logits(), nb), st);
     kern::RouterArgs ra{la.d_logits(), la.d_ids(), la.d_w(), nullptr, static_cast<int>(h_.n_expert), Lookahead::kK};
-    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
+    kern::launch_router_topk(ra, nb, st);
     la.finish(nb);
 }
 
@@ -269,7 +268,7 @@ void Runner::encode_moe_resident(uint32_t l, int nb) {  // sh_forked_: the share
                             xn,
                             static_cast<int>(h_.d),
                             n_used};
-    kern::k_moe_combine<<<dim3(nb, (static_cast<int>(h_.d) + 255) / 256), 256, 0, st>>>(mc);
+    kern::launch_moe_combine(mc, nb, st);
 }
 
 // after_pair: recorded behind the gate and up pair, the point from which sc_.xq may be overwritten
@@ -339,15 +338,15 @@ void Runner::launch_moe_combine(uint32_t l, int nb, bool has_cpu) {
                             sc_.xnorm.as<float>(),
                             static_cast<int>(h_.d),
                             static_cast<int>(h_.n_expert_used)};
-    kern::k_moe_combine<<<dim3(nb, (static_cast<int>(h_.d) + 255) / 256), 256, 0, st>>>(mc);
+    kern::launch_moe_combine(mc, nb, st);
 }
 
 void Runner::encode_pass_resident(int slot_idx, int nb) {
     cudaStream_t st = stream_.get();
     const int d = static_cast<int>(h_.d);
     const DevMat& emb = w_.tok_embd();
-    kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(emb.ptr(), emb.type, emb.row_bytes, d,
-                                                             sc_.step.as<kern::StepParams>(), sc_.r.as<float>());
+    kern::launch_embed({emb.ptr(), emb.type, emb.row_bytes, d, sc_.step.as<kern::StepParams>(), sc_.r.as<float>(), nb},
+                       st);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         encode_layer_pre(slot_idx, l, nb, true);
         encode_moe_resident(l, nb);
@@ -397,8 +396,8 @@ void Runner::run_pass_offload(int slot_idx, int nb) {
     cudaStream_t st = stream_.get();
     const int d = static_cast<int>(h_.d);
     const DevMat& emb = w_.tok_embd();
-    kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(emb.ptr(), emb.type, emb.row_bytes, d,
-                                                             sc_.step.as<kern::StepParams>(), sc_.r.as<float>());
+    kern::launch_embed({emb.ptr(), emb.type, emb.row_bytes, d, sc_.step.as<kern::StepParams>(), sc_.r.as<float>(), nb},
+                       st);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         offload_->lookahead().fence(st);
         exec_layer_pre(slot_idx, l, nb);

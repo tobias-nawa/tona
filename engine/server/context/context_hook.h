@@ -19,7 +19,7 @@
 
 #include "context/client_compact.h"
 #include "context/compactor.h"
-#include "context/ledger_guard.h"
+#include "context/ledger/ledger_guard.h"
 #include "context/memory/project_memory.h"
 #include "server/api.h"
 #include "server/job.h"

@@ -9,8 +9,8 @@
 
 #include "core/context_plan.h"
 #include "core/describe.h"
-#include "core/licence.h"
 #include "core/preflight.h"
+#include "core/release/licence.h"
 #include "tui.h"
 #include "tui_widgets.h"
 

@@ -16,8 +16,8 @@
 #include <string>
 #include <vector>
 
-#include "core/release_steps.h"
-#include "tests/tui_driver.h"
+#include "core/release/release_steps.h"
+#include "tests/tui/tui_driver.h"
 #include "tests/walk/walk_tree.h"
 #include "update/tests/update_testkit.h"
 

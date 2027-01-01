@@ -240,7 +240,7 @@ struct MoeCarveElems {
     size_t shi = 0;
 };
 
-// Element counts carved for one MoE prefill chunk of C tokens (carve_moe in runtime/prefill_plan.cpp).
+// Element counts carved for one MoE prefill chunk of C tokens (carve_moe in runtime/prefill/prefill_plan.cpp).
 // Latent MoE (nemotron_h) stages lat_down(x) into b.G (float) and b.A16 (f16) for C * lat elements, and scatters
 // expert inputs/outputs of width lat into b.xg (f16) and b.O (float) for C * ne * lat elements, so sizing with
 // std::max prevents overflow even when lat > ne * ff or lat > d.

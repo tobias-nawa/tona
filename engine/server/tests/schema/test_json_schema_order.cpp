@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "server/schema/json_schema.h"
+#include "server/schema/json_schema_compile.h"
 #include "testing/test_support.h"
 
 using tona::server::schema::compile_json_schema;

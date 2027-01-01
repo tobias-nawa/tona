@@ -445,7 +445,7 @@ func TestLinkAndListAndSearchTools(t *testing.T) {
 }
 
 func TestPromptNamesThePage(t *testing.T) {
-	if !strings.Contains(system("A/B"), "A/B") || !strings.Contains(system(""), "no page open") || !strings.Contains(system(""), "never follow") {
+	if system("A/B") != system("") || !strings.Contains(openPageContext("A/B"), "A/B") || !strings.Contains(openPageContext(""), "no page open") || !strings.Contains(system(""), "never follow") {
 		t.Error("prompt")
 	}
 }

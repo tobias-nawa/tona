@@ -107,7 +107,7 @@ void Q4MtpEngine::encode_mtp_in(int nb, cudaStream_t st) {
                          hc,
                          nb,
                          h_.rms_eps};
-    kern::k_q4_mtp_in<<<dim3(hc, nb), 256, 0, st>>>(ia);
+    kern::launch_q4_mtp_in(ia, st);
     kern::launch_quantize_q8(m_mx_.as<float>(), m_mq_.as<int8_t>(), m_mmeta_.as<kern::Q8Meta>(), 2 * d, nb * hc, st);
     // Batch hc-stream eh_proj rows in chunks of BMAX (8) instead of 1 call per token (llama.cpp #33702).
     const int tot_eh = nb * hc;
@@ -164,7 +164,7 @@ void Q4MtpEngine::encode_qsa_proj(int slot, int nb, bool kv_only, cudaStream_t s
                               mtp.rope_mscale,
                               h_.rms_eps,
                               idx_raw_ring_cap_};
-    kern::k_qsa_idx_update<<<1, kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
+    kern::launch_qsa_idx_update(ua, st);
 
     kern::AttnPrepArgs pa{sc_.qfull.as<float>(),
                           sc_.k.as<float>(),
@@ -184,10 +184,10 @@ void Q4MtpEngine::encode_qsa_proj(int slot, int nb, bool kv_only, cudaStream_t s
                           mtp.rope_mscale,
                           h_.rms_eps};
     pa.kv_row8 = layout_.kv_row8;
-    kern::k_attn_prep_kv<<<dim3(nkv, nb), 256, 0, st>>>(pa);
+    kern::launch_attn_prep_kv(pa, nb, st);
     if (!kv_only) {
         pa.step = step_last;
-        kern::k_attn_prep_q<<<dim3(nh, 1), 256, 0, st>>>(pa);
+        kern::launch_attn_prep_q(pa, 1, st);
     }
 }
 
@@ -211,8 +211,7 @@ void Q4MtpEngine::encode_qsa(int slot, int nb, bool kv_only, cudaStream_t st) {
                           static_cast<int>(h_.rope_dims),
                           mtp.rope_mscale,
                           h_.rms_eps};
-    kern::k_qsa_idx_q_prep<<<dim3(h_.idx_heads, 1), kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0, st>>>(
-        iqa);
+    kern::launch_qsa_idx_q_prep(iqa, 1, st);
 
     kern::QsaScoreArgs sa{sc_.idx_q.as<float>(),
                           sl.idx_pool.as<float>(),
@@ -227,7 +226,7 @@ void Q4MtpEngine::encode_qsa(int slot, int nb, bool kv_only, cudaStream_t st) {
                           sc_.score_stride,
                           sc_.max_cells};
     kern::launch_qsa_score_blocks(sa, sc_.score_stride, 1, st);
-    kern::k_qsa_topk_blocks<<<1, 256, 0, st>>>(sa);
+    kern::launch_qsa_topk_blocks(sa, 1, st);
 
     kern::QsaSparseAttnArgs da{sc_.q.as<float>(),
                                sl.kv_k.as<__half>(),
@@ -246,7 +245,7 @@ void Q4MtpEngine::encode_qsa(int slot, int nb, bool kv_only, cudaStream_t st) {
                                static_cast<int>(h_.idx_top_k)};
     da.kv_row8 = layout_.kv_row8;
     if (hd == 256 && (nh / nkv) <= 32) {
-        kern::k_qsa_sparse_split_256<256, 16><<<dim3(da.splits, nkv, 1), (nh / nkv) * 32, 0, st>>>(da);
+        kern::launch_qsa_sparse_split_256(da, 1, st);
         kern::AttnDecodeArgs ca{nullptr,
                                 nullptr,
                                 nullptr,
@@ -259,9 +258,9 @@ void Q4MtpEngine::encode_qsa(int slot, int nb, bool kv_only, cudaStream_t st) {
                                 hd,
                                 1,
                                 da.splits};
-        kern::k_gqa_combine_256<<<dim3(nh, 1), 256, 0, st>>>(ca);
+        kern::launch_gqa_combine_256(ca, 1, st);
     } else {
-        kern::k_qsa_sparse_gen<<<dim3(nh, 1), 32, 0, st>>>(da);
+        kern::launch_qsa_sparse_gen(da, 1, st);
     }
     const int aq = nh * hd;
     kern::launch_attn_gate_q8(
@@ -287,7 +286,7 @@ void Q4MtpEngine::encode_moe_head(int slot, int nb, bool copy_hout, cudaStream_t
     kern::launch_matvec(moe.router.type, q4_mtp_mv(moe.router, sc_, mx, sc_.router.as<float>(), 1), st);
     kern::RouterArgs ra{sc_.router.as<float>(), sc_.exp_ids.as<int>(),          sc_.exp_w.as<float>(),
                         sc_.nan_rows.as<int>(), static_cast<int>(mtp.n_expert), n_used};
-    kern::k_router_topk<<<1, 32, 0, st>>>(ra);
+    kern::launch_router_topk(ra, 1, st);
 
     auto mk_exp = [&](const DevMat& mat, const float* xf, float* y, int x_div) {
         kern::MatvecArgs a = q4_mtp_mv(mat, sc_, xf, y, 1);
@@ -326,7 +325,7 @@ void Q4MtpEngine::encode_moe_head(int slot, int nb, bool copy_hout, cudaStream_t
                             d,
                             n_used,
                             true};
-    kern::k_moe_hc_combine<<<dim3(1, (d + 255) / 256), 256, 0, st>>>({mc, last_r, sc_.inject.as<float>(), hc});
+    kern::launch_moe_hc_combine({mc, last_r, sc_.inject.as<float>(), hc}, 1, st);
 
     if (copy_hout) {
         cuda_check(cudaMemcpyAsync(slots_[slot].hout.raw(), last_r, static_cast<size_t>(hc) * d * sizeof(float),

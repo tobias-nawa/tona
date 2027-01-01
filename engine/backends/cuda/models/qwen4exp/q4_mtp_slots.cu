@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Per-conversation storage of the Coder MTP head: allocated when a slot is first used, freed when it is parked.
 #include "backends/cuda/kernels/q4_ops.h"
-#include "backends/cuda/kv_realloc.h"
+#include "backends/cuda/kv/kv_realloc.h"
 #include "backends/cuda/models/qwen4exp/q4_mtp.h"
 #include "core/memory/kv_rows.h"
 

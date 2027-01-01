@@ -18,9 +18,9 @@
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/kernels/prefill_kernels.h"
 #include "backends/hip/platform/wall_clock_rate.h"
-#include "backends/hip/runtime/evict_counter.h"
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "backends/hip/runtime/pin/evict_counter.h"
 #include "base/env.h"
 
 namespace tona::gpu {

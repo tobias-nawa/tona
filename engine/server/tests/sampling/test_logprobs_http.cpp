@@ -9,9 +9,10 @@
 
 #include "models/inkling/chat/chat_inkling.h"
 #include "models/model_registry.h"
+#include "server/engine.h"
 #include "server/sample/token_logprob.h"
 #include "server/server_context.h"
-#include "server/tests/preempt_fixture.h"
+#include "server/tests/scheduler/preempt_fixture.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 

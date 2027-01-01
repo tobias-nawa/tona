@@ -109,7 +109,7 @@ void IkForward::import_live(const uint8_t* host) {
 
 void IkDrafter::move_rows(int64_t from, int64_t to, int64_t rows, cudaStream_t st) {
     cuda_check(cudaStreamSynchronize(st), "dspark move rows");
-    const size_t row = (size_t)nkv_ * kIkDraftHd * sizeof(__half);
+    const size_t row = (size_t)nkv_ * kDraftHd * sizeof(__half);
     const int64_t step = from - to;
     for (const Layer& L : layers_) {
         if (L.ring > 0) continue;

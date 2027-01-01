@@ -11,8 +11,8 @@
 
 #include "context/chat_tag.h"
 #include "context/memory/project_memory.h"
-#include "context/persist.h"
-#include "context/session.h"
+#include "context/session/persist.h"
+#include "context/session/session.h"
 #include "context/tests/memory_testkit.h"
 
 namespace {

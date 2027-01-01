@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "backends/cuda/kernels/ik_gemm_check.h"
+#include "backends/cuda/kernels/inkling/ik_gemm_check.h"
 #include "models/inkling/inkling2_loop.h"
 
 namespace tona::cuda {
