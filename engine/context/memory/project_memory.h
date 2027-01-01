@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <list>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -19,10 +20,12 @@
 #include <unordered_set>
 #include <vector>
 
+#include "context/memory/memory_corrections.h"
 #include "context/memory/memory_gate.h"
 #include "context/memory/memory_judge_queue.h"
 #include "context/memory/memory_nomem.h"
 #include "context/memory/memory_select.h"
+#include "context/memory/memory_semantic.h"
 #include "context/memory/memory_store.h"
 
 namespace tona::context {
@@ -85,11 +88,14 @@ public:
     // The judge: while one is set, sentences found by wording alone wait for it instead of becoming noted entries. The
     // server calls judge_idle() when it is idle; `stop` says that a request came in.
     void set_judge_enabled(bool on) { judge_enabled_ = on; }
+    // Optional semantic similarity matcher (backed by a local embedding model on CPU when installed).
+    void set_semantic(std::shared_ptr<SemanticMatcher> matcher) { store_.set_semantic(std::move(matcher)); }
     size_t judge_waiting() const { return queue_.size(); }
     // Deleting a chat (`chat`: its tag in hex; empty: every chat with a tag): the entries that came out of it go, the
     // ones the user asked for stay and are counted, and the sentences of it that wait for the judge are dropped.
     ChatForgot forget_chat(std::optional<uint64_t> tenant, const std::string& chat) {
         queue_.erase_chat(tenant, chat);
+        corrections_.erase_chat(tenant, chat);
         return store_.forget_chat(tenant, chat);
     }
     template <typename Stop>
@@ -117,6 +123,8 @@ private:
                          uint64_t conversation, bool opening);
     void store_candidate(const MemoryScope& scope, const GateCandidate& g, uint64_t conversation, bool opening,
                          bool attached);
+    void observe_corrections(const std::string& content, const std::vector<GateCandidate>& found,
+                             const MemoryScope& scope, uint64_t conversation, bool opening, bool attached);
     void scan(const std::vector<Message>& msgs, const MemoryScope& scope, uint64_t conversation);
     void forget(const MemoryScope& scope, const GateCandidate& g, uint64_t conversation, uint64_t message);
     Conversation& conversation_locked(uint64_t id);
@@ -142,8 +150,10 @@ private:
     std::atomic<int64_t> forgotten_{0};
     std::atomic<int64_t> omitted_{0};
     std::atomic<int64_t> judged_added_{0};
+    std::atomic<int64_t> corrections_proposed_{0};
     std::atomic<bool> judge_enabled_{false};
     JudgeQueue queue_;
+    CorrectionTracker corrections_;
 };
 
 }  // namespace tona::context

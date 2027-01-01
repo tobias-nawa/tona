@@ -19,6 +19,7 @@ Nothing to confirm. Work as usual; open the list only when something looks wrong
 |---|---|
 | "Remember that we use tabs." (also `merk dir: ...`) | Saved at once as sure. |
 | A lasting rule or decision in your own words ("we always squash-merge") | Saved as noted. |
+| Correcting the same habit twice ("No, use tabs instead of spaces.") | Saved as a noted rule proposal that you can confirm or delete. |
 | "Forget that" or "that no longer applies" | The one entry that fits is erased. If two fit, nothing changes. |
 | A new statement on the same subject | Replaces the old entry. |
 | `tona memory add rule "Run the formatter before every commit."` | Saved as sure. |
@@ -31,8 +32,19 @@ notes take at most half of the space the session ledger may use.
 ## Which words work
 
 The words that mark a sentence as lasting ("always", "never", "from now on", "remember") are tables per language:
-English, German, French, Spanish and Italian, also mixed in one sentence. For another language, sentences add nothing by
-themselves; `tona memory add` and the app still work.
+English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Russian, Swedish, Danish, Norwegian, Turkish,
+Japanese, Chinese and Korean, also mixed in one sentence. English and German "remember" cues start as sure; the other
+14 languages start as noted. For another language, sentences add nothing by themselves; `tona memory add` and the app
+still work.
+
+When you correct the same habit twice across turns (for example, "No, use tabs instead of spaces." or "Don't use raw
+pointers in engine modules."), Tona adds a noted rule proposal so you can confirm it as sure or delete it.
+
+## Semantic matching
+
+When `Qwen3-Embedding-0.6B` is installed locally, project memory uses it on CPU for semantic matching alongside word
+overlap. It catches paraphrased updates, whole-sentence "forget" requests, repeated corrections phrased differently,
+and cross-lingual recall. Set `TONA_MEMORY_EMBED=0` to disable semantic matching and use word overlap only.
 
 ## Projects
 

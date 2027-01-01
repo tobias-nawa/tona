@@ -174,11 +174,47 @@ void test_mixed_languages() {
     CHECK(one("Usa sempre i tipi espliciti in questo progetto.").size() == 1);
     CHECK(one("\xc2\xbfSiempre usamos tabuladores?").empty());
     CHECK(one("Pourquoi utilisons-nous toujours des tabulations ?").empty());
-    // A language without a table adds nothing from sentences
-    CHECK(one("\xe3\x81\x84\xe3\x81\xa4\xe3\x82\x82\xe3\x83\x95\xe3\x82\xa9\xe3\x83\xbc\xe3\x83\x9e\xe3\x83\x83\xe3\x82"
-              "\xbf\xe3\x83\xbc\xe3\x82\x92\xe5\xae\x9f\xe8\xa1\x8c\xe3\x81\x99\xe3\x82\x8b\xe3\x81\x93\xe3\x81\xa8\xe3"
-              "\x80\x82")
-              .empty());
+    // A language without a table (Hindi) adds nothing from sentences
+    CHECK(one("हमेशा फ़ॉर्मेटर चलाएं।").empty());
+}
+
+void test_extra_languages() {
+    const auto one = [](const char* text) { return gate_user_message(text); };
+    // All 11 additional languages: lasting rules and remember cues start as noted (explicit_active == false)
+    struct LangCase {
+        const char* positive;
+        const char* remember;
+        const char* question;
+    };
+    static constexpr LangCase kCases[] = {
+        {"Sempre execute o formatador neste projeto.", "Lembre-se que usamos tabulações neste projeto.",
+         "Por que sempre usamos tabulações?"},
+        {"Gebruik altijd tabs in dit project.", "Onthoud dat we altijd tabs gebruiken.",
+         "Waarom gebruiken we altijd tabs?"},
+        {"Zawsze uruchamiaj formatter w tym projekcie.", "Zapamiętaj, że zawsze używamy spacji.",
+         "Dlaczego zawsze używamy tabulatorów?"},
+        {"Всегда запускай форматтер перед коммитом.", "Запомни: всегда пиши тесты для модулей.",
+         "Почему мы всегда используем табы?"},
+        {"Använd alltid tabbar i det här projektet.", "Kom ihåg att vi alltid kör tester.",
+         "Varför använder vi alltid tabbar?"},
+        {"Brug altid tabs i dette projekt.", "Husk at vi altid kører formateringen.", "Hvorfor bruger vi altid tabs?"},
+        {"Bruk alltid faner i dette prosjektet.", "Husk at vi alltid kjører testene.",
+         "Hvorfor bruker vi alltid faner?"},
+        {"Bu projede her zaman biçimlendiriciyi çalıştır.", "Unutma: bu projede her zaman sekme kullan.",
+         "Neden her zaman sekme kullanıyoruz?"},
+        {"いつもフォーマッターを実行すること。", "覚えておいて：このプロジェクトではタブを使う。",
+         "いつもタブを使いますか？"},
+        {"在这个项目中总是运行格式化工具。", "记住：在这个项目中总是使用制表符。", "为什么总是使用制表符？"},
+        {"이 프로젝트에서는 항상 포매터를 실행하세요.", "기억해: 이 프로젝트에서는 항상 탭을 사용하세요.",
+         "왜 항상 탭을 사용하나요?"},
+    };
+    for (const LangCase& c : kCases) {
+        const auto pos = one(c.positive);
+        CHECK(pos.size() == 1 && !pos[0].start_active);
+        const auto rem = one(c.remember);
+        CHECK(rem.size() == 1 && rem[0].explicit_request && !rem[0].start_active);
+        CHECK(one(c.question).empty());
+    }
 }
 
 void test_non_latin_text() {
@@ -240,6 +276,7 @@ int main(int argc, char** argv) {
     require(argc > 1, "data dir argument");
     test_structure();
     test_mixed_languages();
+    test_extra_languages();
     test_non_latin_text();
     test_filters();
     test_labeled_sets(argv[1]);

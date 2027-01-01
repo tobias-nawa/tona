@@ -21,6 +21,13 @@ inline constexpr size_t kEntryMinWords = 2;
 // Below this share of the probability on the six judge letters the model did not answer the question
 inline constexpr double kJudgeMinMass = 0.5;
 
+// Cosine similarity thresholds for optional semantic matching with Qwen3-Embedding-0.6B
+// (research/measurements/2027-01-01-memory-semantic.md).
+inline constexpr double kSameStatementCosine = 0.80;
+inline constexpr double kForgetCosine = 0.80;
+inline constexpr double kForgetCosineMargin = 1.15;
+inline constexpr double kEntryCosine = 0.55;
+
 // Limits that tell a pasted text from something the user typed. Protective limits, not tuned: the repository holds no
 // pasted text of real users, the labeled sets (engine/context/tests/data) hold sentences of at most 109 characters
 // (test_memory_thresholds checks that all of them stay far below), and a wrong cut only loses a candidate, never stores

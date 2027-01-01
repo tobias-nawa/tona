@@ -146,6 +146,16 @@ std::string erased_hash(const std::string& salt, const std::string& text) {
 
 MemoryStore::MemoryStore(fs::path dir) : dir_(std::move(dir)) {}
 
+void MemoryStore::set_semantic(std::shared_ptr<SemanticMatcher> matcher) {
+    const std::lock_guard<std::mutex> lock(mu_);
+    semantic_ = std::move(matcher);
+}
+
+std::shared_ptr<SemanticMatcher> MemoryStore::semantic() const {
+    const std::lock_guard<std::mutex> lock(mu_);
+    return semantic_;
+}
+
 std::string MemoryStore::today() const {
     if (today_) return today_();
     return iso_date(
@@ -268,11 +278,14 @@ bool merge_same_statement(MemoryProject& work, const NewEntry& e, std::string* i
 }
 
 // A new statement on the subject of an older one of the same kind replaces it
-void supersede(MemoryProject& work, const MemoryEntry& entry) {
+void supersede(MemoryProject& work, const MemoryEntry& entry, const SemanticMatcher* semantic) {
     const std::vector<uint64_t> mine = word_bag(entry.text);
+    const bool use_sem = semantic != nullptr && semantic->active();
     for (auto& old : work.entries) {
-        if (old.status == MemoryStatus::Active && old.kind == entry.kind &&
-            bag_overlap(words_of(old), mine) >= kSameStatement) {
+        if (old.status != MemoryStatus::Active || old.kind != entry.kind) continue;
+        const bool lex = bag_overlap(words_of(old), mine) >= kSameStatement;
+        const bool sem = !lex && use_sem && semantic->cosine(old.text, entry.text) >= kSameStatementCosine;
+        if (lex || sem) {
             old.status = MemoryStatus::Replaced;
             old.superseded_by = entry.id;
         }
@@ -306,7 +319,7 @@ StoreResult MemoryStore::add(uint64_t tenant, const std::string& key, const NewE
     entry.chat = e.chat;
     entry.kept = e.kept || e.by_hand;
     entry.strength = e.strength;
-    supersede(work, entry);
+    supersede(work, entry, semantic_.get());
     work.entries.push_back(entry);
     if (const StoreResult r = save_locked(tenant, work); r != StoreResult::Ok) return r;
     if (id) *id = entry.id;

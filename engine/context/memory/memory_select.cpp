@@ -86,14 +86,19 @@ EntryMatch entry_match(const std::string& entry_text, const std::string& request
 
 namespace {
 
-// Entries ranked for the request (best cover first); only those that share enough with it.
-std::vector<const MemoryEntry*> matching(const std::vector<const MemoryEntry*>& pool, const std::string& query) {
+// Entries ranked for the request (best cover or cosine first); only those that share enough with it.
+std::vector<const MemoryEntry*> matching(const std::vector<const MemoryEntry*>& pool, const std::string& query,
+                                         const SemanticMatcher* semantic) {
     std::vector<const MemoryEntry*> out;
     if (pool.empty() || query.empty()) return out;
+    const bool use_sem = semantic != nullptr && semantic->active();
     std::vector<std::pair<double, size_t>> scored;
     for (size_t i = 0; i < pool.size(); i++) {
         const EntryMatch m = entry_match(pool[i]->text, query);
-        if (m.cover >= kEntryCover && m.matched >= std::min(kEntryMinWords, m.words)) scored.emplace_back(m.cover, i);
+        const bool lex = m.cover >= kEntryCover && m.matched >= std::min(kEntryMinWords, m.words);
+        const double cos = use_sem ? semantic->cosine(pool[i]->text, query) : 0.0;
+        const bool sem = cos >= kEntryCosine;
+        if (lex || sem) scored.emplace_back(std::max(lex ? m.cover : 0.0, sem ? cos : 0.0), i);
     }
     std::stable_sort(scored.begin(), scored.end(), [&](const auto& a, const auto& b) {
         return a.first != b.first ? a.first > b.first : pool[a.second]->id < pool[b.second]->id;
@@ -116,7 +121,7 @@ std::string render_memory_block(const std::vector<const MemoryEntry*>& entries) 
 }
 
 MemoryBlock select_memory(const MemoryProject& project, const std::string& query, size_t budget_tokens,
-                          const TokenCounter& count) {
+                          const TokenCounter& count, const SemanticMatcher* semantic) {
     MemoryBlock b;
     if (!project.enabled) return b;
     size_t used = count(kHeader);
@@ -133,7 +138,7 @@ MemoryBlock select_memory(const MemoryProject& project, const std::string& query
         if (!take(e, true)) b.omitted++;
     }
     std::vector<const MemoryEntry*> pool = active_entries(project, false);
-    for (const auto* e : matching(pool, query)) take(e, false);
+    for (const auto* e : matching(pool, query, semantic)) take(e, false);
     b.text = render_memory_block(chosen);
     b.tokens = b.text.empty() ? 0 : count(b.text);
     return b;

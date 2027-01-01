@@ -211,7 +211,8 @@ constexpr PhraseTable kEn = {"en",
 }  // namespace
 
 const std::vector<const PhraseTable*>& phrase_tables() {
-    static const std::vector<const PhraseTable*> kTables = {&kEn, &kDe, &kFr, &kEs, &kIt};
+    static const std::vector<const PhraseTable*> kTables = {&kEn, &kDe, &kFr, &kEs, &kIt, &kPt, &kNl, &kPl,
+                                                            &kRu, &kSv, &kDa, &kNo, &kTr, &kJa, &kZh, &kKo};
     return kTables;
 }
 

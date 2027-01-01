@@ -24,6 +24,7 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/ocr/ocr_service.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/mineru_reader.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/card_host.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/standalone_host.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ocr/routes_ocr.cpp
     ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_words.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/context/memory_embedder.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/ledger_export.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/memory_routes.cpp

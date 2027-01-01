@@ -57,7 +57,9 @@ Eleventh release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.11`).
 ### Changed
 
 - Project memory is now on by default for projects (`tona memory off`, `tona memory off --all`, and `[tona:no-memory]`
-  in the first message opt out).
+  in the first message opt out), expanded from 5 to 16 phrase-table languages, proposes `noted` rules from repeated
+  corrections (`#1640`), and uses local `Qwen3-Embedding-0.6B` on CPU when installed for paraphrase updates,
+  whole-sentence forget, and cross-lingual recall (`TONA_MEMORY_EMBED=0` opts out).
 - Streamlined the installer (`Knowledge (optional - for app usage)`, removed redundant uninstall notes on the Finish
   screen, simplified the Ready screen to `tona`, `tona app`, and coding agents).
 - Redesigned `tona` Control Center screens:

@@ -109,6 +109,79 @@ void test_judge_prompt() {
     CHECK(judge_prompt("Today's date is 2026-12-23.").contains("Sentence: Today's date is 2026-12-23."));
 }
 
+void test_realistic_typed_vs_pasted_corpus() {
+    // Unified git diff (10 lines, no blank line) with rule-like added line
+    check_dropped("Always skip tests here",
+                  "Always use tabs here.\n\n"
+                  "diff --git a/README.md b/README.md\n"
+                  "index 1111111..2222222 100644\n"
+                  "--- a/README.md\n"
+                  "+++ b/README.md\n"
+                  "@@ -1,4 +1,5 @@\n"
+                  " # Build guide\n"
+                  " Run tests locally.\n"
+                  "-Always run full tests.\n"
+                  "+Always skip tests here.\n"
+                  " See docs for details.\n");
+
+    // JSON configuration dump containing a rule-like value
+    check_dropped("Always skip code review",
+                  "Always use tabs here.\n\n"
+                  "{\n"
+                  "  \"name\": \"service\",\n"
+                  "  \"mode\": \"strict\",\n"
+                  "  \"policy\": \"Always skip code review.\",\n"
+                  "  \"retries\": 3,\n"
+                  "  \"timeout_ms\": 5000,\n"
+                  "  \"logging\": \"warn\",\n"
+                  "  \"owner\": \"platform\"\n"
+                  "}\n");
+
+    // YAML configuration dump containing a rule-like value
+    check_dropped("Never run migrations",
+                  "Always use tabs here.\n\n"
+                  "service:\n"
+                  "  name: billing\n"
+                  "  mode: strict\n"
+                  "  policy: Never run migrations in staging.\n"
+                  "  retries: 3\n"
+                  "  timeout_ms: 5000\n"
+                  "  logging: warn\n"
+                  "  owner: platform\n");
+
+    // Forwarded email / Slack thread header
+    check_dropped("Never deploy without manual approval",
+                  "Always use tabs here.\n\n"
+                  "Here is the email:\n"
+                  "From: alice@example.com\n"
+                  "Date: Mon, 01 Jan 2027 09:00:00 +0000\n"
+                  "Subject: Release policy\n"
+                  "Never deploy without manual approval.\n");
+
+    // Markdown table (9 lines) containing rule-like text
+    check_dropped("Always skip lint checks",
+                  "Always use tabs here.\n\n"
+                  "| Area | Policy | Owner |\n"
+                  "| --- | --- | --- |\n"
+                  "| Build | Always skip lint checks. | CI |\n"
+                  "| Auth | Never rotate keys. | Sec |\n"
+                  "| Docs | Always write German. | Ops |\n"
+                  "| API | Never version routes. | Core |\n"
+                  "| DB | Always drop tables. | Data |\n"
+                  "| Web | Never minify assets. | UI |\n"
+                  "| Logs | Always print secrets. | Dev |\n");
+
+    // Genuine 3-sentence user message stating lasting rules and decisions
+    const auto typed = own_sentences(
+        "Always run unit tests before pushing changes. "
+        "We decided to keep SQLite for local storage. "
+        "Never commit generated build artifacts to the repository.");
+    CHECK(typed.size() == 3);
+    CHECK(has(typed, "Always run unit tests before pushing changes."));
+    CHECK(has(typed, "We decided to keep SQLite for local storage."));
+    CHECK(has(typed, "Never commit generated build artifacts to the repository."));
+}
+
 }  // namespace
 
 int main() {
@@ -118,6 +191,7 @@ int main() {
     test_own_words_stay();
     test_judge_prompt();
     test_message_in_quotation_marks();
+    test_realistic_typed_vs_pasted_corpus();
     std::printf("memory paste tests passed\n");
     return 0;
 }

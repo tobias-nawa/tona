@@ -90,6 +90,26 @@ const MemoryEntry* best_match(const MemoryProject& p, const std::string& words, 
     return pick;
 }
 
+const MemoryEntry* best_semantic_match(const MemoryProject& p, const std::string& words,
+                                       const SemanticMatcher& semantic) {
+    double best = 0.0, second = 0.0;
+    const MemoryEntry* pick = nullptr;
+    for (const auto& e : p.entries) {
+        if (e.status != MemoryStatus::Active) continue;
+        const double score = semantic.cosine(e.text, words);
+        if (score <= 0.0) continue;
+        if (score > best) {
+            second = best;
+            best = score;
+            pick = &e;
+        } else {
+            second = std::max(second, score);
+        }
+    }
+    if (!pick || best < kForgetCosine || best < second * kForgetCosineMargin) return nullptr;
+    return pick;
+}
+
 }  // namespace
 
 std::string MemoryStore::forget_best(uint64_t tenant, const std::string& key, const std::string& words,
@@ -100,6 +120,9 @@ std::string MemoryStore::forget_best(uint64_t tenant, const std::string& key, co
         const MemoryProject* cur = load_locked(tenant, key);
         if (!cur || !cur->enabled) return {};
         const MemoryEntry* pick = best_match(*cur, words, session);
+        if (!pick && !words.empty() && semantic_ && semantic_->active()) {
+            pick = best_semantic_match(*cur, words, *semantic_);
+        }
         if (!pick) return {};
         id = pick->id;
     }

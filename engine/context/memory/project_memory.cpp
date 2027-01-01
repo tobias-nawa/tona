@@ -173,6 +173,34 @@ void ProjectMemory::store_candidate(const MemoryScope& scope, const GateCandidat
     (e.strength == MemoryStrength::Sure ? added_sure_ : added_noted_)++;
 }
 
+void ProjectMemory::observe_corrections(const std::string& content, const std::vector<GateCandidate>& found,
+                                        const MemoryScope& scope, uint64_t conversation, bool opening, bool attached) {
+    const auto sem = store_.semantic();
+    CorrectionTracker::SimilarityFn sim;
+    if (sem && sem->active()) {
+        sim = [sem](std::string_view a, std::string_view b) { return sem->cosine(a, b); };
+    }
+    const std::string sess = hex(conversation);
+    for (const std::string& proposed : corrections_.observe(scope.tenant, scope.key, content, sess, scope.chat, sim)) {
+        const bool handled = std::any_of(found.begin(), found.end(), [&](const GateCandidate& g) {
+            return (g.explicit_request || g.forget) && proposed.contains(after_first_char(g.text));
+        });
+        if (handled) continue;
+        NewEntry e;
+        e.kind = MemoryKind::Rule;
+        e.text = proposed;
+        e.session = sess;
+        e.opening = opening;
+        e.attached = attached;
+        e.chat = scope.chat;
+        e.strength = MemoryStrength::Noted;
+        if (store_.add(scope.tenant, scope.key, e) == StoreResult::Ok) {
+            added_noted_++;
+            corrections_proposed_++;
+        }
+    }
+}
+
 void ProjectMemory::scan(const std::vector<Message>& msgs, const MemoryScope& scope, uint64_t conversation) {
     std::vector<std::pair<uint64_t, const Message*>> fresh;
     {
@@ -203,6 +231,7 @@ void ProjectMemory::scan(const std::vector<Message>& msgs, const MemoryScope& sc
             else
                 store_candidate(scope, g, conversation, opening, asks);
         }
+        observe_corrections(m->content, found, scope, conversation, opening, asks);
     }
 }
 
@@ -271,7 +300,9 @@ void ProjectMemory::finish(const MemoryPass& pass, std::vector<Message>& msgs, c
     }
     const auto project = store_.get(scope.tenant, scope.key);
     if (!project || !project->enabled) return;
-    const MemoryBlock b = select_memory(*project, query_of(msgs), memory_budget_tokens(effective_ctx), count);
+    const auto sem = store_.semantic();
+    const MemoryBlock b =
+        select_memory(*project, query_of(msgs), memory_budget_tokens(effective_ctx), count, sem.get());
     omitted_ += static_cast<int64_t>(b.omitted);
     {
         const std::lock_guard<std::mutex> lock(mu_);
@@ -297,17 +328,22 @@ void ProjectMemory::peek(std::vector<Message>& msgs, const MemoryScope& scope, s
         const auto it = conversations_.find(id);
         if (it != conversations_.end() && it->second.chosen) return put_block(msgs, it->second.block);
     }
-    put_block(msgs, select_memory(*project, query_of(msgs), memory_budget_tokens(effective_ctx), count).text);
+    const auto sem = store_.semantic();
+    put_block(msgs,
+              select_memory(*project, query_of(msgs), memory_budget_tokens(effective_ctx), count, sem.get()).text);
 }
 
 MemoryBlock ProjectMemory::preview(uint64_t tenant, const std::string& key, const std::string& text,
                                    size_t effective_ctx, const TokenCounter& count) const {
     const auto project = store_.get(tenant, key);
     if (!project) return {};
-    return select_memory(*project, user_words_for_query(text, kQueryBytes), memory_budget_tokens(effective_ctx), count);
+    const auto sem = store_.semantic();
+    return select_memory(*project, user_words_for_query(text, kQueryBytes), memory_budget_tokens(effective_ctx), count,
+                         sem.get());
 }
 
 json ProjectMemory::status() const {
+    const auto sem = store_.semantic();
     return {{"enabled", store_.active()},
             {"blocks", blocks_.load()},
             {"block_events", block_events_.load()},
@@ -317,6 +353,8 @@ json ProjectMemory::status() const {
             {"entries_forgotten", forgotten_.load()},
             {"judge_waiting", queue_.size()},
             {"entries_added_by_judge", judged_added_.load()},
+            {"corrections_proposed", corrections_proposed_.load()},
+            {"semantic_embeddings", sem && sem->active()},
             {"rules_not_fitting", omitted_.load()}};
 }
 
