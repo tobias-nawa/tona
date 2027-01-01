@@ -53,6 +53,8 @@ Eleventh release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.11`).
 
 ### Changed
 
+- Project memory is now on by default for projects (`tona memory off`, `tona memory off --all`, and `[tona:no-memory]`
+  in the first message opt out).
 - Streamlined the installer (`Knowledge (optional - for app usage)`, removed redundant uninstall notes on the Finish
   screen, simplified the Ready screen to `tona`, `tona app`, and coding agents).
 - Redesigned `tona` Control Center screens:

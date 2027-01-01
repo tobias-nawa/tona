@@ -75,12 +75,9 @@ void test_headers_become_the_project() {
 void test_a_decision_of_chat_one_is_known_in_chat_two() {
     Rig rig;
     const context::SessionScope s = scope_for(kKeyA);
-    // Off by default: nothing is written, nothing is added
-    CHECK(rig.system_of(chat("Remember that we decided to use PostgreSQL for the billing service."), s) ==
-          "You are a coding agent.");
-    CHECK(rig.hook.memory().store().get(s.tenant_hash, kKeyA) == std::nullopt);
-    CHECK(rig.hook.memory().store().set_enabled(s.tenant_hash, kKeyA, true) == context::StoreResult::Ok);
+    // On by default: chat one records the decision and chat two receives it without set_enabled
     rig.system_of(chat("Remember that we decided to use PostgreSQL for the billing service."), s);
+    CHECK(rig.hook.memory().store().get(s.tenant_hash, kKeyA).has_value());
     const std::string next = rig.system_of(chat("Which database does the billing service use?"), s);
     CHECK(next.contains("PostgreSQL for the billing service") && next.starts_with("You are a coding agent."));
     // The marker takes the notes away and never reaches the model
@@ -93,14 +90,25 @@ void test_a_decision_of_chat_one_is_known_in_chat_two() {
     Request nokey = chat("[tona:no-memory] hello there");
     rig.hook.rewrite(*rig.ctx.active(), nokey, scope_for(nullptr));
     CHECK(nokey.msgs[1].content == "[tona:no-memory] hello there");
+    // Per-project opt-out stops injection and storing
+    CHECK(rig.hook.memory().store().set_enabled(s.tenant_hash, kKeyA, false) == context::StoreResult::Ok);
+    CHECK(rig.system_of(chat("Which database does the billing service use?"), s) == "You are a coding agent.");
 }
 
 void test_marker_goes_even_when_memory_is_off() {
     Rig rig;
-    Request q = chat("[tona:no-memory] hello there");
-    rig.hook.rewrite(*rig.ctx.active(), q, scope_for(kKeyB));
-    CHECK(q.msgs[1].content == "hello there");
-    CHECK(rig.hook.memory().store().get(scope_for(kKeyB).tenant_hash, kKeyB) == std::nullopt);
+    const context::SessionScope sb = scope_for(kKeyB);
+    // With default on, a first message starting with [tona:no-memory] strips the marker and creates no project file
+    Request q = chat("[tona:no-memory] Remember that we use SQLite.");
+    rig.hook.rewrite(*rig.ctx.active(), q, sb);
+    CHECK(q.msgs[1].content == "Remember that we use SQLite.");
+    CHECK(rig.hook.memory().store().get(sb.tenant_hash, kKeyB) == std::nullopt);
+    // With global opt-out (`tona memory off --all`), marker is still stripped and nothing is stored
+    CHECK(rig.hook.memory().store().set_default(sb.tenant_hash, false) == context::StoreResult::Ok);
+    Request q2 = chat("[tona:no-memory] hello there");
+    rig.hook.rewrite(*rig.ctx.active(), q2, sb);
+    CHECK(q2.msgs[1].content == "hello there");
+    CHECK(rig.hook.memory().store().get(sb.tenant_hash, kKeyB) == std::nullopt);
 }
 
 }  // namespace

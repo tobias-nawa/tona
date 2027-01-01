@@ -3,8 +3,8 @@
 // Project memory in a conversation (#1642): the marker, what the user's own words add to the store, and the block of
 // notes that a new chat starts with. The block is chosen when the conversation is first seen and again at a batch event
 // of Lookback (a compaction, a mask batch, the agent's own summary); between two events the same text goes into the
-// same message, so the prompt cache keeps hitting. Off by default: a project that is not enabled changes no prompt and
-// writes nothing.
+// same message, so the prompt cache keeps hitting. On by default: a project that is turned off (per project or via
+// `tona memory off --all`) changes no prompt and writes nothing.
 #pragma once
 
 #include <atomic>

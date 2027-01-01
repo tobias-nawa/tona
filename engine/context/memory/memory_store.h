@@ -106,7 +106,8 @@ public:
     std::vector<uint64_t> tenants() const;
     ChatForgot forget_in_tenant(uint64_t tenant, const std::string& chat);
 
-    // The setting for every project that has none of its own (`tona memory on --all`), per tenant.
+    // The setting for every project that has none of its own, per tenant. On by default; `tona memory off --all`
+    // switches the default and existing projects of the tenant off.
     bool default_enabled(uint64_t tenant) const;
     StoreResult set_default(uint64_t tenant, bool enabled);
     // The project's own setting wins over the default; a project without a file follows the default.
@@ -134,6 +135,7 @@ private:
     using Id = std::pair<uint64_t, std::string>;
 
     std::filesystem::path file_for(uint64_t tenant, const std::string& key) const;
+    std::vector<std::string> list_keys_locked(uint64_t tenant) const;
     MemoryProject* load_locked(uint64_t tenant, const std::string& key) const;
     StoreResult save_locked(uint64_t tenant, MemoryProject& p) const;
     std::string today() const;

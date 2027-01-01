@@ -203,10 +203,16 @@ void post_entry(ServerContext& ctx, const httplib::Request& req, httplib::Respon
         return fail(res, 400, "bad_request");
     e.text = body["text"].get<std::string>();
     e.by_hand = true;
+    const std::string key = req.matches[1];
+    if (!c.memory->store().get(c.tenant, key) && c.memory->store().default_enabled(c.tenant)) {
+        const context::StoreResult en =
+            c.memory->store().set_enabled(c.tenant, key, true, c.memory->label_of(c.tenant, key));
+        if (en != context::StoreResult::Ok) return refuse(res, en);
+    }
     std::string id;
-    const context::StoreResult r = c.memory->store().add(c.tenant, req.matches[1], e, &id);
+    const context::StoreResult r = c.memory->store().add(c.tenant, key, e, &id);
     if (r != context::StoreResult::Ok) return refuse(res, r);
-    const auto p = c.memory->store().get(c.tenant, req.matches[1]);
+    const auto p = c.memory->store().get(c.tenant, key);
     for (const auto& entry : p ? p->entries : std::vector<context::MemoryEntry>{})
         if (entry.id == id) return reply(res, 201, entry_json(entry));
     fail(res, 500, "internal");
@@ -267,6 +273,11 @@ void post_adopt(ServerContext& ctx, const httplib::Request& req, httplib::Respon
         return !path.empty() && std::filesystem::exists(std::filesystem::path(path), ec);
     };
     const std::string key = req.matches[1];
+    if (!c.memory->store().get(c.tenant, key) && c.memory->store().default_enabled(c.tenant)) {
+        const context::StoreResult en =
+            c.memory->store().set_enabled(c.tenant, key, true, c.memory->label_of(c.tenant, key));
+        if (en != context::StoreResult::Ok) return refuse(res, en);
+    }
     answer_project(c, key, c.memory->store().adopt(c.tenant, key, body["from"].get<std::string>(), exists));
 }
 

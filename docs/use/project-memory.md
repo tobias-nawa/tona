@@ -1,16 +1,16 @@
 # Project memory
 
-Tona can keep what you tell it about a project and bring it into your next chat in that project. It is off by default.
+Tona keeps what you tell it about a project and brings it into your next chat in that project. It is on by default.
 
 ## Use
 
 ```sh
 cd ~/code/shop
-tona memory on          # this project
-tona memory on --all    # every project, also future ones
-tona claude             # or tona pi, tona opencode, tona junie
+tona claude             # or tona pi, tona opencode, tona junie (memory is on)
 tona memory             # what is stored
-tona memory off
+tona memory off         # opt out for this project
+tona memory off --all   # opt out for every project, also future ones
+tona memory on          # turn this project back on (or --all for every project)
 ```
 
 Nothing to confirm. Work as usual; open the list only when something looks wrong.
@@ -22,7 +22,7 @@ Nothing to confirm. Work as usual; open the list only when something looks wrong
 | "Forget that" or "that no longer applies" | The one entry that fits is erased. If two fit, nothing changes. |
 | A new statement on the same subject | Replaces the old entry. |
 | `tona memory add rule "Run the formatter before every commit."` | Saved as sure. |
-| `[tona:no-memory]` at the start of the first message | That conversation gets no notes and adds none, for good: the engine remembers the session (also over a restart), so a history the client replaces later, for example after `/compact`, does not bring the notes back. A client that sends no session ID is told apart by its first message only, so after it replaces that message the marker no longer applies; Claude Code, pi, OpenCode and Junie started with `tona` send one. |
+| `[tona:no-memory]` at the start of the first message | Opt out for a single chat, harness, or subagent. That conversation gets no notes and adds none, for good: the engine remembers the session (also over a restart), so a history the client replaces later, for example after `/compact`, does not bring the notes back. A client that sends no session ID is told apart by its first message only, so after it replaces that message the marker no longer applies; Claude Code, pi, OpenCode and Junie started with `tona` send one and include this marker in their agent hint while project memory is on. |
 
 A sure rule is in every new chat of the project. Everything else is added only when it matches your request, and a
 noted entry reads as "the user said on <date>", not as a rule. What you say in the chat always wins over the notes. The
@@ -37,9 +37,9 @@ themselves; `tona memory add` and the app still work.
 ## Projects
 
 The project is the git repository you start the agent in (worktrees and subfolders are the same project); without git
-it is the folder. A project appears when an agent starts there or `tona memory on` runs there. While it is off, nothing
-of it is written to disk. If you move or rename the folder, run `tona memory adopt <old folder>` in the new one.
-Chats of the app itself have no folder and no project memory.
+it is the folder. A project appears when an agent starts there or `tona memory add` / `tona memory on` runs there. While
+a project or global memory is off, nothing new is written to disk for it. If you move or rename the folder, run
+`tona memory adopt <old folder>` in the new one. Chats of the app itself have no folder and no project memory.
 
 ## Where it is stored and how to delete
 

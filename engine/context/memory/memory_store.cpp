@@ -188,10 +188,8 @@ std::optional<MemoryProject> MemoryStore::get(uint64_t tenant, const std::string
     return *p;
 }
 
-std::vector<MemoryProject> MemoryStore::list(uint64_t tenant) const {
-    std::vector<MemoryProject> out;
-    if (!active()) return out;
-    const std::lock_guard<std::mutex> lock(mu_);
+std::vector<std::string> MemoryStore::list_keys_locked(uint64_t tenant) const {
+    std::vector<std::string> keys;
     std::error_code ec;
     const std::string prefix = hex16(tenant) + "-";
     for (const auto& de : fs::directory_iterator(dir_, ec)) {
@@ -199,8 +197,17 @@ std::vector<MemoryProject> MemoryStore::list(uint64_t tenant) const {
         const std::string name = de.path().filename().string();
         if (!name.starts_with(prefix) || de.path().extension() != ".json") continue;
         const std::string key = name.substr(prefix.size(), name.size() - prefix.size() - 5);
-        if (const MemoryProject* p = load_locked(tenant, key)) out.push_back(*p);
+        if (base::valid_project_key(key)) keys.push_back(key);
     }
+    return keys;
+}
+
+std::vector<MemoryProject> MemoryStore::list(uint64_t tenant) const {
+    std::vector<MemoryProject> out;
+    if (!active()) return out;
+    const std::lock_guard<std::mutex> lock(mu_);
+    for (const std::string& key : list_keys_locked(tenant))
+        if (const MemoryProject* p = load_locked(tenant, key)) out.push_back(*p);
     std::sort(out.begin(), out.end(), [](const MemoryProject& a, const MemoryProject& b) { return a.key < b.key; });
     return out;
 }
@@ -334,47 +341,6 @@ StoreResult MemoryStore::make_sure(uint64_t tenant, const std::string& key, cons
     return save_locked(tenant, work);
 }
 
-namespace {
-
-// The entry a "forget" means: the best word match, or (no words) the newest of this chat. Empty when unsure: a weak
-// match, or two that come close.
-const MemoryEntry* best_match(const MemoryProject& p, const std::string& words, const std::string& session) {
-    double best = 0.0, second = 0.0;
-    const MemoryEntry* pick = nullptr;
-    for (const auto& e : p.entries) {
-        if (e.status != MemoryStatus::Active) continue;
-        // With no words the newest entry of this chat is meant (the entries are in the order they were made)
-        const double score =
-            words.empty() ? (!session.empty() && e.session == session ? 1.0 : 0.0) : word_overlap(e.text, words);
-        if (score <= 0.0) continue;
-        if (words.empty() || score > best) {
-            second = words.empty() ? 0.0 : best;
-            best = score;
-            pick = &e;
-        } else {
-            second = std::max(second, score);
-        }
-    }
-    if (!pick || (!words.empty() && (best < kForgetMatch || best < second * kForgetMargin))) return nullptr;
-    return pick;
-}
-
-}  // namespace
-
-std::string MemoryStore::forget_best(uint64_t tenant, const std::string& key, const std::string& words,
-                                     const std::string& session) {
-    std::string id;
-    {
-        const std::lock_guard<std::mutex> lock(mu_);
-        const MemoryProject* cur = load_locked(tenant, key);
-        if (!cur || !cur->enabled) return {};
-        const MemoryEntry* pick = best_match(*cur, words, session);
-        if (!pick) return {};
-        id = pick->id;
-    }
-    return erase(tenant, key, id) == StoreResult::Ok ? id : std::string{};
-}
-
 StoreResult MemoryStore::erase(uint64_t tenant, const std::string& key, const std::string& id) {
     const std::lock_guard<std::mutex> lock(mu_);
     const MemoryProject* cur = load_locked(tenant, key);
@@ -451,11 +417,11 @@ bool MemoryStore::default_enabled(uint64_t tenant) const {
     if (!active()) return false;
     if (const auto it = defaults_.find(tenant); it != defaults_.end()) return it->second;
     std::ifstream in(dir_ / (hex16(tenant) + "-default.json"), std::ios::binary);
-    bool on = false;
+    bool on = true;
     if (in) {
         const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         const json doc = json::parse(raw, nullptr, false);
-        on = doc.is_object() && json_str(doc, "tenant_hash") == hex16(tenant) && json_bool(doc, "enabled", false);
+        if (doc.is_object() && json_str(doc, "tenant_hash") == hex16(tenant)) on = json_bool(doc, "enabled", true);
     }
     return defaults_[tenant] = on;
 }
@@ -467,6 +433,13 @@ StoreResult MemoryStore::set_default(uint64_t tenant, bool enabled) {
     if (!make_private_dir(dir_) || !write_private_atomic(dir_ / (hex16(tenant) + "-default.json"), doc.dump()))
         return StoreResult::Failed;
     defaults_[tenant] = enabled;
+    for (const std::string& key : list_keys_locked(tenant)) {
+        const MemoryProject* cur = load_locked(tenant, key);
+        if (!cur || cur->enabled == enabled) continue;
+        MemoryProject work = *cur;
+        work.enabled = enabled;
+        if (const StoreResult r = save_locked(tenant, work); r != StoreResult::Ok) return r;
+    }
     return StoreResult::Ok;
 }
 

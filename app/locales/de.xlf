@@ -11511,11 +11511,11 @@
     </unit>
     <unit id="memory.none_extra">
       <notes>
-        <note category="context">Small line below the empty state.</note>
+        <note category="context">Small line below the empty state. Keep the literal command tona memory off.</note>
       </notes>
       <segment>
-        <source>Nothing is stored for a project until you switch its memory on.</source>
-        <target>Für ein Projekt wird nichts gespeichert, bis du sein Gedächtnis einschaltest.</target>
+        <source>Project memory is on by default. You can switch it off here or with tona memory off.</source>
+        <target>Das Projektgedächtnis ist standardmäßig an. Du kannst es hier oder mit tona memory off ausschalten.</target>
       </segment>
     </unit>
     <unit id="memory.offline_title">

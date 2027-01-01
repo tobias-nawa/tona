@@ -64,8 +64,9 @@ bool ProjectMemory::no_memory(std::vector<Message>& msgs, const MemoryScope& sco
     const bool marker = take_no_memory_marker(msgs);
     if (marker) {
         markers_++;
-        const auto project = store_.get(scope.tenant, scope.key);
-        nomem_.add(id, project && project->enabled);  // a project that is off writes nothing
+        // A project that is off writes nothing; one that is on (including by default) persists the opt-out over
+        // restarts
+        nomem_.add(id, store_.effective_enabled(scope.tenant, scope.key));
     }
     return marker || nomem_.contains(id);
 }
@@ -227,7 +228,7 @@ MemoryPass ProjectMemory::begin(std::vector<Message>& msgs, const MemoryScope& s
     if (pass.marker || !store_.active()) return pass;
     announce(scope);
     auto project = store_.get(scope.tenant, scope.key);
-    // A project without a setting of its own follows the default (`tona memory on --all`): it gets its file now
+    // A project without a setting of its own follows the default (on unless turned off with `tona memory off --all`)
     if (!project && store_.default_enabled(scope.tenant) &&
         store_.set_enabled(scope.tenant, scope.key, true, label_of(scope.tenant, scope.key)) == StoreResult::Ok)
         project = store_.get(scope.tenant, scope.key);

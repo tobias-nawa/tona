@@ -6,7 +6,9 @@
 #include <filesystem>
 #include <set>
 
+#include "context/memory/memory_overlap.h"
 #include "context/memory/memory_store.h"
+#include "context/memory/memory_thresholds.h"
 
 namespace tona::context {
 
@@ -65,7 +67,44 @@ void drop_entries(MemoryProject& work, const std::set<std::string>& gone, ChatFo
     work.entries = std::move(left);
 }
 
+// The entry a "forget" means: the best word match, or (no words) the newest of this chat. Empty when unsure: a weak
+// match, or two that come close.
+const MemoryEntry* best_match(const MemoryProject& p, const std::string& words, const std::string& session) {
+    double best = 0.0, second = 0.0;
+    const MemoryEntry* pick = nullptr;
+    for (const auto& e : p.entries) {
+        if (e.status != MemoryStatus::Active) continue;
+        // With no words the newest entry of this chat is meant (the entries are in the order they were made)
+        const double score =
+            words.empty() ? (!session.empty() && e.session == session ? 1.0 : 0.0) : word_overlap(e.text, words);
+        if (score <= 0.0) continue;
+        if (words.empty() || score > best) {
+            second = words.empty() ? 0.0 : best;
+            best = score;
+            pick = &e;
+        } else {
+            second = std::max(second, score);
+        }
+    }
+    if (!pick || (!words.empty() && (best < kForgetMatch || best < second * kForgetMargin))) return nullptr;
+    return pick;
+}
+
 }  // namespace
+
+std::string MemoryStore::forget_best(uint64_t tenant, const std::string& key, const std::string& words,
+                                     const std::string& session) {
+    std::string id;
+    {
+        const std::lock_guard<std::mutex> lock(mu_);
+        const MemoryProject* cur = load_locked(tenant, key);
+        if (!cur || !cur->enabled) return {};
+        const MemoryEntry* pick = best_match(*cur, words, session);
+        if (!pick) return {};
+        id = pick->id;
+    }
+    return erase(tenant, key, id) == StoreResult::Ok ? id : std::string{};
+}
 
 std::vector<uint64_t> MemoryStore::tenants() const {
     std::vector<uint64_t> out;
