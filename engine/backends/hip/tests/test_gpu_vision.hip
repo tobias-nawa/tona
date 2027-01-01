@@ -70,6 +70,19 @@ void check_lent(HipEncoder& enc, const Mmproj& m, const Image& img, const Plan& 
     (void)hipFree(range);
 }
 
+void verify_side(HipEncoder& enc, const Mmproj& m, TowerPlacement where, int side) {
+    const bool pad = (m.kind() == ProjectorKind::Inkling2v && side == 8);
+    const int rw = pad ? 5 : side, rh = pad ? 7 : side;
+    const Image img = gradient(rw, rh);
+    const Plan p = plan_of(m, side, side, pad ? rw : 0, pad ? rh : 0);
+    const std::vector<float> rows = enc.encode(img, p);
+    printf("%s rows sha256 %s side %d %s\n", m.projector().c_str(),
+           sha256_hex(rows.data(), rows.size() * sizeof(float)).c_str(), side,
+           where == TowerPlacement::Resident ? "resident" : "streamed");
+    compare(rows, encode_ref(m, img, p), m.dims().proj_dim);
+    if (where == TowerPlacement::Streamed) check_lent(enc, m, img, p, rows);
+}
+
 void verify_tower(const Mmproj& m) {
     for (const TowerPlacement where : {TowerPlacement::Resident, TowerPlacement::Streamed}) {
         HipEncoder enc(m, where);
@@ -78,18 +91,7 @@ void verify_tower(const Mmproj& m) {
             EXPECT(int64_t(enc.resident_bytes()) == planned && enc.resident_bytes() > 0);
         else
             EXPECT(enc.resident_bytes() == 0);
-        for (const int side : {8, 32}) {
-            const bool pad = (m.kind() == ProjectorKind::Inkling2v && side == 8);
-            const int rw = pad ? 5 : side, rh = pad ? 7 : side;
-            const Image img = gradient(rw, rh);
-            const Plan p = plan_of(m, side, side, pad ? rw : 0, pad ? rh : 0);
-            const std::vector<float> rows = enc.encode(img, p);
-            printf("%s rows sha256 %s side %d %s\n", m.projector().c_str(),
-                   sha256_hex(rows.data(), rows.size() * sizeof(float)).c_str(), side,
-                   where == TowerPlacement::Resident ? "resident" : "streamed");
-            compare(rows, encode_ref(m, img, p), m.dims().proj_dim);
-            if (where == TowerPlacement::Streamed) check_lent(enc, m, img, p, rows);
-        }
+        for (const int side : {8, 32}) verify_side(enc, m, where, side);
     }
 }
 

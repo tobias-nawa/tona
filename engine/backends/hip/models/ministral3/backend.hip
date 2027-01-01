@@ -215,7 +215,8 @@ public:
     void record_nll(const float* buf, const int32_t* tokens, int i, int c, int n, std::vector<float>& nll) const {
         for (int t = 0; t < c && i + t + 1 < n; ++t) {
             if (backend::is_virtual_token(tokens[i + t + 1])) continue;
-            nll[(size_t)(i + t)] = (float)backend::neg_log_p(buf + (size_t)t * h_.vocab, h_.vocab, tokens[i + t + 1]);
+            nll[size_t(i) + size_t(t)] =
+                (float)backend::neg_log_p(buf + (size_t)t * h_.vocab, h_.vocab, tokens[i + t + 1]);
         }
     }
 

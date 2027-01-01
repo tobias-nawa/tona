@@ -254,14 +254,15 @@ private:
             pos.resize(order.size());
             for (size_t i = 0; i < order.size(); i++) pos[i] = {order[i].y, order[i].x};
         } else if (kind == ProjectorKind::Inkling2v) {
-            pos.resize(size_t(1 + plan.grid_w * plan.grid_h));
+            pos.resize(size_t(1) + size_t(plan.grid_w) * size_t(plan.grid_h));
             pos[0] = {0, 0};
             for (int y = 0; y < plan.grid_h; y++)
-                for (int x = 0; x < plan.grid_w; x++) pos[size_t(1 + y * plan.grid_w + x)] = {x + 1, y + 1};
+                for (int x = 0; x < plan.grid_w; x++)
+                    pos[size_t(1) + size_t(y) * size_t(plan.grid_w) + size_t(x)] = {x + 1, y + 1};
         } else {
-            pos.resize(size_t(plan.grid_w * plan.grid_h));
+            pos.resize(size_t(plan.grid_w) * size_t(plan.grid_h));
             for (int y = 0; y < plan.grid_h; y++)
-                for (int x = 0; x < plan.grid_w; x++) pos[size_t(y * plan.grid_w + x)] = {y, x};
+                for (int x = 0; x < plan.grid_w; x++) pos[size_t(y) * size_t(plan.grid_w) + size_t(x)] = {y, x};
         }
         DevBuf<Ops> buf;
         carve.get(buf, pos.size() * sizeof(int2));
