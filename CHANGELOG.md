@@ -50,6 +50,9 @@ Eleventh release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.11`).
   (system tray icon) to bring the window to the front or quit cleanly.
 - Automatic server stop when closing the `tona app` window if no coding agent (`tona claude`, `opencode`, `junie`, `pi`)
   or active API request is running (unless `close` is set to `keep`).
+- Platform parity (`#1638`): unified `kv_pool_stats` across all 15 HIP, CUDA, and Metal chat backends, desktop VRAM
+  parking (`vram_tick` / `take_park_request`) on HIP Inkling and Ministral 3, lazy slot deactivation on Metal, and
+  `pass_costs` parity on Ministral 3.
 
 ### Changed
 
